@@ -811,7 +811,8 @@ export const WORKSPACE_PACKAGES = [
       "sessions.search.v1",
       "sessions.control.v1",
       "sessions.handoff.v1",
-      "sessions.follow.v1"
+      "sessions.follow.v1",
+      "sessions.board.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",

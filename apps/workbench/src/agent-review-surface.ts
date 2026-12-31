@@ -13,6 +13,7 @@ import { readReviewNotice, readReviewWords, refusedAsUnreadable } from "@molis-a
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { renderReviewFields, renderTextDiff, reviewChecks, renderOpens } from "./agent-review-diff.js";
+import { checkMomentWords } from "./checks-view.js";
 
 /**
  * The Host's review surface: where a user decides whether an Agent's side
@@ -441,6 +442,8 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
   const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
+  // Where a yes for this one time says nothing, only the lasting one is offered, and ↵ does not pick it.
+  const lasting = document.kind === "tool-operation" && document.lasting_only === true;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : null, lines = change && countChangedLines(change.proposed.ops);
   const approved = document.kind === "text-edit" && lines
@@ -455,16 +458,16 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const options: DeckOption[] = [
     ...fix && row.decisions.reject.available ? [{ value: "fix" as const, title: word("workbench.agent-review.checks-fix-first"), description: word("workbench.agent-review.deck-fix-desc", { n: errors }),
       recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
-    ...canApprove ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
+    ...canApprove && !lasting ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
     ...canApprove && keep.includes("permanent") ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : document.kind === "command" ? "workbench.agent-review.deck-always" : "workbench.agent-review.deck-always-tool"),
-      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
+      description: word(lasting ? "workbench.agent-review.hand-always-later-desc" : handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
     ...canApprove && keep.includes("files") && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
       description: word("workbench.agent-review.deck-always-files-desc", { directory: document.same_files.directory, suffix: document.same_files.suffix }),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
-      description: word(handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
+      description: word(lasting ? "workbench.agent-review.hand-no-later-desc" : handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
     ...canApprove && keep.includes("conversation") ? [{ value: "no-more" as const, title: word("workbench.agent-review.step-no-more"), description: word("workbench.agent-review.step-no-more-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="conversation"` }] : [],
   ];
@@ -611,6 +614,13 @@ function renderOrigin(row: Pick<AgentReviewRow, "request">, p: Pick<AgentReviewP
   return `<span class="agent-review-plugin" data-agent-review-origin="${p.escape(row.request.plugin_id)}">${p.escape(uiText.text("workbench.agent-review.origin", { plugin: say.text(operation.plugin_text) }))}</span>`;
 }
 
+/** What the project's efficient workspace answered: a command in the system sandbox, or a step on a page served from this computer. */
+function tierWords(command: boolean, source: { readonly set_by: string; readonly set_at: string }): string {
+  if (source.set_by === "molis-work") return uiText.text(command ? "workbench.agent-review.workspace-tier-default" : "workbench.agent-review.workspace-tier-page-default");
+  const said = { actor: source.set_by, time: dateArg(source.set_at, "datetime") };
+  return command ? uiText.text("workbench.agent-review.workspace-tier", said) : uiText.text("workbench.agent-review.workspace-tier-page", said);
+}
+
 function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean, p: AgentReviewPrimitives): string {
   const blocked = reviewPhase(row) === "pending" ? approvalBlocked(row, readable) : "";
   if (decidable) {
@@ -641,7 +651,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
       : `<span>${p.escape(row.receipt.decided_by)}</span>`}
     ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>`
       : source?.kind === "policy" && source.owner === "agent.folder-write" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.folder-write"))}</p>`
-      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(source.set_by === "molis-work" ? uiText.text("workbench.agent-review.workspace-tier-default") : uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(noticeText(note))}</p>`}
+      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(tierWords(row.request.document.kind === "command", source))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(noticeText(note))}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(noticeText(error))}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.effect_uncertain))}</p>` : ""}
     ${row.receipt?.acknowledged ? `<p>${p.escape(uiText.text("workbench.agent-review.acknowledged", { actor: row.receipt.acknowledged.actor_id, time: dateArg(row.receipt.acknowledged.at, "datetime") }))}</p>` : ""}
@@ -707,13 +717,14 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
     }
     case "command":
       return `<div class="agent-review-doc" data-agent-review-kind="command">
-        <pre class="agent-review-command" translate="no"><span class="agent-review-prompt" aria-hidden="true">$</span> ${p.escape([document.command, ...document.args].map(shellWord).join(" "))}</pre>
-        ${document.after_write_check ? `<p class="agent-review-meta" data-agent-review-check>${p.escape(uiText.text("workbench.agent-review.after-write-check", { name: document.after_write_check.display_name, version: document.after_write_check.version }))}</p>` : ""}
+        <pre class="agent-review-command" translate="no"><span class="agent-review-prompt" aria-hidden="true">$</span> ${p.escape(document.check?.command ?? [document.command, ...document.args].map(shellWord).join(" "))}</pre>
+        ${document.check ? `<p class="agent-review-meta" data-agent-review-check>${p.escape(uiText.text("workbench.agent-review.check", { name: document.check.display_name, when: checkMomentWords(document.check.when) }))}</p>` : ""}
         ${leakedMarkup([document.command, ...document.args].join(" ")) ? `<p class="agent-review-warning" role="note">${p.escape(uiText.text("workbench.agent-review.leaked-markup", { example: "</arg…>, <item>" }))}</p>` : ""}
         <p class="agent-review-meta">${p.escape(uiText.text("workbench.agent-review.command-scope", { directory: document.cwd === "." ? uiText.text("workbench.agent-review.workspace-root") : document.cwd, scope: uiText.text(document.escalate === undefined ? "workbench.agent-review.scope-missing" : document.escalate ? "workbench.agent-review.outside-sandbox" : document.grants ? "workbench.agent-review.extra-scope" : "workbench.agent-review.within-scope") }))}</p>
         ${document.grants ? `<div class="agent-review-grants" role="note" data-agent-review-grants><p>${p.escape(uiText.text("workbench.agent-review.asks-access"))}</p><ul>${document.grants.paths.map(grant => `<li><span class="agent-review-tag">${p.escape(grant.access === "write" ? uiText.text("workbench.agent-review.write") : uiText.text("workbench.agent-review.read"))}</span> <code>${p.escape(grant.path)}</code></li>`).join("")}${document.grants.network ? `<li><span class="agent-review-tag">${p.escape(uiText.text("workbench.agent-review.network"))}</span> ${p.escape(uiText.text("workbench.agent-review.requests-network"))}</li>` : ""}</ul><p class="agent-review-meta">${p.escape(uiText.text("workbench.agent-review.no-isolation"))}</p></div>` : ""}
         ${document.background ? `<p class="agent-review-background" role="note">${p.escape(document.outlives_run ? uiText.text("workbench.agent-review.background-outlives") : uiText.text("workbench.agent-review.background-ends"))}</p>` : ""}
         <details class="agent-review-bounds" data-review-detail="bounds"><summary>${p.escape(uiText.text("workbench.agent-review.execution-bounds"))}</summary><dl>
+          ${document.check ? `<dt>${p.escape(uiText.text("workbench.agent-review.check-run-as"))}</dt><dd translate="no">${p.escape([document.command, ...document.args].map(shellWord).join(" "))}</dd>` : ""}
           ${document.workspace_path ? `<dt>${p.escape(uiText.text("workbench.agent-review.workspace"))}</dt><dd>${p.escape(document.workspace_path)}</dd>` : ""}
           <dt>${p.escape(uiText.text("workbench.agent-review.working-dir"))}</dt><dd>${p.escape(document.cwd)}</dd>
           <dt>${p.escape(uiText.text("workbench.agent-review.timeout"))}</dt><dd>${p.escape(document.background ? uiText.text("workbench.agent-review.background-no-limit") : uiText.text("workbench.agent-review.timeout-ms", { milliseconds: document.timeout_ms }))}</dd>

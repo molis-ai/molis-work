@@ -73,8 +73,9 @@ function renderAttachments(itemId: string, files: readonly FeedAttachmentView[],
       ? `<button type="button" class="mw-btn mw-btn--link feed-attachment-name" data-feed-attachment-action="open" aria-label="${p.escape(uiText.text("feed.attachment.open-named", { name: file.name }))}" title="${uiText("feed.attachment.open")}">${filename}${primary ? `${uiText("feed.attachment.open")}${p.icon("arrow")}` : ""}</button>`
       : `<span class="feed-attachment-name">${filename}</span>`;
     const ask = usable && file.asks ? `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-feed-attachment-action="ask" aria-label="${p.escape(uiText.text("feed.attachment.ask-about", { name: file.name }))}" title="${uiText("feed.attachment.about")}">${uiText("feed.attachment.ask")}</button>` : "";
+    const put = usable && file.opens === "beside" ? `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-feed-attachment-action="put" aria-label="${p.escape(uiText.text("feed.attachment.put-named", { name: file.name }))}">${uiText("feed.attachment.put")}</button>` : "";
     return `<li class="feed-attachment" data-feed-attachment="${p.escape(file.attachment_id)}" data-feed-item-id="${p.escape(itemId)}" data-feed-subject="${p.escape(file.subject_id)}" data-feed-name="${p.escape(file.name)}" data-feed-file="${p.escape(file.file)}" data-feed-opens="${file.opens ?? ""}" data-feed-state="${file.state}">
-      ${open}<small data-feed-attachment-note aria-live="polite">${p.escape(about)}</small>${ask}</li>`;
+      ${open}<small data-feed-attachment-note aria-live="polite">${p.escape(about)}</small>${ask}${put}</li>`;
   }).join("");
   return `<section class="feed-attachments" aria-label="${uiText("feed.attachment.title")}"${primary ? " data-feed-main-files" : ""}><ul>${rows}</ul></section>`;
 }

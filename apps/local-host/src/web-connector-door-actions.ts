@@ -1,5 +1,5 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, isDirectHuman, mcpReadTrust, permissionScopeKey, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, assertAuthorityThenCheckAbort, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, isDirectHuman, mcpReadTrust, permissionScopeForProject, permissionScopeKey, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpToolEffect, type AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { connectorErrors, type McpTrustDetails } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -85,8 +85,7 @@ export const connectorWebDoorActions = {
   }, async (entry, input, caller) => {
     if (!entry.host) throw new ActionError("actions.forbidden", "Only the person can change MCP trust", { text_key: "common.error.forbidden" });
     const check = () => {
-      requireSynchronous(caller.assert_authority_current?.());
-      caller.signal?.throwIfAborted();
+      assertAuthorityThenCheckAbort(caller);
       entry.assertCurrent();
     };
     return mcpTrustSetting(entry.host, entry.home, input as Record<string, unknown>, check, caller);
@@ -110,8 +109,7 @@ export const connectorWebDoorActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     entry.assertCurrent();
     if (typeof input.isolated === "boolean") {
       setLocalMcpIsolation(entry.home, input.connection_id, input.isolated);
@@ -141,8 +139,7 @@ export const connectorWebDoorActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     entry.assertCurrent();
     return controlConnectorConnection(entry.home, input.connection_id, "disconnect");
   }),
@@ -154,8 +151,7 @@ export const connectorWebDoorActions = {
     description: "Inspect whether an official service CLI binary is installed on this computer without executing it.",
     input_schema: { type: "object", properties: { service_id: { type: "string" } }, required: ["service_id"] },
   }, async (entry, input, caller): Promise<ConnectorCliAvailabilityView> => {
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     entry.assertCurrent();
     return cliAvailability((await homeIntegrationRegistry(entry.home)).connectionService(input.service_id));
   }),
@@ -168,8 +164,7 @@ export const connectorWebDoorActions = {
     input_schema: { type: "object", properties: { service_id: { type: "string" } }, required: ["service_id"] },
   }, async (entry, input, caller): Promise<ConnectorCliAvailabilityView> => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     entry.assertCurrent();
     const call_id = currentCallId();
     return checkCli(entry.home, input.service_id, {
@@ -197,8 +192,7 @@ export const connectorWebDoorActions = {
     await caller.beforeEffect();
     const beforeEffect = async () => {
       await caller.beforeEffect();
-      requireSynchronous(caller.assert_authority_current?.());
-      caller.signal?.throwIfAborted();
+      assertAuthorityThenCheckAbort(caller);
       entry.assertCurrent();
       await entry.beforeEffect?.();
     };
@@ -228,7 +222,7 @@ async function mcpTrustSetting(host: HostPersonEntry, home: string, body: Record
     || revoke !== undefined && (enabled !== undefined || typeof revoke !== "string" || !revoke || body.details !== true)) {
     throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting", { key: "common.error.invalid" });
   }
-  const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+  const scope: PermissionScope = permissionScopeForProject(projectId);
   const library = projectId ? await host.projectMcp.library() : undefined;
   const project = (await library?.catalog?.())?.find(
     row => row.owner.project_id === projectId && row.server.id === serverId);

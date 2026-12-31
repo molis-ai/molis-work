@@ -1,9 +1,9 @@
+import { isValidGatewayId } from './identity.mjs';
 import { parseUnsignedDecimal } from './amounts.mjs';
 import { GatewayError } from './errors.mjs';
 import {
   DEFAULT_PROMPT_ID,
   LIGHT_TASK_PROMPT_IDS,
-  isValidGatewayId,
   normalizePromptId,
 } from './metering.mjs';
 import {

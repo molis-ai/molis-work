@@ -205,7 +205,7 @@ export {
 export { createTeamProjectTitleDraftSchema, pendingTeamProjectTitleRevisions } from "./repository.js";
 export {
   createProjectGuidance, pendingTeamGuidanceRevisions, PROJECT_GUIDANCE_EVENT_PREFIX, PROJECT_GUIDANCE_JOURNAL,
-  PROJECT_GUIDANCE_OBJECT_TYPE, PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_GUIDANCE_TABLES,
+  PROJECT_GUIDANCE_OBJECT_TYPE, PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL,
   projectGuidanceContentHash, projectGuidanceReplica,
   type ProjectGuidance, type ProjectGuidanceJournal, type ProjectGuidancePorts,
 } from "./project-guidance.js";

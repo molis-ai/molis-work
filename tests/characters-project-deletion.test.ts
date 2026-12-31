@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
-import { CHARACTERS_STORE_BASELINE } from "@molis-ai/molis-work-module-characters";
 import { forgetHomeProject, homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -106,6 +105,5 @@ test("MR19-12 RAC-255 BL-385 C-11: a Home with no home.db has nothing to clear a
   const bytes = readFileSync(file);
   assert.throws(() => forgetCharactersProject(foreignHome, "doomed"), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
   assert.deepEqual(readFileSync(file), bytes, "the refusal writes nothing");
-  void CHARACTERS_STORE_BASELINE;
   void ActionError;
 });

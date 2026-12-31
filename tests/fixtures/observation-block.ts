@@ -18,6 +18,32 @@ export function observed<T>(layer: ObservationLayer,
   return layer.writer.withDatabase(work);
 }
 
+/** The last change of that object on record was made at each of these times instead, by whoever made it. For a Host that a test has only over its pages. */
+export async function changedAt(home: string, id: string, hoursAgo: readonly number[]): Promise<void> {
+  const db = new DatabaseSync(join(home, "observation", "observation.db"), { enableForeignKeyConstraints: false });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000;");
+    const last = db.prepare("SELECT * FROM records WHERE fact = 'action.call' AND subjects LIKE ? ORDER BY seq DESC LIMIT 1"), about = `%"id":${JSON.stringify(id)},"version"%`;
+    let row = last.get(about);
+    // What was just done is written a moment later.
+    for (let tries = 0; !row && tries < 100; tries += 1) { await new Promise(done => setTimeout(done, 100)); row = last.get(about); }
+    if (!row) throw new Error(`no change of ${id} is on record`);
+    const { seq, ...fields } = row, names = Object.keys(fields), add = db.prepare(`INSERT INTO records (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`);
+    db.prepare("DELETE FROM records WHERE subjects LIKE ?").run(`%"id":${JSON.stringify(id)}%`);
+    for (const [index, hours] of hoursAgo.entries()) add.run(...Object.values({ ...fields, record_id: `${String(fields.record_id)}-${index}`, occurred_at: new Date(Date.now() - hours * 3_600_000).toISOString() }));
+  } finally { db.close(); }
+}
+
+/** What was done in the last hour was done that many hours ago. */
+export function doneAgo(layer: ObservationLayer, hours: number): void {
+  layer.flush();
+  observed(layer, db => {
+    const rows = db.prepare("SELECT seq, occurred_at FROM records WHERE occurred_at > ?").all(new Date(Date.now() - 3_600_000).toISOString()) as { seq: number; occurred_at: string }[], move = db.prepare("UPDATE records SET occurred_at = ? WHERE seq = ?");
+    for (const { seq, occurred_at } of rows) move.run(new Date(Date.parse(occurred_at) - hours * 3_600_000).toISOString(), seq);
+    return undefined;
+  });
+}
+
 /**
  * A test's own connection to the Home's `observation` block (`<Home>/observation/observation.db`), for looking at and seeding the file the
  * way a test reads any library on disk. The layer borrows the block per batch and per read (113-4 ②) and hands out no connection; this one

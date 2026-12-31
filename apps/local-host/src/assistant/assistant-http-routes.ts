@@ -3,11 +3,11 @@ import { spaceName } from "../personal-space.js";
 import { randomUUID } from "node:crypto";
 import { createReadStream, fstatSync, openSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { agentDelegationActions, type AgentActionReviewControl, type AgentDelegationActionChoice, type AgentDelegationGrantInput, type AgentDelegationProposal } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_INSTALL_ID, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, subtaskOfSegment, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -38,7 +38,6 @@ import { assistantConnectionCard } from "./assistant-connection-card.js";
 
 export const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
 export const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
-const key = (object: ActionSubject) => JSON.stringify([object.kind, object.id]);
 const changed = () => new ActionError("actions.provider_changed", "Conversation reference changed", { text_key: "workbench.assistant.error.conversation-changed" });
 export const questionDrafts = (store: AssistantStore): QuestionDraftStore => createQuestionDrafts(store, WEB_ACTOR);
 
@@ -311,6 +310,13 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
     if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can preview a handoff", { key: "common.error.forbidden" });
     return { status: 200, body: await service.handoff.preview(workId, partition) };
   }
+  // What a waiting card names and does not hold, for the person who answers it: read from its owner each time.
+  if (parts.length === 5 && parts[2] === "reviews" && parts[4] === "text") {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench reads what a card names", { key: "common.error.forbidden" });
+    const read = await service.outcomes.cardText(workId, parts[3]!, url.searchParams.get("at") ?? "");
+    signal?.throwIfAborted(); control.assertCurrent();
+    return { status: 200, body: read };
+  }
   if (parts.length === 3 && parts[2] === "objects") {
     const size = url.searchParams.get("page_size");
     return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
@@ -330,16 +336,8 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
     return { status: 200, body: { image } };
   }
   if (parts.length === 4 && parts[2] === "steps") return { status: 200, body: await service.stepWork(workId, parts[3]!) };
-  if (parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };
-  if (parts.length >= 5 && parts[2] === "sdk-subtasks") {
-    const parentRun = parts[3]!, child = parts[4]!;
-    if (parts.length === 5) return { status: 200, body: await service.sdkSubtasks.read(workId, parentRun, child) };
-    if (parts.length === 7 && parts[5] === "requests") return { status: 200, body: await service.sdkSubtasks.check(workId, parentRun, child, parts[6]!) };
-  }
-  if (parts.length === 3 && parts[2] === "subtask") return { status: 200, body: await service.readSubtask(workId) };
-  if (parts.length === 5 && parts[2] === "subtask" && parts[3] === "requests") {
-    return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
-  }
+  const subtask = parts.length === 4 && parts[2] === "subtasks" ? subtaskOfSegment(workId, parts[3]!) : undefined;
+  if (subtask) return { status: 200, body: await service.subtasks.read(subtask) };
   if (parts.length === 3 && parts[2] === "changes") {
     const [run_id, kind, id] = ["run", "kind", "id"].map(name => url.searchParams.get(name) ?? "") as [string, string, string];
     return { status: 200, body: await service.changes(workId, { run_id, kind, id }) };
@@ -475,7 +473,7 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     const relations = store.relations.forWork(identity(workHere()));
     const unique = new Map<string, ActionSubject>(), witnesses = new Map<string, string[]>();
     const include = ({ kind, id }: ActionSubject, evidence: readonly unknown[]) => {
-      const item = key({ kind, id });
+      const item = actionSubjectKey({ kind, id });
       unique.set(item, { kind, id });
       if (!capture) return;
       const original = witnesses.get(item);
@@ -496,12 +494,12 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     return { request, witnesses };
   };
   const guard = (subject: ActionSubject, expected: string[] | undefined) => {
-    const id = key(subject);
+    const id = actionSubjectKey(subject);
     if (!expected?.length) throw changed();
     const stamp = JSON.stringify(expected);
     return { current() {
       const actual = read(false, true);
-      if (!actual.request.subjects.some(subject => key(subject) === id) || JSON.stringify(actual.witnesses.get(id)) !== stamp) throw changed();
+      if (!actual.request.subjects.some(subject => actionSubjectKey(subject) === id) || JSON.stringify(actual.witnesses.get(id)) !== stamp) throw changed();
     } };
   };
   return { read, current: () => { workHere(); }, guard };
@@ -530,7 +528,7 @@ export function handleAssistantSurfaceHttp(request: IncomingMessage, response: S
     }
     return withPositionOfferWindow(scope, needsPositionWindow(click?.target.kind), window => {
       const { request: selection, witnesses } = source.read(body.expanded === true, Boolean(window)), stamp = JSON.stringify(selection);
-      const capture: CaptureOfferSource = (_owner, subject) => source.guard(subject, witnesses.get(key(subject)));
+      const capture: CaptureOfferSource = (_owner, subject) => source.guard(subject, witnesses.get(actionSubjectKey(subject)));
       const exactSource = () => { if (JSON.stringify(source.read(body.expanded === true).request) !== stamp) throw changed(); };
       return host.surfacePosition(reference, selection, "/projects/" + encodeURIComponent(reference.project_id), signal,
         correction?.subject ? exactSource : source.current, async access => {

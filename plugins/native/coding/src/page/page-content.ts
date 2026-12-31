@@ -210,6 +210,7 @@ export function renderCodingContent(model: CodingUiModel): string {
           <nav class="coding-change-files" data-coding-change-files aria-label="${p.escape(uiText.text("coding.change.files"))}"></nav>
           <div class="coding-change-body" data-coding-change-body></div>
           <p class="coding-change-note">${p.escape(uiText.text("coding.change.note"))}</p>
+          <footer class="coding-verdict" data-coding-verdict hidden></footer>
         </section>
         <div data-coding-worktree-reviews></div><div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
         ${renderRecoverySection(p)}

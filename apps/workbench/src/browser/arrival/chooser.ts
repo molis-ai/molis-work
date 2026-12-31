@@ -1,5 +1,4 @@
-import { setLetters } from "../letters.js";
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, setLetters } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Host } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mountAttention } from "../shell/attention.js";

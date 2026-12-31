@@ -18,6 +18,8 @@ export interface AutomationCandidate {
   readonly title: string;
   /** A connection's service: matched by the files that hit its declared `project_hints`. */
   readonly service?: string;
+  /** A check's folder and the file that names its command: it stands on that file and on nothing the model says. */
+  readonly named_in?: Pick<AutomationEvidence, "workspace_id" | "path">;
   /** What a skill or role is for, as its owner wrote it: the text model judges from this whether it fits the project. */
   readonly purpose?: { readonly description: string; readonly when_to_use?: string };
   readonly existing?: boolean;
@@ -143,7 +145,8 @@ export function matchProjectAutomation(evidence: readonly AutomationEvidence[], 
   for (const candidate of candidates) {
     const verdict = candidate.service === undefined ? fits.get(fitKey(candidate)) : undefined;
     let matches: readonly AutomationEvidence[];
-    if (candidate.service !== undefined) matches = evidence.filter(entry => entry.hints?.some(hint => hint.service_id === candidate.service));
+    if (candidate.named_in !== undefined) matches = [byKey.get(evidenceKey(candidate.named_in))].flatMap(entry => entry ?? []);
+    else if (candidate.service !== undefined) matches = evidence.filter(entry => entry.hints?.some(hint => hint.service_id === candidate.service));
     else if (verdict?.fits && !verdict.already_configured) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
     else continue;
     if (!matches.length) continue;
@@ -159,7 +162,7 @@ export function matchProjectAutomation(evidence: readonly AutomationEvidence[], 
       return own.length ? { ...rest, hints: own } : rest;
     });
     group.push({ id, category, title, reason: verdict?.reason || candidate.reason, effect, requirements, risk, next, evidence: shown,
-      confidence: verdict ? verdict.confidence : matches.length >= 2 ? "high" : "medium" });
+      confidence: verdict ? verdict.confidence : candidate.named_in !== undefined || matches.length >= 2 ? "high" : "medium" });
     byCategory.set(category, group);
   }
   return AUTOMATION_CATEGORIES.map(category => ({ category, suggestions: (byCategory.get(category) ?? [])
@@ -186,6 +189,7 @@ const NEXT_KEYS = {
   skill: "workbench.automation-report.next.skill",
   connection: "workbench.automation-report.next.connection",
   role: "workbench.automation-report.next.role",
+  check: "workbench.automation-report.next.check",
 } as const;
 
 const GAP_KEYS = {

@@ -34,10 +34,6 @@
       "types": "./dist/primitives/session-sources.d.ts",
       "import": "./dist/primitives/session-sources.js"
     },
-    "./home-page-adoption": {
-      "types": "./dist/primitives/home-page-adoption.d.ts",
-      "import": "./dist/primitives/home-page-adoption.js"
-    },
     "./unsaved-inputs": {
       "types": "./dist/unsaved-inputs.d.ts",
       "import": "./dist/unsaved-inputs.js"

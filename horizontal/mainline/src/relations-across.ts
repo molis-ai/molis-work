@@ -1,10 +1,10 @@
 import { type ActionCallContext, ActionError, type ActionClient, type ActionExecutionContext, answersModel, pluginBehind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { Relation, RelationDecideRequest, RelationDecideResult, RelationMatter, RelationPart, RelationProject, RelationsMissing } from "@molis-ai/molis-work-contracts/services/relations";
+import type { Relation, RelationDecideRequest, RelationDecideResult, RelationMatter, RelationPart, RelationProject, RelationReasonCode, RelationsMissing } from "@molis-ai/molis-work-contracts/services/relations";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
 import { untilCancelled } from "./sources.js";
-import { writeLink } from "./links.js";
+import { relationChanged, writeLink } from "./links.js";
 import { type JoinedProjects, type MatterProject, type Matters, mattersOf, type Names, namesFor, type RelationPorts } from "./matter-text.js";
 import { pairOf } from "./relations.js";
 import type { SaidPart, Suggestion } from "./suggestions.js";
@@ -25,14 +25,15 @@ async function readIn<T>(own: ActionExecutionContext, place: Place, read: () => 
 }
 type PlaceOf = (part: SaidPart) => Place | undefined;
 
-export const relationChanged = () => mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+/** What is found from how the person works. */
+export const BY_HABIT: ReadonlySet<RelationReasonCode> = new Set(["opened_together", "goes_along"]);
 /** Whether the caller is told what is for the person alone, never for a model: what was found with another project, and what they open together. */
 export const toldTo = (caller: ActionCallContext): boolean => isDirectLocalPerson(caller) && !answersModel(caller) && !pluginBehind(caller);
 /** Whoever is not told of one does nothing to it by its id, and is not told that there is one either. */
 export const assertTold = (caller: ActionExecutionContext, ports: MainlineItemPorts, relation_id: string): void => {
   if (toldTo(caller)) return;
   const { across, links } = mattersOf(caller, ports);
-  if (across.some(one => one.relation_id === relation_id) || links.some(link => link.relation_id === relation_id && link.relation.code === "opened_together")) throw relationChanged();
+  if (across.some(one => one.relation_id === relation_id) || links.some(link => link.relation_id === relation_id && (BY_HABIT.has(link.relation.code) || link.relation.projects))) throw relationChanged();
 };
 export const projectsOf = ({ parts }: Pick<Suggestion, "parts">): string[] => parts.flatMap(({ project }) => project === undefined ? [] : [project]);
 
@@ -97,6 +98,6 @@ export async function dismissAcross(caller: ActionExecutionContext, client: Acti
   if (!one && (failed || missing.length)) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
   if (!one) throw relationChanged();
   await caller.beforeEffect();
-  withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [] }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved(), true));
+  withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [], projects: [one.a, one.b].flatMap(({ project }) => project?.project_id ?? []) }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved(), { across: true }));
   return { relation_id, state: "dismissed" };
 }

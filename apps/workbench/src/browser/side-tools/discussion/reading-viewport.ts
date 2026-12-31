@@ -229,6 +229,21 @@ export function landAtUnread(
   return true;
 }
 
+// Only the current jump can expand a compact row. Finish the previous one before
+// measuring the next destination, so the timer cannot shift a card being read there.
+const clearHighlight = new WeakMap<HTMLElement, () => void>();
+function highlightMessage(stream: HTMLElement, row: HTMLElement): void {
+  clearHighlight.get(stream)?.();
+  row.dataset.highlight = "true";
+  const clear = () => {
+    clearTimeout(timer);
+    delete row.dataset.highlight;
+    clearHighlight.delete(stream);
+  };
+  const timer = setTimeout(clear, 1800);
+  clearHighlight.set(stream, clear);
+}
+
 /** Place the stream at a search hit, a saved place, the first unread message, or the newest end. */
 export function placeInStream(
   stream: HTMLElement,
@@ -244,6 +259,8 @@ export function placeInStream(
   const row = found && rowOf(stream, found),
     back = !row && !toEnd && here && put(stream, here) ? here : null;
   if (row) {
+    // Highlighting expands a compact message. Count only what still fits once it has its full height.
+    highlightMessage(stream, row);
     owner(stream)?.release();
     row.scrollIntoView({ block: "center" });
   } else if (back) owner(stream)?.release();
@@ -347,10 +364,12 @@ export function handleLatestClick(
   end: () => void,
   openLatest: () => void,
 ): void {
+  const toUnread = unreadAbove(stream, state, readPos, isFollowing) || unreadApart(stream, state, readPos);
+  clearHighlight.get(stream)?.();
   if (state.back.length) {
     end();
     openLatest();
-  } else if (unreadAbove(stream, state, readPos, isFollowing) || unreadApart(stream, state, readPos)) {
+  } else if (toUnread) {
     drawUnreadDivider(stream, state, markUnread());
     landAtUnread(stream, state, readPos, owner);
   } else end();

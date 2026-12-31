@@ -73,9 +73,13 @@ function paintWorkItemContents(
   } else bodyHtml = renderContentsEntries(entries);
   const name = e(currentItemName || uiText.text("workbench.mainline.contents-title"));
   const add = uiText.text("workbench.mainline.add-things");
-  root.innerHTML = `<div class="side-ic-head"><strong title="${name}">${name}</strong>`
-    + renderButton({ variant: "ghost", size: "sm", icon: "plus", iconOnly: true, label: add, attrs: { "data-ic-add": currentItemId, title: add } })
-    + `</div><div class="side-ic-body">${bodyHtml}</div>`;
+  const empty = phase === "ready" && !entries.length;
+  const action = !entries.length && (phase === "loading" || phase === "idle") ? "" : renderButton({
+    variant: empty ? "secondary" : "ghost", size: "sm", icon: "plus", iconOnly: !empty, label: add,
+    attrs: { "data-ic-add": currentItemId, "aria-label": add, title: add },
+  });
+  root.innerHTML = `<div class="side-ic-head"><strong title="${name}">${name}</strong>${empty ? "" : action}</div>`
+    + `<div class="side-ic-body">${bodyHtml}${empty ? action : ""}</div>`;
   if (phase === "error") {
     const errEl = root.querySelector<HTMLElement>("[data-ic-error]");
     if (errEl) request.show(errEl, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { retry });

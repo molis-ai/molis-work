@@ -60,6 +60,14 @@ function authorizeResolved(resolved: ResolvedTarget, workspaceId: string, option
   return resolved.kind;
 }
 
+function probeFailure(error: unknown): { outcome: "missing" | "denied" | "unsupported" } {
+  if (error instanceof ActionError) throw error;
+  const code = errorCode(error);
+  if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
+  if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
+  return { outcome: "unsupported" };
+}
+
 /**
  * Whether a file is there, its size, and with `hash` its fingerprint, under the checks `readWorkspaceFile` makes (the folder's real path,
  * each segment by `lstat`, `O_NOFOLLOW`, and optional Host UPS `C-03` path check). The bytes are hashed a chunk at a time. A concurrent change invalidates the comparison. Called only after the caller was found to be allowed to read the folder.
@@ -100,11 +108,7 @@ export async function checkWorkspaceFile(
       return { outcome: "file", size: used, fingerprint: digest.digest("hex") };
     } finally { await file.close(); }
   } catch (error) {
-    if (error instanceof ActionError) throw error;
-    const code = errorCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
-    if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
-    return { outcome: "unsupported" };
+    return probeFailure(error);
   }
 }
 
@@ -286,10 +290,6 @@ export async function readWorkspaceWindow(
       return { outcome: "window", text, start, size: before.size, observed, next: end < before.size ? { offset: end, utf16: start + text.length, observed } : null };
     } finally { await file.close(); }
   } catch (error) {
-    if (error instanceof ActionError) throw error;
-    const code = errorCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
-    if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
-    return { outcome: "unsupported" };
+    return probeFailure(error);
   }
 }

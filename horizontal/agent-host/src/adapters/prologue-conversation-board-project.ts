@@ -6,7 +6,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
-import { isWorkRoot } from "./prologue-board-nodes.js";
+import { isJobStep, isWorkRoot } from "./prologue-board-nodes.js";
 
 export type Board = ReturnType<Runtime["boards"]["get"]>;
 
@@ -92,10 +92,10 @@ export type BoardPermission = (request: BoardPermissionRequest) => boolean;
 const isPart = ({ handed_from }: Pick<SessionIndex, "handed_from">) => handed_from !== undefined && !handed_from.taken_as;
 
 /**
- * A session of another tool ends no work of the conversation's: whoever waits for the conversation does not wait for it. Nor is the cell that
+ * A session of another tool or a background job ends no work of the conversation's: whoever waits for the conversation does not wait for it. Nor is the cell that
  * holds a work's rounds together (`isWorkRoot`) a step of it: it stays as long as the conversation does, with nothing left to do.
  */
-const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node) && !isWorkRoot(node, node.assignee?.id ?? ""));
+const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node) && !isJobStep(node) && !isWorkRoot(node, node.assignee?.id ?? ""));
 
 export interface BoardRegistryContext {
   readonly runtime: Runtime;

@@ -43,6 +43,16 @@ async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBro
       await browser.surfaceReady(SCHEDULE);
       await child.waitFor(`document.querySelector('${act("new")}')?.getClientRects().length > 0`, 20_000);
     },
+    async menu(name: string, head = false) {
+      const id = head ? "schedule-page-more" : "sch-options";
+      await child.click(`#${id}-button`);
+      await child.click(`#${id} ${act(name)}`);
+    },
+    async accept() {
+      await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
+      await child.click('dialog[data-page-dialog="confirm"] button[type="submit"]');
+      await child.waitFor(`!document.querySelector('dialog[data-page-dialog="confirm"]')`);
+    },
     async confirm(button: "danger" | "cancel") {
       await child.waitFor(`Boolean(document.querySelector('dialog[data-page-dialog="confirm"][data-tone="danger"]')?.open)`);
       await child.click(button === "danger" ? 'dialog[data-page-dialog="confirm"] button.mw-btn--danger' : 'dialog[data-page-dialog="confirm"] button[type="button"]');
@@ -60,9 +70,16 @@ test("a schedule refresh keeps the draft words and the chosen recurrence while a
   await child.waitFor("document.querySelector('[data-schedule-form]')");
   await child.evaluate(`(() => {
     const { elements } = document.querySelector('[data-schedule-form]');
-    elements.title.value = "月报";
+    elements.title.value = "汇总";
     elements.instructions.value = "整理当月进展。";
     for (const field of [elements.title, elements.instructions]) field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await child.click(`.sch-panel ${act("back")}`);
+  await page.confirm("cancel");
+  await child.evaluate(`(() => {
+    const title = document.querySelector('[data-schedule-form]').elements.title;
+    title.value = "月报";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   const before = await page.text("[data-schedule-timing]");
   assert.ok(before);
@@ -226,7 +243,7 @@ test("Schedule centres the empty state below the heading, including after cancel
   await checkEmpty(390);
   await child.click(act("new"));
   await child.waitFor("document.querySelector('[data-schedule-form]') && !document.querySelector('[data-schedule-list] [data-slot=empty]')");
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await checkEmpty(390);
 });
 
@@ -255,7 +272,7 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.click(act("edit"));
   await child.waitFor("document.querySelector('[data-schedule-form]')");
   await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value='月报'");
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("cancel");
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value"), "月报");
   await child.click('[data-schedule-mode="once"]');
@@ -274,7 +291,8 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.waitFor("!document.querySelector('[data-schedule-form]') && document.querySelector('.sch-title')?.textContent === '月报'");
   const [changed] = await page.list();
   assert.deepEqual([changed!.id, changed!.title, changed!.repeat, typeof changed!.run_at], [made!.id, "月报", null, "string"]);
-  await child.click(act("off"));
+  await page.menu("off");
+  await page.accept();
   await child.waitFor(`document.querySelector('${act("on")}')`);
   await page.open();
   await child.click(row(made!.id));
@@ -283,12 +301,12 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.click(act("on"));
   await child.waitFor(`document.querySelector('${act("off")}')`);
   // Deleting cannot be undone (C-08): it is asked about, by its verb.
-  await child.click(act("delete"));
+  await page.menu("delete");
   await page.confirm("cancel");
   assert.equal((await page.list()).length, 1);
-  await child.click(act("delete"));
+  await page.menu("delete");
   await page.confirm("danger");
-  await child.waitFor("!document.querySelector('[data-schedule-row]') && !document.querySelector('.sch-panel')");
+  await child.waitFor("!document.querySelector('[data-schedule-row]') && !document.querySelector('.sch-box[open]') && document.querySelector('.sch-open').hidden");
   assert.deepEqual(await page.list(), []);
   assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "nothing offers to undo it");
 });
@@ -378,8 +396,8 @@ test("changing a repeat time keeps both limits until the person selects just one
   await page.open();
   await child.click(row(task.id));
   const edit = async (field: string, value: string) => {
-    await child.waitFor(`document.querySelector('${act("edit")}')?.checkVisibility()`);
-    await child.click(act("edit"));
+    await page.menu("edit");
+    await child.click(".sch-repeat > summary");
     await child.waitFor("document.querySelector('[data-rec=\"time\"]')");
     await child.evaluate(`(() => {
       const control = document.querySelector('[data-rec="${field}"]');
@@ -395,7 +413,7 @@ test("changing a repeat time keeps both limits until the person selects just one
   assert.deepEqual(await edit("end", "count"), { ...changed, rule: { unit: "day", every: 1, count: 3 } });
 });
 
-test("125-4b with no model the page says what cannot run and where to go on, in words a person knows; an open row follows its run", { timeout: 90_000 }, async t => {
+test("125-4b with no model the page says what cannot run and where to go on, in words a person knows; the open task follows its run", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page;
   const first = await page.create("周一简报", { at: new Date(Date.now() + 3_600_000).toISOString() }), other = await page.create("晨报", { repeat: daily("06:00") });
@@ -405,26 +423,72 @@ test("125-4b with no model the page says what cannot run and where to go on, in 
   assert.equal(await child.evaluate(`document.querySelectorAll('.sch-notice ${act("model")}').length`), 1);
   await child.evaluate("window.__stayed = true");
   await child.click(row(first.id));
-  await child.waitFor("document.querySelector('.sch-open .sch-runs')");
+  await child.waitFor("document.querySelector('.sch-open .sch-result-empty')");
   await fireScheduleDue(browser.homeDirectory, page.projectId, new Date(Date.parse(first.next_at!) + 1000));
   // The run is listed while it is still under way (「正在运行」); what is asked is how it ended.
-  const words = pageText("zh", "schedule");
-  await child.waitFor(`document.querySelector('.sch-runs li')?.textContent.includes(${JSON.stringify(words("schedule.run.failed"))})`, 20_000);
-  assert.ok((await page.text(".sch-runs")).includes(words("common.error.model-required")), "the open row explains the failure");
+  await child.waitFor("document.querySelector('.sch-results .sch-stamp')?.textContent.includes('执行失败')", 20_000);
+  assert.match(await page.text(".sch-results"), /执行失败.*模型/u, "the latest result explains the failure");
+  await child.click(act("history"));
+  await child.click(".sch-run");
+  await child.waitFor("document.querySelector('.sch-answer')?.textContent.includes('模型')");
   assert.equal(await child.evaluate("window.__stayed"), true, "the page was not loaded again");
   assert.doesNotMatch(await page.text("[data-schedule-page]"), /capability|object_ref|schedule\.|[0-9a-f]{8}-[0-9a-f]{4}/u);
   // A change made elsewhere shows without taking away what is open.
   await shot(browser, "nomodel-open");
   await page.client.invoke(page.caller, scheduleActions.update, { task_id: other.id, title: "早间简报" });
   await child.waitFor(`document.querySelector('${row(other.id)} .sch-title')?.textContent === '早间简报'`, 20_000);
-  assert.equal(await child.evaluate("document.querySelector('.sch-open').closest('li').querySelector('[data-schedule-row][aria-expanded=true]').dataset.scheduleRow"), first.id);
+  assert.equal(await page.text(".sch-open > h1"), first.title);
+  assert.match(await page.text(".sch-answer"), /模型/u);
   // On a narrow window it stays open in its place, and Escape closes it with the keyboard back on its row.
   await browser.setViewport(390, 844);
   await shot(browser, "narrow");
   assert.ok(await child.evaluate("document.querySelector('.sch-open .sch-runs').getClientRects().length > 0 && document.documentElement.scrollWidth <= innerWidth"), "nothing runs over the side");
-  await child.evaluate(`document.querySelector('${row(first.id)}').focus()`);
+  await child.evaluate(`document.querySelector('${act("close")}').focus()`);
   await child.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
-  await child.waitFor(`!document.querySelector('.sch-panel') && document.activeElement?.dataset.scheduleRow === '${first.id}'`);
+  await child.waitFor(`!document.querySelector('.sch-box[open]') && document.querySelector('.sch-open').hidden && document.activeElement?.dataset.scheduleRow === '${first.id}'`);
+});
+
+test("search, task navigation and the position picker follow one order and keep it on return", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t, async () => "核对完毕"); if (!page) return;
+  const { child } = page, now = Date.now();
+  const at = (hours: number) => ({ at: new Date(now + hours * 3_600_000).toISOString() });
+  const second = await page.create("核对签收单", at(3));
+  await page.create("整理清单", at(2));
+  const first = await page.create("核对运费", at(1));
+  await page.open();
+  await child.click('[data-schedule-filter="assistant"]');
+  await child.evaluate(`(() => {
+    const input = document.querySelector("[data-schedule-search]");
+    input.value = "核对";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  const visibleTitles = () => child.evaluate<string[]>("[...document.querySelectorAll('.sch-row .sch-title')].filter(el => el.getClientRects().length).map(el => el.textContent)");
+  assert.deepEqual(await visibleTitles(), [first.title, second.title]);
+  await child.click(row(first.id));
+  await child.waitFor(`document.querySelector('.sch-open > h1')?.textContent === '核对运费'`);
+  assert.equal(await page.text("#sch-picker-button"), "1 / 2");
+  assert.equal(await child.evaluate(`document.querySelector('[data-schedule-step="-1"]').disabled`), true);
+  await child.click('[data-schedule-step="1"]');
+  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '核对签收单'");
+  assert.equal(await child.evaluate(`document.querySelector('[data-schedule-step="1"]').disabled`), true);
+  await child.click("#sch-picker-button");
+  await child.click(`[data-schedule-pick="${first.id}"]`);
+  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '核对运费'");
+  await child.click(act("run"));
+  await child.click('dialog[data-page-dialog="confirm"] button[type="button"]');
+  assert.equal((await page.list()).find(item => item.id === first.id)?.runs.length, 0);
+  await child.click(act("close"));
+  await child.waitFor(`document.activeElement?.dataset.scheduleRow === '${first.id}'`);
+  assert.equal(await child.evaluate("document.querySelector('[data-schedule-search]').value"), "核对");
+  assert.deepEqual(await visibleTitles(), [first.title, second.title]);
+  // The confirmation must not start a different task revision saved from another window.
+  await child.click(row(first.id));
+  await child.click(act("run"));
+  await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
+  await page.client.invoke(page.caller, scheduleActions.update, { task_id: first.id, title: "核对运费和保险" });
+  await page.accept();
+  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '核对运费和保险'");
+  assert.equal((await page.list()).find(item => item.id === first.id)?.runs.length, 0);
 });
 
 test("Schedule explains restarting an inactive task and does not report a failed manual run as started", { timeout: 120_000 }, async t => {
@@ -481,7 +545,8 @@ test("129-2 the page follows the list's cursor, keeps what it shows on a change,
   // One the table does not show yet opens in it all the same.
   const beyond = made.find(item => !shown.includes(item.id))!;
   assert.equal(await child.evaluate(`!document.querySelector('[data-schedule-page]').closest('[data-ui-client-root]').dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: "${beyond.id}" } }))`), true);
-  await child.waitFor(`document.querySelector('${row(beyond.id)}')?.getAttribute('aria-expanded') === 'true'`);
+  await child.waitFor(`document.querySelector('.sch-open > h1')?.textContent === ${JSON.stringify(beyond.title)}`);
+  await child.click(act("close"));
   while (await child.evaluate(`Boolean(document.querySelector('${act("more")}'))`)) {
     const before = (await rows()).length;
     await child.click(act("more"));
@@ -502,14 +567,14 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   const own = await page.create("晨报", { repeat: daily("06:00") });
   await page.open();
   await child.waitFor("document.querySelectorAll('[data-schedule-row]').length === 2");
-  const groups = () => child.evaluate<string[][]>("[...document.querySelectorAll('.sch-group')].map(group => [group.querySelector('h2').textContent, ...[...group.querySelectorAll('.sch-title')].map(title => title.textContent)])");
-  const words = pageText("zh", "schedule");
-  assert.deepEqual((await groups()).at(-1), [words("schedule.group.always"), "行业动态"], "what watches all the time stands apart from what has a time");
+  assert.equal(await page.text(".sch-rows li:last-child .sch-row[data-group=always] .sch-title"), "行业动态", "the continuously running source follows scheduled tasks");
   await shot(page.browser, "list");
   const feedRow = `[data-schedule-row$=":${source.source_id}"]`;
-  assert.match(await page.text(feedRow), /每 30 分钟.*行业动态.*订阅/u);
+  assert.match(await page.text(`${feedRow} .sch-when`), /每 30 分钟/u);
+  assert.match(await page.text(`${feedRow} .sch-who`), /订阅/u);
   // Everything held back: the table says until when, and what is due before then is skipped.
-  await child.click(act("hold"));
+  await page.menu("hold", true);
+  await page.accept();
   await child.waitFor(`document.querySelector('${act("release")}') && document.querySelector('.sch-notice')`);
   const held = await client.invoke(caller, automaticActions.read, {}) as { held_until: string | null };
   await shot(page.browser, "held");
@@ -522,8 +587,9 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await child.waitFor(`document.querySelector('.sch-open ${act("stop-other")}')`);
   await shot(page.browser, "other");
   assert.equal(await child.evaluate(`document.querySelectorAll('.sch-open ${act("delete")}, .sch-open ${act("edit")}').length`), 0);
-  await child.click(`.sch-open ${act("stop-other")}`);
-  await child.waitFor(`document.querySelector('${feedRow}')?.closest('.sch-group').querySelector('h2').textContent === ${JSON.stringify(words("schedule.group.off"))} && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
+  await page.menu("stop-other");
+  await page.accept();
+  await child.waitFor(`document.querySelector('${feedRow}')?.dataset.group === 'off' && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
 });
 
@@ -581,7 +647,7 @@ test("Schedule keeps a task edited elsewhere when undoing its creation", { timeo
 
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {
   const asked: string[] = [];
-  let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, unclear: null };
+  let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, hand_to: null, unclear: null };
   const page = await schedulePage(t, async prompt => { asked.push(JSON.stringify(prompt)); return JSON.stringify(answer); }); if (!page) return;
   const { child, browser } = page, field = "document.querySelector('[data-schedule-sentence] [name=sentence]')", said = "每天早上 8 点看一眼周六的天气";
   const say = async (text: string) => {
@@ -603,13 +669,13 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   assert.ok(asked.some(text => text.includes(said)));
   assert.deepEqual(await page.list(), [], "nothing is kept before the yes");
   // Changed after it was read: a yes reads it again before anything is kept.
-  answer = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "09:00" }, unclear: null };
+  answer = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "09:00" }, hand_to: null, unclear: null };
   await child.evaluate(`${field}.value = "每天早上 9 点看一眼周六的天气"`);
   await child.click(act("yes"));
   await child.waitFor("document.querySelector('.sch-read')?.textContent.includes('09:00')", 20_000);
   assert.deepEqual(await page.list(), []);
   await child.click(act("yes"));
-  await child.waitFor("document.querySelector('[data-schedule-row][aria-expanded=true]') && !document.querySelector('[data-schedule-sentence]')", 20_000);
+  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '周六天气' && !document.querySelector('[data-schedule-sentence]')", 20_000);
   const [made] = await page.list();
   assert.deepEqual([made!.title, made!.instructions, made!.repeat!.rule, made!.repeat!.time], ["周六天气", "看一眼周六的天气", { unit: "day", every: 1 }, "09:00"]);
   await shot(browser, "added");
@@ -627,14 +693,14 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await child.click(act("release"));
   await child.waitFor(`!document.querySelector('.sch-notice') && !document.querySelector('${act("release")}')`, 20_000);
   // No time in it: the form opens with the words as they were written.
-  answer = { title: "", what: "", once: null, repeat: null, unclear: "没说什么时候" };
+  answer = { title: "", what: "", once: null, repeat: null, hand_to: null, unclear: "没说什么时候" };
   await child.click(act("new"));
   await child.waitFor(field);
   await say("  看看报名  ");
   await child.waitFor("document.querySelector('[data-schedule-form]')", 20_000);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value"), "  看看报名  ");
   // Leaving asks first; the line still has the words the next time.
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("danger");
   await child.waitFor("!document.querySelector('[data-schedule-form]')");
   await child.click(act("new"));

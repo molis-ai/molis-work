@@ -5,7 +5,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
+import {SYNC_STORE_BASELINE} from '@molis-ai/molis-work-module-sync-replication/testing';
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, openBaselineHomeSqlite } from '@molis-ai/molis-work-storage';
 
 import {createSyncItemFixture as fixture} from './fixtures/sync-items.js';

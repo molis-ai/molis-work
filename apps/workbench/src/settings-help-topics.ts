@@ -166,6 +166,16 @@ export function settingsHelpDeclaration(sectionId: string): UiHelpDeclaration | 
 }
 
 export function workbenchSurfaceHelpDeclaration(surface: keyof typeof SURFACE_HELP): UiHelpDeclaration {
+  if (surface === "home") return {
+    default_topic: "workbench-home",
+    topics: [{ id: "workbench-home", title: { key: SURFACE_HELP.home.title }, sections: [
+      { id: "what", heading: { key: "workbench.settings-help.heading-what" }, body: { key: SURFACE_HELP.home.what } },
+      { id: "how", heading: { key: "workbench.surface-help.home.todo" }, body: { key: SURFACE_HELP.home.how } },
+      { id: "adjust", heading: { key: "workbench.surface-help.home.adjust" }, body: { key: "workbench.surface-help.home.arrange" } },
+      { id: "undo", heading: { key: "workbench.surface-help.home.undo" }, body: { key: "workbench.surface-help.home.restore" } },
+      { id: "scope", heading: { key: "workbench.surface-help.home.access" }, body: { key: SURFACE_HELP.home.scope } },
+    ] }],
+  };
   return helpDeclaration(`workbench-${surface}`, SURFACE_HELP[surface]);
 }
 

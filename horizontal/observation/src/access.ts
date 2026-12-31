@@ -1,5 +1,5 @@
 import { pluginsBehind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectLocalPerson, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
 import { assertDirectLocalPerson, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { observationErrors } from "./queries.js";
@@ -20,11 +20,11 @@ export const readingPlugins = (caller: ActionCallContext): readonly string[] => 
 
 /**
  * The plugin whose own reports are all this read sees (S-observation-records ⑭, decision 109): undefined when no plugin is behind it, or
- * when each one behind it holds `work-records:read` in this project now. Two plugins have no report in common, so theirs is refused.
+ * when each one behind it holds `work-records:read` in this project now and the call does not go without it. Two plugins have no report in common, so theirs is refused.
  */
 function narrowedTo(env: ObservationEnvironment, caller: ActionCallContext): string | undefined {
   const plugins = readingPlugins(caller), { project_id } = caller;
-  if (project_id !== null && plugins.every(plugin => env.readsProjectRecords?.(plugin, project_id))) return undefined;
+  if (project_id !== null && !caller.reads_without?.includes(WORK_RECORDS_READ_PERMISSION) && plugins.every(plugin => env.readsProjectRecords?.(plugin, project_id))) return undefined;
   if (plugins.length > 1) throw observationErrors.forbidden("Work records are not shared between plugins", { key: "common.error.forbidden" });
   return plugins[0];
 }
@@ -129,9 +129,12 @@ export async function authorizeObservationScope(
   return { kind: "single", project_id: caller.project_id };
 }
 
-/** A plugin that may not read the project's records opens the evidence of its own reports only (S-observation-records ⑭). */
+/**
+ * A plugin that may not read the project's records opens the evidence of its own reports only (S-observation-records ⑭), and so does one whose call
+ * goes without anything: what was read by that before stands in the content of any record since, a call's answer or an AI's words, and none says so.
+ */
 export function assertEvidenceOwner(env: ObservationEnvironment, caller: ActionCallContext, records: readonly { readonly owner_kind: string; readonly owner_id: string | null }[]): void {
-  const plugin = narrowedTo(env, caller);
+  const plugins = readingPlugins(caller), plugin = caller.reads_without?.length ? plugins.length === 1 ? plugins[0]! : null : narrowedTo(env, caller);
   if (plugin !== undefined && records.some(record => record.owner_kind !== "plugin" || record.owner_id !== plugin)) {
     throw observationErrors.forbidden("Evidence reported by another owner", { key: "common.error.forbidden" });
   }

@@ -30,20 +30,20 @@ export const CATEGORIES = [
   "other",
 ];
 
-export const DIRECT_DEV_CATEGORIES = ["code_edit", "code_read"];
-export const TEST_BUILD_CATEGORIES = ["test_edit", "test_read", "test_run", "build_gate"];
-export const NON_DEV_CATEGORIES = ["git_sync_pr", "git_inspect", "ci_pr_wait", "docs_coord", "agent_coord"];
+const DIRECT_DEV_CATEGORIES = ["code_edit", "code_read"];
+const TEST_BUILD_CATEGORIES = ["test_edit", "test_read", "test_run", "build_gate"];
+const NON_DEV_CATEGORIES = ["git_sync_pr", "git_inspect", "ci_pr_wait", "docs_coord", "agent_coord"];
 
-export const TOKEN_WEIGHTS = {
+const TOKEN_WEIGHTS = {
   input: 1,
   cacheCreate: 1.25,
   cacheRead: 0.1,
   output: 5,
 };
 
-export const WALL_CLAMP_MAX_SEC = 3600;
+const WALL_CLAMP_MAX_SEC = 3600;
 
-export const THRESHOLDS = {
+const THRESHOLDS = {
   heavyTestRunCalls: 15,
   machineSlotWallSec: 1800,
   fullPnpmBuildCalls: 5,
@@ -52,7 +52,6 @@ export const THRESHOLDS = {
   gitMutCalls: 20,
   gitInspectCalls: 80,
   coordMsgCalls: 20,
-  issue1743Edits: 2,
   nonDevRatioPct: 40,
   nonDevMinToolCalls: 10,
 };
@@ -62,7 +61,7 @@ const SINK_ADVICE = {
   git_sync_pr: "check hub-file locks upfront and batch changes into cohesive lane PRs",
   git_inspect: "stop repetitive git status/diff/log polling; inspect once per milestone",
   agent_coord: "assign disjoint directories with a <=50-line lane brief; cut chatty messages",
-  docs_coord: "keep coordination notes minimal and eliminate #1743 double-entry",
+  docs_coord: "keep coordination notes minimal",
 };
 
 const USAGE = [
@@ -164,7 +163,6 @@ const GH_POLL_RE = /\bgh\s+(?:pr\s+(?:view|checks)|run\s+(?:view|list|watch))\b/
 const CI_WAIT_RE = /\bgh\s+(?:pr\s+(?:view|checks|list|status)|run\s+(?:view|list|watch))\b|\bgh\s+api\b[^\n;|&]*(?:\/actions\/|\/check-runs|\/statuses)/;
 const SLEEP_ARG_RE = /\bsleep\s+(\d+(?:\.\d+)?)\b/g;
 const LOOP_RE = /\b(?:while|until|for)\b/;
-const ISSUE_1743_EDIT_RE = /\bgh\s+issue\s+(?:edit|comment)\s+(?:#)?1743\b|\bgh\s+api\b[^\n;|&]*\/issues\/1743(?:\/comments|\b[^\n;|&]*(?:-X\s*(?:PATCH|POST)|--method\s*(?:PATCH|POST)|-[fF]\s|--input\b))/;
 const GH_ISSUE_RE = /\bgh\s+issue\b|\bgh\s+api\b[^\n;|&]*\/issues\//;
 const TEST_RUN_RE = /\b(?:node\s+--test\b|scripts\/run-tests\.mjs\b|scripts\/ci-product-subset\.mjs\b|scripts\/affected-tests\.mjs\b[^\n;|&]*--run\b|scripts\/machine-slot\.mjs\s+run\s+test\b|pnpm\s+(?:run\s+)?test(?::[\w:-]+)?(?:\s|$|&|;|\|)|pnpm\s+--filter\b[^\n;|&]*\btest(?::[\w:-]+)?(?:\s|$|&|;|\|)|cargo\s+test\b|vitest\b|jest\b|pytest\b|playwright\b)/;
 const BUILD_GATE_RE = /\b(?:pnpm\s+(?:run\s+)?(?:build(?::[\w:-]+)?|workspace:(?:build|typecheck|verify|check|clean)|typecheck(?::[\w:-]+)?|lint|boundary:(?:check|test)(?::[\w:-]+)?|health:check|secrets:check|page-assets:check|install|i)(?:\s|$|&|;|\|)|pnpm\s+--filter\b[^\n;|&]*\b(?:build|typecheck|lint)\b|scripts\/(?:check-health-gates|check-package-boundaries|check-secrets|affected-tests|build-workspace|generate-plugin-registry|gates\/|machine-slot\.mjs\s+run\s+(?:build|health))|tsc\b|biome\b|esbuild\b|cargo\s+(?:build|check|clippy)\b)/;
@@ -239,7 +237,6 @@ export function classifyToolCall(name, input = {}) {
     gitMutCalls: 0,
     gitInspectCalls: 0,
     coordMsgCalls: 0,
-    issue1743Edits: 0,
   };
 
   if (EDIT_TOOLS.has(toolName)) {
@@ -273,11 +270,8 @@ export function classifyToolCall(name, input = {}) {
     return { category: "agent_coord", signals };
   }
 
-  // GitHub MCP issue mutation on #1743
+  // GitHub MCP issue mutation
   if (/issue/i.test(toolName) && /(?:edit|update|comment)/i.test(toolName)) {
-    if (String(input.issue_number ?? input.number ?? "") === "1743") {
-      signals.issue1743Edits = 1;
-    }
     return { category: "docs_coord", signals };
   }
 
@@ -293,7 +287,6 @@ export function classifyToolCall(name, input = {}) {
       countMatches(cmd, FULL_PNPM_BUILD_RE) + countMatches(cmd, BUILD_WORKSPACE_SCRIPT_RE);
     signals.gitMutCalls = countMatches(cmd, GIT_MUT_SUBCMD_RE);
     signals.gitInspectCalls = countMatches(cmd, GIT_INSP_SUBCMD_RE);
-    if (ISSUE_1743_EDIT_RE.test(cmd)) signals.issue1743Edits = 1;
     if (
       /scripts\/machine-slot\.mjs\b|\bmachine-slot\b/.test(cmd) ||
       (/scripts\/run-tests\.mjs\b/.test(cmd) && !/MOLIS_WORK_SLOT\s*=\s*off\b/.test(cmd))
@@ -458,7 +451,7 @@ function isCompactClaudeLine(buf, start, end) {
 
 // ---- Log discovery ---------------------------------------------------------------------------------------------------------
 
-export function defaultProjectsDir() {
+function defaultProjectsDir() {
   return path.join(homedir(), ".claude", "projects");
 }
 
@@ -790,7 +783,6 @@ export function analyzeLogs(input, options = {}) {
     git_mut_calls: 0,
     git_inspect_calls: 0,
     coord_msg_calls: 0,
-    issue_1743_edits: 0,
   };
 
   let totalWeightedTokens = 0;
@@ -824,7 +816,6 @@ export function analyzeLogs(input, options = {}) {
       signals.git_mut_calls += sig.gitMutCalls;
       signals.git_inspect_calls += sig.gitInspectCalls;
       signals.coord_msg_calls += sig.coordMsgCalls;
-      signals.issue_1743_edits += sig.issue1743Edits;
 
       let toolWall = 0;
       const resultTs = collector.toolResults.get(tool.id);
@@ -990,19 +981,12 @@ export function detectRedFlags(analysis) {
   }
 
   // 5. COORD_SPAM
-  if (s.coord_msg_calls > THRESHOLDS.coordMsgCalls || s.issue_1743_edits > THRESHOLDS.issue1743Edits) {
-    const parts = [];
-    if (s.coord_msg_calls > THRESHOLDS.coordMsgCalls) {
-      parts.push(`${s.coord_msg_calls} SendMessage/update_plan calls (>${THRESHOLDS.coordMsgCalls})`);
-    }
-    if (s.issue_1743_edits > THRESHOLDS.issue1743Edits) {
-      parts.push(`${s.issue_1743_edits} #1743 edits (>${THRESHOLDS.issue1743Edits})`);
-    }
+  if (s.coord_msg_calls > THRESHOLDS.coordMsgCalls) {
     flags.push({
       code: "COORD_SPAM",
       severity: "warn",
-      metric: parts.join(", "),
-      advice: "Use disjoint directories and a <=50-line lane brief; stop #1743 double-entry.",
+      metric: `${s.coord_msg_calls} SendMessage/update_plan calls (>${THRESHOLDS.coordMsgCalls})`,
+      advice: "Use disjoint directories and a <=50-line lane brief.",
     });
   }
 
@@ -1076,7 +1060,7 @@ export function formatScorecard(analysis, redFlags = analysis?.red_flags ?? dete
     `  Test/build:  ${analysis.test_build_token_pct}% tok | ${analysis.test_build_wall_pct}% wall (${formatDuration(analysis.test_build_wall_sec)})  [test_*+build_gate]`,
     `  Non-dev:     ${analysis.non_dev_token_pct}% tok | ${analysis.non_dev_wall_pct}% wall (${formatDuration(analysis.non_dev_wall_sec)})  [git/ci/docs/coord; target <30%]`,
     `  Top tok/wall: tok[${topTok}] | wall[${topWall}]`,
-    `  Signals:     heavy_test=${s.heavy_test_run_calls} (t0=${s.fast_single_node_test_calls}) slot=${Math.round(s.machine_slot_wall_sec)}s build=${s.full_pnpm_build_calls} gh_poll=${s.gh_poll_calls} sleep=${Math.round(s.bash_sleep_sec)}s git=${s.git_mut_calls}/${s.git_inspect_calls} coord=${s.coord_msg_calls} #1743=${s.issue_1743_edits}`,
+    `  Signals:     heavy_test=${s.heavy_test_run_calls} (t0=${s.fast_single_node_test_calls}) slot=${Math.round(s.machine_slot_wall_sec)}s build=${s.full_pnpm_build_calls} gh_poll=${s.gh_poll_calls} sleep=${Math.round(s.bash_sleep_sec)}s git=${s.git_mut_calls}/${s.git_inspect_calls} coord=${s.coord_msg_calls}`,
   ];
 
   if (redFlags.length === 0) {

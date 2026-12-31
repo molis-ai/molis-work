@@ -16,20 +16,22 @@ import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { NEWS, type StoredNotice } from "@molis-ai/molis-work-service-notifications";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
-import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as subjectKey, findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
+import type { ScheduledWorks } from "./assistant-scheduled.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
+export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
  * other collaborators come through `link`.
  */
 export class AssistantNotices {
+  readonly #learnedBeforeWait = new Map<string, string>();
   constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
@@ -47,6 +49,7 @@ export class AssistantNotices {
     if (assistantStateUnknown(state)) return;
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
+    if ((state === "running" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
@@ -75,7 +78,7 @@ export class AssistantNotices {
     else if (state === "completed" && assistantRoundOpen(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
-    if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") this.#learn(work, round);
+    if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
   }
 
   /** It could not go on by itself: told with why, in place of the plain word that it waits for them. */
@@ -120,11 +123,12 @@ export class AssistantNotices {
     // What the plugin that had this done tells of it itself, until the person goes on here.
     if (work.caller_tells && callerTells({ what }, work.caller_tells) && stillHosted(this.store, work.work_id)) return false;
     // The plugin whose time opened this conversation is who tells how that one round ended.
-    const { notices } = this.store, [kind, words] = NEWS[what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
+    // Nothing is kept of what a plugin had written meanwhile when it was turned off or what it reads by was taken back.
+    const { notices } = this.store, [kind, words] = NEWS[what === "done" && work.hands_in && this.link.scheduled.lost(work) ? "unfinished" : what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);
     const asked = this.store.rounds(work.work_id).length === 1 ? work.told_as : undefined;
     if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);
-    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`).outcome !== "same";
+    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], asked.open ? { text: notice.text, open: { surface: asked.plugin_id, ...asked.open, project_id: partition } } : notice, `work:${once}`).outcome !== "same";
   }
 
   /** Not knowing whether the delegating work can answer is no reason to keep the question from the person. */
@@ -137,8 +141,22 @@ export class AssistantNotices {
     void this.link.continuations.fromParts(work, rounds).catch(() => null).then(out => { if (!out && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
   }
 
-  #learn(work: StoredWork, run_id: string): void {
-    void this.link.assistantPart(work).then(part => part.sourceViews, () => []).then(views => this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views) }));
+  /** A round that ended to wait is over, and learned as any other, though the work goes on: what comes after the wait is a round of its own. */
+  #learnBeforeWait(work: StoredWork): void {
+    if (work.delegated_by || this.link.phases.get(work.work_id) !== "completed") return;
+    const run_id = this.store.rounds(work.work_id, 1)[0]?.run_id;
+    if (!run_id || this.#learnedBeforeWait.get(work.work_id) === run_id) return;
+    this.#learnedBeforeWait.set(work.work_id, run_id);
+    // A round only just begun is seen here beside the end of the one before it: it is asked about again.
+    void this.#learn(work, run_id).then(over => { if (!over && this.#learnedBeforeWait.get(work.work_id) === run_id) this.#learnedBeforeWait.delete(work.work_id); });
+  }
+
+  /** Hands over what the person said in a completed round; false when it is not over. */
+  async #learn(work: StoredWork, run_id: string): Promise<boolean> {
+    const views = await this.link.assistantPart(work).then(part => part.sourceViews, () => []);
+    if (!views.some(view => view.ref.run_id === run_id && view.phase === "completed")) return false;
+    this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views, run_id) });
+    return true;
   }
 
   /**
@@ -292,7 +310,6 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     // What each live work is about: the objects other objects attach to (a Goal: any kind an owner declares as the other end of a
     // relation placement keeps, `placement_relation`) among the objects it relates to, and the ones their owners attach them to.
     const targets = new Set(views.flatMap(({ action }) => action.placement_relation?.role === "list" && action.placement_relation.target ? [action.placement_relation.target.kind] : []));
-    const subjectKey = (subject: { kind: string; id: string }) => JSON.stringify([subject.kind, subject.id]);
     const aboutOf = (subject: { kind: string; id: string }, context: ActionSubjectContext | null) =>
       [...(targets.has(subject.kind) ? [subjectKey(subject)] : []), ...(context?.attached_to ?? []).map(subjectKey)];
     const goals = new Map<string, Set<string>>();

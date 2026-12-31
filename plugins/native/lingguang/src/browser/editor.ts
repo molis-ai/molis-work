@@ -1,9 +1,10 @@
-import { firstSparkLine } from "../first-line.js";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { LingguangPage, SaveState, Spark } from "./page.js";
+import { firstSparkLine } from "../first-line.js";
+import { required, type LingguangPage, type SaveState, type Spark } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -42,6 +43,8 @@ function updateClosingBlank({ host, el, s }: LingguangPage): void {
   const blank = record !== undefined && given !== undefined
     && isBlank(el.titleInput.value, el.bodyInput.value, given)
     && isBlank(record.title, record.body || "", given) && s.saveState === "saved";
+  const otherPane = el.workspace.querySelector<HTMLButtonElement>("[data-lingguang-other-pane]");
+  if (otherPane) otherPane.disabled = blank;
   host.view.onClosing(blank ? { reference: { capability_id: "lingguang.revert" }, input: { id: record.id, expected_updated_at: record.updated_at } } : null);
 }
 
@@ -264,17 +267,35 @@ export function installEditor(page: LingguangPage): void {
   /** Returns the save line to quiet/idle without flashing "Saved" when edits were reverted back to the saved copy. */
   const resetSaveLine = () => { clearSaveStatus(el.saveStatus); watchSave(); };
 
+  page.keepForDiscussion = ids => {
+    ids.forEach(id => s.fresh.delete(id));
+    if (s.selected && ids.includes(s.selected.id)) updateClosingBlank(page);
+  };
   page.dropBlank = id => dropBlankSpark(page, id);
   page.leaveBlank = () => {
     s.openSeq += 1;
     return leaveBlankSpark(page);
   };
   page.leaveOnFold = () => queueMicrotask(() => {
-    if (el.workbench.getAttribute("data-expanded") === "false") void page.leaveBlank().catch(() => {});
+    if (el.workbench.getAttribute("data-expanded") !== "false") return;
+    if (s.conversation) {
+      s.conversation = null;
+      page.showChat(false);
+      if (s.selected) el.titleEl.textContent = s.selected.title || uiText.text("lingguang.untitled");
+    }
+    void page.leaveBlank().catch(() => {});
   });
   page.resumeEditor = id => {
-    if (!el.workspace.hidden) return;
+    const hadConversation = Boolean(s.conversation);
+    if (hadConversation) {
+      s.conversation = null;
+      page.showChat(false);
+      if (s.selected) el.titleEl.textContent = s.selected.title || uiText.text("lingguang.untitled");
+    }
+    if (!hadConversation && !el.workspace.hidden && el.workbench.getAttribute("data-expanded") === "true") return;
     revealEditor(el);
+    page.showChat(false);
+    if (hadConversation && s.selected) page.restoreReading();
     page.markSelected(id);
     publishEditorContext(page, s.saveState !== "saved");
   };
@@ -300,25 +321,49 @@ export function installEditor(page: LingguangPage): void {
     page.placed({ verb: "created", title: spark.title, object: { kind: "lingguang_spark", id: spark.id } });
     return true;
   };
-  page.fillEditor = record => {
+  // This view reuses the same fields. Save their state before a different spark or the talk takes their place.
+  const positions = new Map<string, { top: number; start: number; end: number; ask: string }>();
+  page.rememberReading = () => {
+    if (!s.selected) return;
+    const id = s.selected.id, saved = positions.get(id);
+    if (s.conversation && saved) { saved.ask = el.askInput.value; return; }
+    positions.set(id, { top: el.reader.scrollTop, start: el.bodyInput.selectionStart, end: el.bodyInput.selectionEnd, ask: el.askInput.value });
+  };
+  page.restoreReading = () => {
+    const spot = positions.get(s.selected!.id);
+    window.molisFit?.(el.titleInput);
+    window.molisFit?.(el.bodyInput);
+    if (spot && spot.start !== undefined) el.bodyInput.setSelectionRange(spot.start, spot.end);
+    el.reader.scrollTop = spot?.top ?? 0;
+  };
+  page.fillEditor = (record, discussion) => {
+    page.rememberReading();
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
-    page.switchRequest(record.id);
     fillFields(page, record);
+    if (left) page.showAsk(false);
+    el.askInput.value = positions.get(record.id)?.ask ?? "";
+    page.showDiscussion(discussion);
+    const time = required<HTMLTimeElement>(el.workbench, "[data-lingguang-created]");
+    time.dateTime = record.created_at;
+    time.textContent = uiText.text("common.generated.formatted", { value: dateArg(record.created_at, "month-day-time") });
     s.conversation = null;
     revealEditor(el);
     page.showChat(false);
     resetSaveLine();
     setEditorSave(page, "saved");
-    window.molisFit?.(el.titleInput);
-    window.molisFit?.(el.bodyInput);
+    page.restoreReading();
     page.markSelected(record.id);
+    page.showLinks();
     void page.dropBlank(left);
   };
   page.closeWorkspace = () => {
     s.openSeq += 1;
+    page.rememberReading();
     clearTimeout(s.saveTimer);
-    page.switchRequest();
     s.selected = null;
+    el.askInput.value = "";
+    page.showDiscussion(undefined);
+    el.links.replaceChildren();
     s.editorBase = null;
     s.conversation = null;
     saveWatcher.dispose();

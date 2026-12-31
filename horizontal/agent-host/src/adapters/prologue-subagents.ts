@@ -244,6 +244,7 @@ function subagentConversation(
           }
         }
         if (input.kind === "stop") {
+          hooks.stopping?.(current.run.id);
           await runtime.subagents.cancel(current.ref);
           return { state: "applied", run: input.child_run };
         }
@@ -303,6 +304,8 @@ export interface PrologueSubagentHooks {
   /** The Host's record of what it told each session's rounds and their subtasks. */
   inputs: Pick<SessionIndexStore, "supplement">;
   unconfirmedQueues?: WeakSet<SubagentHandle>;
+  /** Said right before the runtime is asked to stop this attempt. */
+  stopping?(run: string): void;
   waitingForSlot?(session: string): boolean;
   defaultMaxTurns?: number;
   readQuestion?(parent: AgentRunRef, child: SubagentHandle, id: string, revision: number): Promise<AgentPendingQuestion | null>;

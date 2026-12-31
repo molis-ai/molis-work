@@ -548,6 +548,8 @@ export interface OverviewReadRequest extends PageRequest { readonly kinds?: read
 
 /** What `overview.read@1` answers: the rows the caller may see now, each with only the fields it may see. */
 export interface OverviewReadResult extends Page<OverviewIndexRow> {
+  /** The names of the spaces the rows are in. */
+  readonly spaces?: readonly { readonly partition_id: string; readonly title: string }[];
   /** Some authorized sources could not be refreshed. Stale rows from those sources are omitted. */
   readonly incomplete?: boolean;
   /** Granted sources are still being refreshed. Only current rows are included. */
@@ -578,6 +580,7 @@ export const overviewReadAction = {
       type: "object", required: ["items", "next_cursor"],
       properties: {
         updating: { type: "boolean" }, incomplete: { type: "boolean" },
+        spaces: { type: "array", items: { type: "object", required: ["partition_id", "title"], properties: { partition_id: { type: "string" }, title: { type: "string" } } } },
         next_cursor: { type: ["string", "null"] },
         items: { type: "array", items: {
           type: "object", required: ["partition_id", "install_id", "plugin_id", "kind", "row_id", "fields"],

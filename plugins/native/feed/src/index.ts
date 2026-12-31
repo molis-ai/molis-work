@@ -11,7 +11,6 @@ export { createFeedRuntimePorts, type FeedRuntimePorts, type FeedRuntimeServices
 export {
   assertSourceHistoryDecision,
   callAttention,
-  feedOwnedAttention,
   toFeedPublicError,
   type FeedApplicationPorts,
   type FeedPublicError,

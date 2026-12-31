@@ -67,7 +67,6 @@ export function createGoalEventConcernRecords(db: GoalsSqliteDatabase) {
   };
   return self;
 }
-export type GoalEventConcernRecords = ReturnType<typeof createGoalEventConcernRecords>;
 
 function mapConcern(row: Row): GoalEventConcernView {
   return {
@@ -198,7 +197,6 @@ export function createGoalEventDecisionRecords(db: GoalsSqliteDatabase) {
   },
   };
 }
-export type GoalEventDecisionRecords = ReturnType<typeof createGoalEventDecisionRecords>;
 
 /** A decision of the Goal, marked with whether it was recorded in the round of work the Goal is in now. */
 export type AppliedDecisionWithRound = GoalEventAppliedDecisionView & { in_current_round: boolean };
@@ -378,7 +376,6 @@ export function createGoalEventOutcomeRecords(db: GoalsSqliteDatabase) {
   },
   };
 }
-export type GoalEventOutcomeRecords = ReturnType<typeof createGoalEventOutcomeRecords>;
 
 function mapClosure(row: Row): GoalEventClosureView {
   return {
@@ -489,7 +486,6 @@ export function createGoalEventOwnerRecords(db: GoalsSqliteDatabase) {
   },
   };
 }
-export type GoalEventOwnerRecords = ReturnType<typeof createGoalEventOwnerRecords>;
 
 export function agreementView(
   agreement: { version: number; outcome: string; actor_id: string; created_at: string; by_person: boolean } | null,

@@ -4,6 +4,7 @@ import { renderPluginFrameSurface, renderSandboxPreviewClientScript, stageDataAc
 import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -11,7 +12,8 @@ import { escapeHtml, frameUiLanguage, NO_FAVICON_LINK, safeJsonScriptLiteral } f
 import { renderStudioSandboxPreviewSrcdoc, type StudioSandboxCall, studioSandboxPreviewSources } from "@molis-ai/molis-work-plugin-studio";
 import { checkedReference } from "../plugin-action-query.js";
 import { resolveOpenView } from "../plugin-page-authority.js";
-import { previewContribution, type SandboxPageFile, STUDIO_SANDBOX_PARTITION, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { previewContribution, type SandboxPageFile, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { codeClientRequest, codeStyleRequest } from "../project-plugin-http.js";
 import { projectHomeStageLocation } from "../project-plugin-stages.js";
 import { projectTextPacks } from "../ui-text-provider.js";
@@ -159,7 +161,7 @@ export async function handlePluginStudioSandboxPreviewHttp(
       content = renderPluginFrameSurface({ id: meta.plugin_uuid, title: meta.title, pluginId: meta.plugin_uuid, packaged: true, producer: meta.instance_id,
         ...(page.config.mount ? { mount: page.config.mount } : {}) }, { query: Boolean(stageDataAction(meta.manifest)) })
         + `<iframe data-studio-sandbox-frame sandbox="allow-scripts allow-forms" title="${escapeHtml(meta.title)}" srcdoc="${escapeHtml(renderStudioSandboxPreviewSrcdoc({
-          origin, clientUrl: meta.client_url, ...(meta.style_url ? { styleUrl: meta.style_url } : {}), challenge, buildUuid: meta.build_uuid, pluginUuid: meta.plugin_uuid, nonce, lang, iconSprite: renderIconSprite(),
+          origin, clientUrl: meta.client_url, ...(meta.style_url ? { styleUrl: meta.style_url } : {}), styleFeatures: sanitizePluginFrameStyleFeatures(meta.manifest.ui?.style_features) ?? [], challenge, buildUuid: meta.build_uuid, pluginUuid: meta.plugin_uuid, nonce, lang, iconSprite: renderIconSprite(),
         }))}"></iframe>`
         + `<div class="mw-empty" role="alert" data-studio-sandbox-error hidden><h1 data-mw-state="failed">${escapeHtml(readWorkbenchText("workbench.plugin-studio.preview.failed", currentLocale()))}</h1><p translate="no"></p></div>`
         + `<script type="application/json" data-studio-sandbox-page>${safeJsonScriptLiteral(page)}</script>`

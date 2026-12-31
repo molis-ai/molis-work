@@ -14,7 +14,8 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
-import { automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
+import { accountsOf, matterStands, noteEditedAccounts, toldElsewhere } from "./matters.js";
+import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
@@ -39,6 +40,8 @@ export function learnedInSession(caller: Pick<MemoryCaller, "memory_session">, m
 export interface MemoryPromotionApi {
   readonly capability: AgentMemoryPromotion;
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean;
+  /** What the memories the person forgot rest on, by the events' ids. */
+  forgottenSources(actor: string): string[];
   linked(actor: string, memory: string): readonly AgentMemorySourceRef[];
   link(actor: string, memory: string, refs: readonly AgentMemorySourceRef[]): void;
   recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id"> & { session_id?: string }, input: {
@@ -58,10 +61,13 @@ export function createMemoryPromotion(ports: {
   cardEverywhere(actor: string, cardId: string): boolean;
 }): MemoryPromotionApi {
   /** A message whose memory the person forgot forms nothing again, wherever that memory was used: the decision itself says so, for good. */
-  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+  const forgottenSources = (actor: string) => {
     const { decisions, leaving } = ports.ledger.forgetting.read();
-    return !decisions.some(one => one.actor_id === actor && refs.some(ref => one.source_event_ids.includes(ref.event_id)))
-      && !leaving.some(id => ports.ledger.sources(actor, id).some(source => refs.some(ref => ref.event_id === source.event_id)));
+    return [...decisions.flatMap(one => one.actor_id === actor ? one.source_event_ids : []), ...leaving.flatMap(id => ports.ledger.sources(actor, id).map(source => source.event_id))];
+  };
+  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+    const forgotten = forgottenSources(actor);
+    return !refs.some(ref => forgotten.includes(ref.event_id));
   };
   const link = (actor: string, memory: string, refs: readonly AgentMemorySourceRef[]) => {
     if (ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === memory)))
@@ -72,7 +78,7 @@ export function createMemoryPromotion(ports: {
     request.signal?.throwIfAborted();
     const entry = request.proposed, meta = request.desired.change.meta, here = spaceOf(caller), prefs = ports.prefsIn(caller.actor_id, here);
     // What an AI keeps by itself is used only where it was said, or everywhere on a card the person has set so: anything else waits for them (decision 122 ③).
-    const card = ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === entry.candidate_id)?.card_id;
+    const notes = ports.ledger.candidates(caller.actor_id), note = notes.find(one => one.candidate_id === entry.candidate_id), card = note?.card_id;
     const spaces = !request.desired.target && card && ports.cardEverywhere(caller.actor_id, card) ? [MEMORY_EVERYWHERE] : [here];
     if (caller.source_use !== "learning" || request.policy !== MEMORY_GATE_POLICY || request.version !== MEMORY_GATE_VERSION || !prefs.enabled
       || !formationAllowed(ports.prefsIn(caller.actor_id, MEMORY_EVERYWHERE), prefs) || !prefs.learn_from_work
@@ -81,6 +87,9 @@ export function createMemoryPromotion(ports: {
     const target = request.desired.target?.memory_id;
     if (target && (ports.ledger.removed(target)
       || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === target)))) return "hold";
+    // The account of a matter rests on more than one round, and each of its messages on no other account that is still kept.
+    if (isMatter(entry.meta) && (!note || !matterStands(note) || !isDeepStrictEqual(note.source_refs!.map(one => one.event_id), request.sources.map(one => one.event_id))
+      || toldElsewhere(notes, ports.ledger, request.sources, target))) return "hold";
     const text = request.desired.change.text ?? entry.text;
     if (text !== entry.text || !isDeepStrictEqual(meta.classification?.scenes, entry.meta.classification?.scenes)
       || meta.namespace !== entry.meta.namespace || !isDeepStrictEqual({ ...meta.applies_when, spaces: undefined }, { ...entry.meta.applies_when, spaces: undefined })) return "hold";
@@ -89,7 +98,7 @@ export function createMemoryPromotion(ports: {
   };
   return {
     capability: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide },
-    sourceAllowed,
+    sourceAllowed, forgottenSources,
     linked: ports.ledger.sources,
     link,
     recordPromoted: (caller, input) => {
@@ -111,7 +120,9 @@ export function createMemoryPromotion(ports: {
         spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
-        reason: tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",
+        ...(note.matter ? { account: true as const } : {}),
+        reason: note.matter ? tryUiText("workbench.memory.change.accounted") ?? "From what you said over several rounds, each paragraph checked against your own words"
+          : tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",
         undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
         content: facts.evidence.length ? { evidence: true } : {} };
       ports.ledger.saveChange(change);
@@ -201,10 +212,13 @@ export function createMemoryForgetting(ports: {
       operation_id: prior.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   };
-  /** The duplicates merged into these memories that the selection does not name yet. */
-  const mergedTwins = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
-    const twins = mergedInto(ports.ledger, caller.actor_id, memories.map(one => one.memory_id));
-    return !twins.size ? [] : (await current()).filter(entry => isMergedAway(entry) && twins.has(entry.memory_id) && !memories.some(one => one.memory_id === entry.memory_id));
+  /** What goes with these memories and the selection does not name yet: the duplicates merged into them, and the account of a matter that tells the same message. */
+  const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
+    const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids);
+    if (!twins.size && !ids.some(id => ports.ledger.sources(caller.actor_id, id).length)) return [];
+    // An erase deletes the one it names; the account beside it went out of use before (`MemoryService.change`).
+    const entries = await current(), accounts = new Set(caller.erase_target ? [] : accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts);
+    return entries.filter(entry => (isMergedAway(entry) && twins.has(entry.memory_id) || accounts.has(entry.memory_id)) && !ids.includes(entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, memories: Selection,
     { cleanup = true, exact, planned, there }: { cleanup?: boolean; exact?: Fixed; planned?: Fixed["candidates"]; there?: Parameters<MemoryForgettingApi["acceptPlanned"]>[3] } = {}): Promise<MemoryForgettingDecision | undefined> => {
@@ -213,11 +227,11 @@ export function createMemoryForgetting(ports: {
     const earlier = planned ? undefined : ports.operations.find(caller, "forget-selection");
     memories = asked;
     if (!exact) {
-      // A forgotten memory takes with it the duplicates merged into it. A retry keeps the ones it first took.
+      // A forgotten memory takes with it what `alongWith` finds. A retry keeps the ones it first took.
       const fixedBefore = previous?.memories ?? earlier?.forgetting?.memories;
       if (planned && previous) memories = previous.memories;
       else if (fixedBefore) { if (isDeepStrictEqual(earlier?.asked ?? fixedBefore, asked)) memories = fixedBefore; }
-      else memories = inOrder([...asked, ...await mergedTwins(caller, asked, () => backend.list())]);
+      else memories = inOrder([...asked, ...await alongWith(caller, asked, () => backend.list())]);
     }
     const twins = memories.filter(one => !asked.some(item => item.memory_id === one.memory_id));
     // Re-bind edit authority for duplicates merged in after initial target binding before any erase_target is minted (UPS asset:edit:memory:* TOCTOU).
@@ -229,7 +243,7 @@ export function createMemoryForgetting(ports: {
     // An erase may delete only the memory it names, so each merged duplicate it takes along is named in turn.
     const deleting = (id: string) => caller.erase_target && twins.some(one => one.memory_id === id) ? ports.backend.withCaller({ ...caller, erase_target: id }) : backend;
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : related(caller, memories, candidates, planned ?? []);
-    let fixed: Fixed, retried = false;
+    let fixed: Fixed, retried = false, edited: ReturnType<typeof accountsOf>["edited"] = [];
     if (previous) {
       if (previous.selection_mode !== (exact?.selection_mode ?? "related") || !isDeepStrictEqual(previous.memories, memories)
         || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])))
@@ -255,12 +269,13 @@ export function createMemoryForgetting(ports: {
         mutation: { kind: "remove" }, ...optSignal(caller.signal) });
       const currentCandidates = await backend.candidates.list(), current = await backend.list();
       there?.(current, currentCandidates);
+      edited = accountsOf(ports.ledger, caller.actor_id, memories.map(one => one.memory_id), current).edited;
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
-      // Upkeep finished merging one in since the selection was made: accepted as it is, the decision would leave that duplicate hidden for good,
+      // Upkeep finished merging one in, or an account was kept, since the selection was made: accepted as it is, the decision would leave a duplicate hidden for good,
       // unless an earlier decision already names it.
       const decided = new Set(ports.ledger.forgetting.read().decisions.flatMap(one => one.memories.map(item => item.memory_id)));
-      if ((await mergedTwins(caller, memories, async () => current)).some(twin => !decided.has(twin.memory_id)))
+      if ((await alongWith(caller, memories, async () => current)).some(twin => !decided.has(twin.memory_id)))
         throw memoryErrors.conflict("A duplicate was merged in before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (planned?.some(one => currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version !== one.version)))
         throw memoryErrors.conflict("Suggestion changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
@@ -282,6 +297,8 @@ export function createMemoryForgetting(ports: {
     if (!fixed.memories.length && !candidates.length && !source_event_ids.length) return;
     let decision: MemoryForgettingDecision;
     try {
+      // Before it, so that a stop in between loses nothing: it is seen to only once the messages are forgotten.
+      noteEditedAccounts(ports.ledger, caller.actor_id, edited, new Date().toISOString());
       decision = ports.ledger.forgetting.accept({ operation_id: caller.operation_id!, actor_id: caller.actor_id,
         selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids });
     } catch (error) {

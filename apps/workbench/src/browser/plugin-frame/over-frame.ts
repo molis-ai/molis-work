@@ -4,6 +4,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
 import type { Rect } from "./card-cover.js";
+import { markLayer } from "./mark-layer.js";
 import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Geometry, layout scheduler & child slot tracker ─── */
@@ -349,28 +350,44 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
 
 /* ─── Embedded object views ─── */
 
-type EmbedMessage = Extract<FrameUp, { type: "embed-open" | "embed-layout" | "embed-close" }>;
+type EmbedMessage = Extract<FrameUp, { type: "embed-open" | "embed-layout" | "embed-close" | "embed-mark" | "embed-mark-end" }>;
 type EmbedTarget = Extract<EmbedMessage, { type: "embed-open" }>["target"];
 type EmbedMount = NonNullable<FrameHost["mountObject"]>;
-type EmbedEntry = { holder: HTMLDivElement; place: string; box: FrameBox | null; object?: ReturnType<EmbedMount> };
+type EmbedEntry = { holder: HTMLDivElement; place: string; box: FrameBox | null; object?: Pick<ReturnType<EmbedMount>, "root" | "ready" | "dispose" | "setVisible"> };
 
 const embeddedViews = new WeakMap<HTMLElement, { open(target: EmbedTarget, view?: string): void; unavailable(itemId?: string): void }>();
 export const embeddedView = (root: HTMLElement) => embeddedViews.get(root);
 
-function resolveEmbedTarget({ surface, itemId, title = "" }: EmbedTarget) {
+/** The sandbox's own pages and nothing else of the workbench: a draft's preview, or what QA looks at, each at its signed address. */
+const SANDBOX_VIEW = /^\/studio-(?:sandbox\/[0-9a-f-]{36}\?i=[0-9a-f-]{36}&k=[0-9a-f]{64}|qa\/[0-9a-f-]{36}\/view\?v=[0-9a-f-]{36}&k=[0-9a-f]{64})$/u;
+
+/** A draft's sandbox page in a frame of its own. It is served by the Host, which holds the draft's code in a frame with no origin (S-studio-sandbox-contained). */
+function sandboxView(holder: HTMLElement, address: string, title: string): NonNullable<EmbedEntry["object"]> {
+  const root = document.createElement("div"), frame = document.createElement("iframe");
+  root.dataset.sandboxView = "";
+  frame.title = title; frame.referrerPolicy = "no-referrer";
+  frame.style.cssText = "display:block;width:100%;height:100%;border:0;background:var(--surface)";
+  const ready = new Promise<boolean>(resolve => { frame.addEventListener("load", () => resolve(true), { once: true }); });
+  frame.src = address;
+  root.append(frame); holder.append(root);
+  return { root, ready, setVisible() {}, dispose() { frame.removeAttribute("src"); root.remove(); } };
+}
+
+function resolveEmbedTarget({ surface, itemId, title = "" }: Extract<EmbedTarget, { surface: string }>) {
   if (typeof surface !== "string" || !WORK_SURFACE.test(surface)
-    || typeof itemId !== "string" || !itemId || itemId.length > 1000 || typeof title !== "string" || title.length > 1000) return;
+    || itemId !== undefined && (typeof itemId !== "string" || !itemId || itemId.length > 1000) || typeof title !== "string" || title.length > 1000) return;
   const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]:not([data-surface-host])');
   if (surface === "artifacts" && target?.hasAttribute("data-artifact-stage-shell")) {
-    return isUuid(itemId) ? { plugin: "system.artifacts", surface, itemId, title, fragment: true } : undefined;
+    return itemId !== undefined && isUuid(itemId) ? { plugin: "system.artifacts", surface, itemId, title, fragment: true } : undefined;
   }
   const plugin = target?.dataset.installedPlugin || target?.dataset.pluginOwner || target?.dataset.pluginClient;
-  if (plugin) return { plugin, surface, itemId, title, fragment: false };
+  if (plugin) return { plugin, surface, itemId: itemId ?? null, title, fragment: false };
 }
 
 export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement,
-  pageId: string, route: (path: string) => string, placeKey: () => string, mountObject: FrameHost["mountObject"]) {
+  pageId: string, route: (path: string) => string, placeKey: () => string, mountObject: FrameHost["mountObject"], consume: (credential?: unknown) => boolean) {
   const entries = new Map<number, EmbedEntry>();
+  let marking: { readonly id: number; readonly mark: number; readonly over: AbortController } | null = null;
   const slot = embeddedView(root);
   if (slot) scope.listen(root, "molis-work:item-unreadable", event => {
     if (event.target === root) slot.unavailable((event as CustomEvent<{ itemId: string }>).detail.itemId);
@@ -391,7 +408,17 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
   const close = (id: number) => {
     const entry = entries.get(id);
     if (!entry) return;
-    entries.delete(id); entry.object?.dispose(); entry.holder.remove(); layout();
+    entries.delete(id); if (marking?.id === id) marking.over.abort(); entry.object?.dispose(); entry.holder.remove(); layout();
+  };
+  /** The person's press in the owner page lets it ask for a look at a view it holds; what they then show on the view goes back to it. */
+  const mark = async ({ id, mark, way, credential }: Extract<EmbedMessage, { type: "embed-mark" }>) => {
+    const answer = (rest: Omit<Extract<FrameDown, { type: "embed-marked" }>, "type" | "mark">) => { if (scope.alive) port.postMessage({ type: "embed-marked", mark, ...rest } satisfies FrameDown); };
+    const over = entries.get(id)?.object?.root, frame = over?.querySelector<HTMLIFrameElement>(":scope > iframe");
+    if (!over || !frame || over.parentElement!.hidden || marking || way !== "part" && way !== "drawing" || !consume(credential)) { answer({ shown: null }); return; }
+    const mine = marking = { id, mark, over: new AbortController() }, leave = scope.whenVisible(() => () => mine.over.abort());
+    try { answer({ shown: await markLayer(over, frame, way, owner.title, mine.over.signal) }); }
+    catch (error) { answer({ error: error instanceof Error ? error.message : "" }); }
+    finally { leave(); marking = null; }
   };
   const failed = (id: number, error = uiText.text("workbench.browser-ui.content-unavailable")) => {
     close(id);
@@ -409,7 +436,27 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     while (occupied.has(prefix + index)) index++;
     return prefix + index;
   };
+  const openSandbox = async (id: number, { sandbox, title = "" }: Extract<EmbedTarget, { sandbox: string }>) => {
+    if (typeof sandbox !== "string" || !SANDBOX_VIEW.test(sandbox) || typeof title !== "string" || title.length > 1000) { failed(id); return; }
+    const entry: EmbedEntry = { holder: document.createElement("div"), place: freePlace(), box: null }, current = () => entries.get(id) === entry;
+    entries.set(id, entry);
+    try {
+      await checkPageGrant(route, pageId, scope);
+      scope.assertCurrent(); if (!current()) return;
+      const { holder } = entry;
+      holder.dataset.pluginEmbedded = "sandbox";
+      holder.style.cssText = "position:absolute;overflow:hidden;z-index:1";
+      holder.hidden = true;
+      root.append(holder);
+      const object = entry.object = sandboxView(holder, sandbox, title);
+      object.root.style.cssText = "position:absolute;overflow:hidden;background:var(--surface)";
+      layout();
+      await object.ready;
+      if (scope.alive && current()) port.postMessage({ type: "embedded", id } satisfies FrameDown);
+    } catch { if (current()) failed(id); }
+  };
   const open = async (id: number, target: EmbedTarget, previous?: EmbedEntry, view?: string) => {
+    if (target && "sandbox" in target) { if (!previous) await openSandbox(id, target); return; }
     const next = target && resolveEmbedTarget(target);
     if (!next || !mountObject) { if (!previous) failed(id); return; }
     const entry: EmbedEntry = previous ? { ...previous } : { holder: document.createElement("div"), place: freePlace(), box: null };
@@ -453,6 +500,8 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     const { id } = message;
     if (!isSafePositiveId(id)) return;
     if (message.type === "embed-close") { close(id); return; }
+    if (message.type === "embed-mark") { void mark(message); return; }
+    if (message.type === "embed-mark-end") { if (marking?.id === id && marking.mark === message.mark) marking.over.abort(); return; }
     if (message.type === "embed-layout") {
       const entry = entries.get(id); if (!entry) return;
       entry.box = scope.visible && validBox(message.box) && message.box.height > 0 ? message.box : null;
@@ -465,8 +514,9 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
   return { receive, revoke() { slot?.unavailable(); for (const id of entries.keys()) failed(id); } };
 }
 
-export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HTMLElement>["embed"] {
-  let sequence = 0;
+export function childEmbeds(port: MessagePort, scope: FrameScope, takeCredential: () => string | undefined): UiPageView<HTMLElement>["embed"] {
+  let sequence = 0, marks = 0;
+  const marking = new Map<number, (answer: Extract<FrameDown, { type: "embed-marked" }>) => void>();
   const entries = new Map<number, { element: HTMLElement; shown?: boolean; resolve(): void; reject(error: Error): void }>();
   const send = (message: FrameUp) => port.postMessage(message);
   const close = (id: number) => {
@@ -476,6 +526,7 @@ export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HT
   const places = childPlaces(scope, (id, box) => send({ type: "embed-layout", id, box }), id => close(id));
   scope.own(() => { for (const id of entries.keys()) close(id); });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    if (event.data.type === "embed-marked") { marking.get(event.data.mark)?.(event.data); return; }
     if (event.data.type !== "embedded") return;
     const entry = entries.get(event.data.id); if (!entry) return;
     places.resend(event.data.id);
@@ -492,6 +543,11 @@ export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HT
     const ready = new Promise<void>((resolve, reject) => entries.set(id, { element, resolve, reject }));
     send({ type: "embed-open", id, target });
     places.track(id, element);
-    return { ready, dispose: () => close(id) };
+    return { ready, dispose: () => close(id), mark: (way, signal) => new Promise((resolve, reject) => {
+      const mark = ++marks, credential = takeCredential();
+      marking.set(mark, ({ shown, error }) => { marking.delete(mark); if (error === undefined) resolve(shown ?? null); else reject(new Error(error)); });
+      signal?.addEventListener("abort", () => send({ type: "embed-mark-end", id, mark }), { once: true });
+      send({ type: "embed-mark", id, mark, way, ...(credential === undefined ? {} : { credential }) });
+    }) };
   };
 }

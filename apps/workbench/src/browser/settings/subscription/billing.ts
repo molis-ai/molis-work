@@ -31,12 +31,6 @@ export interface BillingPlan {
   entitlements: BillingEntitlements;
 }
 
-export interface CreateBillingOrder {
-  planId: string;
-  interval: BillingInterval;
-  billingTimeZone?: string;
-}
-
 export interface BillingOrderPeriod {
   orderId: string;
   startsAt: number;

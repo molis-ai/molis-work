@@ -1,3 +1,4 @@
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { browserErrors } from "./errors.js";
 import type { BrowserSurfaceSession } from "./surface-round.js";
 
@@ -15,6 +16,7 @@ interface DomNode {
   readonly shadowRoots?: readonly DomNode[];
   readonly contentDocument?: DomNode;
   readonly frameId?: string;
+  readonly documentURL?: string;
 }
 
 function isSensitive(node: DomNode): boolean {
@@ -38,6 +40,26 @@ function toCover(root: DomNode, mainFrame: string): { node: DomNode; frameId: st
     if (node.contentDocument) waiting.push({ node: node.contentDocument, frameId: node.frameId ?? frameId });
   }
   return found;
+}
+
+/** Whether a frame of the page, wherever it stands, shows what this computer does not serve. What the browser does not give is another site's. */
+export async function framesOtherSites(session: BrowserSurfaceSession): Promise<boolean> {
+  try {
+    const { root } = await session.send("DOM.getDocument", { depth: -1, pierce: true }) as { root?: DomNode };
+    session.assertCurrent();
+    if (!root) throw browserErrors.load_failed("Page gave no document to look for frames in", { key: "workbench.browser.error.site-unconfirmed" });
+    for (let waiting = [root], next = waiting.pop(); next; next = waiting.pop()) {
+      if (next.frameId && next.localName && next.localName !== "html" && !next.contentDocument) return true;
+      const inside = next.contentDocument;
+      if (inside) {
+        const address = inside.documentURL ?? "";
+        if (!/^about:(?:blank|srcdoc)/u.test(address) && !(URL.canParse(address) && isLoopbackHostname(new URL(address).hostname))) return true;
+        waiting.push(inside);
+      }
+      waiting.push(...next.children ?? [], ...next.shadowRoots ?? []);
+    }
+    return false;
+  } finally { void session.cleanup("DOM.disable").catch(() => undefined); }
 }
 
 const bounds = (points: readonly number[]): CoverRect => {

@@ -92,7 +92,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
     startBackgroundCommand: async ({ commandId }: { commandId: string }) => ({ commandId }), waitBackgroundCommand: () => new Promise(() => {}),
     cancelCommand: async (id: string) => { cancelled.push(id); ending.get(id)?.(); return true; } };
   const commands = followNetworkCommands(node as never, () => sandboxed, state);
-  const network = createRoundNetwork({ permissions, state, commands, sandboxed: () => sandboxed, conversationOf: board => board === "board-talk" ? "talk" : undefined,
+  const network = createRoundNetwork({ permissions, state, commands, sandboxed: () => sandboxed, checkAt: rootId => rootId === "root-by-hand" ? { project: PROJECT, session: "" } : rootId === "root-of-talk" ? { project: PROJECT, session: "talk" } : undefined, conversationOf: board => board === "board-talk" ? "talk" : undefined,
     index: { peek: (id: string) => saved.get(id), read: async (id: string) => saved.get(id), update: async (id: string, change: (value: any) => void) => { change(saved.get(id)); } } as never });
   const run = (id: string, commandId: string, network?: boolean) => commands.host.runCommand({ commandId, rootRef: root(`root-${id}`), ...(network ? { grants: { network } } : {}) } as never);
   const tool = (session: string, toolName: string, input: unknown = {}) => network.toolVerdict({ event: "tool-before", toolName, input, origin: { session, run: `run-${session}` } } as never).kind;
@@ -104,9 +104,11 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   await network.setConversation("taken", false);
   assert.deepEqual(["talk", "part", "taken", "taken-helper"].map(id => network.open(id)), [true, true, false, false]);
   await network.setConversation("taken", true);
-  const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("other", "other-net", true), run("talk", "talk-local")];
+  const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("other", "other-net", true), run("talk", "talk-local"),
+    // Checks at a root of their own: one made up for in "talk", one the person runs by hand.
+    run("of-talk", "check-net", true), run("by-hand", "hand-net", true)];
   await network.setConversation("talk", false);
-  assert.deepEqual(cancelled.sort(), ["child-net", "helper-net", "part-net", "talk-net"], "its networked commands and those of its sub-tasks and parts stop; local ones and other conversations go on");
+  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "helper-net", "part-net", "talk-net"], "its networked commands, its checks and those of its sub-tasks and parts stop; local ones, other conversations and what the person runs by hand go on");
   assert.deepEqual(["talk", "child", "part", "helper", "other"].map(id => network.commandHosts(root(`root-${id}`)).length > 0), [false, false, false, false, true]);
   await network.setConversation("taken", true);
   assert.deepEqual(await Promise.all(["talk", "part", "helper", "taken", "taken-helper", "other"].map(id => network.switchedOff(id))), [true, true, true, true, true, false], "what was taken elsewhere cannot open what the conversation it works for closed");
@@ -119,7 +121,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
 
   // The project's switch reaches the rest, through the revocation it is.
   await permissions.setAgentNetwork(person(PROJECT), PROJECT, false);
-  assert.deepEqual(cancelled.sort(), ["child-net", "helper-net", "other-net", "part-net", "talk-net"]);
+  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "hand-net", "helper-net", "other-net", "part-net", "talk-net"]);
   // No sandbox: nothing could keep a command offline, so none starts and any still running stops.
   sandboxed = false;
   assert.equal(tool("other", "run-command", { executable: "node" }), "deny");
@@ -141,6 +143,12 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   // Without a sandbox, an unresolvable session (`rootRef: null` or an unknown root) must fail closed rather than allowing an unconstrained spawn.
   assert.throws(() => network.starting({ rootRef: null }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
   assert.throws(() => network.starting({ rootRef: root("root-nowhere") }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  // A person's check answers to the conversation it runs for as well; only one they run by hand, outside any, goes by the project's switch alone.
+  for (const rootRef of [root("root-talk"), null]) assert.throws(() => network.starting({ rootRef }, { project: PROJECT, session: "talk" }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  network.starting({ rootRef: null }, { project: PROJECT, session: "" });
+  // What such a check may reach follows the same switch: its own root is no round's, and it is not taken for one that has none.
+  assert.deepEqual([network.commandHosts(root("root-of-talk")), network.localPorts(root("root-of-talk"))], [[], false]);
+  assert.deepEqual([network.commandHosts(root("root-by-hand")), network.localPorts(root("root-by-hand"))], [DEVELOPMENT_PACKAGE_HOSTS, true]);
   sandboxed = true;
   network.starting({ rootRef: root("root-talk") });
   network.starting({ rootRef: null });

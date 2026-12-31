@@ -32,7 +32,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pluginSideTab, renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -1019,11 +1019,13 @@ test("M10: side browser problems store structured code/details without hardcoded
         documentElement: {},
         body: { dataset: { projectId: "proj-m10", routePrefix: "/projects/proj-m10", controlToken: "tok" }, hasAttribute: () => false },
         querySelector: (sel: string) => sel === "[data-browser]" ? root : null,
+        querySelectorAll: () => [],
         addEventListener() {},
         dispatchEvent() {},
       },
       WebSocket: FakeWebSocket,
       ResizeObserver: class { observe() {} },
+      MutationObserver: class { observe() {} },
       CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
       TextEncoder,
       setTimeout: () => 0,
@@ -1031,7 +1033,7 @@ test("M10: side browser problems store structured code/details without hardcoded
       molisWorkRequest: async () => ({ reviews: [] }),
     });
     vm.runInContext(pageTextScript(locale), ctx);
-    vm.runInContext(SIDE_BROWSER_SCRIPT, ctx);
+    vm.runInContext(SIDE_CONTROLS_SCRIPT, ctx);
     const ws = sockets[0]!;
     for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "state", state: statePayload }) });
     await new Promise(resolve => setImmediate(resolve));
@@ -1040,7 +1042,7 @@ test("M10: side browser problems store structured code/details without hardcoded
 
   const baseState = {
     project_id: "proj-m10", url: "https://bad.example/", origin: "https://bad.example", title: "", secure: true,
-    loading: false, can_go_back: false, can_go_forward: false, viewport: { width: 800, height: 600 }, popup_depth: 0,
+    loading: false, can_go_back: false, can_go_forward: false, viewport: { width: 800, height: 600 }, laid_out: null, awaited_by: null, popup_depth: 0,
     dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
   };
   const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });

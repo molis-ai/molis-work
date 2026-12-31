@@ -14,7 +14,7 @@ export const PLUGIN_STUDIO_QA_ROLE_ID = "qa";
 
 const READ_FILES = ["read-file", "list", "search"], WRITE_FILES = [...READ_FILES, "write", "edit-file"];
 const SANDBOX = ["plugin_builder.sandbox.test", "plugin_builder.sandbox.invoke", "plugin_builder.sandbox.preview", "plugin_builder.sandbox.reset"];
-const READS = ["plugin_builder.requirements.get"];
+const READS = ["plugin_builder.requirements.get", "plugin_builder.plan.get", "plugin_builder.capabilities.find", "plugin_builder.files.given", "plugin_builder.types.find"];
 
 export interface StudioMember {
   readonly role_id: string;
@@ -31,15 +31,15 @@ export interface StudioMember {
 }
 
 /** What a member who writes in the draft holds. */
-const WRITES = { host_tools: [...CONVERSATION_HOST_TOOLS, ...WRITE_FILES, ...SUBAGENT_HOST_TOOLS], actions: [...READS, "plugin_builder.build", ...SANDBOX] } as const;
+const WRITES = { host_tools: [...CONVERSATION_HOST_TOOLS, ...WRITE_FILES, ...SUBAGENT_HOST_TOOLS], actions: [...READS, "plugin_builder.build", "plugin_builder.tables.place", ...SANDBOX] } as const;
 
 export const STUDIO_MEMBERS: readonly StudioMember[] = [
   { role_id: "designer", name: "Designer", execution: "operate", prompt_id: "plugin-studio-designer", ...WRITES,
     purpose: "Decides how the plugin's pages are laid out and behave, and writes their structure and styles. Not needed for a plugin without pages.",
-    skills: ["plugin-views", "plugin-text-and-appearance", "interface-design", "design-system"] },
+    skills: ["plugin-parts", "plugin-views", "plugin-text-and-appearance", "interface-design", "design-system"] },
   { role_id: "frontend", name: "Front end", execution: "operate", prompt_id: "plugin-studio-frontend", ...WRITES,
     purpose: "Writes the plugin's pages, their page data and the words on them.",
-    skills: ["plugin-views", "plugin-text-and-appearance", "interface-design", "design-system", "plugin-authoring", "plugin-examples"] },
+    skills: ["plugin-parts", "plugin-views", "plugin-text-and-appearance", "interface-design", "design-system", "plugin-authoring", "plugin-examples"] },
   { role_id: "backend", name: "Back end", execution: "operate", prompt_id: "plugin-studio-backend", ...WRITES,
     purpose: "Writes the plugin's actions, data, permissions and declarations, and tests for its actions.",
     skills: ["plugin-manifest", "plugin-authoring", "plugin-integrations", "plugin-examples"] },
@@ -59,8 +59,8 @@ export const studioMember = (role_id: string): StudioMember | undefined => STUDI
 /** What the creation assistant itself may use: a part it hands out never holds a tool it does not. */
 export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"> = {
   host_tools: WRITES.host_tools,
-  actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.build", ...SANDBOX],
-  skills: ["plugin-overview", "plugin-manifest", "plugin-authoring", "plugin-views", "plugin-text-and-appearance", "plugin-examples"],
+  actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.plan.save", "plugin_builder.build", "plugin_builder.tables.place", ...SANDBOX],
+  skills: ["plugin-overview", "plugin-manifest", "plugin-authoring", "plugin-parts", "plugin-views", "plugin-text-and-appearance", "plugin-examples"],
 };
 
 const PROMPTS = [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_BASE_PROMPT_ID];

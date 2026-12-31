@@ -82,7 +82,10 @@ test("S-studio-qa-browser: only QA looks and acts, only on its own draft, and on
   assert.match(told[0]!, /actions\.missing/u);
   assert.match(told[1]!, /draft_missing/u);
   assert.match(told[2]!, /actions\.missing/u);
-  for (const audience of ["agent", "workflow", "mcp"] as const) await assert.rejects(world.call("qa.browser.download", {}, { ...world.person, audience, principal: { kind: "system" } }), { code: "actions.forbidden" }, audience);
+  // Nor is any of them told where the person can watch QA at work: the picture is for the person alone.
+  for (const audience of ["agent", "workflow", "mcp"] as const) for (const [action, input] of [["qa.browser.download", {}], ["qa.watch", { build_uuid: draft }]] as const) {
+    await assert.rejects(world.call(action, input, { ...world.person, audience, principal: { kind: "system" } }), { code: "actions.forbidden" }, `${audience} ${action}`);
+  }
 });
 
 /** A publisher on this computer: one archive with a program in it. */

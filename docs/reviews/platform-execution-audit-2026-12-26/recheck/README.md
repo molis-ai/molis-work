@@ -1,6 +1,6 @@
 # 平台执行逻辑分叉复查与收敛顺序
 
-[新版 PR 顺序](pr-sequence.tsv) · [第一次增量复查](snapshot/README.md) · [完整增量包](recheck-4161.zip) · [换包后复跑](rerun.json) · [原始总表](../report.md)
+[新版 PR 顺序](pr-sequence.tsv) · [第一次增量复查](snapshot/README.md) · [换包后复跑](rerun.json) · [原始总表](../report.md)（`recheck-4161.zip` 与大明细 `.tsv` 已移出工作树，仅保留文字摘要与小表）
 
 ## 一、结论与范围
 
@@ -18,7 +18,7 @@
 
 |范围|覆盖|如何复核|
 |---|---|---|
-|第一次复查的定位|21 个候选及已撤下的 X07。683 条引用、163 个文件，其中 45 个有改动。676 条原文对齐，7 条重新定位|[源码行和符号](snapshot/locations.tsv)保留当时版本。文本对齐只支持定位，不能证明行为相同|
+|第一次复查的定位|21 个候选及已撤下的 X07。683 条引用、163 个文件，其中 45 个有改动。676 条原文对齐，7 条重新定位|源码行和符号（`snapshot/locations.tsv`，原始明细表已移出工作树）保留当时版本。文本对齐只支持定位，不能证明行为相同|
 |第一次复查的变动|Work 39 个提交、Prologue 7 个提交。开放 PR 快照含 Work 30 个和上游 1 个|[提交](snapshot/commits.tsv) · [PR](snapshot/open-prs.tsv) · [原分支计数](snapshot/branches.tsv) · [运行记录](snapshot/observations.json)|
 |第二次复跑前的变动|Work 又合入 15 个提交，上游固定版本不变|[后续提交清单](follow-up-commits.tsv)按同路径标注受影响的原事项，按调用链复核以下关键差异|
 |换包后定向运行|6 个测试文件、13 例，另有 3 个脚本。使用真实 Host、真实任务板、本机固定应答和独立临时 Home|[运行与交错记录](rerun.json) · [V8 分支计数](rerun-branches.tsv)。用例跑完和观察到产品异常可以同时成立|
@@ -78,7 +78,7 @@
 |下载|SHA-256|
 |---|---|
 |原始归档 `phase1.zip`（已移出工作树，可经 `git show c84b0a0ae6:docs/reviews/platform-execution-audit-2026-12-26/phase1.zip` 取回，详见[总表](../report.md)）|`9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`|
-|[增量复查，含全部脚本与校验清单](recheck-4161.zip)|`da26c6efffc1314f1f978ea4fae8fac84ad6af21f1e21d2e5877a474483d3f5d`|
+|增量复查归档 `recheck-4161.zip`（含脚本与校验清单；已按仓库卫生规范移出工作树，可从 Git 历史取回）|`da26c6efffc1314f1f978ea4fae8fac84ad6af21f1e21d2e5877a474483d3f5d`|
 |[第二次复跑所用的主干 SDK](https://github.com/molis-ai/molis-work/blob/9cf9ba958bb1eae208dc9bff301520e92dce2592/vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz)|`07787d0230716933149b73ffadc8a59266735acb98ea86530296dfe7dbc47b7a`|
 
 两个包分别解压，在原包根目录、原包 baseline 目录和增量包 recheck-4161 目录各运行一次 `shasum -a 256 -c SHA256SUMS`。原包校验 90 个内容文件，增量包校验 11 个。

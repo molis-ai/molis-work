@@ -2,7 +2,7 @@ import { FIELD, FRONTMATTER } from "./skill-frontmatter.js";
 import { isSkillAppliesTo, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, SKILL_TOOLS, type AgentSkillDeclaration, type PluginMethodDeclaration, type SkillResourceDeclaration, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { quoted, validToken, refuseDeclarations } from "./declaration-problems.js";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./digest.js";
 import { cutHead } from "./whole-units.js";
 
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
@@ -164,7 +164,7 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
       const bytes = files.get(resource.path);
       if (!bytes) say(resource.path, "Not found in the package");
       else if (bytes.length !== resource.bytes) say(resource.path, "size does not match the declaration");
-      else if (createHash("sha256").update(bytes).digest("hex") !== resource.sha256) say(resource.path, "digest does not match the declaration");
+      else if (sha256Hex(bytes) !== resource.sha256) say(resource.path, "digest does not match the declaration");
     }
   }
   return { paths, bodies, problems };

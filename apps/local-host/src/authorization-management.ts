@@ -391,14 +391,16 @@ function browserSiteAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyM
 
 function commandAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<string, string>): AuthorizationEntry {
   const projectId = grant.scope.kind === "partition" ? grant.scope.partitionId : null;
-  const actorId = grant.subjectKey.startsWith("plugin:") ? grant.subjectKey.slice("plugin:".length) : grant.subjectKey;
+  // A check belongs to a folder and to nobody who works there (115-3): it goes by the platform's word for them, and by its own name.
+  const check = grant.subjectKey.startsWith("folder_checks:") && typeof grant.coverage?.check === "string" ? grant.coverage.check : undefined;
+  const actorId = check !== undefined ? t.text("workbench.checks.title") : grant.subjectKey.startsWith("plugin:") ? grant.subjectKey.slice("plugin:".length) : grant.subjectKey;
   const cmd = typeof grant.coverage?.command === "string" ? grant.coverage.command : undefined;
   const args = Array.isArray(grant.coverage?.args) ? grant.coverage.args.map(String) : [];
   const cwd = typeof grant.coverage?.cwd === "string" ? grant.coverage.cwd : ".";
   // A rule that lets its file change is named by what it covers (`node --test tests/*.test.js`), not by the file it was made from.
-  const title = cmd && !grant.coverage?.file ? [cmd, ...args].join(" ")
+  const title = check ?? (cmd && !grant.coverage?.file ? [cmd, ...args].join(" ")
     : grant.subjectLabel && "literal" in grant.subjectLabel && typeof grant.subjectLabel.literal === "string" ? grant.subjectLabel.literal
-      : grant.capability;
+      : grant.capability);
   return {
     owner: "command", id: grant.grantId, expected: grant.grantId, project_id: projectId, title, actor: actorId,
     scope: [cmd ?? title, cwd], mode: "automatic", lifetime: "ongoing", expires_at: null,
@@ -449,6 +451,17 @@ function handoverAuthorization(grant: PermissionGrantRecord): AuthorizationEntry
   };
 }
 
+/** Better versions of a plugin the person is trying take its place by themselves (S-plugin-trial). */
+function trialRenewalAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+  const { subjectKey, subjectLabel } = grant, id = subjectKey.startsWith(PLUGIN_PREFIX) ? subjectKey.slice(PLUGIN_PREFIX.length) : subjectKey;
+  return {
+    owner: "trial-renewal", id: grant.grantId, expected: grant.grantId, project_id: grant.scope.kind === "partition" ? grant.scope.partitionId : null,
+    title: subjectLabel && "literal" in subjectLabel && subjectLabel.literal ? subjectLabel.literal : id, actor: id, scope: [t.text("workbench.authorization.trial-renewal-scope")],
+    mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+const trialRenewalQuery = { capabilityPrefix: capability.renewTrial, effect: "allow" as const };
 const handoverQuery = { capabilityPrefix: capability.handWork(""), effect: "allow" as const };
 const unattendedQuery = { capabilityPrefix: capability.runsByItself, effect: "allow" as const };
 const voiceQuery = { scopeKey: "home" as const, capabilityPrefix: capability.voiceTranscription, effect: "allow" as const };
@@ -561,6 +574,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       : [],
     "unattended-work": async () => service ? (await service.listGrants(caller, unattendedQuery)).items.map(row => unattendedAuthorization(ports, row)) : [],
     "plugin-handover": async () => service ? (await service.listGrants(caller, handoverQuery)).items.map(handoverAuthorization) : [],
+    "trial-renewal": async () => service ? (await service.listGrants(caller, trialRenewalQuery)).items.map(trialRenewalAuthorization) : [],
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   const results = await Promise.allSettled(owners.map(owner => reads[owner]()));
@@ -609,16 +623,17 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
     case "unsandboxed-commands":
     case "voice-transcription":
     case "unattended-work":
-    case "plugin-handover": {
+    case "plugin-handover":
+    case "trial-renewal": {
       const service = ports.host.permissions?.service;
       if (!service) throw missing();
       const query = key.owner === "command" ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
         : key.owner === "unsandboxed-commands" ? unsandboxedQuery : key.owner === "voice-transcription" ? voiceQuery
-          : key.owner === "unattended-work" ? unattendedQuery : key.owner === "plugin-handover" ? handoverQuery : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
+          : key.owner === "unattended-work" ? unattendedQuery : key.owner === "plugin-handover" ? handoverQuery : key.owner === "trial-renewal" ? trialRenewalQuery : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
       const grant = (await service.listGrants(caller, query)).items.find(row =>
         row.grantId === key.id
         && (key.owner === "command" || key.owner === "unsandboxed-commands" && row.capability === capability.commandsWithoutSandbox
-          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription || key.owner === "unattended-work" || key.owner === "plugin-handover"
+          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription || key.owner === "unattended-work" || key.owner === "plugin-handover" || key.owner === "trial-renewal"
           || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
       if (!grant) throw missing();
       const recent = key.owner !== "command" && key.owner !== "desktop-app" ? undefined
@@ -626,7 +641,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
         : key.owner === "browser" ? browserSiteAuthorization(grant)
           : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant) : key.owner === "voice-transcription" ? voiceTranscriptionAuthorization(grant)
-            : key.owner === "unattended-work" ? unattendedAuthorization(ports, grant) : key.owner === "plugin-handover" ? handoverAuthorization(grant)
+            : key.owner === "unattended-work" ? unattendedAuthorization(ports, grant) : key.owner === "plugin-handover" ? handoverAuthorization(grant) : key.owner === "trial-renewal" ? trialRenewalAuthorization(grant)
             : commandAuthorization(grant, recent);
       if (!canManage(ports, current.project_id)) throw missing();
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor

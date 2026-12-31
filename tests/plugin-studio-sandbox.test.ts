@@ -20,17 +20,19 @@ import {
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const NOTES_SQL = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
-const manifest = (pluginUuid: string) => ({
+const NOTES_ACTIONS = [declaredAction("notes.add", { permissions: ["notes:write"] }), declaredAction("notes.list", { query: true, permissions: ["notes:read"] }), declaredAction("notes.network"), declaredAction("notes.hang")];
+const manifest = (pluginUuid: string, actions: readonly object[] = NOTES_ACTIONS) => ({
   plugin_uuid: pluginUuid, name: "Notes", publisher: { publisher_id: "studio" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [{ permission: "storage:private", reason: "notes" }, { permission: "notes:read", reason: "notes" }, { permission: "notes:write", reason: "notes" },
     { permission: "ui:register", reason: "views" }],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-  databases: { partition: { version: 1, schema: NOTES_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
+  databases: { partition: { version: 1, schema: NOTES_SQL, read_permission: "notes:read", write_permission: "notes:write" } }, actions,
 });
 const NOTES_PLUGIN = `
 export default {
@@ -196,7 +198,7 @@ function sandboxWorkers(t: TestContext, hooks: { start?(): Promise<void>; stop?(
   t.mock.method(host, "unload", async (key: string) => { live.delete(key); });
   const load = t.mock.method(host, "load", async (key: string) => {
     live.add(key);
-    return { start: async () => { await hooks.start?.(); return { actions: [], views: [] }; }, stop: hooks.stop };
+    return { start: async () => { await hooks.start?.(); return { actions: NOTES_ACTIONS.map(({ capability_id }) => ({ capability_id, handle: () => null })), views: [] }; }, stop: hooks.stop };
   });
   return { live, load };
 }
@@ -327,7 +329,7 @@ test("SLIM-17 a sandbox refusal uses the draft's own words in the caller's langu
   const draft = await drafts.create("Translated notes");
   const folders = drafts.folders(draft.build_uuid);
   const locales = { default: "en", available: ["en", "ja"], text_prefix: "notes" };
-  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), ui: { contributions: [], locales } }));
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid, [declaredAction("notes.check")]), ui: { contributions: [], locales } }));
   mkdirSync(join(folders.draft, "locales"), { recursive: true });
   for (const [locale, sentence] of Object.entries({ en: "Check {name}", ja: "「{name}」を確認してください" })) {
     writeFileSync(join(folders.draft, "locales", locale + ".json"), JSON.stringify({
@@ -361,7 +363,7 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Broken");
   const folders = drafts.folders(draft.build_uuid);
-  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), databases: undefined }));
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid, []), databases: undefined }));
   writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { throw new Error('not ready yet'); } };\n");
   await drafts.build(draft.build_uuid);
   const report = await sandbox.start({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null });
@@ -404,6 +406,8 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       start: async () => { throw new Error("unused"); },
       invoke: async () => { throw new Error("unused"); },
       preview: async () => { throw new Error("unused"); },
+      rehearse: async () => { throw new Error("unused"); },
+      kept: () => [],
       reset: async () => { throw new Error("unused"); },
       running: () => null,
       clear: async () => { resetEntered.resolve(); await resetRelease.promise; },
@@ -558,7 +562,7 @@ test("56-3 an input the action's schema refuses is refused in the sandbox too, a
 test("a draft keeps private values and ranks its own texts in the sandbox as it does once installed; a reset empties them", async () => {
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Private"), folders = drafts.folders(draft.build_uuid);
-  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid, ["private.set", "private.get", "private.words"].map(id => declaredAction(id)))));
   writeFileSync(join(folders.draft, "src/index.ts"), `export default { start({ services }: any) { return { views: [], actions: [
     { capability_id: "private.set", version: 1, handle(_caller: any, input: any) { services.storage.set("last", input.text); return services.storage.get("last"); } },
     { capability_id: "private.get", version: 1, handle() { return { last: services.storage.get("last") ?? null, first: services.retrieval.rank("salary", ["weather", "salary table"])[0] }; } },

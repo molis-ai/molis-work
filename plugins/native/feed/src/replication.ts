@@ -1,3 +1,4 @@
+import { hasExactOwnKeys } from "@molis-ai/molis-work-contracts/platform/json";
 import { ATTENTION_SYNC_COLLECTION, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { definePluginSyncErrors, isIsoTimestamp, isRecord, sqlPlaceholders, syncSection, syncSectionsDeclaration, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
@@ -31,14 +32,11 @@ function object(value: unknown): Row {
   if (!isRecord(value)) invalid();
   return value;
 }
-function exact(value: Row, columns: readonly string[]): void {
-  if (Object.keys(value).length !== columns.length || columns.some(column => !Object.hasOwn(value, column))) invalid();
-}
 const timestamp = isIsoTimestamp;
 
 function validateRule(value: unknown, ruleId: string): Row {
   const row = object(value);
-  exact(row, COLUMNS);
+  if (!hasExactOwnKeys(row, COLUMNS)) invalid();
   if (row.rule_id !== ruleId || typeof row.name !== "string" || !row.name.trim() || row.name !== row.name.trim()
     || (row.enabled !== 0 && row.enabled !== 1) || !timestamp(row.created_at) || !timestamp(row.updated_at)
     || (row.admission !== "suggest" && row.admission !== "inbox") || typeof row.revision !== "string" || !row.revision) invalid();
@@ -90,9 +88,9 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
           if (active?.enabled === 1) throw syncError("busy", "feed.error.sync_rule_active");
           if (value === null) { db.prepare("DELETE FROM feed_out_rules WHERE rule_id=?").run(id); return; }
           const wire = object(value);
-          exact(wire, ["format", "spaceId", "project", "rule"]);
+          if (!hasExactOwnKeys(wire, ["format", "spaceId", "project", "rule"])) invalid();
           const project = object(wire.project);
-          exact(project, ["id", "title"]);
+          if (!hasExactOwnKeys(project, ["id", "title"])) invalid();
           if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId || typeof project.title !== "string" || !project.title.trim()) invalid();
           const rule = validateRule(wire.rule, id);
           const values = COLUMNS.map(column => column === "enabled" ? 0 : rule[column] as string | number | null);

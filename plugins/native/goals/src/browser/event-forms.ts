@@ -3,7 +3,7 @@ import { readGoalArtifacts } from "./artifact-reads.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
 import { relationWord } from "../relation-words.js";
@@ -379,7 +379,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const received = item.received_at || "";
     const date = new Date(received);
     const validDate = !Number.isNaN(date.getTime());
-    const day = validDate ? globalThis.format.date(received, "date") : globalThis.t.text("goals.event-document-client.no-date");
+    const day = validDate ? format.date(received, "date") : globalThis.t.text("goals.event-document-client.no-date");
     if (day !== lastDay) {
       const heading = document.createElement("div");
       heading.className = "day-label";
@@ -399,7 +399,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     button.setAttribute("aria-current", String(item.item_id === reading.item));
     button.setAttribute("aria-expanded", "false");
     applyLaneFilter(button, reading.filter);
-    const time = validDate ? globalThis.format.date(received, "time") : "--:--";
+    const time = validDate ? format.date(received, "time") : "--:--";
     const typeKey = item.type_key;
     const hasTypeKey = isHistoryType(typeKey);
     const typeLabel = hasTypeKey ? historyTypeLabel(typeKey, globalThis.t.text) : (item.type_label || "");

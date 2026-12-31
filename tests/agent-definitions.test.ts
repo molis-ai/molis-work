@@ -48,7 +48,7 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
+import { handleContextualHttp, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../horizontal/assistant/dist/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -151,14 +151,14 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 
   assert.equal(judgmentWordingRevision(home), "-.-", "the default is in force");
   assert.deepEqual(definitions.prompts.uses(NEXT_KEY), [], "reading the revision records no use");
-  assert.deepEqual(judgmentWording(home), shippedQuestions);
+  assert.deepEqual({ next: definitions.prompts.view(NEXT_KEY).body, surface: definitions.prompts.view(SURFACE_KEY).body }, shippedQuestions);
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "reading the text sends no question");
   assert.deepEqual(definitions.prompts.uses(SURFACE_KEY), []);
 
   definitions.prompts.save(NEXT_KEY, "只看内容。\n\n选一个。", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.-");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "and still none for the revision");
-  assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: shippedQuestions.surface });
+  assert.deepEqual({ next: definitions.prompts.view(NEXT_KEY).body, surface: definitions.prompts.view(SURFACE_KEY).body }, { next: "只看内容。\n\n选一个。", surface: shippedQuestions.surface });
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0);
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.1");

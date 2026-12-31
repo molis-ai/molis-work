@@ -1,8 +1,8 @@
 import { materialErrors, materialWorkerRefusal } from "./material-text-core.js";
 import { badDocument, isCompoundFile } from "./office-binary/compound-file.js";
-import { extractBinaryOffice } from "./office-binary/index.js";
+import { extractBinaryOffice, readBinaryWorkbook } from "./office-binary/index.js";
 import { archiveOverLimit, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "./ooxml-archive.js";
-import { checkOfficeArchive, extractOoxmlText, readPresentationSlide } from "./ooxml-extract.js";
+import { checkOfficeArchive, extractOoxmlText, readOoxmlSheets, readPresentationSlide } from "./ooxml-extract.js";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice, type OfficeParserConfig } from "officeparser";
@@ -40,9 +40,16 @@ async function readOffice(bytes: Buffer, declared: string, plain: boolean): Prom
   return String(converted.value).replace(/^---\n(?=[^\n:]+: )[\s\S]*?\n---\n+/u, "").replace(/^(?:---\n+)+/u, "").trim();
 }
 
+/** A workbook's cells under their columns, as plain data for the thread that asked: `null` where a row has nothing in a column. */
+function readTables(bytes: Buffer, declared: string) {
+  const sheets = isCompoundFile(bytes) ? readBinaryWorkbook(bytes) : parserType(bytes, declared) === "xlsx" ? readOoxmlSheets(bytes) : undefined;
+  if (!sheets) throw badDocument("Not a workbook");
+  return sheets.map(({ name, rows }) => ({ name, rows: rows.map(({ row, cells, width }) => ({ row, cells: Array.from({ length: width }, (_, column) => cells.get(column) ?? null) })) }));
+}
+
 try {
   const bytes = typeof workerData.path === "string" ? readFileSync(workerData.path) : Buffer.from(workerData.bytes as Uint8Array);
-  const result = workerData.slide && workerData.type === "pptx" && !isCompoundFile(bytes)
+  const result = workerData.tables ? readTables(bytes, workerData.type) : workerData.slide && workerData.type === "pptx" && !isCompoundFile(bytes)
     ? readPresentationSlide(bytes, workerData.slide)
     : { text: await readOffice(bytes, workerData.type, workerData.plain === true) };
   parentPort!.postMessage({ result });

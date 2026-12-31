@@ -53,11 +53,12 @@ export class DispatchSlots {
     this.#fill();
   }
 
-  /** Another is at work where this one has to be alone. */
-  #taken(id: string): boolean {
+  /** The one at work where this one has to be alone, if another is. */
+  behind(id: string): string | undefined {
     const place = this.#alone.get(id), other = place === undefined ? undefined : this.#there.get(place);
-    return other !== undefined && other !== id;
+    return other === id ? undefined : other;
   }
+  #taken(id: string): boolean { return this.behind(id) !== undefined; }
 
   #begins(id: string): void {
     this.#active.add(id);

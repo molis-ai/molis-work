@@ -3,23 +3,15 @@ import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./c
 
 // The catalog board's directory panel and shell-layout specimens.
 
-export function directorySection(say: CatalogSay = resolveCatalogSay()): string {
-  const catalogDirTools = renderButton({ label: say("workbench.catalog-board.ds.dir-tool-filter"), variant: "ghost", size: "icon", icon: "filter", iconOnly: true })
-    + renderButton({ label: say("workbench.catalog-board.ds.dir-tool-search"), variant: "ghost", size: "icon", icon: "search", iconOnly: true });
-  const localSessionTitle = say("workbench.catalog-board.ds.dir-local-session");
-  const viewableStatus = say("workbench.catalog-board.ds.dir-status-viewable");
-  const boundaryTitle = say("workbench.catalog-board.ds.dir-task-boundary");
-  const pendingStatus = say("workbench.catalog-board.ds.dir-status-pending");
-  const addTaskLabel = say("workbench.catalog-board.ds.dir-add-task");
-  const yieldLabel = say("workbench.catalog-board.ds.dir-yield-label");
-  const catalogDirRows = renderDirectoryRow({
+function directoryStart(say: CatalogSay, designTitle?: string): string {
+  return renderDirectoryRow({
     title: say("workbench.catalog-board.ds.dir-all-title"),
     caption: say("workbench.catalog-board.ds.dir-all-caption"),
     icon: "rss",
     count: 12,
     density: "meta",
   }) + renderDirectoryHeading(say("workbench.catalog-board.ds.dir-heading-tasks")) + renderDirectoryRow({
-    title: say("workbench.catalog-board.ds.dir-task-design"),
+    title: designTitle ?? say("workbench.catalog-board.ds.dir-task-design"),
     caption: say("workbench.catalog-board.ds.dir-time-10m"),
     status: say("workbench.settings-call-diagnostics.running"),
     statusTone: "progress",
@@ -29,7 +21,19 @@ export function directorySection(say: CatalogSay = resolveCatalogSay()): string 
     density: "meta",
     current: true,
     trailing: renderButton({ label: say("workbench.catalog-board.ds.dir-task-config"), variant: "ghost", size: "icon", icon: "more", iconOnly: true }),
-  }) + renderDirectoryRow({
+  });
+}
+
+export function directorySection(say: CatalogSay = resolveCatalogSay()): string {
+  const catalogDirTools = renderButton({ label: say("workbench.catalog-board.ds.dir-tool-filter"), variant: "ghost", size: "icon", icon: "filter", iconOnly: true })
+    + renderButton({ label: say("workbench.catalog-board.ds.dir-tool-search"), variant: "ghost", size: "icon", icon: "search", iconOnly: true });
+  const localSessionTitle = say("workbench.catalog-board.ds.dir-local-session");
+  const viewableStatus = say("workbench.catalog-board.ds.dir-status-viewable");
+  const boundaryTitle = say("workbench.catalog-board.ds.dir-task-boundary");
+  const pendingStatus = say("workbench.catalog-board.ds.dir-status-pending");
+  const addTaskLabel = say("workbench.catalog-board.ds.dir-add-task");
+  const yieldLabel = say("workbench.catalog-board.ds.dir-yield-label");
+  const catalogDirRows = directoryStart(say) + renderDirectoryRow({
     title: localSessionTitle,
     caption: say("workbench.catalog-board.ds.dir-ai-tools"),
     status: viewableStatus,
@@ -136,24 +140,7 @@ export function layoutSection(say: CatalogSay = resolveCatalogSay()): string {
     listLabel: say("workbench.catalog-board.ds.dir-list-example"),
     listRole: "none",
     tools: catalogDirTools,
-    body: renderDirectoryRow({
-      title: say("workbench.catalog-board.ds.dir-all-title"),
-      caption: say("workbench.catalog-board.ds.dir-all-caption"),
-      icon: "rss",
-      count: 12,
-      density: "meta",
-    }) + renderDirectoryHeading(say("workbench.catalog-board.ds.dir-heading-tasks")) + renderDirectoryRow({
-      title: designTitle,
-      caption: say("workbench.catalog-board.ds.dir-time-10m"),
-      status: say("workbench.settings-call-diagnostics.running"),
-      statusTone: "progress",
-      statusIcon: "check",
-      icon: "refresh",
-      count: 4,
-      density: "meta",
-      current: true,
-      trailing: renderButton({ label: say("workbench.catalog-board.ds.dir-task-config"), variant: "ghost", size: "icon", icon: "more", iconOnly: true }),
-    }) + renderDirectoryRow({
+    body: directoryStart(say, designTitle) + renderDirectoryRow({
       title: say("workbench.catalog-board.ds.dir-task-boundary"),
       caption: say("workbench.catalog-board.ds.dir-added-manually"),
       status: say("workbench.catalog-board.ds.dir-status-pending"),

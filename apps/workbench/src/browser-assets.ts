@@ -63,8 +63,6 @@ export const SETTINGS_UPDATE_CLIENT_SCRIPT = readDist("settings-update-client.js
 export const SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT = readDist("settings-view-height-client.js", true);
 export const WEB_SERVICE_SETTINGS_SCRIPT = readDist("settings-web-service.js");
 export const PROJECT_DIRECTORIES_CLIENT_SCRIPT = readDist("project-directories-client.js");
-// Keep trailing newline intact so the global factory closes cleanly before the next program.
-export const WRITE_CHECKERS_CLIENT_SCRIPT = readDist("write-checkers-client.js");
 
 const capabilitiesSettings = readDist("capabilities-settings.js");
 

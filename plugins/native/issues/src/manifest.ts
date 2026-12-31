@@ -30,7 +30,8 @@ export const issuesPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "issues.name", kind: "instruction", class: "editable", reply_language: "follow",
     skills: [{ source: { kind: "plugin", plugin_id: ISSUES_PLUGIN_ID }, skill_id: "issues-naming" }],
     title: { key: "issues.agent-prompt.issues-name.title" }, purpose: { key: "issues.agent-prompt.issues-name.purpose" },
-    used_by: [{ key: "issues.agent-prompt.issues-name.used-by-1" }, { key: "issues.agent-prompt.issues-name.used-by-2" }] },
+    used_by: [{ key: "issues.agent-prompt.issues-name.used-by-1" }, { key: "issues.agent-prompt.issues-name.used-by-2" }],
+    memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names issues the way you like", reason_text: { key: "issues.agent-prompt.issues-name.naming-reason" } }] },
 ];
 
 /**

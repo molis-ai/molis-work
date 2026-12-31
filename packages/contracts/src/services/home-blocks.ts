@@ -6,7 +6,7 @@ export const HOME_BLOCK_WIDTHS = [2, 3, 4, 6] as const;
 export type HomeBlockWidth = (typeof HOME_BLOCK_WIDTHS)[number];
 
 /** The page's own blocks in the order a home nobody arranged has them. Its type keeps the list whole when the contract's changes. */
-const PLATFORM_BLOCKS = { lede: true, since: true, going: true, outline: true } as const satisfies Record<HomePlatformBlock, true>;
+const PLATFORM_BLOCKS = { lede: true, since: true, going: true, sessions: true, outline: true } as const satisfies Record<HomePlatformBlock, true>;
 
 /**
  * The blocks the page holds, in order: the saved arrangement, then any of the page's own blocks or newly installed plugins it does not name

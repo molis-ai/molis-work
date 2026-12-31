@@ -28,6 +28,7 @@ import { webEffectControl } from "../authorization-settings-control.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
 import { effectivePageDirectory } from "../plugin-directory.js";
 import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostProjects } from "../project-host-ports.js";
+import { visibleProjects } from "../team-project-scope.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "../web-http.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
@@ -126,7 +127,7 @@ const PROJECT_HOME_PAGE = "home";
 export function installedPagesPort(withCatalog: LocalWebCatalogRunner, homeDirectory: string): () => Promise<readonly string[]> {
   return () => withCatalog({ homeDirectory }, catalog => {
     const pages = new Set<string>([PROJECT_HOME_PAGE]);
-    for (const project of catalog.listPartitions()) {
+    for (const project of visibleProjects(catalog.homeDirectory, catalog.listPartitions())) {
       const members = new Set(catalog.enabledPartitionPlugins(project.project_id));
       for (const entry of effectivePageDirectory(project.project_id, homeDirectory)) {
         if (members.has(entry.plugin_id) && entry.ui.views.some(view => view.slot === "navigator" || view.slot === "island")) pages.add(entry.plugin_id);
@@ -244,7 +245,7 @@ export function notificationSettings(home: string, pages: NotificationSettings["
 export interface NotificationsHttpPorts extends Entry {
   readonly host: HostActionClients & HostAuthorizationAccess & HostHomeParts & HostProjects;
   readonly assertAccountCurrent?: () => void;
-  /** What counts now, with no page in front. */
+  /** What counts now. */
   readonly current: () => Promise<PersonNotifications>;
 }
 

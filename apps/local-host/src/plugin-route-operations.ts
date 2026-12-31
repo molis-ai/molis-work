@@ -99,8 +99,9 @@ export function refreshOnDelivery(contribution: PluginContribution,
     }
     for (const [capability, topics] of byAction) {
       delivery.beforeEffect();
-      // This event is addressed: its subject is the receiver's own object, so only what shows that object is read again.
-      const subjects = event.event_type_id === HOST_ASSISTANT_WORK_CHANGED_EVENT ? [(event.payload as HostAssistantWorkChangedPayload).subject] : undefined;
+      // This event is addressed: a subject in it is the receiver's own object, so only what shows that object is read again.
+      const subject = event.event_type_id === HOST_ASSISTANT_WORK_CHANGED_EVENT ? (event.payload as HostAssistantWorkChangedPayload).subject : undefined;
+      const subjects = subject && [subject];
       if (capability === undefined) { pages.events.invalidate(live.owner, { topics: [...topics], ...(subjects ? { subjects } : {}) }); continue; }
       const definition = manifest.actions?.find(item => item.capability_id === capability), actions = context.services?.actions;
       if (!definition || !actions) continue;

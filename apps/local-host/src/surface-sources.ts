@@ -1,4 +1,4 @@
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as subjectKey, ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { isPluginRaised } from "@molis-ai/molis-work-plugin-runtime";
@@ -15,7 +15,6 @@ export interface SurfaceSources {
   current(): void;
 }
 
-const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 /**
  * Whether a failure says something about the object itself. An owner that has it but hands it to nobody now (a conversation put away) says
  * so itself; that its plugin has stopped, or has not started, is the platform's word about the plugin. Whatever else fails says nothing

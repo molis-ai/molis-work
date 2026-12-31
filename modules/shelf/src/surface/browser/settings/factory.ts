@@ -1,14 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import {
-  CARBON_CMD_KEY,
-  CARBON_CONTROL_KEY,
-  CARBON_KEY_NAME,
-  CARBON_OPTION_KEY,
-  CARBON_SHIFT_KEY,
-  KEYBOARD_CODE_TO_CARBON,
-  MODIFIER_EVENT_CODES,
-  defaultShelfHotKeys,
-} from "../../../hotkeys.js";
+import { defaultShelfHotKeys } from "../../../hotkeys.js";
 import type { ShelfHost } from "../model.js";
 import { bindActionRows, bindSample, showPermissions } from "./bind-actions.js";
 import { installRecipeEditor } from "./editor.js";
@@ -24,16 +15,7 @@ export function shelfSettingsClient(host: ShelfHost): void {
   const page: SettingsPage = {
     api: host.pluginRoute(""),
     scope: host.scope,
-    tables: {
-      codes: KEYBOARD_CODE_TO_CARBON,
-      names: CARBON_KEY_NAME,
-      modifierCodes: MODIFIER_EVENT_CODES,
-      defaults: defaultShelfHotKeys(),
-      control: CARBON_CONTROL_KEY,
-      option: CARBON_OPTION_KEY,
-      shift: CARBON_SHIFT_KEY,
-      cmd: CARBON_CMD_KEY,
-    },
+    defaults: defaultShelfHotKeys(),
     settings: null,
     preferences: new Map(),
     recording: null,

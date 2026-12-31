@@ -341,7 +341,7 @@ export function checkRequestForPolicy(permissions: UnifiedPermissionService, sou
     : source.owner === "agent.folder-write" ? permission?.byFolder === true
     : source.owner === "agent.mcp-trust" ? !!permission?.mcp?.trust
     : source.owner === "agent.mcp-tool" ? !!permission?.mcp && !!permission.lasting
-    : source.owner === "agent.workspace-tier" && (permission?.lasting !== undefined || permission?.download === true) && !permission.mcp;
+    : source.owner === "agent.workspace-tier" && (permission?.lasting !== undefined || permission?.download === true || permission?.local_page === true) && !permission.mcp;
   return fits && permission ? policyCheckFor(permission, subjectCheckCaller(request)) : undefined;
 }
 
@@ -421,12 +421,12 @@ export async function matchFolderGrant(permissions: UnifiedPermissionService, pr
 
 export async function matchRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
-  if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+  if (subject.kind !== "assistant" && subject.kind !== "plugin" && subject.kind !== "folder_checks") return undefined;
   // Without a working sandbox a command runs unconfined, so it is always asked: the person's lasting allows of exact commands were
   // given for sandboxed runs, and the efficient workspace tier answers only sandboxed ones (D-28, 65-0).
-  if (permission.effect === "exec" && !sandboxed) return undefined;
+  if (permission.effect === "exec" && !permission.local_page && !sandboxed) return undefined;
   if (permission.byFolder && scope.kind === "partition") return matchFolderGrant(permissions, scope.partitionId, permission, now);
-  if (!permission.lasting && !permission.download && !permission.mcp?.trust) return undefined;
+  if (!permission.lasting && !permission.download && !permission.local_page && !permission.mcp?.trust) return undefined;
   for (const rule of [permission, ...fileRulePermissions(permission)]) {
     const matched = await matchOneRule(permissions, rule, sandboxed, now);
     if (matched) return matched;
@@ -434,18 +434,26 @@ export async function matchRuleGrant(permissions: UnifiedPermissionService, perm
   return undefined;
 }
 
+/**
+ * The person turned 「本机网页不逐次询问」 off: the next step on a page served from this computer is asked about like one on any other site.
+ * What was done goes on: the switch is looked at for each step (`isAskedEachUse`) and is not what a round rests on.
+ */
+const localPagesAsked = (permissions: UnifiedPermissionService, caller: PermissionCaller): boolean =>
+  permissions.check({ scope: { kind: "home" }, subject: { kind: "assistant" }, capability: capability.operateLocalPage, effect: "external_send", caller }).verdict === "deny";
+
 async function matchOneRule(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
-  if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+  if (subject.kind !== "assistant" && subject.kind !== "plugin" && subject.kind !== "folder_checks") return undefined;
   const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project;
   if (!projectId) return undefined;
-  const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: subject.pluginUuid }, project_id: projectId };
+  const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "system" }, project_id: projectId };
   const check = policyCheckFor(permission, caller);
+  if (permission.local_page && localPagesAsked(permissions, caller)) return undefined;
   const decision = permissions.check(check);
-  if (decision.verdict !== "allow") return undefined;
+  if (decision.verdict !== "allow" || permission.standing_only && decision.via !== "persistent_grant") return undefined;
   const owner = decision.via === "persistent_grant"
     ? permission.mcp?.trust ? "agent.mcp-trust" : permission.mcp ? "agent.mcp-tool" : "agent.command-rule"
-    : !permission.mcp && decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
+    : !permission.mcp && decision.via === "tier_default" && (sandboxed || permission.local_page) ? "agent.workspace-tier" : undefined;
   if (!owner) return undefined;
   if (owner === "agent.workspace-tier" && !decision.grantId) {
     const source: PolicySource = { kind: "policy", owner, id: capability.workspaceAuto, revision: 1, set_by: "molis-work", set_at: now().toISOString() };
@@ -640,4 +648,16 @@ export async function executeRespondOne(ctx: RespondOneContext) {
     consumed.add(input.review_id);
     return { error, receipt: ctx.receipt(input.review_id)! };
   } finally { claim.responding = false; if (!claim.unknown && claims.get(input.review_id) === claim) claims.delete(input.review_id); }
+}
+
+/** Each owner waits for its own in-flight work on close. Concurrent reads of one project share the same refresh. */
+export function reviewRefresh(pending: Map<string, Promise<void>>, closed: () => boolean, refresh: (projectId: string) => Promise<void>) {
+  return (projectId: string) => {
+    if (closed()) return Promise.resolve();
+    const previous = pending.get(projectId);
+    if (previous) return previous;
+    const work = refresh(projectId).finally(() => pending.delete(projectId));
+    pending.set(projectId, work);
+    return work;
+  };
 }

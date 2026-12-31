@@ -59,6 +59,18 @@ export const AGENT_DEFINITIONS_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: AGENT_DEFINITIONS_SCHEMA,
+  forgetProject: {
+    id: "skill-settings",
+    label: null,
+    forget(db, projectId) {
+      if (!projectId || projectId === "home") return;
+      for (const table of ["skill_scene_bindings", "skill_settings", "skill_uses", "skill_lineage"] as const) {
+        db.prepare(`DELETE FROM ${table} WHERE scope_ref = ? AND scope_ref <> 'home'`).run(projectId);
+      }
+      const prefix = `skill:${projectId}/`;
+      db.prepare("DELETE FROM skill_cases WHERE substr(owner_ref, 1, length(?)) = ?").run(prefix, prefix);
+    },
+  },
 };
 
 /** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA` and the notifications) for `:memory:` / direct-DB AssistantStore construction. */

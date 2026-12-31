@@ -3,7 +3,7 @@
  * (spec §5.5 pillars one to three). Each test asserts a refusal: an error, a file that was not written, a call that reached nothing.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, before, test } from "node:test";
@@ -20,6 +20,7 @@ import {
 import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, readStudioSettings, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 import { act, finish, handTo, openStep, saidIn, studioWorld } from "./fixtures/studio-world.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -108,7 +109,7 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
   await createProject("w");
   const drafts = new StudioDrafts(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID)), { build_uuid, title } = await drafts.create("Own");
   await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(readStudioSettings(home).settings, role_id) },
-    session_id: null, task: "Start", person: true, locale: "en" });
+    session_id: null, task: "Start", files: [], person: true, locale: "en" });
   const { client } = probe.starts[0]!.role!.action_gateway!, skills = (capability_id: string) => ({ provider_id: "system.skills", capability_id: `skills.${capability_id}` }) as never;
   const { skills: all } = await host.homeActionClient().invoke({ ...person, permissions: ["skills:read"] }, skills("catalog.list"), { view: "model" }) as { skills: SkillCatalogEntry[] };
   const mine = all.filter(({ ref }) => STUDIO_LEAD.skills.includes(ref.skill_id)), other = all.find(({ ref }) => !STUDIO_LEAD.skills.includes(ref.skill_id))!;
@@ -137,7 +138,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({
       plugin_uuid: draft.plugin_uuid, name: "Probe", publisher: { publisher_id: "studio", signature: "studio-draft" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: "ui:register", reason: "views" }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } }));
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      actions: ["probe.services", "probe.network", "probe.storage", "probe.rank"].map(id => declaredAction(id)) }));
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { views: [], actions: [
       { capability_id: "probe.services", version: 1, handle() { return Object.keys(context.services ?? {}).sort(); } },
       { capability_id: "probe.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
@@ -150,7 +152,7 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     const report: StudioSandboxReport = await sandbox.start(where);
     assert.equal(report.ok, true, JSON.stringify(report.problems));
     const services: StudioSandboxCall = await sandbox.invoke(where, { capability_id: "probe.services", input: {} });
-    assert.deepEqual(services.output, ["interaction", "retrieval", "storage", "ui"], "no connection, secret, model, sync or partition service");
+    assert.deepEqual(services.output, ["actions", "due", "interaction", "notifications", "retrieval", "storage", "ui"], "no connection, secret, sync or partition service, and no model for a plugin that did not declare one");
     assert.deepEqual((await sandbox.invoke(where, { capability_id: "probe.rank", input: {} })).output, [1]);
     for (const capability of ["probe.network", "probe.storage"]) {
       const refused = await sandbox.invoke(where, { capability_id: capability, input: {} });
@@ -159,6 +161,41 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     }
     assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before,
       "no grant, consent, partition or library of the Home was written");
+  } finally {
+    await closePluginStudioSandbox(home).catch(() => undefined);
+    await host.stop();
+  }
+});
+
+test("a tool without a page names what it can do in the words of its own language files", async () => {
+  const home = realpathSync(mkdtempSync(join(scratch, "home-words-"))), data = realpathSync(mkdtempSync(join(scratch, "data-words-")));
+  mkdirSync(join(home, "plugin-packages"));
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const host = new ExtensionHost({ launch, silenceMs: 5_000 });
+  try {
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Units"), folders = drafts.folders(draft.build_uuid);
+    const manifest = JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), convert = declaredAction("units.convert"), list = declaredAction("units.list");
+    manifest.ui.locales = { default: "en", available: ["en", "zh"], text_prefix: "units" };
+    delete manifest.name_text;
+    manifest.ui.contributions = [];
+    delete manifest.ui.views;
+    manifest.actions = [{ ...convert, action: { ...convert.action, title: "Convert a unit", title_text: { key: "units.convert" } } }, { ...list, action: { ...list.action, title: "List the units", title_text: { key: "units.list" } } }];
+    writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest));
+    const pack = (locale: string, messages: object) => writeFileSync(join(folders.draft, `locales/${locale}.json`), JSON.stringify({ format_version: 1, owner: draft.plugin_uuid, locale, messages }));
+    pack("en", { "units.convert": "Convert a unit", "units.list": "List the units" });
+    pack("zh", { "units.convert": "换算单位", "units.list": "列出支持的单位" });
+    writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { views: [], actions: ["units.convert", "units.list"].map(capability_id => ({ capability_id, version: 1, handle() { return {}; } })) }; } };\n`);
+    const built = await drafts.build(draft.build_uuid);
+    assert.equal(built.ok, true, JSON.stringify(built.errors));
+    const names = async (locale: string | null) => {
+      const found = await sandbox.preview({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale });
+      assert.equal(found.ok, true, JSON.stringify(found.problems));
+      return found.actions.map(({ title }) => title);
+    };
+    assert.deepEqual(await names("zh"), ["换算单位", "列出支持的单位"]);
+    assert.deepEqual(await names("en"), ["Convert a unit", "List the units"]);
   } finally {
     await closePluginStudioSandbox(home).catch(() => undefined);
     await host.stop();
@@ -181,7 +218,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
       plugin_uuid: draft.plugin_uuid, name: "Preview Probe", publisher: { publisher_id: "studio" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [{ permission: "ui:register", reason: "preview" }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [], style_features: ["charts"] }, actions: [declaredAction("probe.echo")],
     }));
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { views: [], actions: [
       { capability_id: "probe.echo", version: 1, handle(_caller: any, input: any) { return { echoed: input.text ?? "ok" }; } },
@@ -195,6 +232,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     const preview: StudioSandboxPreview = await sandbox.preview(where);
     assert.equal(preview.ok, true, JSON.stringify(preview.problems));
     assert.equal(preview.has_client, true);
+    assert.deepEqual(preview.actions, [{ capability_id: "probe.echo", title: "probe.echo" }]);
     assert.ok(preview.preview_url && preview.client_url && preview.instance_id);
 
     server = createServer(async (req, res) => {
@@ -228,6 +266,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     const shown = (await (await fetch(origin + preview.preview_url)).text()).replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
     const styleUrl = new RegExp(`href="${origin}(/studio-sandbox/[^"]+/client\\.css[^"]+)"`, "u").exec(shown)?.[1];
     assert.ok(styleUrl, "the frame links the draft's stylesheet");
+    assert.ok(shown.includes(`href="${origin}/assets/molis-work-plugins/feature-charts.css"`), "and the platform's styles its Manifest asks for, as after installing");
     const opened = await fetch(origin + preview.preview_url), exact = origin + styleUrl.split("?")[0];
     const framed = /http-equiv="Content-Security-Policy" content="([^"]+)"/u.exec(shown.replaceAll(/&#0?39;/gu, "'"))?.[1];
     for (const policy of [opened.headers.get("content-security-policy") ?? "", framed ?? ""]) {
@@ -306,8 +345,9 @@ test("S-studio-sandbox-contained: preview srcdoc binds studio-sandbox-boot targe
     },
   };
   const otherWin = { name: "other-window" };
-  const rootEl = { id: "studio-sandbox-root" };
+  const rootEl = { id: "studio-sandbox-root" }, timers: (() => void)[] = [];
   const sandbox: Record<string, unknown> = {
+    setTimeout: (run: () => void) => { timers.push(run); },
     document: { getElementById: (id: string) => id === "studio-sandbox-root" ? rootEl : null },
     addEventListener(type: string, fn: (event: unknown) => void) {
       if (type === "message") messageListeners.push(fn);
@@ -322,6 +362,9 @@ test("S-studio-sandbox-contained: preview srcdoc binds studio-sandbox-boot targe
     message: { type: "studio-sandbox-boot", challenge },
     targetOrigin: origin,
   });
+  // The page around it may not have been listening yet: the same is said again, to the same origin, until it is answered.
+  timers.shift()!();
+  assert.deepEqual(parentPosts[1], parentPosts[0]);
   assert.equal(messageListeners.length, 1);
 
   const makePort = () => {
@@ -353,6 +396,8 @@ test("S-studio-sandbox-contained: preview srcdoc binds studio-sandbox-boot targe
   const accepted = makePort();
   messageListeners[0]!({ isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge }, ports: [accepted.port] });
   assert.equal(accepted.state.started, true, "valid parent source and origin establishes sandbox channel");
+  for (const run of timers.splice(0)) run();
+  assert.deepEqual([parentPosts.length, timers.length], [2, 0], "once it is answered it says no more");
 
   const duplicate = makePort();
   messageListeners[0]!({ isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge }, ports: [duplicate.port] });

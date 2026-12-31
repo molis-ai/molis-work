@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionSubject, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, defineErrorCodes, errorMessage, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionSubject, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, currentInvocationId, insideHandler, newCallId, withCallId, withCallIdSync, withInvocation, withInvocationSync } from "./call-scope.js";
@@ -147,7 +147,7 @@ export function noteChangedObjects(installation: string, subjects: readonly Acti
   let objects = noted.get(origin.call);
   if (!objects) noted.set(origin.call, objects = new Map());
   // A plugin writes these, so what is no object is left out rather than kept on record.
-  for (const one of subjects) if (typeof one?.kind === "string" && typeof one.id === "string" && one.kind && one.id) objects.set(JSON.stringify([one.kind, one.id]), { kind: one.kind, id: one.id });
+  for (const one of subjects) if (typeof one?.kind === "string" && typeof one.id === "string" && one.kind && one.id) objects.set(actionSubjectKey(one), { kind: one.kind, id: one.id });
 }
 
 /** `installation` is the plugin's that answers; none when the platform itself does. */
@@ -189,7 +189,7 @@ export function describeCall(source: ActionResolutionSource,
 /** How a call failed; `uncertain`: whether it was done is not known, as the failure says itself. Secrets are redacted before cutting to 200 UTF-16 units so a token crossing the boundary never leaks (C-02). */
 function failure(error: unknown, call: object): CallOutcome {
   const code = (error as { code?: unknown } | null | undefined)?.code;
-  const said = redactSecrets(error instanceof Error ? error.message : String(error));
+  const said = redactSecrets(errorMessage(error));
   return { ok: false, ...(code === undefined ? {} : { code: String(code) }), message: cutHead(said, 200),
     ...(started.has(call) ? {} : { refused: true as const }),
     ...((error as { recovery?: unknown } | null | undefined)?.recovery === "check_result" ? { uncertain: true as const } : {}) };

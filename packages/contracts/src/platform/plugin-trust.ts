@@ -123,6 +123,8 @@ export interface PluginInstalledView {
   /** Present while an uninstall of this installation has not finished its cleanup (`plugin.uninstall_cleanup_pending`): the data choice it was
    * made with, which a retry keeps. The row stays listed, stopped, until the cleanup finishes. */
   readonly pending_keep_data?: boolean;
+  /** The person is still trying it (batch 114-2); absent once they keep it. */
+  readonly trial?: { readonly since: string };
 }
 
 /** A completed uninstall and the current application package the person can restore in settings. */

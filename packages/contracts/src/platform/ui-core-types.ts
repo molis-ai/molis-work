@@ -396,6 +396,19 @@ export interface UiHelpDeclaration {
 
 // ── ui-installs.ts ──
 
+/**
+ * What a page may show inside itself: an object of the current project on its own surface, or without `itemId` the page a plugin of the
+ * project opens with; or a plugin that is still being made, running in its sandbox. `sandbox` is the signed address the Studio's actions answered with (`preview_url`, `view_url`); the shell opens no other.
+ */
+export type UiEmbedTarget = { readonly surface: string; readonly itemId?: string; readonly title?: string } | { readonly sandbox: string; readonly title?: string };
+/** How the person shows something on an embedded view: they press the part they mean, or draw over it. */
+export type UiEmbedMarkWay = "part" | "drawing";
+/**
+ * What the person showed on an embedded view. A part goes by what it is called there, where its element stands in that page, and the words in it;
+ * a drawing is a picture of the view as it looked, with what they drew on it.
+ */
+export type UiEmbedMark = { readonly kind: "part"; readonly name: string; readonly path: string; readonly words: string } | { readonly kind: "drawing"; readonly picture: Blob };
+
 // What a plugin page may ask about installing a package (`UiPluginClientHost.packageInstall`), published through the
 // `platform/ui` subpath. The preview, the person's choices, the keys they type and every write stay with the trusted shell and Host.
 
@@ -404,8 +417,17 @@ export interface UiHelpDeclaration {
  * whole. The Host checks it as it checks a package the person imports in the settings, and what installing means comes
  * from the package itself, never from the page.
  */
-export interface UiPackageInstallTarget {
+export type UiPackageInstallTarget = UiPackageOffer | {
+  /** The plugin on trial the person may keep for good (batch 114-2), by its UUID: the same sheet asks, and only their press there does it. */
+  readonly keep: string;
+};
+export interface UiPackageOffer {
   readonly bundle: unknown;
+  /**
+   * The page's plugin made it and the person is to try it first (batch 114-2): it is installed in the personal space, marked as on trial, and
+   * `ref` is the plugin's own name for this piece of work, so its Host part can later put a better version in place. Whose work it is, the Host proves.
+   */
+  readonly trial?: { readonly ref: string };
 }
 
 /**

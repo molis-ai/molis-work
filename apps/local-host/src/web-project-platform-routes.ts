@@ -7,7 +7,8 @@ import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/pl
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { hostsAgentSessions, resolveProjectRuntime } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
@@ -18,6 +19,7 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
+import { AGENT_CHECKS_PATH, handleAgentChecksHttp } from "./agent-checks.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "@molis-ai/molis-work-service-assistant";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
@@ -37,6 +39,7 @@ import { handleEvaluationHttp } from "./evaluation/host.js";
 import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
 import { handleHomeDockJudgmentHttp } from "./home-actions.js";
 import { backgroundTaskAttention } from "./home-overview.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
@@ -223,11 +226,11 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
     Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
   { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
-    { ...backgroundTaskAttention(localHost), notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
+    { ...backgroundTaskAttention(localHost), notifications: () => assistantNotifications(assistant!), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
   // The person's own, whichever project the page is in (125-3a).
   { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition, agentHost, assistant }) => Boolean(assistant)
     && await handleNotificationsHttp(request, response, url, { host: localHost, home: serverOptions.homeDirectory!, pages: installedPagesPort(composition.withCatalog, serverOptions.homeDirectory!),
-      current: () => assistantNotifications(assistant!, null),
+      current: () => assistantNotifications(assistant!),
       placeOf: id => { const asked = agentHost.reviews.get(id); return asked ? waitingPlace(asked) : undefined; }, assertAccountCurrent: serverOptions.assertAccountCurrent }) },
   { id: "side-files", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory)
     && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS)) },
@@ -377,22 +380,6 @@ function defaultOutputOf(
   try { return { workspace_id: workspaceId, made: catalog.prepareWorkspaceDirectory(projectId, workspaceId, "read").exists, tool_brought_ids: toolBroughtIds }; } catch { return { workspace_id: workspaceId, made: true, tool_brought_ids: toolBroughtIds }; }
 }
 
-/**
- * The after-write checkers of the project's authorized workspaces (specs/prologue-adoption §6.0p.13): the person's own two
- * actions, called as the person. This route only adapts the form: it checks nothing itself and answers a refusal with the
- * action's own code, so an invalid checker is a 400 with the action's words.
- */
-export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: "project-write-checkers", handle: async ({ request, response, url, options, localHost, hostReference }) => {
-  if (url.pathname !== "/api/project-settings/write-checkers" || !options.project || !["GET", "POST"].includes(request.method ?? "")) return false;
-  const actions = bindLocalWebActions(localHost, hostReference, ["projects:settings"]);
-  try {
-    sendJson(response, 200, request.method === "POST"
-      ? await actions.invoke<unknown, AgentWriteCheckerList>(agentWriteCheckerActions.save, await readBody(request))
-      : await actions.invoke(agentWriteCheckerActions.list, {}));
-  } catch (error) { sendLocalWebRefusal(response, error); }
-  return true;
-} };
-
 /** The project's installed packages: their pages and calls, each to the package's own sandboxed process (47-1: the platform's). */
 export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, pluginPorts, composition, controlToken }) =>
   handleInstalledPluginHttp(request, response, url, { ...pluginServices, store, artifacts: pluginPorts.artifacts, processItems: pluginPorts.processItems, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
@@ -414,16 +401,11 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 
-/** Small reads the shell and the desktop app poll: health, which runtimes exist, the terminal client, the board cursor. */
+/** Small reads the shell and the desktop app poll: health, the terminal client, the board cursor. */
 export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "health", handle: ({ request, response, url, options }) => {
     if (request.method !== "GET" || url.pathname !== "/health") return false;
     sendJson(response, 200, { status: "ok", process_id: process.pid, service_process_id: serviceProcessId(), project_id: options.projectId, desktop_tui: true });
-    return true;
-  } },
-  { id: "runtime-availability", handle: async ({ request, response, url, composition }) => {
-    if (request.method !== "GET" || url.pathname !== "/api/runtime-availability") return false;
-    sendJson(response, 200, await composition.desktopRuntimeAvailability());
     return true;
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
@@ -437,6 +419,18 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
     return true;
   } },
 ];
+
+/** The person's checks and hooks by project folder (115-3). */
+export const agentChecksRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-checks", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions, homeActions, composition }) => {
+  if (url.pathname !== AGENT_CHECKS_PATH) return false;
+  await agentReady();
+  const folders = async () => (await homeActions.invoke(projectDirectoryActions.get, {})).directories.filter(folder => folder.realpath_verified && folder.state !== "missing")
+    .sort((a, b) => Number(b.default) - Number(a.default)).map(folder => ({ ...folder, read_only: folder.access !== "read_write",
+      // The default location is made the first time something is run or written in it (SSC-24), a check of the person's too.
+      ...(folder.state === "not_created" ? { prepare: () => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory! }, catalog => { catalog.prepareWorkspaceDirectory(options.projectId, folder.workspace_id, "write"); }) } : {}) }));
+  return handleAgentChecksHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, folders, assertAccountCurrent: serverOptions.assertAccountCurrent,
+    settingsPage: () => effectivePluginManifests(options.projectId, serverOptions.homeDirectory!).find(manifest => manifest.ui.views?.some(view => view.settings_checks))?.plugin_uuid });
+} };
 
 /** The person's network switches beside a conversation (115-2). */
 export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-network", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions }) => {
@@ -572,7 +566,7 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const { request, response, url, store, options, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
-      notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
+      notifications: () => assistantNotifications(assistant!), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
     });

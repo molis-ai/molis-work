@@ -25,8 +25,23 @@ export function commandEndOf(receipt: Pick<AgentCommandOutput, "exit_code" | "ti
 export const commandLine = (executable: string, argv: unknown) => [executable, ...(Array.isArray(argv) ? argv.map(String) : [])]
   .map(word => word !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`).join(" ");
 
+type StopListener = (run: string, replyOnly: boolean) => void;
+const stopListeners = new Set<StopListener>();
+/**
+ * Who hears that the Host is stopping a round or a sub-task, by its run, before the runtime is asked to: the runtime says so only once the step under way
+ * has returned, and a check the Host runs before that step is what it would wait for. `replyOnly`: what the round sent to the background goes on.
+ */
+export const onStopping = (listen: StopListener): (() => void) => { stopListeners.add(listen); return () => { stopListeners.delete(listen); }; };
+export const sayStopping = (run: string, replyOnly = false): void => { for (const listen of stopListeners) listen(run, replyOnly); };
+/** Every stop through a run's own controls goes by here, so whoever has something of that run under way hears of it first. */
+export function stopControl(run: Pick<Run, "ref">, control: { stop(reason: "stopped" | "cancelled", options?: { readonly replyOnly: true }): void }, reason: "stopped" | "cancelled", replyOnly?: true): void {
+  sayStopping(run.ref.id, replyOnly);
+  control.stop(reason, ...(replyOnly ? [{ replyOnly }] as const : []));
+}
+
 /** Cancellation closes dispatch immediately; the caller reports settlement only after the original Run is terminal. */
 export async function stopSdkRun(run: Run): Promise<void> {
+  sayStopping(run.ref.id);
   await run.cancel();
   const live = () => run.state === "prepared" || run.state === "running";
   if (!live()) return;
@@ -245,7 +260,7 @@ export function repeatableRead(concurrentRead: DynamicTool["registration"]["conc
 }
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
-export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
+export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange>,
   sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom, childReaders?: ReadonlyMap<string, DynamicTool>): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
@@ -259,7 +274,7 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
       signal?.throwIfAborted();
       const { id, offset = 0, length } = args;
       if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
-      let result: TextRange | undefined;
+      let result: TextRange;
       try {
         result = await read(id, offset, length, origin?.run);
       } catch (error) {
@@ -268,7 +283,6 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
         throw error;
       }
       signal?.throwIfAborted();
-      if (!result) throw new Error(toolReply(TOOL_PROMPTS.textMissing, selectPrompt));
       const text = JSON.stringify(result), readFrom = from?.(id) ?? [];
       return readFrom.length ? { text, readFrom } : text;
     },

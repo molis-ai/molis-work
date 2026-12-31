@@ -79,8 +79,6 @@ export const isRemoteGitOperationAction = (action: unknown): action is GitRemote
 
 const localOperationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: localOperationSchema });
 const remoteOperationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: remoteOperationSchema });
-export type GitLocalOperationInput = InferActionInput<typeof localOperationInput>;
-export type GitRemoteOperationInput = InferActionInput<typeof remoteOperationInput>;
 export type GitOperationInput = {
   readonly workspace_id: string;
   readonly revision: string;

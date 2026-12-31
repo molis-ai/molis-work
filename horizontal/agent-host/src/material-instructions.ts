@@ -194,8 +194,9 @@ export interface SupplementContext {
   readonly this_round?: true;
 }
 
-/** What the record keeps of a note the Host sends the model. Every sender names one, so no note reaches the model without it. */
-export type NoteFacts = Required<Pick<SupplementContext, "reminder">> | Required<Pick<SupplementContext, "note">>;
+/** What the record keeps of a note the Host sends the model. Every sender names one, so no note reaches the model without it. With `this_round`, one no
+ * reply has read is not carried into the next round, where it may be true no more. */
+export type NoteFacts = Required<Pick<SupplementContext, "reminder">> | Required<Pick<SupplementContext, "note">> & Pick<SupplementContext, "this_round">;
 
 type Marked = AgentInputSend & { [mark]?: SupplementContext };
 

@@ -878,7 +878,7 @@ apps/workbench/
 
 共 6 个 JSON。读取写 `new URL("../resources/…", import.meta.url)`：`rootDir` 是 `src`，不能 import JSON；`src/` 和 `dist/` 上一层都是包根，源码和构建都能跑。先例 `packages/design-system/src/page-clients.ts:9`。发行物按包的 `files` 复制（`apps/local-host/src/installer/home-release.ts` 的 `runtimeDependencyReleaseEntries`），加这一项就够。
 
-新文件 `packages/design-system/src/baseline.ts`：模块初始化读 4 个 JSON，走 SDK 解析，得到解析好的基线，错了抛 `ui.baseline_invalid`，带文件和字段。包入口转出 `BASELINE_SPEC`、`BASELINE_SKIN`、`BASELINE_FONT`、`BASELINE_REGISTRY`（T8b 的样张卡要用真实基线）；写回 CSS 文字的 `baselineGroups(groups, theme?)`、`baselineToken(name | names, theme = "light")`、`baselineTerminal(axis)`、`baselineFontToken(names)`、`baselineFontRoute(id)` 只给本包的样式文件，不转出。
+新文件 `packages/design-system/src/baseline.ts`：模块初始化读 4 个 JSON，走 SDK 解析，得到解析好的基线，错了抛 `ui.baseline_invalid`，带文件和字段。包入口转出 `BASELINE_SPEC`、`BASELINE_SKIN`、`BASELINE_FONT`、`BASELINE_REGISTRY`、`BASELINE_FONT_FACES` 与 `baselinePackageFile(id)`（T8b 的样张卡要用真实基线）；写回 CSS 文字的 `baselineGroups(groups, theme?)`、`baselineToken(name | names, theme = "light")`、`baselineTerminal(axis)` 供本包样式文件使用（原设计的 `baselineFontToken`、`baselineFontRoute` 已在 `#4588` 精简移除，字族规则直接由 `BASELINE_FONT_FACES` 与 `BASELINE_REGISTRY` 产出）。
 
 基线皮肤的 `name` 写键 `workbench.skin.soft-workbench`，基线字体的写 `workbench.font.system-sans`。T8 把这两个词放进了工作台的语言文件（`apps/workbench/resources/locales/`），组件板的语言与文字一节显示它们，发行物里的宿主读得到（FSS-59）；产品页面第 16 批再用。
 
@@ -890,7 +890,7 @@ apps/workbench/
 
 - `palette.ts`：`renderShellTokens`、`renderPaletteTokens`、`renderShapeTokens`、`renderControlMetrics` 签名不变，改成调 `skinTokenDeclarations`（经 `baselineGroups`）。`MW_HUES`、`MW_CONTENT_MARKS` 留 `id`、`label`、`role`（组件板要），删 `light`、`dark`；`MW_CONTENT_THEME` 删（核过只有 `palette.ts` 和 `index.ts` 在用）。调用方不动（`coss-controls`、`foundation`、`interaction-texture`、`apps/workbench/src/styles/base.ts`、`apps/desktop/src/capsule-shell.ts`、`packages/im-ui/src/styles.ts`、测试）。
 - `foundation.ts`、`craft-finish-bar.ts`：模板不动，把写死的值换成 `${baselineToken("danger")}`，终端三份写 `${baselineTerminal("unset" | "light" | "dark")}`，后层重复声明的数值（`--ease-quint`、`--dur-*`）也换，不留第二份数字。别名不动。
-- `typeface.ts`：`FONT_STACK`、`MONO_FONT_STACK` 和 `@font-face` 从 `system-sans.json` 算出来，导出名不变。`INTER_VARIABLE_ASSET_PATH`、`NOTO_SANS_SC_ASSET_PATH` 从登记表的 `route` 取。
+- `typeface.ts`：`FONT_STACK`、`MONO_FONT_STACK` 和 `@font-face`（经 `BASELINE_FONT_FACES`）从 `system-sans.json` 算出来，导出名不变（原独立导出的 `INTER_VARIABLE_ASSET_PATH`、`NOTO_SANS_SC_ASSET_PATH` 已在 `#4588` 移除，路由统一由 `BASELINE_REGISTRY` 提供）。
 
 **证据是内容比对，不是字节数。** `page-assets` 只比长度（`scripts/gates/page-assets-measure.mjs` 的 `measured[asset] = bytes.length`），色值都是等长的 `#rrggbb`：错一位、明暗写反、两个令牌互换，差都是 0。所以它只留作门禁。T6 这样证明：
 
@@ -963,7 +963,7 @@ apps/workbench/
 
 ### 8.5 字体路径
 
-`apps/local-host/src/web-assets.ts:14-19` 写死 `../../../packages/design-system/fonts/…`。发行物里没有这个相对层级，**实测是 404**（T6：`installMolisWorkHome` 真装到临时 Home，用发行物自己的 `web-assets.js` 起 HTTP，两款字体都是 404，文件其实在 `node_modules/@molis-ai/molis-work-design-system/fonts/`）；系统字体排在前面，所以平时看不出。改成 `interVariableFontFilePath()`、`notoSansScFontFilePath()`（`typeface.ts:19,23`，`local-host` 已依赖 design-system）。路由字面量 `"/assets/inter-latin-variable.woff2"` 保留（第 3.6 节）。写进基线那一片，并补干净安装后路由能读到的测试（FSS-59），先把现状跑出来证明确实是 404，再改。
+`apps/local-host/src/web-assets.ts:14-19` 写死 `../../../packages/design-system/fonts/…`。发行物里没有这个相对层级，**实测是 404**（T6：`installMolisWorkHome` 真装到临时 Home，用发行物自己的 `web-assets.js` 起 HTTP，两款字体都是 404，文件其实在 `node_modules/@molis-ai/molis-work-design-system/fonts/`）；系统字体排在前面，所以平时看不出。最初改为 `typeface.ts` 路径助手，后经 `#4588` 进一步收敛为直接通过 `BASELINE_REGISTRY` 与 `baselinePackageFile(row.id)`（`packages/design-system/src/baseline.ts`）统一解析全部已登记字体文件（原 `interVariableFontFilePath()`、`notoSansScFontFilePath()` 已移除）。路由字面量 `"/assets/inter-latin-variable.woff2"` 保留（第 3.6 节）。写进基线那一片，并补干净安装后路由能读到的测试（FSS-59），先把现状跑出来证明确实是 404，再改。
 
 ### 8.6 T8 怎样落地（偏离与实测）
 

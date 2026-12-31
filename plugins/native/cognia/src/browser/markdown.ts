@@ -1,3 +1,4 @@
+import { decodeLinkComponent } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, safeExternalHref } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AnswerFlags } from "../types.js";
@@ -13,7 +14,7 @@ function safeExternalLink(value: string): string | null {
   if (!trimmed || /[\s\u0000-\u001f\u007f]/u.test(trimmed)) return null;
   if (/^https?:\/\//iu.test(trimmed)) return safeExternalHref(trimmed);
   if (!STRICT_MAILTO.test(trimmed)) return null;
-  const decoded = address(trimmed);
+  const decoded = decodeLinkComponent(trimmed);
   const recipient = decoded.split("?", 1)[0] ?? "";
   if (/[\u0000-\u001f\u007f]/u.test(decoded) || /\s/u.test(recipient)) return null;
   return trimmed;
@@ -32,8 +33,6 @@ function drawLink(link: Link | undefined, words: string): string {
 }
 export const renderLink = (link: Link | undefined, label: string): string => drawLink(link, esc(label));
 
-/** The renderer writes an address encoded; a material's links keep it as it was typed. */
-const address = (target: string): string => { try { return decodeURIComponent(target); } catch { return target; } };
 
 /** `[S1]` in the words becomes the number that opens the version it names; one in code, in a link or without a source stays as written. */
 function cite(html: string, references: readonly Reference[]): string {
@@ -61,9 +60,9 @@ export function renderBody(body: string, flags: AnswerFlags, references: readonl
  * above, so a text's own first level starts at `h3`.
  */
 export function renderMarkdown(body: string, outgoing: readonly Link[] = [], references: readonly Reference[] = []): string {
-  const known = new Map(outgoing.map(link => [address(link.target), link]));
+  const known = new Map(outgoing.map(link => [decodeLinkComponent(link.target), link]));
   const html = renderRichText(body, { as_written: true, link(target, words) {
-    const link = known.get(address(target));
+    const link = known.get(decodeLinkComponent(target));
     return drawLink(link ?? (safeExternalLink(target) ? { target, label: target, status: "external" } : undefined), words);
   } });
   return cite(html.replace(/<(\/?)h([1-6])>/g, (_tag, end: string, level: string) => `<${end}h${Math.min(6, Number(level) + 2)}>`), references);

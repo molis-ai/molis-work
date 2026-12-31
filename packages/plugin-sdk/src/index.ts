@@ -13,7 +13,7 @@ export { createExecutionLifetime, createKeyedQueue, type KeyedQueue, readBounded
 export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
-export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
+export { assertJson, assertJsonSchema, assertJsonMatches, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
@@ -44,14 +44,14 @@ export { contentPackageDraft, skillFromFolder, type ContentPackageInput, type Fo
 export { parsePluginSyncDeclaration } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-content.js';
-export { definePluginSyncErrors, syncFailureCode, syncReasonText } from "./sync-errors.js";
+export { createSyncErrorFactory, definePluginSyncErrors, syncFailureCode, syncReasonText, type SyncErrorFactoryOptions } from "./sync-errors.js";
 export { parseSyncDocumentValue } from "./sync-document.js";
 export { openPrivateSyncDocument } from './sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
 export { syncTupleLocation } from './sync-content.js';
 export { createSyncConflictState } from './sync-document.js';
-export { createSyncConflictIndex } from './sync-document.js';
-export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+export { compareSyncConflictPosition, createSyncConflictIndex } from './sync-document.js';
+export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { codePackageFiles, parsePluginPackageManifest } from "./content-package.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
 export { extractActionDelegation } from "./actions.js";
@@ -91,7 +91,7 @@ export { subjectContextAction, subjectContextInput, subjectContextProblems, subj
 export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
 export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, errorCode, hasErrorCodePrefix, isAbortError, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
+export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, errorCode, errorMessage, hasErrorCodePrefix, isAbortError, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
 export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 // A kind that can become a work item on the mainline names up to three of its own actions in its presentation declaration (`item`).

@@ -78,7 +78,8 @@ function place(menu: HTMLElement, trigger: HTMLElement, bring = false): void {
     scroller.scrollTop += Math.min(need, Math.max(0, box.top - top - 8));
     box = trigger.getBoundingClientRect();
   }
-  menu.style.left = `${Math.max(EDGE, Math.min(box.left, innerWidth - menu.offsetWidth - EDGE))}px`;
+  // `data-menu-end`: under the button's far edge, where what stands beyond it must stay clear.
+  menu.style.left = `${Math.max(EDGE, Math.min(menu.hasAttribute("data-menu-end") ? box.right - menu.offsetWidth : box.left, innerWidth - menu.offsetWidth - EDGE))}px`;
   menu.style.top = `${box.bottom + GAP}px`;
   menu.style.maxHeight = `${Math.max(FLOOR, innerHeight - box.bottom - GAP - 8)}px`;
 }

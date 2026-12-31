@@ -1,4 +1,4 @@
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createElement as mk, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FOLLOW_NEAR_PX, followDistance } from "../micro-rules.js";
 
 /**
@@ -125,13 +125,6 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     use.setAttribute("href", `#icon-${name}`);
     svg.append(use);
     return svg;
-  };
-
-  const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
-    const el = document.createElement(tag);
-    if (cls) el.className = cls;
-    if (text !== undefined) el.textContent = text;
-    return el;
   };
 
   const readDataScripts = (root: ParentNode, map: Map<string, ResolvedTopic>): void => {

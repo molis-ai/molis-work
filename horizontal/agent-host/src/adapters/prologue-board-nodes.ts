@@ -12,6 +12,9 @@ export type Node = Board["nodes"][number];
 
 export const JOB = "job.";
 
+/** A step the Host keeps for work an action started that goes on by itself: its owner ends it, and no round has anything to do on it. */
+export const isJobStep = (node: Pick<Node, "id">) => node.id.startsWith(JOB);
+
 /** The work's own step: its rounds stand on it while the work goes on. */
 export const ROOT = "work";
 
@@ -44,7 +47,7 @@ export const handedOver = (node: Node, board: string) => node.from !== undefined
 
 /** Steps that are no work of the conversation's own: the Host keeps them (the root, a part, a background job's line, a queued round), or they stand for work done elsewhere. */
 export const hostKept = (node: Node, session: string, board: string) => isWorkRoot(node, session) || isWorkPart(node, session) || followedOf(node) !== undefined
-  || handedOver(node, board) || node.id.startsWith(JOB) || node.id.startsWith("queue-");
+  || handedOver(node, board) || isJobStep(node) || node.id.startsWith("queue-");
 
 /** A step put in the place of another that stayed after all, because someone had taken it up: it still waits for that one, nothing was put in its own place, and nobody reads of it. */
 export const neverStood = (board: Board, node: Node) => node.state === "cancelled" && node.from?.board === board.ref.id && node.dependsOn.includes(node.from.node)

@@ -2,7 +2,7 @@ import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/plat
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord } from "./json-value.js";
 import { ACTION_ERROR_CODE, PLATFORM_REFUSAL_REF, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
-export { errorCode, hasErrorCodePrefix } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+export { errorCode, errorMessage, hasErrorCodePrefix } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";

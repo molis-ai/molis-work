@@ -131,7 +131,12 @@ test("registered settings and work surfaces expose complete, distinct help topic
     assert.ok(declaration);
     const topic = declaration.topics.find(item => item.id === declaration.default_topic);
     assert.ok(topic);
-    assert.deepEqual(topic.sections.map(item => item.id), ["what", "how", "scope"]);
+    const home = topic.id === "workbench-home";
+    assert.deepEqual(topic.sections.map(item => item.id), home ? ["what", "how", "adjust", "undo", "scope"] : ["what", "how", "scope"]);
+    if (home) for (const { heading } of topic.sections) {
+      assert.ok(heading && "key" in heading);
+      for (const locale of ["zh", "en", "ja"]) assert.ok(pagePack("workbench", locale).messages[heading.key], heading.key);
+    }
     for (const ref of [topic.title, ...topic.sections.map(item => item.body)]) {
       assert.ok(ref && "key" in ref);
       assert.ok(!seen.has(ref.key), topic.id);

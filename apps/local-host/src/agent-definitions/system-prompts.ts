@@ -52,6 +52,14 @@ export const MEMORY_EXTRACT = definePlatformPrompt({
   body: promptBody("memory.extract"),
 });
 
+/** At night the platform memory reads one conversation again, for what took the person several rounds: one account of each matter (`horizontal/memory/src/matters.ts`). */
+export const MEMORY_MATTER = definePlatformPrompt({
+  owner_id: MEMORY_OWNER, prompt_id: "memory.matter", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-memory-prompt.memory-matter.title" }, purpose: { key: "workbench.agent-memory-prompt.memory-matter.purpose" },
+  used_by: [{ key: "workbench.agent-memory-prompt.memory-matter.used-by-1" }],
+  body: promptBody("memory.matter"),
+});
+
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = definePlatformPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", kind: "instruction", class: "editable", reply_language: "follow",
@@ -187,6 +195,7 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   owner_id: "system:assistant", prompt_id: "assistant.work-title", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-assistant-prompt.assistant-work-title.title" }, purpose: { key: "workbench.agent-assistant-prompt.assistant-work-title.purpose" },
   used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1" }],
+  memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like" }],
   body: promptBody("assistant.work-title"),
 });
 

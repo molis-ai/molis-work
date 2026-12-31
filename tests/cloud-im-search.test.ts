@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ConversationReadResult, ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
 import type { ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -20,8 +21,8 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   const project = await runtime.project("Shared");
   const base = "/projects/" + project.project_id + "/api/cloud-im";
   const room = { id: "room", projectId: "remote", tenantId: "team", title: "Shared", lastSequence: 0 };
-  // 250 matching messages on the service, sequences 1..250; the service pages them newest first.
-  const all = Array.from({ length: 250 }, (_, index) => ({ sequence: index + 1, id: `m-${index + 1}`, roomId: "room", threadId: null,
+  // 250 matching messages on the service, which pages them newest first. It numbers the messages of all its rooms together, so this one's are far apart.
+  const all = Array.from({ length: 250 }, (_, index) => ({ sequence: (index + 1) * 60, id: `m-${index + 1}`, roomId: "room", threadId: null,
     authorUserId: "author", authorDisplayName: "Author", body: `match ${index + 1}`, quoteId: null, sharedMessageId: null, subjects: [], clientId: `c-${index + 1}`, createdAt: 1_800_000_000 }));
   const topic = all.slice(0, 3).map(row => ({ ...row, id: "topic-" + row.id, threadId: "topic", body: "topic " + row.sequence }));
   const newer = { id: "newer", title: "Newer", sourceMessageId: null, createdAt: 1_800_000_001 };
@@ -44,6 +45,7 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
       }
       case "/v1/im/rooms/room/changes": {
         const after = Number(url.searchParams.get("afterSequence"));
+        if (after && !retraction) return Response.json({ messages: all.filter(row => row.sequence > after).slice(0, 20), threads: [], afterSequence: after + 1, lastSequence: room.lastSequence });
         const next = retraction && retraction.sequence > after ? retraction : undefined;
         return Response.json({ messages: next ? [next] : [], threads: [], afterSequence: next?.sequence ?? after,
           lastSequence: retraction?.sequence ?? room.lastSequence });
@@ -77,6 +79,18 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
     assert.deepEqual(opened.threads.map(row => row.title).sort(), ["Newer", "Older"]);
   });
 
+  await t.test("looked through with everything else the person said, what is typed stays here; read in place, one found alone has its neighbours", async () => {
+    // One message of the middle is here, and nothing around it.
+    assert.equal(((await (await runtime.request(base + "/rooms/room/search?q=match&page_size=1&cursor=6001")).json()) as ImSearchPage).items[0]!.id, "m-100");
+    asked.length = 0;
+    const mine = `/projects/${project.project_id}/api/memory/conversations`, found = await (await runtime.request(mine + "?from=molis&query=match")).json() as ConversationSearchResult;
+    const [talk] = found.conversations;
+    assert.deepEqual([talk!.discussion, talk!.passages.map(one => one.round), talk!.last_activity_at, asked], [true, ["m-100"], new Date(1_800_000_000_000).toISOString(), []]);
+    assert.ok(found.sources.some(one => one.reason === "kept_here"));
+    const read = async () => (await (await runtime.request(`${mine}/read?discussion=1&around=m-100&limit=5&conversation=${encodeURIComponent(talk!.conversation)}`)).json() as ConversationReadResult).said.map(one => one.round);
+    assert.deepEqual(await read(), ["m-98", "m-99", "m-100", "m-101", "m-102"]);
+  });
+
   const seen: string[] = [];
   let cursor: string | null = null, pages = 0;
   do {
@@ -106,10 +120,10 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
     assert.equal(response.status, 200);
     return await response.json() as { messages: { sequence: number }[]; has_more: boolean; next_before: number | null };
   };
-  const first = await history(all.length + 1);
+  const first = await history(all.at(-1)!.sequence + 1);
   assert.ok(first.has_more);
   assert.equal(first.next_before, first.messages[0]!.sequence);
-  const fullLast = await history(first.messages.length + 1);
+  const fullLast = await history(all[first.messages.length]!.sequence);
   assert.equal(fullLast.messages.length, first.messages.length);
   assert.equal(fullLast.messages[0]!.sequence, all[0]!.sequence);
   assert.equal(fullLast.has_more, false);

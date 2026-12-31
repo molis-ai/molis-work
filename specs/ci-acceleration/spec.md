@@ -2,6 +2,12 @@
 
 状态：11 月 23 日的本机调度、门禁自测并行及 Full 重试已在独立工作树验证。50 个普通代码 PR 的采用前中位为 16 分 40 秒，目标为 10 分钟。候选 PR 云端检查及采用后 50 个 PR 的实耗另行验证。11 月 6 日的 P0/P1 本地实现与核心 CI 已通过；Full 及云端实测的后续结果在 [PR #1897 验证段](https://github.com/molis-ai/molis-work/pull/1897)维护，纯文档 PR / 合并队列仍待采用后采样（2026-11-06）。负责人：Codex。11 月 6 日用户批准了当时 P0、P1 的实施、推送、开 PR、CI / Full 实测及问题修复，并要求增加单个 PR 的分片，按耗时平均分配，避免少数分片拖尾。当前目标为功能可用，云端耗时改进另以相同类型运行的实测证明。
 
+## 2026-12-30 合并前多跑六个快测试
+
+12-24 到 12-30 主线红过的 70 个测试文件都不在合并前检查里（[测试体系审查](https://claude.ai/artifact/M2LNUiGGewcYgHQUw7nuWi)）。用户 2026-12-30 同意先加六个几秒就能跑完的。
+
+- **CIP-20** `checks` 作业的「Build product contracts hold」在每次代码构建后都跑 `style-has-scope`、`soft-workbench-refinement`、`fill-message`、`sdk-ui-markup`、`project-deletion-declarations`、`system-action-words`。前两个只查宿主实际提供的样式表；直接读源码文字的两条拆到 `tests/style-source-rules.test.ts`，仍只在完整测试里跑（用户 2026-12-09：CI 不跑扫源码文字的测试）。
+
 ## 2026-12-05 113-2 瘦身
 
 第 113 批 `113-2`（决定 70）：能挡合并的只剩守 `C-01..C-12` 或防真实损毁的七道护栏（用户 2026-12-05 加回第七道：平台代码不点名插件，必须为零），每道只看当前工作树，不再对照 merge-base（口径见 [tooling/gates/README.md](../../tooling/gates/README.md)）。runner 数随之调整，下文较早各节的片数是当时的记录：

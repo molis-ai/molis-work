@@ -1,6 +1,6 @@
 import { modelSettingActions, modelSettingOwner, localManagedSettingsView, readManagedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
+import { checksAddress, manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -306,12 +306,13 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   const membership = await pluginMembership(composition, serverOptions.homeDirectory, effectiveContextProject?.project_id ?? null);
   const dynamicNavItems = dynamicPlugins.map(toDynamicSettingsNavItem);
   if (inactive && !dynamicNavItems.some(item => item.section_id === inactive.navItem.section_id)) dynamicNavItems.push(inactive.navItem);
-  const { sectionId, settings_frame, settings_notice } = await buildPluginSettingsContent({
+  const { sectionId, settings_frame, settings_notice, settings_checks } = await buildPluginSettingsContent({
     ctx, projects, contextProject, effectiveContextProject, membership, platformPage, platformSettings, inactive, dynamicTarget,
+    checksAt: checksAddress(url.searchParams),
   });
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(renderMolisWorkSettings({
-    section: sectionId, settings_frame, settings_notice,
+    section: sectionId, settings_frame, settings_notice, ...(settings_checks ? { settings_checks } : {}),
     ...(dynamicNavItems.length ? { dynamic_plugin_settings: dynamicNavItems } : {}),
     context_project: effectiveContextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
     projects, diagnostics: composition.installationDiagnostics(personProjects.length),

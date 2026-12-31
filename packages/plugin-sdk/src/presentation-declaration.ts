@@ -4,7 +4,7 @@ import { PRESENTATION_ATTENTION_STATES, PRESENTATION_BLOCK_GIVES, PRESENTATION_B
   PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS, type PresentationBlockGives } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemDate, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "./json-value.js";
+import { isNonBlankText, isRecord } from "./json-value.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-lookup.js";
 import { draftTextOwner, type TextOwner } from "./ui/text-lookup.js";
 
@@ -414,9 +414,8 @@ function startProblems(value: unknown, at: string, actions: readonly Record<stri
 }
 
 function startFormProblems(value: unknown, at: string, ui: unknown): string[] {
-  const named = (id: unknown) => typeof id === "string" && id.trim().length > 0;
   if (!isRecord(value) || extraKeys(value, ["view_id", "panel"], at).length
-    || !named(value.view_id) || !named(value.panel)) {
+    || !isNonBlankText(value.view_id) || !isNonBlankText(value.panel)) {
     return [`${at} only accepts non-empty view_id and panel`];
   }
   const views = isRecord(ui) && Array.isArray(ui.views) ? ui.views : [];

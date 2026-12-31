@@ -2,7 +2,7 @@ import { isGraphqlRead } from "@molis-ai/molis-work-contracts/platform/plugin-co
 import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern, regexPatternSafetyProblem } from "./oauth-pattern.js";
 import { assertJsonSchema } from "./json-schema.js";
-import { isRecord } from "./json-value.js";
+import { isNonBlankText as text, isRecord } from "./json-value.js";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isLocalOnlyHostname, isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { INTEGRATION_KINDS, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -17,7 +17,6 @@ import {
   SERVICE_ID,
   serviceProblems,
   SOURCE_READ_METHODS,
-  text,
   type WordCheck,
 } from "./connection-service-declarations.js";
 

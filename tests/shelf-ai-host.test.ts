@@ -1,4 +1,5 @@
 import { MATERIALS_NOTICE, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { bindManagedAccount, readManagedPreferences, saveManagedPreferences } from "@molis-ai/molis-work-service-models";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
@@ -298,16 +299,27 @@ test("json_invalid keeps the whole reply in the Shelf result, including prose su
   }
 }));
 
-test("a model picked for Shelf goes on while platform credits are on, also when they cannot be used; with none picked nothing is sent", async () => fixture(async f => {
+test("a model picked for Shelf goes on while platform credits are on, also when they cannot be used; with none picked nothing is sent", async t => fixture(async f => {
   const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
   const own = f.catalog.models.get("fixture")!.models.find(model => model.enabled)!;
-  // Nobody is signed in here, so the platform's models cannot be used.
-  f.catalog.models.setPreference("model.active_track", "managed");
+  // The person chose platform credits while signed in. The choice survives the session.
+  const session = new AbortController();
+  const lease = {
+    userId: "shelf-owner", applicationId: "app", authOrigin: "https://auth.test", signal: session.signal,
+    assertCurrent() { session.signal.throwIfAborted(); },
+    async accessToken(): Promise<string> { assert.fail("Shelf must not request platform credentials"); },
+  };
+  t.after(bindManagedAccount(f.home, { lease, assertCurrent: lease.assertCurrent }));
+  saveManagedPreferences(f.home, { active_track: "managed" }, f.catalog.models);
+  session.abort();
+  assert.throws(() => saveManagedPreferences(f.home, { active_track: "byok" }, f.catalog.models), { code: "actions.forbidden" });
+  assert.equal(readManagedPreferences(f.home, f.catalog.models).active_track, "managed");
   await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.model_required" });
   assert.equal(f.requests.length, 0, "the person's own key is not taken by itself");
   await f.setPreference("shelf.model", { provider_id: "fixture", model_id: own.model_id });
   assert.equal((await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id })).job.status, "succeeded");
   assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0]?.model, own.model_id);
 }));
 
 test("original images require the selected vision model; folder and PDF contents keep their source identity", async () => fixture(async f => {

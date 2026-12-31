@@ -7,6 +7,7 @@ import { builderManifest, builderUiContribution, AGENT_STUDIO_STYLES, AGENT_STUD
  */
 export const studioSurface: HostSurfaceRegistration = {
   manifest: builderManifest,
+  personal: true,
   workbench: {
     order: 1,
     contributions: [builderUiContribution],

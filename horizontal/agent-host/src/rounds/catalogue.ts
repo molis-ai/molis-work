@@ -155,10 +155,10 @@ export function roundMethods(skills: readonly SkillCatalogEntry[], listed: (entr
 /**
  * Who this round may hand a part of its work to: the roles of the space that can take it now, each by the id `delegate-work` takes. The
  * same list for every Agent (dispatch/roles.ts). `works`: where such a part is done, here or in the plugin of that name; `folders`: the ones
- * it may be done in there, when there is more than one.
+ * it may be done in there, when there is more than one. `only`: the one plugin this round may hand work to.
  */
-export function roundRoles({ catalog, places }: { readonly catalog?: CharacterRoleCatalog | null; readonly places?: RolePlaces } = {}): AgentTextMaterial | undefined {
-  const rows = (catalog ? catalogueRoles(catalog, places) : []).filter(row => row.available);
+export function roundRoles({ catalog, places }: { readonly catalog?: CharacterRoleCatalog | null; readonly places?: RolePlaces } = {}, only?: string): AgentTextMaterial | undefined {
+  const rows = (catalog ? catalogueRoles(catalog, places) : []).filter(({ available, role }) => available && (only === undefined || role.works?.plugin_id === only));
   return rows.length ? roundDirectory("roles", JSON.stringify(rows.map(({ role: { ref, title, works }, purpose, changes_files, read_only }) => ({ id: characterRefKey(ref), title, ...(purpose ? { purpose } : {}), ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}), works: works ? works.title : "here",
     ...(works && works.folders.length > 1 ? { folders: works.folders.map(folder => folder.name) } : {}) })))) : undefined;
 }

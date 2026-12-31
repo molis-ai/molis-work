@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import type { FeedApplication } from "./application.js";
 import type { FeedApplicationPorts } from "./application-support.js";
 import { FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
@@ -32,7 +33,7 @@ export const FEED_RECEIPT_CONTENT_REFS = "content_refs";
 
 export function receiptContentRefs(receipt: unknown): string[] {
   const refs = receipt !== null && typeof receipt === "object" ? (receipt as Record<string, unknown>)[FEED_RECEIPT_CONTENT_REFS] : undefined;
-  return Array.isArray(refs) ? refs.filter((ref): ref is string => typeof ref === "string") : [];
+  return stringItems(refs);
 }
 
 export function withReceiptContentRefs(receipt: Record<string, unknown> | null, refs: Iterable<string>): Record<string, unknown> {

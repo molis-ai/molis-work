@@ -7,7 +7,6 @@ import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui
 import { actionErrorFromResponse, createSyncJsonContent, decodeMaterialUpload, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { subtaskDraft } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
-import { namedSkillsRefused } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { createUiRequest, registerPlatformText, registerPluginText, type UiFetchInit } from "@molis-ai/molis-work-ui-host";
 import { sentTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
@@ -50,40 +49,6 @@ test("P1-31: every text_key / error key literal in packages/plugin-sdk/src belon
     () => decodeMaterialUpload({ file_name: "../escape.txt", data_base64: "eA==" }),
     (error: unknown) => error instanceof ActionError && error.text_key === "common.error.invalid-filename" && SHARED_REFUSAL_TEXT_KEYS.has(error.text_key),
   );
-});
-
-test("P1-31: namedSkillsRefused avoids hardcoded Chinese and raw reason enum codes without t, and uses t when present", () => {
-  const message = namedSkillsRefused([{ name: "Summary", reason: "plugin_disabled", detail: "notes" }]);
-  assert.doesNotMatch(message, /[\p{Script=Han}]/u);
-  assert.doesNotMatch(message, /plugin_disabled/u);
-  assert.match(message, /Summary/u);
-  assert.match(message, /notes/u);
-
-  const original = Object.getOwnPropertyDescriptor(globalThis, "t");
-  const seen: string[] = [];
-  Object.defineProperty(globalThis, "t", {
-    configurable: true,
-    value: {
-      text: (key: string, values?: Record<string, string | number>) => {
-        seen.push(key);
-        if (key === "common.skill-refused.summary") return `SUMMARY:${String(values?.items ?? "")}`;
-        if (key === "common.skill-refused.item") return `ITEM:${String(values?.name ?? "")}:${String(values?.reason ?? "")}`;
-        return `KEY:${key}`;
-      },
-    },
-  });
-  try {
-    assert.equal(namedSkillsRefused([{ name: "S", reason: "off" }]), "SUMMARY:ITEM:S:KEY:common.skill-refused.off");
-    assert.deepEqual(seen, [
-      "common.skill-refused.separator",
-      "common.skill-refused.off",
-      "common.skill-refused.item",
-      "common.skill-refused.summary",
-    ]);
-  } finally {
-    if (original) Object.defineProperty(globalThis, "t", original);
-    else Reflect.deleteProperty(globalThis, "t");
-  }
 });
 
 test("P1-31: connectRealtimeRoom throws structured ActionError with shared refusal text keys", () => {

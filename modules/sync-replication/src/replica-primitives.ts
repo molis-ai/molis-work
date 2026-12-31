@@ -1,5 +1,5 @@
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
-import { setOwnProperty } from '@molis-ai/molis-work-plugin-sdk';
+import { isRecord, setOwnProperty } from '@molis-ai/molis-work-plugin-sdk';
 import { syncError, type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-sync-journal';
 
 const codes = defineErrorCodes('storage', {
@@ -74,7 +74,7 @@ interface BorrowedConnection {
 }
 
 function checkedRow(value: unknown): Record<string, ReplicaOutputValue> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(v => v !== null && !['string', 'number', 'bigint'].includes(typeof v) && !(v instanceof Uint8Array))) {
+  if (!isRecord(value) || Object.values(value).some(v => v !== null && !['string', 'number', 'bigint'].includes(typeof v) && !(v instanceof Uint8Array))) {
     throw syncError('invalid', 'sync.journal_row_invalid');
   }
   return value as Record<string, ReplicaOutputValue>;

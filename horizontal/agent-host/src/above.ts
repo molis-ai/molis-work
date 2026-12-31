@@ -29,6 +29,15 @@ export async function conversationsAbove(tree: ConversationTree, session: string
   return above;
 }
 
+/** Reads in the record of all a session answers to, past a part that is their own business too: only then can what the person chose there be told. */
+export async function loadAbove({ subagents, boards }: ConversationTree, session: string): Promise<void> {
+  for (let at: string | undefined = session; at !== undefined; ) {
+    await boards?.handouts.load(at);
+    const from: { board: string } | undefined = boards?.handouts.session(at)?.handed_from;
+    at = subagents?.parentSession?.(at) ?? (from && boards!.handouts.conversationOf(from.board)) ?? undefined;
+  }
+}
+
 /** The conversations of a project for which something works that waits for the person's approval now. */
 export async function awaitedFromBelow(tree: ConversationTree, reviews: Pick<AgentReviewQueue, "list">, project: string): Promise<ReadonlySet<string>> {
   const asking = new Set(reviews.list(project, "pending").flatMap(({ run }) => run ? [run.session_id] : []));

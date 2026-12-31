@@ -1,7 +1,7 @@
-import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createHash } from 'node:crypto';
 import type { SyncLocalProtection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { compareSyncConflictPosition } from '@molis-ai/molis-work-plugin-sdk';
 import type { ReplicaDatabase } from './replica.js';
 import { rollbackPreservingError, runImmediateTransaction } from '@molis-ai/molis-work-storage';
 
@@ -38,11 +38,6 @@ export function readReplicaConflictPage(adapter: SyncReplicaAdapter, after?: Rep
     nextConflict: last && window.conflicts.length > pageSize ? { key: last.key, waiting: !!last.waiting, snapshot: window.snapshot } : null };
 }
 
-// The public multi-owner cursor predates SQLite paging and compares JavaScript UTF-16 code units.
-function compare(a: { key: string; waiting?: boolean }, b: { key: string; waiting?: boolean }): number {
-  return Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key);
-}
-
 export function forwardConflictPages<T extends SyncReplicaAdapter>(source: SyncReplicaAdapter, wrapper: T): T {
   const reader = readers.get(source);
   if (reader) readers.set(wrapper, reader);
@@ -53,7 +48,7 @@ function mergeWindow(left: Window['conflicts'], right: Window['conflicts']): Win
   const merged: Window['conflicts'] = [];
   let l = 0, r = 0;
   while (merged.length <= pageSize && (l < left.length || r < right.length)) {
-    if (r === right.length || (l < left.length && compare(left[l]!, right[r]!) <= 0)) merged.push(left[l++]!);
+    if (r === right.length || (l < left.length && compareSyncConflictPosition(left[l]!, right[r]!) <= 0)) merged.push(left[l++]!);
     else merged.push(right[r++]!);
   }
   return merged;
@@ -61,9 +56,9 @@ function mergeWindow(left: Window['conflicts'], right: Window['conflicts']): Win
 
 function visibleWindow(replica: SyncReplicaAdapter, after?: Position): Window {
   // Document plugins and value-scoped owners alone know which rows are visible under today's grants.
-  const visible = [...replica.conflicts()].sort(compare);
+  const visible = [...replica.conflicts()].sort(compareSyncConflictPosition);
   const waitingCount = visible.reduce((sum, row) => sum + Number(!!row.waiting), 0);
-  const first = after ? visible.findIndex(row => compare(row, after) > 0) : 0;
+  const first = after ? visible.findIndex(row => compareSyncConflictPosition(row, after) > 0) : 0;
   return { conflicts: first < 0 ? [] : visible.slice(first, first + pageSize + 1), waitingCount, decisionCount: visible.length - waitingCount,
     snapshot: createHash('sha256').update(JSON.stringify(visible)).digest('base64url') };
 }

@@ -621,7 +621,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       const frame = await pluginFrameBrowser(sub, b, id);
       await frame.clientReady();
       const selector = views[name] ?? ".plugin-stage-list";
-      const wide = name === "goals" || name === "diff";
+      const wide = name === "goals" || name === "diff", edge = name === "goals" ? 24 : 20;
       await frame.waitFor(
         `[...document.querySelectorAll(${JSON.stringify(selector)})].some(el => el.checkVisibility())`,
       );
@@ -635,8 +635,9 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         if (name === "jelly" || name === "studio") {
           checkColumn(name, box, parent.left, parent.right);
         } else if (wide) {
-          const left = Math.min(324, parent.right - 20 - 1152);
-          checkColumn(name, box, left, left + 1152);
+          // The Goals list keeps the document width, the review sheet the wide one.
+          const width = name === "goals" ? 736 : 1152, left = Math.min(900 - width / 2, parent.right - 20 - width);
+          checkColumn(name, box, left, left + width);
         } else checkColumn(name, box, 560, 1240);
       });
       if (wide) {
@@ -647,7 +648,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         await widenSide(b);
         await frame.waitFor("innerWidth <= 760");
         const { box, parent } = await bounds(selector);
-        checkColumn(name + " compact", box, parent.left + 20, parent.right - 20);
+        checkColumn(name + " compact", box, parent.left + edge, parent.right - edge);
         await b.click(side);
         await b.evaluate(settle);
       }
@@ -655,7 +656,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       try {
         await b.evaluate(settle);
         const { box, parent } = await bounds(selector);
-        if (wide) checkColumn(name + " phone", box, parent.left + 20, parent.right - 20);
+        if (wide) checkColumn(name + " phone", box, parent.left + edge, parent.right - edge);
         assert.ok(box.left >= parent.left - 1 && box.right <= parent.right + 1 && box.right > box.left, name);
         assert.ok(
           box.overflow <= 1 && Math.abs(box.left + box.right - 390) <= 2,

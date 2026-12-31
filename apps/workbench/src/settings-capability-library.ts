@@ -158,7 +158,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
         ${model.preview ? `<p role="status">${uiText("workbench.capabilities.interactive-preview-sample-data-no-real-operations")}</p>` : ""}
         ${model.selected ? detail(model.selected) : error}
         <p class="capability-count" role="status">${uiText("workbench.capabilities.count-count", { count: actions.length })}</p>
-        <nav>${rows.join("")}</nav>${rows.length ? "" : empty}
+        <nav class="capability-links">${rows.join("")}</nav>${rows.length ? "" : empty}
       </div>
       <p class="kit-note library-note">${uiText("workbench.capabilities.see-what-each-capability-does-what-requires")}</p>
     </section>`;

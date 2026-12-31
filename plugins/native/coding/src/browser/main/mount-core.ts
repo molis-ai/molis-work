@@ -104,7 +104,8 @@ export function mountFoundations(page: Page) {
 }
 
 // Merged from browser/main/mount-forms.ts
-const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomEvent<Detail | null>).detail ?? undefined;
+/** What a CustomEvent carries; the page reads it by shape, since an event made in another window is not an `instanceof CustomEvent` here. */
+export const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomEvent<Detail | null>).detail ?? undefined;
 
 /** The submit button of a form, and whether it is free to press: a pressed one is disabled until the request is over. */
 const submitOf = (form: HTMLFormElement) => part<HTMLButtonElement>(form, "[type=submit]");

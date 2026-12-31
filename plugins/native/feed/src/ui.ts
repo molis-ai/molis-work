@@ -8,7 +8,7 @@ import type {
   FeedMaterialRecord,
 } from "./contract/feed.js";
 import type { SourceRecord } from "./contract/sources.js";
-import type { UiPageContribution, UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 
 export const FEED_UI_CONTRIBUTION_ID = "io.molis.work.native.feed.ui.v1";
@@ -155,5 +155,3 @@ export const feedUiContribution: UiPageContribution = definePrimaryPageContribut
     { slot_id: "feed.detail.after-content", accepts: ["declarative-html"] },
   ],
 });
-
-export const feedUiDescriptor: UiContributionDeclaration = feedUiContribution.descriptor;

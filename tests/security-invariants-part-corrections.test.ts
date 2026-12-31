@@ -113,7 +113,7 @@ test("S-agent-handout what a round of a part was stopped before it read is not c
   await until(() => at === 1, "the part at work");
   await b.say("WORDS 按钮别用蓝色", id);
   await b.ended(id, 2);
-  const binding = (await b.service.readSubtask(part)).binding!;
+  const binding = (await b.service.workSubtasks.conversation(part)).binding!;
   await b.service.control(part, { kind: "stop", request_id: randomUUID(), subtask: binding });
   await until(async () => (await b.read(part)).rounds.at(-1)!.phase === "stopped", "the stop");
   await theyAsk(b, part, "THEIRS 看看标题");
@@ -305,7 +305,7 @@ test("S-agent-handout what the person sends to a part themselves stays theirs wh
   const b = await bench(t, { assistant: [() => OWN, () => "交出去了。", ...Array.from({ length: 2 }, () => () => "好。")], maker: [async () => { at++; await held.promise; return "没人听见。"; }] });
   const id = await b.say("把按钮改成蓝色");
   await b.ended(id, 1);
-  const part = (await b.part(id))!.work_id, binding = async () => (await b.service.readSubtask(part)).binding!;
+  const part = (await b.part(id))!.work_id, binding = async () => (await b.service.workSubtasks.conversation(part)).binding!;
   await until(() => at === 1, "the part at work");
   await b.send("MINE 我自己说的", { work_id: part, subtask: { binding: await binding(), operation: "send" }, materials: [{ material_id: "m", kind: "text", title: "附件", text: "ATTACHED", explicit: true }] });
   await b.service.control(part, { kind: "stop", request_id: randomUUID(), subtask: await binding() });

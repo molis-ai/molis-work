@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@molis-ai/molis-work-plugin-sdk/digest';
 import { lstatSync, mkdirSync, rmSync, statSync, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFileSync, readSnapshotFile, resolveHomeDirectory } from '@molis-ai/molis-work-storage';
@@ -23,15 +23,14 @@ function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
 }
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string, digest: string): InstalledRelease {
   const { manifest } = pkg;
-  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   return {
     pluginId: manifest.plugin_uuid, directory, publishedAt, digest,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
       ...('promptBodies' in pkg ? { promptBodies: pkg.promptBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),
-      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}),
-        ...(pkg.style ? { styleSha256: sha256(pkg.style) } : {}) } } : {}) },
+      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256Hex(pkg.code), ...(pkg.client ? { clientSha256: sha256Hex(pkg.client) } : {}),
+        ...(pkg.style ? { styleSha256: sha256Hex(pkg.style) } : {}) } } : {}) },
   };
 }
 

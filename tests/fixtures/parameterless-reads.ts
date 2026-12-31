@@ -36,6 +36,7 @@ export const unavailableInFixture: Record<string, string> = {
   "memory.operations.list": "memory.invalid",
   // The other projects' matters are read in the personal space alone (S-mainline-own-line); these are ordinary projects.
   "mainline.elsewhere.read": "actions.forbidden",
+  "mainline.elsewhere.joined": "actions.forbidden",
 };
 
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.
@@ -55,6 +56,7 @@ const protectedReads: Readonly<Record<string, (projectId: string) => { path: str
   "agent.authorizations.list": projectId => ({ path: `/api/settings/authorizations?project=${encodeURIComponent(projectId)}`, method: "GET" }),
   "project.approvals.rules.read": projectId => ({ path: `/api/settings/authorizations/project-rules?project=${encodeURIComponent(projectId)}`, method: "GET" }),
   "settings.command_tier.read": projectId => ({ path: `/api/settings/authorizations/command-tier?project=${encodeURIComponent(projectId)}`, method: "GET" }),
+  "agent_checks.read": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/agent/checks`, method: "GET" }),
   "agent_network.read": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/agent/network`, method: "GET" }),
   "automation.recommendations.scan": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
   "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),

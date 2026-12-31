@@ -1,0 +1,133 @@
+{
+  "title": {
+    "key": "personal-day.title"
+  },
+  "purpose": {
+    "audience": {
+      "key": "personal-day.audience"
+    },
+    "work": {
+      "key": "personal-day.work"
+    },
+    "inputs": {
+      "key": "personal-day.inputs"
+    },
+    "outputs": {
+      "key": "personal-day.outputs"
+    },
+    "first_result": {
+      "key": "personal-day.first-result"
+    }
+  },
+  "parts": [
+    {
+      "part_id": "todo",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
+        "name": {
+          "key": "personal-day.plugin.todo"
+        }
+      }
+    },
+    {
+      "part_id": "jelly",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "180d8725-84a4-4575-b313-1b2bc156db5b",
+        "name": {
+          "key": "personal-day.plugin.jelly"
+        }
+      }
+    },
+    {
+      "part_id": "work-brief",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
+        "name": {
+          "key": "personal-day.plugin.work-brief"
+        }
+      }
+    },
+    {
+      "part_id": "schedule",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "4bf2ba62-9fbf-4992-afb8-a439d8224336",
+        "name": {
+          "key": "personal-day.plugin.schedule"
+        }
+      }
+    },
+    {
+      "part_id": "feed",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
+        "name": {
+          "key": "personal-day.plugin.feed"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "note",
+      "title": {
+        "key": "personal-day.step.note"
+      },
+      "part_ids": [
+        "todo",
+        "jelly"
+      ]
+    },
+    {
+      "step_id": "brief",
+      "title": {
+        "key": "personal-day.step.brief"
+      },
+      "part_ids": [
+        "work-brief",
+        "schedule"
+      ]
+    },
+    {
+      "step_id": "mail",
+      "title": {
+        "key": "personal-day.step.mail"
+      },
+      "part_ids": [
+        "feed"
+      ]
+    }
+  ],
+  "example_task": {
+    "title": {
+      "key": "personal-day.task.title"
+    },
+    "input": {
+      "key": "personal-day.task.input"
+    },
+    "step_ids": [
+      "note"
+    ],
+    "result": {
+      "part_id": "todo",
+      "location": {
+        "key": "personal-day.task.location"
+      }
+    }
+  },
+  "place": "personal"
+}

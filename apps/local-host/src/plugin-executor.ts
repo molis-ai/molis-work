@@ -285,8 +285,8 @@ export class PluginHostExecutor implements PluginExecutor {
       const refusals = pluginRefusalDoor(pluginTextOwner(definition.manifest).prefix, context);
       const contribution = await runWithPluginText(context, () => session.starting(() => refusals.guard(() =>
         openingPartition && definition.startOnFirstUse
-          ? definition.startOnFirstUse(session.context, async error => this.options.supervisor?.reportStartFailure(context, refusals.error(error)))
-          : definition.start(session.context))));
+          ? definition.startOnFirstUse(session.context, async error => this.options.supervisor?.reportStartFailure(context, refusals.error(error)), session.starting)
+          : definition.start(session.context, session.starting))));
       started = true;
       const delivered = refreshOnDelivery(declaredActivationSync(definition, session.context, contribution, session.syncLibrary),
         definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined);

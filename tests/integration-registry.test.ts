@@ -22,7 +22,8 @@ import {
 import { connectorDirectory, oauthEndpointFingerprint, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { resolveOAuthSettings } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { platformDefinition, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";

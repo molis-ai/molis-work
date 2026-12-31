@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
+import { WebSocketServer } from "ws";
 import { bindDeskMember,deskFiles,deskIdentity } from "../apps/local-host/dist/team-workbench-files.js";
+import type { PersonalAccountLease } from "../apps/local-host/dist/personal-auth.js";
+import type { PluginRealtimeRooms } from "../apps/local-host/dist/plugin-stage-data-http.js";
+import { accountProbeCore, accountRefreshFixture } from "./fixtures/account-refresh.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -491,4 +499,116 @@ test("a held team message already in memory cannot inherit a replacement grant",
   assert.deepEqual(sent,["first"]);
   assert.deepEqual(client.cache(cache => cache.pending("room")),[]);
   assert.equal(client.cache(cache => cache.link("p")?.revoked),0);
+});
+
+test("P1-6: realtime revocation ping never evicts or isolates desk on 200 active, 503 TeamSeatUnconfirmed, or offline", { timeout: 10000 }, async t => {
+  const upstream = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(upstream, "listening");
+  const address = upstream.address();
+  assert.ok(address && typeof address === "object");
+  const origin = "http://127.0.0.1:" + address.port, teamId = "team-room-no-false-evict";
+  const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN, previousLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_ORIGIN = origin;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  let room: PluginRealtimeRooms | undefined, owner: PersonalAccountLease | undefined, isReadOnly: (() => boolean) | undefined;
+  const f = await accountRefreshFixture(t, (home, options) => {
+    if (options.teamRealtime) {
+      room = options.teamRealtime;
+      owner = options.cloudImLease;
+      isReadOnly = options.teamReadOnly;
+    }
+    return accountProbeCore(home);
+  });
+  const fixtureFetch = fetch;
+  const activeStatus = {
+    teamId, role: "MEMBER", active: true, syncEnabled: true, readOnly: false, seatAssigned: true, usedBytes: 0, limitBytes: 1000,
+    membershipId: "m-alice", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess: [],
+    abilities: { invokeAI: false, manageAI: false, createProject: false, deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false },
+  };
+  let statusMode: "active" | "unconfirmed" | "offline" | "revoked" = "active";
+  let onStatusCheck: (() => void) | undefined;
+  t.mock.method(globalThis, "fetch", (async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin !== origin) return fixtureFetch(input, init);
+    assert.equal(url.pathname, "/v1/team/status");
+    const notify = onStatusCheck;
+    onStatusCheck = undefined;
+    queueMicrotask(() => notify?.());
+    if (statusMode === "unconfirmed") return Response.json({ error: "TEAM_SEAT_UNCONFIRMED" }, { status: 503 });
+    if (statusMode === "offline") throw new Error("network unreachable");
+    if (statusMode === "revoked") return Response.json({ error: "TEAM_MEMBERSHIP_REVOKED" }, { status: 403 });
+    return Response.json(activeStatus);
+  }) as typeof fetch);
+  try {
+    await f.login("alice");
+    const prepare = await f.prepare("switch");
+    const selected = await f.request("/api/personal/space?kind=team&teamId=" + teamId + prepare, "POST");
+    assert.equal(selected.status, 200, await selected.clone().text());
+    assert.ok(room && owner && isReadOnly);
+    const personal = personalStorageSpace(f.authOrigin, "work", "alice"), team = teamStorageSpace(f.authOrigin, "work", teamId);
+    const memberRoot = join(f.home, "teams", personal.spaceId);
+    const directory = join(memberRoot, team.spaceId);
+    const identity = deskIdentity({ membershipId: "m-alice", workbenchEpoch: 0 });
+    bindDeskMember(directory, identity);
+    deskFiles(directory, identity, () => {}).put("pending", {
+      item: "unsent-note", title: "Draft", revision: 0, kind: "document", operationId: "op-1", content: "local draft",
+    });
+
+    const triggerRealtimeRevocationPing = async (streamId: string, nextMode: typeof statusMode) => {
+      statusMode = nextMode;
+      const checked = Promise.withResolvers<void>();
+      onStatusCheck = () => checked.resolve();
+      const opened = once(upstream, "connection", { signal: AbortSignal.timeout(3000) });
+      const response = new ServerResponse(new IncomingMessage(new Socket()));
+      const serving = room!.open({
+        origin_page: "page", project_id: "project", plugin_id: "plugin", signal: owner!.signal,
+        assertCurrent: owner!.assertCurrent, beforeEffect: async () => owner!.assertCurrent(),
+      }, streamId, "doc", 0, response);
+      const [socket] = await opened;
+      socket.send('{"type":"error","code":"TEAM_MEMBERSHIP_REVOKED"}');
+      socket.close(4403);
+      await serving;
+      await checked.promise;
+      // Let refreshSpaceTeam settle its catch/then continuation.
+      for (let i = 0; i < 5; i++) await setImmediate();
+    };
+
+    const heldDesks = () => readdirSync(memberRoot).filter(name => name.startsWith(".held-workbench-"));
+
+    // 1. Live /v1/team/status returns 200 active -> must NOT evict or isolate desk.
+    await triggerRealtimeRevocationPing("stream-200", "active");
+    assert.equal(owner.signal.aborted, false);
+    assert.equal(isReadOnly(), false);
+    assert.equal(existsSync(directory), true);
+    assert.deepEqual(heldDesks(), []);
+
+    // 2. Live /v1/team/status returns 503 TeamSeatUnconfirmed -> degrades to readOnly, must NOT evict or isolate desk.
+    await triggerRealtimeRevocationPing("stream-503", "unconfirmed");
+    assert.equal(owner.signal.aborted, false);
+    assert.equal(isReadOnly(), true);
+    assert.equal(existsSync(directory), true);
+    assert.deepEqual(heldDesks(), []);
+
+    // 3. Live /v1/team/status fails offline -> must NOT evict or isolate desk.
+    await triggerRealtimeRevocationPing("stream-offline", "offline");
+    assert.equal(owner.signal.aborted, false);
+    assert.equal(existsSync(directory), true);
+    assert.deepEqual(heldDesks(), []);
+
+    // 4. Confirmed 403 TEAM_MEMBERSHIP_REVOKED -> DOES evict replica and isolate pending desk.
+    const retired = once(owner.signal, "abort", { signal: AbortSignal.timeout(3000) });
+    await triggerRealtimeRevocationPing("stream-403", "revoked");
+    await retired;
+    for (let retries = 0; existsSync(directory) && retries < 50; retries++) await delay(20);
+    assert.equal(existsSync(directory), false);
+    assert.equal(heldDesks().length, 1);
+  } finally {
+    if (previousOrigin === undefined) delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN = previousOrigin;
+    if (previousLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = previousLocal;
+    for (const socket of upstream.clients) socket.terminate();
+    upstream.close();
+    await f.close();
+  }
 });

@@ -12,6 +12,7 @@
     cu: '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.500 20.500 7v10L12 21.500 3.500 17V7Z"/><path d="M3.500 7 12 12l8.500-5M12 12v9.500"/></g>'
   };
   const mark = (k, n = 18) => `<svg class="s6m" style="color:${HUE[k]};width:${n}px;height:${n}px" viewBox="0 0 24 24" aria-hidden="true">${MARK[k]}</svg>`;
+  window.sesMark = mark; /* 115-12 也用这几个标记 */
   const coding = () => "Coding", asst = () => L("助理", "Assistant", "アシスタント");
   const TOOL = () => ({ cc: "Claude Code", cx: "Codex", gm: "Gemini CLI", cp: L("Copilot 云端", "Copilot cloud", "Copilot クラウド"), cu: "Cursor" });
   const k = id => id.split(":")[1], tool = id => TOOL()[k(id)];

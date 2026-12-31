@@ -1,12 +1,12 @@
 import { homedir } from "node:os";
 import { type ActionCallContext, type ActionDefinition, ActionError, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { declaresOnly, pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
-import { offeredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
+import { offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
@@ -19,6 +19,7 @@ import { homeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
 import { hasPackage } from "./installed-release.js";
+import { pluginCallUnderWay } from "./extension-host/extension-host.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
@@ -26,9 +27,12 @@ import { activePermissionService, closedPluginPermissions, closePluginPermission
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
+import { trialConsent } from "./plugin-trial.js";
+import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
+import { readKeptPackage } from "./plugin-package.js";
+import { controlPackageInProject, endTrialInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
@@ -123,11 +127,52 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
   };
 }
 
+const renewals = new WeakMap<object, PluginInstallService["renewTrial"]>();
+
+/** Renewing a trial for the Host part of the plugin that made it (S-plugin-trial). Held for Host composition alone: no action, route or plugin service names it. */
+export function pluginTrialRenewalOf(localHost: object): PluginInstallService["renewTrial"] {
+  const renew = renewals.get(localHost);
+  if (!renew) throw new ActionError("actions.service_unavailable", "Plugin installation is not composed for this Host", { text_key: "common.error.unavailable" });
+  return renew;
+}
+
+/** `bundle`: the package of a plugin the app does not ship; one it ships is in every Home, and only joins the project. */
+type RoomInstall = (projectId: string, manifest: PluginManifest, bundle?: unknown) => Promise<void>;
+const roomInstalls = new WeakMap<object, RoomInstall>();
+
+/** What a plugin asks for that reaches beyond a room: this computer's files and network, and every permission that leaves it. */
+const outsideRoom = ({ local_access, permissions }: PluginManifest): string[] => [
+  ...(local_access?.files ? [capability.localFiles] : []), ...(local_access?.network ? [capability.localNetwork] : []),
+  ...permissions.map(({ permission }) => permission).filter(closedInRoom),
+];
+
+/**
+ * Lets a plugin into a project of a room with nobody pressing. Only a room takes one that way (S-studio-sandbox-contained): its Home is empty,
+ * temporary and nobody's. The person's own Host is never one, and there installing stays the person's act on the sheet (S-84).
+ * What reaches beyond the room is refused to the plugin before it is there, whatever the person agreed to for the installed one: the room's Home
+ * is empty but this computer is not, and what keeps an installed plugin out of the person's Home guards only the Home it runs in.
+ */
+export function pluginRoomInstallOf(host: { readonly room: true }): RoomInstall {
+  const install = roomInstalls.get(host);
+  if (host.room !== true || !install) throw new ActionError("actions.forbidden", "Only a room takes a package without the person", { text_key: "common.error.forbidden" });
+  return install;
+}
+
 /** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
   permissions: LocalPermissionService): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions);
+  if (source.localHost) renewals.set(source.localHost, input => service.renewTrial(input));
+  if (source.localHost) roomInstalls.set(source.localHost, async (projectId, shipped, given) => {
+    const caller = { principal: { kind: "human", entry: "workbench" }, project_id: projectId } as const;
+    const bundle = given === undefined ? undefined : parsePluginPackage(given), pkg = bundle && readKeptPackage(bundle.payload), manifest = pkg?.manifest ?? shipped;
+    // First: an agreement only fills in what is not decided yet, so nothing after this opens it again.
+    await closePluginPermissions(permissions, manifest, projectId, caller, outsideRoom(manifest).map(permission => ({ permission, scopes: ["home", "project"] })));
+    if (!bundle || !pkg) return;
+    await recordInstallConsent(permissions, manifest, projectId, caller);
+    await installPackageInProject(source, projectId, new PluginPackageStore(home).save(bundle, pkg));
+  });
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
   return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],
@@ -148,7 +193,10 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       return { name, can_inherit_grants };
     },
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
-    installInProject: (projectId, release, check, complete, beforeInstall) => installPackageInProject(source, projectId, release, check, complete, beforeInstall),
+    installInProject: (projectId, release, check, complete, beforeInstall, trial) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial),
+    trials: trialConsent(permissions),
+    underWay: pluginId => pluginCallUnderWay(home, pluginId),
+    endTrial: (projectId, record, check) => endTrialInProject(source, projectId, record, check),
     reloadInstalled: async (projectId, pluginId, everywhere) => {
       await reloadInstalledPackageInProject(source, projectId, pluginId);
       // One project that cannot start it again does not keep the others on what they held before.

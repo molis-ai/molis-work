@@ -94,12 +94,12 @@ test("in the discussion text is a quote that knows where it came from; a file wa
   assert.equal(await discussionBox(lying(note), covered.ports).refuses(), "carry.writing-conclusion");
 });
 
-test("a row brings the others picked with it across a frame, and nothing else that was written on them", () => {
+test("a row brings the others picked with it across a frame and what kind of thing it is, and nothing else that was written on them", () => {
   const row = { id: "a", title: "甲", more: [{ id: "b", title: "乙", plugin: "goals" }, { id: "", title: "x" }, null, { id: "c", title: "丙" }] } as unknown as Parameters<typeof rowOf>[0];
   const at = { left: 100, top: 50 };
   assert.deepEqual(stepIn({ phase: "start", x: 1, y: 2, row }, at), { phase: "start", x: 101, y: 52, row: { id: "a", title: "甲", more: [{ id: "b", title: "乙" }, { id: "c", title: "丙" }] } });
   const asked = { items: [{ id: "a", title: "甲", kind: "goal" }, { id: "b", title: "乙" }], to: "page", x: 3, y: 4 }, put = putIn(asked, "system.shelf", at)!;
-  assert.deepEqual(put, { phase: "put", item: { plugin: "system.shelf", id: "a", title: "甲", more: [{ id: "b", title: "乙" }] }, to: "page", at: { x: 103, y: 54 } });
+  assert.deepEqual(put, { phase: "put", item: { plugin: "system.shelf", id: "a", title: "甲", kind: "goal", more: [{ id: "b", title: "乙" }] }, to: "page", at: { x: 103, y: 54 } });
   assert.deepEqual(putIn(putAgain(put), "system.shelf", at)!.at, { x: 203, y: 104 }, "through the document around, once more");
   assert.equal(putIn({ ...asked, to: "publish" }, "p", at)!.to, undefined, "somewhere it cannot name is asked about");
   for (const items of [undefined, [], [{ id: "a" }], [{ id: "a", title: "甲" }, 7], [7]]) assert.equal(putIn({ items }, "p", at), null);

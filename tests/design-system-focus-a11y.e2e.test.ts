@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { after } from "node:test";
 import { VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
+import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import {
   renderMolisWorkArrivalStylesheet,
@@ -105,6 +106,8 @@ async function openSurface(surface: SurfaceCase): Promise<ChromePage> {
       <span id="probe-ring" class="probe-ring"></span>
       <span id="probe-highlight" class="probe-highlight"></span>
       <button type="button" id="start-btn">Start</button>
+      <!-- A standalone action in a row, not a grid item stretched by the settings page. -->
+      <div>${renderButton({ label: "Go", size: "md", attrs: { id: "medium-action" } })}</div>
       <input id="valid-input" class="mw-input" type="text" value="ok">
       <input id="invalid-input" class="mw-input" type="text" aria-invalid="true" value="bad">
       <textarea id="valid-textarea" class="mw-textarea">ok</textarea>
@@ -163,6 +166,24 @@ async function tabFocusAndMeasure(page: ChromePage, focusId: string, measureId =
 }
 
 for (const surface of SURFACES) {
+  test(`RAC-551 (${surface.name}): the SDK's medium action stays compact with a mouse and reachable by touch`, { skip }, async () => {
+    const page = await openSurface(surface);
+    await page.viewport(390, 844);
+    assert.ok(await page.evaluate("document.getElementById('medium-action').matches('.mw-btn.mw-btn--md')"));
+    for (const touch of [false, true]) {
+      await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+      await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+      const { width, height } = await page.evaluate<{ width: number; height: number }>(
+        "document.getElementById('medium-action').getBoundingClientRect().toJSON()",
+      );
+      if (touch) assert.ok(Math.min(width, height) >= 44, `target is ${width}×${height}`);
+      else {
+        assert.equal(height, 28);
+        assert.ok(width < 44, `the short label starts below the touch floor, measured ${width}×${height}`);
+      }
+    }
+  });
+
   test(`P2-12 (${surface.name}): invalid fields keep 2px red focus outline and forced-colors restores Highlight focus`, { timeout: 60_000, skip }, async () => {
     const page = await openSurface(surface);
 

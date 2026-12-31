@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { resetSecretStoreCache } from "./adapters/file-secret-store.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
@@ -443,7 +444,7 @@ export function releaseHeldHomeSqlite(home: string): void {
   const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(canonicalHomePath(directory));
   for (const listener of [...releaseListeners]) {
     try { listener(covers); } catch (error) {
-      process.emitWarning(`a listener of releaseHeldHomeSqlite failed: ${error instanceof Error ? error.message : String(error)}`, { code: RELEASE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
+      process.emitWarning(`a listener of releaseHeldHomeSqlite failed: ${errorMessage(error)}`, { code: RELEASE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
     }
   }
 }

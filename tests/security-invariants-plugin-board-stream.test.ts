@@ -6,6 +6,8 @@ import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import type { AgentConversationBoardFrame, AgentConversationBoardView, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_INSTALL_ID, studioDraftInstallId } from "@molis-ai/molis-work-plugin-studio";
 import { followPluginBoard } from "../apps/local-host/dist/plugin-page-http.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
@@ -14,13 +16,13 @@ const board = (version: number, state: AgentConversationBoardView["tasks"][numbe
   session_id: "s1", version, tasks: [{ id: "a", generation: 1, title: "写志愿者提醒", title_from: "ai", state }],
 });
 
-function page(over: Partial<typeof owner> = {}) {
+function page(over: Partial<Omit<typeof owner, "project_id">> & { project_id?: string | null } = {}) {
   const life = new AbortController();
   let checks = 0;
   return { life, checks: () => checks, page: { ...owner, ...over, signal: life.signal, async beforeEffect() { checks++; life.signal.throwIfAborted(); } } };
 }
 
-function fakeAdapter(first: AgentConversationBoardView, sessionOwner = owner) {
+function fakeAdapter(first: AgentConversationBoardView, sessionOwner: object = owner) {
   const listeners = new Set<{ view: (view: AgentConversationBoardView) => void; failed: (error: unknown) => void }>();
   let current = first;
   const adapter = {
@@ -71,6 +73,27 @@ test("a board of another plugin, installation, person or project is refused befo
     await assert.rejects(followPluginBoard(grant.page, boards.adapter, session, output), (error: { code?: string }) => error.code === "actions.forbidden");
     assert.equal(frames.length, 0, "not a frame is sent");
     assert.equal(boards.listening(), 0, "the board is never followed");
+  }
+});
+
+const studio = { plugin_id: BUILDER_PLUGIN_ID, install_id: PLUGIN_STUDIO_INSTALL_ID, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID };
+const draft = { ...studio, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: studioDraftInstallId("draft-one") };
+test("the Studio's own page follows its drafts' conversations, and no plugin's page does", async () => {
+  const own = fakeAdapter(board(1), draft), grant = page(studio), shown = response();
+  const following = followPluginBoard(grant.page, own.adapter, session, shown.output);
+  await setImmediate();
+  grant.life.abort();
+  await following;
+  assert.deepEqual(shown.frames.map(frame => frame.type), ["view"]);
+  for (const [asking, held] of [
+    [studio, { ...draft, plugin_id: "plugin-one" }], [studio, { ...draft, install_id: "install-one" }], [studio, { ...draft, install_id: PLUGIN_STUDIO_INSTALL_ID }],
+    [studio, { ...draft, project_id: "project-one" }], [studio, { ...draft, actor_id: "person-two" }],
+    [{ ...studio, install_id: "install-one" }, draft], [{ ...studio, plugin_id: "plugin-one" }, draft], [{}, draft],
+  ] as const) {
+    const boards = fakeAdapter(board(1), held), { output, frames } = response();
+    await assert.rejects(followPluginBoard(page(asking).page, boards.adapter, session, output), (error: { code?: string }) => error.code === "actions.forbidden");
+    assert.deepEqual(frames, []);
+    assert.equal(boards.listening(), 0);
   }
 });
 

@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -203,7 +204,6 @@ function readRef(value: unknown, field: string): SurfaceFocus["object"] {
     ...(version !== undefined ? { version } : {}), ...(typeof ref.title === "string" ? { title: ref.title } : {}) };
 }
 
-const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 function readTargets(raw: unknown, field: string): SurfaceFocusTarget[] {
   if (!Array.isArray(raw)) throw invalid(field);
@@ -223,7 +223,7 @@ function readTargets(raw: unknown, field: string): SurfaceFocusTarget[] {
 function readSurroundings(raw: unknown): SurfaceFocus["surroundings"] | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const around = raw as Record<string, unknown>;
-  return { heading_path: strings(around.heading_path),
+  return { heading_path: stringItems(around.heading_path),
     ...(typeof around.before === "string" ? { before: around.before } : {}),
     ...(typeof around.after === "string" ? { after: around.after } : {}) };
 }
@@ -282,11 +282,11 @@ export function readJudgeRequest(body: Record<string, unknown>, ownerOf?: (kind:
       ...readPlace(focus),
     },
     ...(body.landing !== undefined ? { landing: readLanding(body.landing) } : {}),
-    recent: strings(body.recent),
-    pinned: strings(body.pinned),
-    dismissed: strings(body.dismissed),
+    recent: stringItems(body.recent),
+    pinned: stringItems(body.pinned),
+    dismissed: stringItems(body.dismissed),
     ...(body.previous && typeof body.previous === "object" && typeof (body.previous as Record<string, unknown>).context_id === "string"
-      ? { previous: { context_id: String((body.previous as Record<string, unknown>).context_id), primary: strings((body.previous as Record<string, unknown>).primary) } } : {}),
+      ? { previous: { context_id: String((body.previous as Record<string, unknown>).context_id), primary: stringItems((body.previous as Record<string, unknown>).primary) } } : {}),
   };
 }
 

@@ -486,38 +486,18 @@ struct ServiceDetectionResult {
     owned: bool,
 }
 
-fn service_command_status(stdout: &[u8]) -> Option<String> {
-    if let Ok(result) = serde_json::from_slice::<ServiceCommandResult>(stdout) {
-        return Some(result.status);
-    }
-    let text = std::str::from_utf8(stdout).ok()?;
-    for line in text.lines().rev() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(result) = serde_json::from_str::<ServiceCommandResult>(trimmed) {
-            return Some(result.status);
-        }
-    }
-    None
-}
-
-fn service_detection(stdout: &[u8]) -> Option<ServiceDetectionResult> {
-    if let Ok(result) = serde_json::from_slice::<ServiceDetectionResult>(stdout) {
+/// Prefer a complete typed response. With CLI diagnostics mixed in, use the last line of the requested type.
+fn service_result<T: serde::de::DeserializeOwned>(stdout: &[u8]) -> Option<T> {
+    if let Ok(result) = serde_json::from_slice(stdout) {
         return Some(result);
     }
-    let text = std::str::from_utf8(stdout).ok()?;
-    for line in text.lines().rev() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(result) = serde_json::from_str::<ServiceDetectionResult>(trimmed) {
-            return Some(result);
-        }
-    }
-    None
+    std::str::from_utf8(stdout)
+        .ok()?
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .find_map(|line| serde_json::from_str(line).ok())
 }
 
 fn should_sync_managed_service(detection: &ServiceDetectionResult) -> bool {
@@ -548,7 +528,7 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
     if !status_output.status.success() {
         return false;
     }
-    let Some(detection) = service_detection(&status_output.stdout) else {
+    let Some(detection) = service_result::<ServiceDetectionResult>(&status_output.stdout) else {
         return false;
     };
     if !should_sync_managed_service(&detection) {
@@ -567,7 +547,9 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
     if !output.status.success() {
         return false;
     }
-    if service_command_status(&output.stdout).as_deref() == Some("unchanged") {
+    if service_result::<ServiceCommandResult>(&output.stdout)
+        .is_some_and(|result| result.status == "unchanged")
+    {
         return scrubbed_cli_command(&cli, home)
             .args(["service", "restart", "--home"])
             .arg(home)
@@ -1419,6 +1401,39 @@ mod embedded_runtime_version_tests {
         .unwrap();
         assert_eq!(read_installed_program(&home), Some(program("0.1.0", None)));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn service_results_use_the_last_matching_line_only_when_the_whole_output_is_not_json() {
+        use super::{service_result, ServiceCommandResult, ServiceDetectionResult};
+        let output = br#"log
+{"status":"changed"}
+ {"status":"unchanged"}
+{"state":"running","owned":false}
+warning"#;
+        let status = service_result::<ServiceCommandResult>(output).unwrap();
+        assert_eq!(status.status, "unchanged");
+        assert!(
+            !service_result::<ServiceDetectionResult>(output)
+                .unwrap()
+                .owned
+        );
+        assert!(service_result::<ServiceDetectionResult>(br#"{"status":"unchanged"}"#).is_none());
+        assert!(
+            service_result::<ServiceCommandResult>(b"\xff\n{\"status\":\"unchanged\"}").is_none()
+        );
+        let pretty = br#"{
+            "status": "changed",
+            "extra": [
+                {"status":"unchanged"}
+            ]
+        }"#;
+        assert_eq!(
+            service_result::<ServiceCommandResult>(pretty)
+                .unwrap()
+                .status,
+            "changed"
+        );
     }
 
     #[test]

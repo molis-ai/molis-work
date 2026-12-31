@@ -505,7 +505,7 @@ export function bindListboxSelection(list: HTMLElement, options: ListboxSelectio
  */
 
 /**
- * A part of a settings page: a title, then one card holding its rows. Every settings page is made of these and nothing else, so
+ * A title over a set of rows, on a plugin's page or a settings page. Every settings page is made of these and nothing else, so
  * the pages read alike. `action` sits at the title's end; `lead` (a list's toolbar) sits between the title and the card. Without
  * a title the card stands alone and `id`, the title's, is not written. `titleAttrs` go on the title, for a script that rewrites it.
  */
@@ -609,6 +609,34 @@ export function renderQuestionList(options: {
 }): string {
   return `<dl class="${cx("mw-question-list", options.className)}" data-slot="question-list">${options.rows.map(row =>
     `<div class="mw-question"${renderAttrs(row.attrs)}><dt>${escapeHtml(row.question)}</dt><dd>${row.answer}</dd>${row.action ? `<span class="mw-question__action">${row.action}</span>` : ""}</div>`).join("")}</dl>`;
+}
+
+export function renderTabs(options: {
+  label: string;
+  tabs: ReadonlyArray<{ id: string; label: string; selected?: boolean; attrs?: Record<string, AttrValue> }>;
+  className?: string;
+}): string {
+  return `<div class="${cx("mw-tabs", options.className)}" data-slot="tabs"><div class="mw-tabs__list" role="tablist" aria-label="${escapeHtml(options.label)}">${
+    options.tabs.map((tab) => `<button type="button" class="${cx("mw-tabs__tab", tab.selected && "is-active")}" role="tab" aria-selected="${tab.selected ? "true" : "false"}"${renderAttrs({
+      "data-tab": tab.id,
+      ...tab.attrs,
+    })}>${escapeHtml(tab.label)}</button>`).join("")
+  }</div></div>`;
+}
+
+export function renderToggleGroup(options: {
+  label: string;
+  /** Changes the visible content in place without setting a value. */
+  viewSwitch?: boolean;
+  items: ReadonlyArray<{ value: string; label: string; current?: boolean; attrs?: Record<string, AttrValue> }>;
+  className?: string;
+}): string {
+  return `<div class="${cx("mw-toggle-group", options.className)}" data-slot="toggle-group"${options.viewSwitch ? " data-view-switch" : ""} role="group" aria-label="${escapeHtml(options.label)}">${
+    options.items.map((item) => `<button type="button" class="${cx("mw-toggle", item.current && "is-current")}" aria-pressed="${item.current ? "true" : "false"}"${renderAttrs({
+      value: item.value,
+      ...item.attrs,
+    })}>${escapeHtml(item.label)}</button>`).join("")
+  }</div>`;
 }
 
 /**

@@ -4,7 +4,7 @@ import { savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
 import type { Effect, Runtime, ExactRef, PolicyRule } from "@prologue/sdk";
 import type { AgentReviewObservation, AgentReviewReceipt, AgentReviewRecoveryView, AgentReviewRequest, AgentPluginOperation, AgentPluginReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentReviewQueue } from "../reviews.js";
-import { isPluginOperationReview, pluginOperationOf, type ReviewAuthority, type ReviewDecisionCommit } from "../review-helpers.js";
+import { reviewRefresh, isPluginOperationReview, pluginOperationOf, type ReviewAuthority, type ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewDecisionControl, ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
@@ -361,12 +361,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
       } finally { recovering.delete(effect.ref.id); }
     }
   };
-  const detach = queue.registerRefresh(projectId => {
-    if (closed) return Promise.resolve();
-    const previous = refreshing.get(projectId); if (previous) return previous;
-    const pending = track(refresh(projectId)).finally(() => refreshing.delete(projectId));
-    refreshing.set(projectId, pending); return pending;
-  });
+  const detach = queue.registerRefresh(reviewRefresh(refreshing, () => closed, projectId => track(refresh(projectId))));
   return { async prepare(input, execution) {
     if (closed) throw new ActionError("actions.unavailable", "Plugin operations are closing", { text_key: "common.error.service-stopping" }); assertHolds(execution.authority, input);
     const intent = structuredClone(input), owner = { plugin_id: execution.authority.plugin_id, install_id: execution.authority.install_id }, key = fingerprint(intent, owner);

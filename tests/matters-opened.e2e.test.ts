@@ -7,7 +7,7 @@ import { FACE, KEPT_IN, LINK, openedMatters, SCENE } from "./fixtures/matters-pa
 test("122-3 what the person opens together is drawn between the two matters, goes into one of them as well when they say so, and is not brought up again when they do not want it", { timeout: 240_000 }, async t => {
   const f = await openedMatters(t);
   if (!f) return;
-  const { evaluate, waitFor, click, said, show, shot } = f, away = `document.querySelector('${SCENE}').hidden`, stands = `!${away} && !document.querySelector('${SCENE}[data-calm]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
+  const { evaluate, waitFor, click, said, show, shot } = f, away = `document.querySelector('${SCENE}').hidden`, rests = `${away} && !!document.querySelector('${LINK}[data-mt-link]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`, stands = `!${away} && !document.querySelector('${SCENE}[data-calm]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
   const key = (name: string, code: number) => f.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code }, f.sessionId);
   const hall = await f.matter("准备周六放映"), rent = await f.matter("联系设备租赁"), plan = await f.todo("场地平面图"), list = await f.todo("设备清单");
   const bind = (subject: object, id: string) => f.post("mainline/holds/bind", { subject, target: { kind: "work_item", id } }), held = async (item_id: string) => (await f.post<{ held: { id: string }[] }>("mainline/items/contents", { item_id })).held.map(({ id }) => id).sort();
@@ -55,8 +55,51 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     await click(`${SCENE} [data-mt-scene=pass]`);
     await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '已设为不再提示撤销'`);
     assert.deepEqual(await f.kinds(), []);
+    // The first try does not get through: that it was put away still holds, and so does the way back.
+    await evaluate("(() => { const real = window.fetch; window.fetch = (...sent) => { if (!String(sent[0]?.url ?? sent[0]).includes('relations/undo')) return real(...sent); window.fetch = real; window.undoLost = true; return Promise.reject(new TypeError('offline')); }; })()");
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor("window.undoLost && !!document.querySelector('[data-toast]')?.textContent.trim()");
+    assert.equal(await evaluate(`document.querySelector('${LINK}')?.textContent`), "已设为不再提示撤销");
     await click(`${LINK} [data-mt-link-undo]`);
     await waitFor(`document.querySelector('${LINK}')?.textContent === '常与「场地平面图」一起打开'`);
+  });
+
+  await t.test("a long name gives way at the end of a row, and what is said of it stays", async () => {
+    await f.post("mainline/holds/release", { subject: plan, target: { kind: "work_item", id: hall } });
+    const long = await f.todo("二零二六年十二月河岸露天放映活动场地与设备摆放平面图第三稿");
+    assert.deepEqual((await f.post<{ rejected: unknown[] }>("observation/ui", { facts: looked(long.id, 2) })).rejected, []);
+    await bind(long, hall);
+    await waitFor(`document.querySelector('${LINK}')?.textContent.includes('第三稿')`);
+    const [name, after, end] = await evaluate<number[]>(`(() => { const words = document.querySelector('${LINK} [data-named]'), name = words.querySelector('b'), last = document.createRange(); last.selectNode(words.lastChild); return [name.scrollWidth - name.clientWidth, last.getBoundingClientRect().right, document.querySelector('${LINK}').getBoundingClientRect().right]; })()`);
+    assert.ok(name! > 0, "the name is cut"); assert.ok(after! <= end! + 1, "the words after it are seen whole");
+    await shot("opened-3b-long-name");
+    // The matter it goes into may have a long name as well: the way back stays where it can be pressed.
+    await f.post("mainline/items/rename", { item_id: hall, name: "准备周六晚上在河岸草坪举行的露天放映活动" });
+    await waitFor(rests); await click(LINK); await waitFor(stands);
+    await click(`${SCENE} [data-mt-scene=join]`);
+    await waitFor(`${away} && !!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    assert.equal(await evaluate(`(() => { const undo = document.querySelector('${LINK} [data-mt-link-undo]').getBoundingClientRect(), row = document.querySelector('${LINK}').getBoundingClientRect(); return undo.width > 20 && undo.right <= row.right + 1; })()`), true);
+    await shot("opened-3c-long-matter");
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor(`!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    await f.post("mainline/items/rename", { item_id: hall, name: "准备周六放映" });
+    await f.post("mainline/holds/release", { subject: long, target: { kind: "work_item", id: hall } }); await bind(plan, hall);
+    await waitFor(`document.querySelector('${LINK}')?.textContent === '常与「场地平面图」一起打开'`);
+  });
+
+  await t.test("on a touch screen the words and the way back are as large as a finger", async () => {
+    const touch = (enabled: boolean) => f.command("Emulation.setTouchEmulationEnabled", { enabled, ...(enabled ? { maxTouchPoints: 1 } : {}) }, f.sessionId);
+    await f.setViewport(1024, 768); await touch(true);
+    const tall = (selector: string) => evaluate<boolean>(`(() => { const all = [...document.querySelectorAll('${FACE} ${selector}')].filter(one => one.checkVisibility()); return all.length > 0 && all.every(one => one.getBoundingClientRect().height >= 44); })()`);
+    await waitFor(`matchMedia('(pointer:coarse)').matches && !!document.querySelector('${LINK}')`);
+    assert.deepEqual([await tall("button.mt-link"), await tall(".mt-check > button")], [true, true]);
+    await waitFor(rests); await click(LINK); await waitFor(stands);
+    await click(`${SCENE} [data-mt-scene=pass]`);
+    await waitFor(`${away} && !!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    assert.equal(await tall(".mt-link > button"), true);
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor(`!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    await touch(false); await f.setViewport(1280, 860);
   });
 
   await t.test("what is in one of them says it as well, and in a narrow window it is under the first of the two", async () => {

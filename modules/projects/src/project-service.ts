@@ -300,6 +300,7 @@ export class ProjectService {
     return this.repository.transaction(() => {
       const at = this.now();
       for (const pluginId of [input.plugin_id, ...this.plugins.companions(input.plugin_id)]) {
+        this.plugins.assertMayJoin?.(pluginId, project.project_id);
         if (this.repository.projects.addProjectPlugin(project.project_id, pluginId, at, actor)) {
           this.appendEvent(project.project_id, "project.plugin_added", actor, { plugin_id: pluginId });
         }
@@ -377,13 +378,18 @@ export class ProjectService {
     if (!desiredPlugins.every(isPluginUuid) || !switchedOff.every(plugin => desired.has(plugin))) {
       throw errors.plugin_not_found("Invalid staged plugin UUID", { key: "common.error.invalid" });
     }
+    // A plugin the person is only trying joins no project: one copied here goes without it, as it does without one this Home does not have.
+    const joins = (pluginId: ProjectPluginId): boolean => {
+      try { this.plugins.assertMayJoin?.(pluginId, id); return true; }
+      catch (error) { if ((error as { code?: unknown }).code === "plugin.trial_only") return false; throw error; }
+    };
     this.repository.transaction(() => {
       const at = this.now();
       for (const existing of this.repository.projects.listProjectPlugins(id)) {
         if (!desired.has(existing)) this.repository.projects.removeProjectPlugin(id, existing, at);
       }
       for (const pluginId of desired) {
-        if (!this.plugins.has(pluginId)) continue;
+        if (!this.plugins.has(pluginId) || !joins(pluginId)) continue;
         this.repository.projects.addProjectPlugin(id, pluginId, at, actor);
         this.repository.projects.setPartitionPluginDisabled(id, pluginId, { disabled: disabled.has(pluginId), at, by: actor });
       }

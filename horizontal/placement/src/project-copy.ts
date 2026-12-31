@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { ProjectCopyAsset, ProjectCopyIdentity, ProjectCopyOwner, ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
-import { canonicalJsonText, compareCodeUnits, isRecord as isPlainObject, setOwnProperty } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, isRecord as isPlainObject, setOwnProperty, sha256CanonicalJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const errors = defineErrorCodes("placement", {
@@ -19,7 +19,6 @@ const errors = defineErrorCodes("placement", {
   copy_execution_stale: "conflict",
 });
 
-const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
 const exact = (value: object, keys: readonly string[]) => Object.keys(value).sort().join(",") === [...keys].sort().join(",");
 const isText = (value: unknown, max = 240): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const isHash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -43,7 +42,7 @@ export function projectCopyIdentities(input: ProjectCopyIdentityInput) {
   }
 
   function uuid(parts: readonly string[]): string {
-    const hex = sha256Hex(JSON.stringify(["molis.project-copy", 1, sourceSpaceId, targetSpaceId, operationId, ...parts]));
+    const hex = sha256Json(["molis.project-copy", 1, sourceSpaceId, targetSpaceId, operationId, ...parts]);
     return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-8" + hex.slice(13, 16) + "-a" + hex.slice(17, 20) + "-" + hex.slice(20, 32);
   }
   function project(id: string): string {
@@ -127,7 +126,6 @@ function planValue(input: unknown, spaceId: string): ProjectCopyPlan {
   return { operationId: input.operationId, sourceSpaceId: input.sourceSpaceId, targetSpaceId: spaceId, fingerprint: input.fingerprint, projects, assets };
 }
 
-const planHash = (plan: ProjectCopyPlan) => sha256Hex(JSON.stringify(plan));
 const RETAINED_COMPLETE_RECEIPTS = 500;
 const MAX_JOURNAL_BYTES = 16 * 1024 * 1024;
 
@@ -163,7 +161,7 @@ function readJournal(raw: string | null, spaceId: string): Journal {
       throw errors.copy_journal_invalid("Invalid copy journal entry", { key: "common.error.invalid" });
     }
     const plan = planValue(entry.plan, spaceId);
-    if (plan.operationId !== id || planHash(plan) !== entry.planHash
+    if (plan.operationId !== id || sha256Json(plan) !== entry.planHash
       || entry.applied.some(a => !plan.assets.some(asset => asset.id === a))
       || entry.published.some(p => !plan.projects.some(project => project.targetId === p))
       || (entry.published.length && entry.applied.length !== plan.assets.length)
@@ -205,7 +203,7 @@ export function createProjectCopyJournal(
     get,
     list,
     reserve(input) {
-      const plan = planValue(structuredClone(input), targetSpaceId), digest = planHash(plan);
+      const plan = planValue(structuredClone(input), targetSpaceId), digest = sha256Json(plan);
       return change(journal => {
         const old = operationOf(journal, plan.operationId);
         if (old) {
@@ -391,7 +389,7 @@ function capture(input: ProjectCopyPreviewInput) {
   const ordered = [...entries.values()].sort((a, b) => compareCodeUnits(JSON.stringify([a.ownerId, a.asset.key]), JSON.stringify([b.ownerId, b.asset.key])));
   const refs = [...dependencies.values()].sort((a, b) => compareCodeUnits(referenceKey(a), referenceKey(b)));
   const blocked = [...blockers.values()].sort((a, b) => compareCodeUnits(referenceKey(a.reference), referenceKey(b.reference)));
-  const fingerprint = sha256Hex(canonical({
+  const fingerprint = sha256CanonicalJson(completeJsonCopy({
     format: 1, sourceSpaceId: input.sourceSpaceId, projects,
     owners: [...byOwner.values()].map(s => ({ id: s.ownerId, kinds: [...s.owner.kinds].sort() })).sort((a, b) => compareCodeUnits(a.id, b.id)),
     entries: ordered, dependencies: refs, blockers: blocked,
@@ -465,7 +463,7 @@ export async function executeProjectCopy(input: ProjectCopyExecution): Promise<P
   const plan: ProjectCopyPlan = {
     operationId, sourceSpaceId, targetSpaceId, fingerprint,
     projects: projects.map(p => ({ sourceId: p.id, targetId: maps.project(p.id), title: p.title })),
-    assets: assets.map(entry => ({ id: entry.id, targetKey: entry.asset.key, targetHash: sha256Hex(JSON.stringify(entry.asset)) })),
+    assets: assets.map(entry => ({ id: entry.id, targetKey: entry.asset.key, targetHash: sha256Json(entry.asset) })),
   };
   // Persist the full identity plan before opening a target or staging any project.
   authorize();

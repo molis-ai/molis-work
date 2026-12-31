@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeTables } from "@molis-ai/molis-work-storage";
 import { namespacedReplicaDatabase, personalConfigJournal, personalConfigReplica, readReplicaExtras, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { functionsErrors } from "./keys.js";
 import { buildRecord, insertRuleRow, readRuleDefinitionWithExtras, updateRuleRow } from "./records.js";
@@ -66,9 +66,6 @@ const FUNCTIONS_SCHEMA = `
     PRIMARY KEY (use_id, project_id)
   );
 ` + judgmentConfigJournal.schema;
-
-/** Judgment rules, which of the person's stand in for declared ones, the slots of the platform's own uses, judgments, and config sync journal in `home/home.db` (`SLIM-05`). */
-export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: FUNCTIONS_SCHEMA };
 
 export const FUNCTIONS_HOME_TABLES: HomeTables = {
   block: "home",

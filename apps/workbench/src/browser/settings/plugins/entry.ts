@@ -302,7 +302,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   summary.append(copy);
   const mark = $<HTMLTemplateElement>("chevron");
   if (mark) summary.append(mark.content.cloneNode(true));
-  if (plugin.install_id === ctx.focusedInstall) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
+  if (ctx.focusedInstall === plugin.install_id || ctx.focusedInstall === plugin.plugin_id) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
   const body = el("div", "plugin-trust-body");
   if (compact) body.append(status);
   const pending = plugin.pending_keep_data !== undefined;
@@ -434,7 +434,8 @@ export function mount(root: HTMLElement) {
   const page = pluginPage(root);
   const ctx: PluginTrustCtx = {
     root,
-    focusedInstall: new URLSearchParams(location.search).get("installation"),
+    // One installation, or the plugin by itself where whoever links here knows no installation.
+    focusedInstall: new URLSearchParams(location.search).get("installation") ?? new URLSearchParams(location.search).get("plugin"),
     page,
     keptWords: retainedWords(readText),
     outcome: null,

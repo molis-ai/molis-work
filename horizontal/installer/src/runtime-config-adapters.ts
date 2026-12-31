@@ -234,6 +234,18 @@ function scanJsonString(contents: string, start: number): number {
   throw installerErrors["installer.config_invalid"]("Unterminated JSON string in runtime configuration", { key: "workbench.installer.error.config-invalid" });
 }
 
+/** Returns start for a non-comment and undefined for an unterminated block. Leave a line comment's newline intact. */
+function commentEnd(contents: string, start: number): number | undefined {
+  if (contents[start] !== "/") return start;
+  if (contents[start + 1] === "/") {
+    const newline = contents.indexOf("\n", start + 2);
+    return newline < 0 ? contents.length : newline;
+  }
+  if (contents[start + 1] !== "*") return start;
+  const close = contents.indexOf("*/", start + 2);
+  return close < 0 ? undefined : close + 2;
+}
+
 function scanJsonValue(contents: string, start: number, allowComments: boolean): number {
   const first = contents[start];
   if (first === '"') return scanJsonString(contents, start);
@@ -248,17 +260,10 @@ function scanJsonValue(contents: string, start: number, allowComments: boolean):
         else if (character === '"') inString = false;
         continue;
       }
-      if (allowComments && character === "/" && contents[index + 1] === "/") {
-        index += 2;
-        while (index < contents.length && contents[index] !== "\n") index += 1;
-        continue;
-      }
-      if (allowComments && character === "/" && contents[index + 1] === "*") {
-        index += 2;
-        while (index < contents.length && !(contents[index] === "*" && contents[index + 1] === "/")) index += 1;
-        if (index >= contents.length) throw installerErrors["installer.config_invalid"]("Unterminated JSON value in runtime configuration", { key: "workbench.installer.error.config-invalid" });
-        index += 1;
-        continue;
+      if (allowComments && character === "/") {
+        const end = commentEnd(contents, index);
+        if (end === undefined) throw installerErrors["installer.config_invalid"]("Unterminated JSON value in runtime configuration", { key: "workbench.installer.error.config-invalid" });
+        if (end !== index) { index = end - 1; continue; }
       }
       if (character === '"') inString = true;
       else if (character === "{" || character === "[") stack.push(character);
@@ -302,17 +307,8 @@ function stripJsonc(contents: string): string {
       index += 1; continue;
     }
     if (character === '"') { inString = true; result += character; index += 1; continue; }
-    if (character === "/" && contents[index + 1] === "/") {
-      index += 2;
-      while (index < contents.length && contents[index] !== "\n") index += 1;
-      continue;
-    }
-    if (character === "/" && contents[index + 1] === "*") {
-      index += 2;
-      while (index < contents.length && !(contents[index] === "*" && contents[index + 1] === "/")) index += 1;
-      index = Math.min(index + 2, contents.length);
-      continue;
-    }
+    const end = commentEnd(contents, index) ?? contents.length;
+    if (end !== index) { index = end; continue; }
     result += character;
     index += 1;
   }
@@ -336,16 +332,9 @@ function skipTrivia(contents: string, start: number, allowComments: boolean): nu
   let index = start;
   while (index < contents.length) {
     if (/\s/.test(contents[index]!)) { index += 1; continue; }
-    if (allowComments && contents[index] === "/" && contents[index + 1] === "/") {
-      index += 2;
-      while (index < contents.length && contents[index] !== "\n") index += 1;
-      continue;
-    }
-    if (allowComments && contents[index] === "/" && contents[index + 1] === "*") {
-      index += 2;
-      while (index < contents.length && !(contents[index] === "*" && contents[index + 1] === "/")) index += 1;
-      index = Math.min(index + 2, contents.length);
-      continue;
+    if (allowComments) {
+      const end = commentEnd(contents, index) ?? contents.length;
+      if (end !== index) { index = end; continue; }
     }
     break;
   }

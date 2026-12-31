@@ -92,6 +92,17 @@ test('T4 a catalog discussion can be opened with read permission, and only a wri
       project:{id:projectId,title:'Shared',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'},plugins:[]}}})).status,200);
   const ensure = user => post('/v1/im/rooms/ensure',user,{tenantId,projectId});
   const count = () => cloud.db.prepare('SELECT COUNT(*) AS n FROM im_rooms').first('n');
+  // Membership alone cannot open a project. Accept an editor invitation before isolating the IM grant.
+  const outside = await ensure('bob');
+  assert.deepEqual([outside.status,await outside.json()],[403,{error:'TEAM_PROJECT_DENIED'}]);
+  assert.equal(await count(),0);
+  const invite = await post('/v1/team/projects','alice',{projectId,operationId:'add-bob',action:'invite',
+    revision:1,userId:'bob',membershipId:'m-bob',role:'editor'});
+  assert.equal(invite.status,200,await invite.text());
+  const accept = await post('/v1/team/projects','bob',{projectId,operationId:'join',action:'accept',
+    revision:2,invitationId:'add-bob'});
+  assert.equal(accept.status,200,await accept.text());
+
   state.grants['work.im.post'].MEMBER = 'NONE';
   const denied = await ensure('bob');
   assert.deepEqual([denied.status,await denied.json()],[403,{error:'TEAM_POLICY_DENIED'}]);

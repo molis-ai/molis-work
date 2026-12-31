@@ -4,6 +4,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import type { EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SURFACE, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,11 +22,13 @@ import { troubleHtml } from "./home/pieces.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
 import { createHomeFigures } from "./home/figures.js";
+import { sessionNews, type SessionNews } from "./home/sessions.js";
+import { sessionName } from "./sessions/mark.js";
 import { createAsking } from "./home/asking.js";
 import { COVER_WORDS, watchCover } from "./plugin-frame/card-cover.js";
 import { createAskingBox, ideasFor, type AskingTarget } from "./home/asking-box.js";
 import type { CircleRecorder } from "./work-circle-log.js";
-import { createKeptCards } from "./home/kept-card.js";
+import { createKeptCards, readFigureBlocks } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
 import { placesOf, type Offered } from "./home/proposal.js";
 import { layoutSave, recoverLayout, textAfterDiscard, type TextChoice } from "./project-home-layout.js";
@@ -39,6 +42,9 @@ import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, wi
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
 });
 
+const SESSIONS_SURFACE: typeof EXTERNAL_SESSION_SURFACE = "sessions", SESSIONS_READ: typeof EXTERNAL_SESSION_LIST_MAX = 100;
+/** The Host looks at the sessions once a minute. */
+const SESSIONS_EVERY_MS = 60_000;
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
@@ -488,7 +494,7 @@ export function mountHome(host: HomeHost) {
   const life = new AbortController();
   const figures = createHomeFigures({
     temporary: error => !unsafeError(error),
-    read: async figures => (await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures }, life.signal, true), host.keepWords, life.signal)).figures,
+    read: async figures => (await readFigureBlocks((body, signal) => host.read<HomeFiguresAnswer>("", body, signal, true), host.keepWords, figures, life.signal)).figures,
     redraw: () => redraw(),
   });
   let turns = 0, undone = false, sourcesOpen = false, finding: AbortController | null = null;
@@ -498,7 +504,7 @@ export function mountHome(host: HomeHost) {
   const faults = new Map<string, unknown>();
   const faultOf = (error: unknown) => { const name = String(++turns); faults.set(name, error); return name; };
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
-  let going = goingTasks(attentionStore().read().tasks?.tasks);
+  let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root);
@@ -514,7 +520,7 @@ export function mountHome(host: HomeHost) {
   const cards = createKeptCards({
     mount: (at, port) => host.positions()?.workCard(at, port),
     objects: (at, piece, changed) => host.positions()?.objects(at, (body, signal) => host.read("/card?piece=" + encodeURIComponent(piece()), body, signal), { source: () => ({}), onChange: changed }),
-    read: (body, signal, changes) => host.read("", body, signal, !changes), address: path => (host.routePrefix ?? "") + path,
+    read: (body, signal, changes) => host.read("", body, signal, !changes), keepWords: host.keepWords, address: path => (host.routePrefix ?? "") + path,
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
@@ -555,8 +561,8 @@ export function mountHome(host: HomeHost) {
     asking.reconcileDrawings();
     readFigures(refresh ? () => true : undefined);
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
-    const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
-      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.reconcile() }, pending: unsaved ? "save" : needsCheck ? "read" : null, undone, sourcesOpen,
+    const page = renderHome(result, controls, { since: visit.begin(), going, ...(sessions ? { sessions } : {}), readAt: new Date().toISOString(), showAll, opened,
+      layout: shownLayout(result), canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.reconcile() }, pending: unsaved ? "save" : needsCheck ? "read" : null, undone, sourcesOpen,
       cells: { editing, open: openCell, figures: figures.values, media: (plugin, path) => mediaAddress(host, plugin, path),
         picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, queued: asking.queued, returned: box.returned, staysHere: id => result.stays_here?.includes(id) ?? false },
       asking: { busy: asking.arranging() !== null, queued: asking.queued(), returned: box.returned("arrange"), removed: editing ? box.removed(blocks()) : undefined, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
@@ -634,7 +640,7 @@ export function mountHome(host: HomeHost) {
       if (!before) { placement.close(false); paint(result, true); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
       for (const step of later.splice(0)) step();
-      refreshBlocks({ trigger: "manual" });
+      refreshBlocks({ trigger: "manual" }); void readSessions();
       if (before) { readFigures(() => true); cards.refresh(); }
       primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
@@ -812,9 +818,17 @@ export function mountHome(host: HomeHost) {
   /** Changes waiting for the page to be in front again. */
   const later: (() => void)[] = [];
   /** The cells on the page, as rows are made of them. What has nothing to show takes no room, so it is no step on the way either. */
+  // Preview only movement still waiting for its turn. Each save keeps the actual previous layout for the Host's comparison.
+  const moving = new Set<LayoutEdit>();
+  function shownLayout(read: SurfaceHomeDisplay) {
+    let layout = read.layout?.layout ?? null;
+    for (const move of moving) layout = editLayout(homeBlocks(layout, plugins()), move, rowOverridesOf(layout)) ?? layout;
+    return layout;
+  }
   const shownBlocks = () => {
     const drawn = new Set([...groups.querySelectorAll<HTMLElement>("[data-home-cell][data-home-width]")].map(cell => cell.dataset.homeCell));
-    return blocks().filter(block => !block.hidden && drawn.has(block.id));
+    const shown = shared[0] && moving.size ? homeBlocks(shownLayout(shared[0]), plugins()) : blocks();
+    return shown.filter(block => !block.hidden && drawn.has(block.id));
   };
   const placed = (all: readonly HomeBlock[] = shownBlocks()): Placed[] => all.map(block => ({ id: block.id, width: widthOf(block) }));
   /** The change with what it asks of the blocks beside: the row makes way for a new width, and closes up where one goes. */
@@ -830,8 +844,14 @@ export function mountHome(host: HomeHost) {
     const writing = change.kind === "piece" && change.caption ? { id: change.id, key: "piece_id" }
       : change.kind === "set" && ("body" in change.change || "name" in change.change) ? { id: change.id, key: "body" in change.change ? "body" : "name" } : null;
     const capture = holdingText && writing;
+    if (turning && shared[0] && (change.kind === "place" || change.kind === "widths")) {
+      moving.add(change);
+      redraw();
+      if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    }
     if (capture) apply(); else void inTurn(apply);
     function apply() {
+      moving.delete(change);
       // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
       if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, adding)); return; }
       const layout = editLayout(blocks(), change, rowOverridesOf(shared[0]?.layout?.layout));
@@ -869,12 +889,23 @@ export function mountHome(host: HomeHost) {
     going = now; if (visible()) redraw();
   };
 
+  /** Sessions of other tools with something new in them. What a failed read leaves is what was read before; their own page says why. */
+  async function readSessions(): Promise<void> {
+    if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
+    const next = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal })
+      .then(sessionNews).catch(() => sessions);
+    if (JSON.stringify(next) === JSON.stringify(sessions)) return;
+    sessions = next; if (visible()) redraw();
+  }
+
   async function readOffers(): Promise<void> {
     offers = null;
     try { offers = (await withAnswerWords(await host.read<HomeOffersAnswer>("", { available: true }, life.signal, true), host.keepWords, life.signal)).blocks; }
     catch { if (life.signal.aborted) return; offers = "unread"; }
     if (editing) redraw();
   }
+  const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
+  life.signal.addEventListener("abort", () => window.clearInterval(sessionsTimer));
   let lastTrustedAt = 0;
   if (typeof navigator === "undefined" || !navigator.userActivation) {
     const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
@@ -1147,6 +1178,10 @@ export function mountHome(host: HomeHost) {
     if (changed?.kind === "remove") asking.stop(changed.id);
     if (changed) return edit(settled(changed), `[data-home-control="${CSS.escape(key)}"]`);
     if (key.startsWith("more:") || key.startsWith("less:")) { const block = key.slice(5); if (key.startsWith("more:")) opened.add(block); else opened.delete(block); if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true }); return; }
+    if (key === "sessions" || key.startsWith("session:")) {
+      const row = sessions?.rows.find(({ session_key }) => session_key === decoded(key)[1]), label = globalThis.t.text("workbench.sessions.navigation-name");
+      host.openTask({ kind: row ? "item" : "surface", surface: SESSIONS_SURFACE, id: row?.session_key ?? null, title: row ? sessionName(row) : label, label }); return;
+    }
     if (key.startsWith("going:")) { const open = going.find(task => task.id === decoded(key)[1])?.open; if (open) host.openTask(open); return; }
     if (key === "refresh") { if (shared[0]) caption("workbench.home.refreshing"); await sync(); return; }
     if (key === "market") { host.market(); return; }
@@ -1165,6 +1200,7 @@ export function mountHome(host: HomeHost) {
     const navigate = host.navigationFrom(root);
     const current = () => !request.signal.aborted && clicking === request && visible() && (!retryPeek || (peek.open && peek.contains(focus)));
     focus.setAttribute("aria-busy", "true");
+    if (peek.open) peekContent.querySelector("[data-home-peek-error]")?.remove();
     try {
       const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);
       if (!current()) return;
@@ -1182,7 +1218,21 @@ export function mountHome(host: HomeHost) {
     } catch (error) {
       if (current()) {
         if (unsafeError(error)) { denied(); closePeek(); }
-        caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
+        if (peek.open) {
+          let line = peekContent.querySelector<HTMLElement>("[data-home-peek-error]");
+          if (!line) {
+            line = peek.ownerDocument.createElement("p");
+            line.className = "home-read-state";
+            line.dataset.homePeekError = "";
+            line.setAttribute("role", "alert");
+            const retryButton = peekContent.querySelector('[data-home-control="retry-peek"]');
+            if (retryButton) retryButton.before(line);
+            else peekContent.append(line);
+          }
+          molisWorkRequest.show(line, error, homeWord(retry ? "workbench.position.could-not-read" : "workbench.home.navigation-failed"));
+        } else {
+          caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
+        }
       }
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }

@@ -56,3 +56,8 @@ export interface MemoryCategoryRead {
   /** Localized reason; falls back to `reason`. */
   readonly reason_text?: TextRef;
 }
+
+/** One card a prompt goes by (`PromptDeclaration.memory_cards`): the person's preferences and conventions on it, and nothing else of the category. */
+export interface MemoryCardRead extends MemoryCategoryRead {
+  readonly card_id: string;
+}

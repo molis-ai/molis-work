@@ -156,7 +156,7 @@ test("missing plugin identity, current denial and foreign namespaces never acqui
 
 test("plugin kind, formation and expiry restrictions remain effective without promotion", async t => {
   const f = await fixture(t);
-  await assert.rejects(f.service.write(plugin("kind"), { ...input("Last Friday's release went out late"), kind: "experience" }), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(f.service.write({ ...plugin("kind"), project_id: null }, { ...input("Last Friday's release went out late"), kind: "experience" }), { code: "MEMORY_SCOPE_DENIED" }, "outside a project a plugin keeps no experience");
   savePrefs(f.service, person("form-off"), "project", { form: false });
   assert.equal((await f.service.write(plugin("form"), input("Use one-page summaries"))).outcome, "refused");
   assert.deepEqual(await f.raw().list(), []);

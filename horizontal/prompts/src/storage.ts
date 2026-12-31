@@ -49,9 +49,7 @@ export const openOwnPromptTexts: OpenOwnPromptTexts = (db, ownerId) => ({
 export interface PromptEdit { key: string; revision: number; base_hash: string; body: string; updated_at: string; actor_id: string }
 
 /** Only test for content. The spaces around it are part of the person's edit. */
-export function isPromptEditBody(body: unknown): body is string {
-  return typeof body === "string" && body.trim().length > 0;
-}
+export { isNonBlankText as isPromptEditBody } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** Read the person's saved edit on `db` (which may belong to a caller's transaction). */
 export function readPromptEdit(db: ReplicaDatabase, key: string): PromptEdit | null {

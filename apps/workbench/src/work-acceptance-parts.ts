@@ -64,7 +64,7 @@ function attached(item: AcceptanceRequirementState, disabled: { disabled?: strin
     + renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("workbench.acceptance.attached-remove", { title: one.title }), attrs: { "data-acceptance-detach": one.evidence_id, ...disabled } }) + `</div>`).join("")}</div>`;
 }
 
-function card(item: AcceptanceRequirementState, lead: boolean, ui: RequirementColumnUi): string {
+function card(item: AcceptanceRequirementState, lead: boolean, ui: RequirementColumnUi, delivered: boolean): string {
   const at = standing(item), id = escapeHtml(item.id), disabled = ui.busy ? { disabled: "" } : {};
   const open = item.stands_on !== null && item.person !== "accepted" && item.person !== "not_needed" && item.recheck !== "returned";
   const button = (key: string, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: uiText.text(key), attrs: { ...attrs, ...disabled } });
@@ -85,7 +85,7 @@ function card(item: AcceptanceRequirementState, lead: boolean, ui: RequirementCo
   const facts = [item.stands_on ? uiText.text("workbench.acceptance.checked-version", { version: item.stands_on }) : "", item.part ?? ""].filter(Boolean).join(" · ");
   return `<article class="work-req" data-requirement="${id}" data-requirement-version="${item.version}" data-carry-own${lead ? ' data-lead tabindex="-1"' : ""}>`
     + `<div class="work-req-head">${ring(at.ring)}<strong>${escapeHtml(item.statement)}</strong>${edit}</div>`
-    + `<div class="work-req-meta">${at.badge}<span title="${escapeHtml(facts)}">${escapeHtml(facts)}</span></div>`
+    + (delivered || at.ring !== "queued" || facts ? `<div class="work-req-meta">${at.badge}<span title="${escapeHtml(facts)}">${escapeHtml(facts)}</span></div>` : "")
     + (item.expected ? `<p class="work-req-note">${escapeHtml(uiText.text("workbench.acceptance.expected"))}<span class="work-req-observed">${escapeHtml(item.expected)}</span></p>` : "")
     + (item.check ? checkLine(item.check) : "") + (item.hands_on ? checkLine(item.hands_on) : "")
     + (at.why ? `<p class="work-req-why">${icon("circle-alert")}<span>${escapeHtml(at.why)}</span></p>` : "")
@@ -132,7 +132,7 @@ export function renderRequirementColumn(view: AcceptanceView, ui: RequirementCol
     + `<p class="work-reqs-sum"${ref}>${renderAcceptanceSummary(view)}</p>`
     + (ui.error ? `<p class="mw-alert mw-alert--danger" role="alert">${escapeHtml(ui.error)}</p>` : "")
     + unsubmitted
-    + `<div class="work-reqs-list"${ui.busy ? ' aria-busy="true"' : ""}>${view.requirements.map(item => card(item, item.id === lead, ui)).join("")}</div>`
+    + `<div class="work-reqs-list"${ui.busy ? ' aria-busy="true"' : ""}>${view.requirements.map(item => card(item, item.id === lead, ui, view.version !== null)).join("")}</div>`
     + adding(ui)
     + (view.changes ? `<p class="work-reqs-round"><strong>${escapeHtml(uiText.text("workbench.acceptance.round-changes"))}</strong>${moved.length ? uiText("workbench.acceptance.round-touched", { n: moved.length, items: listArg(moved) }) : uiText("workbench.acceptance.round-unchanged")}${view.changes.summary ? ` ${escapeHtml(view.changes.summary)}` : ""}</p>` : "");
 }

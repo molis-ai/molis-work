@@ -84,10 +84,12 @@ test("P2-9: active-round supplement deduplicates repeated @file and +file picks 
   const mounted: ComposerOptions[] = [];
   const steered: unknown[][] = [];
   const previousWindow = (globalThis as { window?: unknown }).window;
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const previousRequest = (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest;
   Object.defineProperty(globalThis, "navigator", { value: { platform: "MacIntel" }, configurable: true });
   Object.assign(globalThis, {
+    document: { documentElement: { hasAttribute: () => false } },
     window: {
       molisComposer: (_el: unknown, opts: ComposerOptions) => {
         mounted.push(opts);
@@ -155,6 +157,8 @@ test("P2-9: active-round supplement deduplicates repeated @file and +file picks 
     ]);
     assert.equal(materialSelection(steered[0]).length, 2, "deduplicated steer picks pass server materialSelection");
   } finally {
+    if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
+    else Reflect.deleteProperty(globalThis, "document");
     if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
     Object.assign(globalThis, { window: previousWindow, molisWorkRequest: previousRequest });
   }

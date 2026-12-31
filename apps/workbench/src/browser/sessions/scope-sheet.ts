@@ -4,7 +4,7 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { currentProjectId, nextRovingTab, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./detail-view.js";
-import { sessionMark } from "./list-view.js";
+import { sessionMark } from "./mark.js";
 
 const uiText = globalThis.t;
 
@@ -249,6 +249,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
   try {
     const saved = await writing(st, sessionsApi.scopeSet({ sources: payload }));
     for (const fn of st.listeners.keys()) fn(saved);
+    document.dispatchEvent(new CustomEvent("molis-work:sessions-scope-saved"));
     if (!current()) return;
     st.scope = saved;
     if (notice) {

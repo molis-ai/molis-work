@@ -134,7 +134,6 @@ export function createGoalEventAcknowledgements(context: GoalsCommandContext, fa
   },
   };
 }
-export type GoalEventAcknowledgements = ReturnType<typeof createGoalEventAcknowledgements>;
 
 export class GoalEventFacts implements GoalEventFactsApi {
   private readonly records: GoalEventFactsRepository;

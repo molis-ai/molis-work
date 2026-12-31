@@ -98,12 +98,18 @@ export interface PresentationOverview {
 export interface PresentationLede {
   /** What this writing is called, with its version: "简报 · 第 12 版". */
   label: TextRef;
+  /** The writing itself, opened by that label; without it the label opens the plugin's page. */
+  subject?: ActionSubject;
   as_of?: string;
   /** In reading order; none when nothing has been written yet. */
   sentences: PresentationLedeSentence[];
   /** With no sentences: one line that says so, and the words of the button that opens the plugin's page to write them. */
   invite?: { text: TextRef; action: TextRef };
+  /** The newest of what the plugin writes at times the person set, as one line under the sentences that opens it. It is not among the overview's items. */
+  latest?: PresentationLedeLatest;
 }
+/** `text`: how it begins, in its stored words; without it the label says all there is. */
+export interface PresentationLedeLatest<Word = TextRef> { label: Word; at: string; text?: string; subject: ActionSubject }
 export interface PresentationLedeSentence {
   text: string;
   /** The plugins whose content the sentence stands on, by plugin id: the page numbers them where it lists its sources. */
@@ -140,9 +146,12 @@ const LEDE_SENTENCE = { type: "object", required: ["text"], properties: {
   sources: { type: "array", uniqueItems: true, items: { type: "string", minLength: 1 } },
   mark: { enum: ["yours", "changed", "gap"] } } } as const;
 export const PRESENTATION_LEDE_SENTENCES_SCHEMA = { type: "array", items: LEDE_SENTENCE } as const;
+/** The newest line of a lede, with its label as the overview (`TextRef`) or the surface (`OwnedTextRef`) writes one. */
+export const presentationLedeLatestSchema = <const Word extends object>(label: Word) => ({ type: "object", required: ["label", "at", "subject"], properties: {
+  label, at: { type: "string", format: "date-time" }, text: { type: "string", minLength: 1, pattern: "\\S" }, subject: ACTION_SUBJECT_SCHEMA } } as const);
 const PRESENTATION_LEDE_SCHEMA = { type: "object", required: ["label", "sentences"], properties: {
-  label: TEXT_REF_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
-  invite: { type: "object", required: ["text", "action"], properties: { text: TEXT_REF_SCHEMA, action: TEXT_REF_SCHEMA } } } } as const;
+  label: TEXT_REF_SCHEMA, subject: ACTION_SUBJECT_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
+  invite: { type: "object", required: ["text", "action"], properties: { text: TEXT_REF_SCHEMA, action: TEXT_REF_SCHEMA } }, latest: presentationLedeLatestSchema(TEXT_REF_SCHEMA) } } as const;
 /** Fixed by the platform: the action a declaration's `overview` names carries exactly these two schemas (SSC-18). */
 export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: PAGE_REQUEST_PROPERTIES } as const;
 export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "items", "next_cursor", "start"], properties: {

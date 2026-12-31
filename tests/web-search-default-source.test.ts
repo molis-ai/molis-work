@@ -1,6 +1,7 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { serviceInstance, servicePlugin, startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
+import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,7 +149,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.match(forModel, /Stop searching.*own key.*External connections/u);
     assert.ok("HOST_RESPONSE_INVALID: ".length + forModel.indexOf("External connections") + "External connections".length <= 240, "the runtime may keep only the first 240 characters");
     const plugin = { provider: { kind: "plugin" } } as Parameters<typeof actionClientFailure>[0];
-    assert.equal(modelActionFailure(actionClientFailure(plugin, refused) as ActionError), `${WEB_SEARCH_QUOTA_EXHAUSTED}: unavailable`, "a plugin's error never carries the platform's instructions");
+    assert.equal(modelActionFailure(actionClientFailure(plugin, pluginRaised(new ActionError(refused.code, refused.message, { kind: refused.kind, text_key: refused.text_key! }))) as ActionError), `${WEB_SEARCH_QUOTA_EXHAUSTED}: unavailable`, "a plugin's error never carries the platform's instructions");
 
     const spent = await builtin();
     assert.deepEqual([spent.state, spent.default_unusable], ["quota_exhausted", true]);

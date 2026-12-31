@@ -6,14 +6,11 @@
  * with `plugin.declaration_invalid`.
  */
 import { declaresOnly, pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { parseContentPackage, regexPatternSafetyProblem, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
+import { isRecord, parseContentPackage, regexPatternSafetyProblem, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 import { pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import { packagedMethodBodies } from './code-package.js';
-import { readCodePackage, type CodePackage } from './code-package.js';
+import { packagedMethodBodies, readCodePackage, type CodePackage } from './code-package.js';
 
 const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid(detail, { key: 'common.error.invalid' }); };
-
-const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 const MAX_MANIFEST_PATTERN_DEFAULT_CHARS = 512;
 
@@ -27,20 +24,20 @@ export function assertSafeRegexPattern(source: string, label: string): void {
 
 /** Inspect untrusted manifest connection_services / schema regex declarations before `parsePluginManifest` compiles them (`Q-cf2-04`). */
 export function assertSafeManifestPatterns(rawManifest: unknown): void {
-  if (!plain(rawManifest)) return;
+  if (!isRecord(rawManifest)) return;
   const services = Array.isArray(rawManifest.connection_services) ? rawManifest.connection_services : [];
   for (const service of services) {
-    if (!plain(service)) continue;
-    const auth = plain(service.auth) ? service.auth : null;
+    if (!isRecord(service)) continue;
+    const auth = isRecord(service.auth) ? service.auth : null;
     const methods = auth && Array.isArray(auth.methods) ? auth.methods : [];
     for (const method of methods) {
-      if (!plain(method)) continue;
-      if (plain(method.endpoint_pattern) && typeof method.endpoint_pattern.source === 'string') {
+      if (!isRecord(method)) continue;
+      if (isRecord(method.endpoint_pattern) && typeof method.endpoint_pattern.source === 'string') {
         assertSafeRegexPattern(method.endpoint_pattern.source, 'endpoint_pattern');
       }
       const settings = Array.isArray(method.settings) ? method.settings : [];
       for (const setting of settings) {
-        if (!plain(setting)) continue;
+        if (!isRecord(setting)) continue;
         if (typeof setting.pattern === 'string') {
           assertSafeRegexPattern(setting.pattern, 'setting');
           if (typeof setting.default === 'string' && setting.default.length > MAX_MANIFEST_PATTERN_DEFAULT_CHARS) {
@@ -50,7 +47,7 @@ export function assertSafeManifestPatterns(rawManifest: unknown): void {
       }
       const contexts = Array.isArray(method.context) ? method.context : [];
       for (const entry of contexts) {
-        if (!plain(entry) || !plain(entry.pick)) continue;
+        if (!isRecord(entry) || !isRecord(entry.pick)) continue;
         if (typeof entry.pick.pattern === 'string') {
           assertSafeRegexPattern(entry.pick.pattern, 'context');
         }
@@ -58,14 +55,14 @@ export function assertSafeManifestPatterns(rawManifest: unknown): void {
       const checkKeeps = (keeps: unknown, scope: string) => {
         if (!Array.isArray(keeps)) return;
         for (const keep of keeps) {
-          if (!plain(keep) || !plain(keep.check)) continue;
+          if (!isRecord(keep) || !isRecord(keep.check)) continue;
           if (typeof keep.check.pattern === 'string') {
             assertSafeRegexPattern(keep.check.pattern, scope);
           }
         }
       };
       checkKeeps(method.token_keep, 'token_keep');
-      if (plain(method.identity)) checkKeeps(method.identity.keep, 'identity.keep');
+      if (isRecord(method.identity)) checkKeeps(method.identity.keep, 'identity.keep');
     }
   }
 }

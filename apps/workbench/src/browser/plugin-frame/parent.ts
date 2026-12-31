@@ -9,6 +9,7 @@ import { pageMemory } from "./memory-kept.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
 import { pageLetter } from "./letter.js";
+import { pageChecksCard } from "./checks-card.js";
 import { pageSendCard } from "./send-card.js";
 import { closedPermissionNotice } from "./closed-notice.js";
 import { pageDialogs } from "./dialogs.js";
@@ -145,7 +146,7 @@ interface MessageRouterDeps {
     embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
     modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>; memory: ReturnType<typeof pageMemory>;
     surfaceSlot: ReturnType<typeof pageSurfaceSlots>; returns: ReturnType<typeof pageReturns>;
-    connectionNeed: ReturnType<typeof pageConnectionNeed>; letter: ReturnType<typeof pageLetter>; sendCard: ReturnType<typeof pageSendCard>; packageInstall: ReturnType<typeof pagePackageInstall>;
+    connectionNeed: ReturnType<typeof pageConnectionNeed>; letter: ReturnType<typeof pageLetter>; sendCard: ReturnType<typeof pageSendCard>; checksCard: ReturnType<typeof pageChecksCard>; packageInstall: ReturnType<typeof pagePackageInstall>;
     refresh: { subscribe(active: boolean): void; setVisible(shown: boolean): void; invalidate(target?: Parameters<ReturnType<typeof pageRefreshTransport>["invalidate"]>[0]): void };
     connectionSlot: ReturnType<typeof pageConnectionSlot>; pickFile: ReturnType<typeof pageFilePicker>; voice: ReturnType<typeof pageVoice>;
     pickMaterials: ReturnType<typeof pageMaterialsPicker>; pickSkill: ReturnType<typeof pageSkillPicks>;
@@ -237,10 +238,11 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     }
     if (message.type === "workspace") { void h.workspaces(message); return; }
     if (message.type === "open-record-result" || message.type === "locate-text-result") { h.openRecord(message); return; }
-    if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { h.embed.receive(message); return; }
+    if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close" || message.type === "embed-mark" || message.type === "embed-mark-end") { h.embed.receive(message); return; }
     if (message.type === "letter-open" || message.type === "letter-update" || message.type === "letter-layout" || message.type === "letter-close") { h.letter(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { h.connectionNeed(message); return; }
     if (message.type === "send-card-open" || message.type === "send-card-layout" || message.type === "send-card-close") { h.sendCard(message); return; }
+    if (message.type === "checks-card-open" || message.type === "checks-card-layout" || message.type === "checks-card-close") { h.checksCard(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") { h.packageInstall(message); return; }
     if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { h.returns.receive(message); return; }
     if (message.type === "refresh-subscribe") { d.setChildSubscribed(message.active); return; }
@@ -302,7 +304,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     }
     if (message.type === "copy") { void copyFromPage(port, message, h.interactionGate.consume); return; }
     if (message.type === "announce") {
-      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true });
+      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true, hold: false });
       return;
     }
     dispatchFrameUiEffect(message, d);
@@ -375,7 +377,7 @@ function createFrameHandlers(ctx: {
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume, receipts), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
-  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject);
+  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject, interactionGate.consume);
   const workspaces = pageWorkspaces(port, scope, grant.page_id, route, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   const refresh = staticFrame ? { subscribe: () => {}, setVisible: () => {}, invalidate: () => {} }
     : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
@@ -394,6 +396,7 @@ function createFrameHandlers(ctx: {
   const connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   const letter = pageLetter(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   const sendCard = pageSendCard(port, scope, areas, grant.page_id, route, uiText.text, owner);
+  const checksCard = pageChecksCard(port, scope, areas, grant.page_id, route);
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
@@ -413,7 +416,7 @@ function createFrameHandlers(ctx: {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
       contextMessage, toolbar, drafts, navigation, pageMessage, interactionGate, output, dragOut, makeIntake, makeNew, placement,
-      presentation, embed, workspaces, modal, reviews, network, memory, surfaceSlot, returns, connectionNeed, letter, sendCard, packageInstall, refresh,
+      presentation, embed, workspaces, modal, reviews, network, memory, surfaceSlot, returns, connectionNeed, letter, sendCard, checksCard, packageInstall, refresh,
       connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
     },

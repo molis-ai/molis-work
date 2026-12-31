@@ -341,7 +341,8 @@ test("MEM-40: a duplicate linking another original during the final read cannot 
   let enter!: () => void, release!: () => void, reads = 0;
   const entered = new Promise<void>(resolve => { enter = resolve; }), barrier = new Promise<void>(resolve => { release = resolve; });
   const deleting = new MemoryService({ access: openAccess, ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
-    list: async () => { const result = await bound.list(); if (++reads === 2) { enter(); await barrier; } return result; },
+    // Read to find it, for what goes along with it, and once more before the decision.
+    list: async () => { const result = await bound.list(); if (++reads === 3) { enter(); await barrier; } return result; },
   })) });
   const pending = deleting.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version })
     .then(() => ({ outcome: "completed" }), error => ({ outcome: "rejected", code: error.code }));

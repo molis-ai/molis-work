@@ -1,7 +1,7 @@
 import { SYNC_NAMESPACE_BYTES, type SpaceSyncPolicy, type SyncDevicePreference } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { DEFAULT_LOCAL_SERVICE_PORTS, isLocalServiceOrigin, isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
 import type { SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { splitFields } from '@molis-ai/molis-work-plugin-sdk';
+import { isRecord, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { atomicWriteFileSync } from '@molis-ai/molis-work-storage';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,11 +12,11 @@ const SELECTION_KEYS = ['plugin_uuid', 'collection_id', 'cascade_children'] as c
 function invalidPolicy(): never { throw syncError('invalid', 'sync.policy_invalid'); }
 
 function extractPolicySource(raw: unknown) {
-  const top = raw && typeof raw === 'object' && !Array.isArray(raw) ? splitFields(raw, POLICY_KEYS, invalidPolicy) : undefined;
+  const top = isRecord(raw) ? splitFields(raw, POLICY_KEYS, invalidPolicy) : undefined;
   const selections = new Map<string, Record<string, unknown>>();
   if (Array.isArray(top?.fields.selections)) {
     for (const item of top.fields.selections) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      if (!isRecord(item)) continue;
       const { fields: row, rest } = splitFields(item, SELECTION_KEYS, invalidPolicy);
       if (typeof row.plugin_uuid === 'string' && typeof row.collection_id === 'string') {
         selections.set(syncNamespace({ plugin_uuid: row.plugin_uuid, collection_id: row.collection_id }), rest);

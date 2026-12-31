@@ -19,5 +19,5 @@ export { nudgePrompt, todoNudgeActions, type TodoNudgeDraft } from "./nudge.js";
 export { readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression } from "./date-reading.js";
 export type { TodoDateExpression, TodoDateWhen } from "./date-reading.js";
 export type { TodoQuickPart, TodoQuickRead } from "./shared.js";
-export { inView, selectView, todoFlags, viewCounts } from "./views.js";
+export { inView, todoFlags, viewCounts } from "./views.js";
 export type { TodoFlag } from "./views.js";

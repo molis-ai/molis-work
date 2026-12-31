@@ -92,7 +92,9 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     // RAC-2637 / S-105: each ignored Agent field points the author to its own location.
     const agent = { execution: "custom", roles: [{ role_id: "review", name: "Review", grants: "all" }],
       subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", name: "Check", sandbox: "off" }] } };
-    const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), agent, prompts: [agentPrompt("review", "custom"), ...declarationsOf([agentPrompt("check", "")])], actions: [
+    const start = JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8"));
+    // Without the page a draft starts with, nothing of it is told what changed.
+    const manifest = { ...start, ui: { locales: start.ui.locales, contributions: [] }, agent, prompts: [agentPrompt("review", "custom"), ...declarationsOf([agentPrompt("check", "")])], actions: [
       { capability_id: "sample.save", operation: "command", action: { invalidates: ["unlisted"] } },
     ] };
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest));
@@ -114,6 +116,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     for (const item of saved.warnings) if ("message" in item) assert.equal(Object.hasOwn(item, "text"), false);
     assert.deepEqual(JSON.parse(readFileSync(join(folders.build, "manifest.json"), "utf8")), manifest);
     // An unfinished manifest still builds; a best-effort advisory read cannot turn into an install or build check.
+    writeFileSync(join(folders.draft, "src/index.ts"), "export default {};");
     writeFileSync(join(folders.draft, "manifest.json"), "{");
     assert.equal((await drafts.build(build_uuid, {})).ok, true);
   } finally { restore(); rmSync(home, { recursive: true, force: true }); }
@@ -155,7 +158,7 @@ test("3b one-click install: the latest build packages as a standard code package
     assert.equal(first.build_ok, true);
     assert.equal(first.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
     const files = new Map(first.bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
-    assert.deepEqual([...files.keys()].sort(), ["index.mjs", "manifest.json"]);
+    assert.deepEqual([...files.keys()].sort(), ["client.mjs", "index.mjs", "manifest.json"]);
     assert.equal(JSON.parse(files.get("manifest.json")!).plugin_uuid, draft.plugin_uuid);
     assert.equal(files.has("build-result.json"), false, "the build's report is not part of the package");
     // The same reader every installed package goes through takes it as it is.
@@ -172,20 +175,20 @@ test("3b one-click install: the latest build packages as a standard code package
     assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
     const studio = (await pack(draft.build_uuid)).bundle;
     for (const payload of [cli.payload, studio.payload]) {
-      assert.deepEqual(payload.files.map(file => file.path).sort(), ["index.mjs", "manifest.json", "prompts/review.md"]);
+      assert.deepEqual(payload.files.map(file => file.path).sort(), ["client.mjs", "index.mjs", "manifest.json", "prompts/review.md"]);
       assert.equal(readCodePackage(payload).promptBodies.review, prompt.body);
     }
     assert.equal(readFileSync(join(folders.draft, "prompts/notes.md"), "utf8"), "Private draft notes");
     const extra = { path: "prompts/notes.md", content_base64: Buffer.from("notes").toString("base64") };
     assert.throws(() => readCodePackage({ ...studio.payload, files: [...studio.payload.files, extra] }), { code: "plugin.declaration_invalid" });
 
-    // A build with errors is still packaged when it has a Manifest and an entry; the person's install sheet decides, the Studio says how the build went.
+    // One that fails takes nothing away: what is installed is the last one that worked.
     writeFileSync(join(folders.draft, "src/client.ts"), "this is not typescript(");
     const broken = await drafts.build(draft.build_uuid, {});
     assert.equal(broken.ok, false);
     const again = await pack(draft.build_uuid);
-    assert.equal(again.build_ok, false);
-    assert.equal(again.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+    assert.equal(again.build_ok, true);
+    assert.deepEqual(again.bundle, studio);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -400,6 +403,7 @@ test("P0-08: AGENT_STUDIO_STYLES defines all 7 promised as-* @keyframes and resp
   const required = ["as-arrive", "as-click", "as-pop", "as-rise", "as-shimmer", "as-wired", "as-wiring"] as const;
   for (const name of required) {
     assert.match(AGENT_STUDIO_STYLES, new RegExp(`@keyframes\\s+${name}\\b`, "u"), `missing @keyframes ${name}`);
+    assert.match(AGENT_STUDIO_STYLES, new RegExp(`animation:[^;}]*\\b${name}\\b`, "u"), `nothing moves by ${name}`);
   }
   assert.match(AGENT_STUDIO_STYLES, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/u);
 });
@@ -418,6 +422,12 @@ test("114-1 a build carries its version by content, says what the compiler said,
 
     const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"));
     assert.equal(manifest.name, "Reading {list}");
+    // A language called by its region alone is found by no interface, so its author is told while it still builds.
+    const words = JSON.parse(readFileSync(join(folder, "locales/en.json"), "utf8"));
+    writeFileSync(join(folder, "locales/zh-CN.json"), JSON.stringify({ ...words, locale: "zh-CN" }));
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...manifest, ui: { ...manifest.ui, locales: { ...manifest.ui.locales, available: ["en", "zh-CN"] } } }));
+    const named = await build();
+    assert.deepEqual([named.errors, named.warnings.filter(({ code }) => code === "interface_text").map(({ file }) => file)], [[], ["locales/zh-CN.json"]]);
     writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...manifest, summary: "x", summary_text: { key: `${plugin_uuid}.summary` } }));
     const missing = await build();
     assert.equal(missing.ok, false);

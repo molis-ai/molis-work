@@ -124,7 +124,6 @@ export function createGoalEventConfigRecords(db: GoalsSqliteDatabase) {
   },
   };
 }
-export type GoalEventConfigRecords = ReturnType<typeof createGoalEventConfigRecords>;
 
 function mapType(row: Row): GoalEventTypeDefinition {
   return {
@@ -210,7 +209,6 @@ export function createGoalEventRequirementRecords(db: GoalsSqliteDatabase) {
   };
   return self;
 }
-export type GoalEventRequirementRecords = ReturnType<typeof createGoalEventRequirementRecords>;
 
 
 export interface StoredWorkEvent {
@@ -326,7 +324,6 @@ export function createGoalWorkEventRecords(db: GoalsSqliteDatabase) {
   },
   };
 }
-export type GoalWorkEventRecords = ReturnType<typeof createGoalWorkEventRecords>;
 
 export function validWorkEventPayload(kind: unknown, payload: unknown): payload is Record<string, unknown> {
   if (!isRecord(payload)) return false;

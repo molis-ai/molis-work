@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { CHART_STYLES, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
 import { COMPOSITION_BUDGET, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -172,7 +173,27 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
 
   const script = source("packages/design-system/src/browser/craft-finish.ts");
   assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry, transfer \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
-  for (const body of [/const turn = \(node: Element \| null, back\?: boolean\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node: Element \| null\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
+  const writes: unknown[] = [], timers: [() => void, number][] = [];
+  const node = {
+    setAttribute: (name: string, value: string) => writes.push([name, value]),
+    removeAttribute: (name: string) => writes.push(name),
+  };
+  const window = {} as { molisCraft: Record<"land" | "turn" | "ask", (target: typeof node | null) => void> };
+  let reduced = true;
+  runInNewContext(CRAFT_FINISH_CLIENT_SCRIPT, {
+    window, navigator: {}, matchMedia: () => ({ matches: reduced }),
+    document: { addEventListener() {}, documentElement: { hasAttribute: () => false }, body: { classList: { contains: () => false } } },
+    setTimeout: (remove: () => void, delay: number) => timers.push([remove, delay]),
+  });
+  const marks = [window.molisCraft.land, window.molisCraft.turn, window.molisCraft.ask];
+  for (const mark of marks) mark(node);
+  assert.equal(writes.length + timers.length, 0);
+  reduced = false;
+  for (const mark of marks) { mark(null); mark(node); }
+  assert.deepEqual(writes, [["data-craft-new", ""], ["data-craft-turn", "forward"], ["data-craft-ask", ""]]);
+  assert.deepEqual(timers.map(([, delay]) => delay), [1700, 600, 900]);
+  for (const [remove] of timers) remove();
+  assert.deepEqual(writes.slice(3), ["data-craft-new", "data-craft-turn", "data-craft-ask"]);
   assert.match(script, /if \(!\(from instanceof HTMLElement\) \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
     "without view transitions, or with reduced motion, the change simply happens");
   assert.ok(CRAFT_FINISH_CLIENT_SCRIPT.includes("molisCraft"), "the bundled program publishes window.molisCraft");

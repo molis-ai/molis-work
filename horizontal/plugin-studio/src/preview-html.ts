@@ -5,6 +5,8 @@ export interface SandboxPreviewSrcdocOptions {
   readonly clientUrl: string;
   /** The draft's own stylesheet; it comes last, over the platform's, as on an installed page. */
   readonly styleUrl?: string;
+  /** The platform's groups of styles the draft's Manifest asks for (`ui.style_features`), as an installed page gets them. */
+  readonly styleFeatures?: readonly string[];
   readonly challenge: string;
   readonly buildUuid: string;
   readonly pluginUuid: string;
@@ -48,6 +50,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     + `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`
     + `<link rel="stylesheet" href="${escapeHtml(styles)}molis-work-plugin-base.css">`
     + `<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>[data-work-surface]{position:relative;width:100%;height:100%;min-width:0}</style>`
+    + (options.styleFeatures ?? []).map(feature => `<link rel="stylesheet" href="${escapeHtml(styles)}molis-work-plugins/feature-${encodeURIComponent(feature)}.css">`).join("")
     + (style ? `<link rel="stylesheet" crossorigin="anonymous" href="${escapeHtml(style.href)}">` : "")
     + `</head><body class="immersive-workbench">${options.iconSprite ?? ""}`
     + `<section class="desktop-work-surface plugin-stage-shell" data-ui-client-root data-work-surface="${escapeHtml(options.pluginUuid)}" data-studio-sandbox-root="${escapeHtml(options.buildUuid)}"></section>`
@@ -57,6 +60,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     + `window.addEventListener("message",async(event)=>{if(!event.isTrusted||port||event.source!==window.parent||event.origin!==BOOT.origin)return;const data=event.data;if(!data||data.type!=="studio-sandbox-init"||data.challenge!==BOOT.challenge||!event.ports?.[0])return;port=event.ports[0];port.start();`
     // A page module that fails while it loads is reported by the frame as not fetched; its author needs the module's own words.
     + `try{await window.molisPluginFrames.child(port,data.config);}catch(error){port.postMessage({type:"failed",message:[error,error?.cause].filter(Boolean).map(item=>String(item.message??item)).join("\\n")});}});`
-    + `window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},BOOT.origin);`
+    // Said until it is answered: the page around it may not be listening yet, and a frame that is not heard would stay empty.
+    + `const boot=()=>{if(port)return;window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},BOOT.origin);setTimeout(boot,100);};boot();`
     + `</script></body></html>`;
 }

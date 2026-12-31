@@ -4,7 +4,7 @@ import { type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platfo
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { PLATFORM_NAVIGATION, platformNavigationLabel } from "./platform-surfaces.js";
-import { sanitizePluginDirectory, type PluginDirectory } from "./plugin-directory.js";
+import { declaredBrowserSites, sanitizePluginDirectory, type PluginDirectory } from "./plugin-directory.js";
 import { drawCatalogText } from "./plugin-text.js";
 
 export interface PluginMarketCard {
@@ -161,22 +161,6 @@ export function settingsEntries(enabled: readonly ProjectPluginId[], directory: 
   return [...registryFor(directory, enabled).slot("settings"), ...registryFor(surfaces, surfaces.map(surface => surface.plugin_id)).slot("settings")];
 }
 
-function declaredSitesFor(entry: PluginDirectory[number]): readonly string[] {
-  const runtimeSites = entry.browser_sites;
-  if (Array.isArray(runtimeSites)) {
-    const clean: string[] = [];
-    for (const item of runtimeSites) {
-      if (typeof item !== "string") continue;
-      try {
-        const parsed = new URL(item);
-        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === item && !clean.includes(item)) clean.push(item);
-      } catch { /* ignore malformed origin */ }
-    }
-    return clean;
-  }
-  return [];
-}
-
 /**
  * The market's cards, drawn from the page's directory (W5-02 B1).
  */
@@ -197,7 +181,7 @@ export function pluginMarketCards(directory: PluginDirectory = []): readonly Plu
       ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
       copy: listed.summary,
       ...(listed.market ? { category: listed.market.category } : {}),
-      sites: declaredSitesFor(listed),
+      sites: declaredBrowserSites(listed.browser_sites),
     }];
   });
 }

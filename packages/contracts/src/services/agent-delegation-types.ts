@@ -145,7 +145,7 @@ export const agentDelegationActions = {
 
 // ── agent-authorizations.ts ──
 
-export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription", "unattended-work", "plugin-handover"] as const;
+export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription", "unattended-work", "plugin-handover", "trial-renewal"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 export type AuthorizationChangeKind = "narrow" | "revoke" | "confirm" | "read-only" | "disable" | "settle";
 export type AuthorizationStatus = "active" | "restricted" | "revoked" | "expired" | "ended" | "unavailable" | "settling";
@@ -180,7 +180,7 @@ export type AuthorizationDetail = AuthorizationEntry & {
 export type AuthorizationChange = AuthorizationKey & { readonly expected: string } & (
   | { readonly owner: "work-delegation"; readonly kind: "narrow"; readonly keep: AgentDelegationNarrowInput["keep"] }
   | { readonly owner: "work-delegation"; readonly kind: "revoke" | "confirm" | "read-only" | "settle" }
-  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin" | "unsandboxed-commands" | "voice-transcription" | "unattended-work" | "plugin-handover"; readonly kind: "revoke" }
+  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin" | "unsandboxed-commands" | "voice-transcription" | "unattended-work" | "plugin-handover" | "trial-renewal"; readonly kind: "revoke" }
   | { readonly owner: "assistant-policy"; readonly kind: "confirm" | "disable" }
 );
 
@@ -203,7 +203,7 @@ export const agentAuthorizationActions = {
     inputSchemaFor<AuthorizationChange>()({ oneOf: [
       object({ ...key, owner: { const: "work-delegation" }, kind: { const: "narrow" }, expected: revision, keep: DELEGATION_KEEP_SCHEMA }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
-      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription", "unattended-work", "plugin-handover"] }, { const: "revoke" }),
+      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription", "unattended-work", "plugin-handover", "trial-renewal"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
     ] })),
 };
@@ -298,8 +298,8 @@ export interface AgentSavedHistoryRun extends Pick<import("./agent-host-run-view
   readonly requested: boolean;
   /** What the person sent the round with, by name; what is in them is for the model and is not in a transcript, nor is what the platform or a plugin added. */
   readonly materials: readonly { readonly material_id: string; readonly title?: string }[];
-  /** How the check after each write ended, by its own receipt; `unreadable`: there was one, and its receipt could not be read. */
-  readonly write_checks: readonly (Pick<import("./agent-host-run-view.js").AgentWriteCheckResult, "call_id" | "exit_code" | "timed_out" | "cancelled"> | { readonly call_id: string; readonly unreadable: true })[];
+  /** What the person's checks came to, without what they wrote. */
+  readonly checks?: import("./agent-host-checks.js").AgentRoundChecks;
 }
 /** A passive, portable view of canonical saved SDK history. */
 export interface AgentSavedHistoryView { runs: AgentSavedHistoryRun[] }

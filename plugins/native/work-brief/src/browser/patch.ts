@@ -1,5 +1,5 @@
-/** Places someone else fills: the workbench's Help button and the objects the shell draws. A repaint leaves what is in them alone. */
-const FILLED = "[data-help-slot],[data-wb-slot]";
+/** Places someone else fills: the workbench's Help button, the objects the shell draws and the shared repeat editor. A repaint leaves what is in them alone. */
+const FILLED = "[data-help-slot],[data-wb-slot],[data-wi-pattern]";
 
 /** What makes a node the same one after a repaint. A control is the same only while it does the same thing to the same record. */
 function identity(node: Node): string {

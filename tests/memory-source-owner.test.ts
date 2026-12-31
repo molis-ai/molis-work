@@ -286,6 +286,24 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
   }
 });
 
+test("several messages are given together or not at all: in the order asked, whichever sessions they are from, and none once one of them may not be", { timeout: 60_000 }, async t => {
+  const f = await sourceHome(t), said = async (text: string, session = f.session) => {
+    const original_input = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
+    const run = session === f.session ? await f.start(text, { original_input }) : await f.adapter.start({ actor_id: actor, project_id: project, plugin_id: coding, install_id: "actual-test-install", directory: { canonical_path: f.home, realpath_verified: true },
+      session, task: text, role_id: "reader", original_input, role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"] } });
+    await f.completed(run.ref); return sourceRef(session.session_id, original_input.input_id);
+  };
+  const [first, second, third] = [await said("以后先写结论"), await said("以后表格放附件"), await said("以后标题写短")] as const;
+  const texts = async (refs: AgentMemorySourceRef[], caller = f.caller) => (await f.sources.resolve(caller, f.request(refs))).map(source => source.text);
+  assert.deepEqual(await texts([third, first, second]), ["以后标题写短", "以后先写结论", "以后表格放附件"]);
+  assert.deepEqual(await texts([first, sourceRef(f.session.session_id, "unknown"), third]), []);
+  const elsewhere = await said("以后日期写全", await f.adapter.createSession({ actor_id: actor, project_id: project, plugin_id: coding, install_id: "actual-test-install", title: "Another" }));
+  const human = personDecision(f.caller);
+  assert.deepEqual(await texts([first, elsewhere, third], human), ["以后先写结论", "以后日期写全", "以后标题写短"], "the person decides on what rests on both");
+  t.mock.method(f.service, "sourceAllowed", (_actor: string, refs: readonly AgentMemorySourceRef[]) => !refs.some(ref => ref.event_id === second.event_id));
+  assert.deepEqual([await texts([first, second, third]), await texts([first, second, elsewhere], human), await texts([first, third])], [[], [], ["以后先写结论", "以后标题写短"]], "one of them forgotten");
+});
+
 test("MEM-35: a refused start with no Run does not hide the same original's later accepted retry", { timeout: 60_000 }, async t => {
   const f = await sourceHome(t), text = "以后回答请保留完整步骤。".repeat(1000);
   const original = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };

@@ -224,20 +224,30 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
       return box.height >= 44 && active.contains(document.elementFromPoint(box.left + 20, box.top + box.height / 2));
     })()`);
   };
+  type ButtonBox = { top: number; left: number; right: number; width: number; height: number };
   for (const width of [600, 390]) {
     await resize(width);
     await alignedSkillRows();
     assert.equal(await page.evaluate("document.querySelector('.kit-rail').checkVisibility()"), false);
     await capture("reading-" + width);
     await visibleWidth();
-    const row = await page.evaluate<{ hidden: boolean; gap: number; offset: number; titleTop: number; back: number; menu: number }>(`(() => {
-      const box = selector => document.querySelector(".kit-detail " + selector).getBoundingClientRect();
-      const back = box("[data-list-up]"), menu = box(".settings-location button");
-      return { hidden: !document.querySelector('.settings-navigation').checkVisibility(), gap: menu.left - back.right,
-        offset: Math.abs(back.top - menu.top), titleTop: box("h3").top, back: back.height, menu: menu.height };
-    })()`);
-    assert.ok(row.hidden && row.gap >= 0 && row.offset < 2 && row.titleTop < 90 && row.back === row.menu,
-      "back and directory share one row above the title at " + width + "px: " + JSON.stringify(row));
+    for (const touch of [true, false]) {
+      await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+      await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+      const row = await page.evaluate<{ hidden: boolean; title: number; back: ButtonBox; menu: ButtonBox }>(`({
+        hidden: !document.querySelector('.settings-navigation').checkVisibility(),
+        title: document.querySelector('.kit-detail h3').getBoundingClientRect().top,
+        back: document.querySelector('.kit-detail [data-list-up]').getBoundingClientRect().toJSON(),
+        menu: document.querySelector('.kit-detail .settings-location button').getBoundingClientRect().toJSON()
+      })`);
+      const context = `${width}px ${touch ? "touch" : "mouse"}: ${JSON.stringify(row)}`;
+      assert.ok(row.hidden && row.back.right <= row.menu.left && Math.abs(row.back.top - row.menu.top) < 2 && row.title < 90,
+        `back and directory share one row above the title at ${context}`);
+      for (const target of [row.back, row.menu]) {
+        if (touch) assert.ok(target.height >= 44 && target.width >= 44, context);
+        else assert.equal(target.height, 28, context);
+      }
+    }
     if (width === 390) {
       await openDirectory();
       await capture("nav-menu");

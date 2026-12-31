@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "owner": "f245c5bf-f5a1-41c2-8c78-3a022142e346",
+  "locale": "ja",
+  "messages": {
+    "personal-day.title": "個人の用事と毎日のブリーフ",
+    "personal-day.audience": "やることが多く、毎日何から始めるかを整理したい人",
+    "personal-day.work": "やることと予定を記録し、毎日何から始めるかを整理して、最新の変化をブリーフで確認できます。",
+    "personal-day.inputs": "これからやることと予定",
+    "personal-day.outputs": "ToDo リスト、予定、毎日のブリーフ",
+    "personal-day.first-result": "記録された ToDo と予定、今日最初に取り組むことの提案",
+    "personal-day.plugin.todo": "ToDo",
+    "personal-day.plugin.jelly": "Jelly",
+    "personal-day.plugin.work-brief": "Work Brief",
+    "personal-day.plugin.schedule": "Schedule",
+    "personal-day.plugin.feed": "Feed",
+    "personal-day.step.note": "やることと予定を記録する",
+    "personal-day.step.brief": "ブリーフをすぐに、または定期的に作成する",
+    "personal-day.step.mail": "Feed にメールやカレンダーを追加し、メッセージや予定の更新を受け取る",
+    "personal-day.task.title": "これからの用事を記録する",
+    "personal-day.task.input": "やることは ToDo に、予定はカレンダーに入れて、今日は何から始めるとよいか教えてください。内容は次のとおりです：",
+    "personal-day.task.location": "ToDo と Jelly のカレンダー"
+  }
+}

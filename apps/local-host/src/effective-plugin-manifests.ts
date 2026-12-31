@@ -16,6 +16,7 @@ import { heldPermissions } from "./plugin-callers.js";
 import type { PluginDataExportPorts } from "./plugin-data-export.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
+import { assertTrialMayJoin } from "./plugin-trial.js";
 import { projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
 import { isListedPackageDigest, isWithdrawnRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledEntryOf } from "./preinstalled-packages.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
@@ -257,6 +258,7 @@ export function homeProjectPlugins(home: string): ProjectPluginRegistry {
     initial: () => defaultInitialProjectPluginIds(catalog(true), defaultProjectPluginUuids(activeReleaseProfile())),
     companions: id => projectCompanions(id, catalog(), "all"),
     requires: id => projectCompanions(id, catalog(), "required"),
+    assertMayJoin: (id, partitionId) => assertTrialMayJoin(homeInstallationDirectory(home).get(id)?.record?.trial, partitionId),
   };
 }
 

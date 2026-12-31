@@ -25,7 +25,7 @@ const pairOf = ({ pair, matter_id }: Linkable) => (pair ? ` data-mt-pair="${pair
 const THREADS = `<svg viewBox="0 0 40 20" aria-hidden="true">${[0, 1, 2, 3].map(at => `<path d="M1 ${3 + at * .6}C14 ${2 + at * 3} 20 ${14 - at * 2} 39 ${9.4 + at * .5}M1 ${17 - at * .6}C14 ${18 - at * 3} 20 ${6 + at * 2} 39 ${10.6 - at * .5}"/>`).join("")}</svg>`;
 export function renderMatterLink({ pair, link }: Linkable): string {
   if (!pair || !link) return "";
-  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}${link.suggested ? icon("sparkles") : ""}<span>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
+  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}${link.suggested ? icon("sparkles") : ""}<span title="${e(link.words.join(""))}"${name ? " data-named" : ""}>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
   return link.settled ? `<span ${at} role="status">${words}</span>` : link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false"${link.suggested ? ` aria-label="${e(t.text("workbench.matters.link-suggested", { words: link.words.join("") }))}"` : ""}>${words}</button>`;
 }
 
@@ -40,15 +40,15 @@ export interface MatterSceneView {
   readonly caption: string;
   readonly thing?: string;
   readonly title?: string;
-  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string; readonly times?: readonly string[] }[];
+  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string; readonly times?: readonly string[]; /** That time it was not: the times it was stand out from it. */ readonly not?: ReadonlySet<number>; /** This time, on a line of its own. */ readonly now?: string }[];
   readonly says: readonly { readonly id: string; readonly lines: readonly string[] }[];
   readonly actions: string;
 }
 export const renderSceneChoice = (what: string, label: string): string => `<button class="mt-scene-choice" type="button" data-mt-scene="${what}">${e(label)}</button>`;
 export const renderSceneSays = (says: MatterSceneView["says"]): string => says.map(({ id, lines }) => `<div data-of="${e(id)}">${lines.map(line => `<p>${e(line)}</p>`).join("")}</div>`).join("");
 /** What an assistant read in one of the two: the words to compare, large, and the sentence they are in. */
-const renderSceneReads = (reads: NonNullable<MatterSceneView["reads"]>): string => reads.map(({ id, quote, mark, times }) => {
-  if (times) return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p class="mt-scene-times">${times.map(at => `<span>${e(at)}</span>`).join("")}</p></div>`;
+const renderSceneReads = (reads: NonNullable<MatterSceneView["reads"]>): string => reads.map(({ id, quote, mark, times, not, now }) => {
+  if (times) return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p class="mt-scene-times">${times.map((at, index) => `<span${not?.size && !not.has(index) ? " data-went" : ""}>${e(at)}</span>`).join("")}${now === undefined ? "" : `<b>${e(now)}</b>`}</p></div>`;
   const at = quote.indexOf(mark);
   return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p>${at < 0 ? e(quote) : `${e(quote.slice(0, at))}<b>${e(mark)}</b>${e(quote.slice(at + mark.length))}`}</p></div>`;
 }).join("");

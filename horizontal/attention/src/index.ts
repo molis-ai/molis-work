@@ -1,4 +1,4 @@
-export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./changes.js";
+export { attentionChanged, onAttentionChangeOf } from "./changes.js";
 export {
   assertAttentionEntryShape, assertPortableDispositions, attentionContentDigest, attentionContentReplicationDefinition, AttentionDispositions,
   ATTENTION_SCHEMA_SQL, ATTENTION_SYNC_JOURNAL, ATTENTION_SYNC_TRACKING_SQL, effectiveAttention,

@@ -1,5 +1,5 @@
 import { subtaskOver } from "./prologue-round-over.js";
-import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
+import { pushUniqueReceipt, sayStopping, stopControl, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
@@ -44,7 +44,7 @@ export function observeChildSlot(state: RunDeps["state"], session: string, child
     }
     queueMicrotask(() => { offControl?.(); offRun?.(); });
   };
-  const revoke = () => { end(); void child.run.cancel().catch(() => undefined); };
+  const revoke = () => { end(); sayStopping(child.run.ref.id); void child.run.cancel().catch(() => undefined); };
   signal?.addEventListener("abort", revoke, { once: true });
   offControl = child.control.subscribe(() => { if (child.control.state === "paused" && state.childSlots.get(session) === slot) slot.suspend(); });
   offRun = child.run.subscribe(event => {
@@ -83,7 +83,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
-    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"), [], dispatch?.replay);
+    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => stopControl(observed.run, observed.control, "cancelled"), [], dispatch?.replay);
     unsubSubagent = observed.run.subscribe(event => {
       observeSupplement(event);
       for (const changed of state.subagentListeners) changed(observed.parentRun.id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
@@ -198,13 +198,16 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
           prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}), hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
-    if (main) state.runRoots.set(childRun.run_id, main.rootRef);
+    if (main) {
+      state.runRoots.set(childRun.run_id, main.rootRef);
+      await deps.folderChecks?.roundStarted(childRun.session_id, childRun.run_id).catch(() => undefined);
+    }
     const bridgeFailed = async () => {
       const reason = "Host review or ownership record of the subtask failed; it was stopped";
       const errors = state.subagentBridgeErrors.get(observed.parentRun.id) ?? {};
       errors[childRun.run_id] = reason;
       state.subagentBridgeErrors.set(observed.parentRun.id, errors);
-      observed.control.stop("cancelled");
+      stopControl(observed.run, observed.control, "cancelled");
       try {
         await deps.index.update(observed.parentSession.id, saved => {
           const attempt = saved.attempts.find(attempt => attempt.run_id === observed.parentRun.id)!;
@@ -215,6 +218,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     let bridgeDone = false;
     let unsubBridge: (() => void) | undefined;
     unsubBridge = observed.run.subscribe(event => {
+      deps.folderChecks?.observe(childRun.session_id, childRun.run_id, event);
       if (event.type === "command-receipt") {
         const events = state.commandEvents.get(childRun.run_id) ?? [];
         pushUniqueReceipt(events, event, sameRef);
@@ -229,6 +233,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
         }
         state.runRefs.delete(childRun.run_id);
         state.runRoots.delete(childRun.run_id);
+        void deps.folderChecks?.roundEnded(childRun.run_id).catch(() => undefined);
       }
     });
   };

@@ -76,11 +76,12 @@ export async function putInput(browser: SendBrowser, text: string, material?: st
 
 export interface PausedSend { requestId: string; networkId?: string; request: { url: string; postData?: string }; responseStatusCode?: number }
 /** Chrome holds the actual HTTP request/response; no fetch or Host result is mocked. */
-export async function sendBarrier(browser: SendBrowser, patterns: Array<{ urlPattern: string; requestStage: string }>) {
+export async function sendBarrier(browser: SendBrowser, patterns: Array<{ urlPattern: string; requestStage: string }>, /** Only these are held; the others under the same address go on. */ method?: string) {
   const queue: PausedSend[] = [];
   let take: ((event: PausedSend) => void) | undefined;
   const off = browser.on("Fetch.requestPaused", (event, session) => {
     if (session !== browser.sessionId) return;
+    if (method && (event.request as { method: string }).method !== method) { void browser.command("Fetch.continueRequest", { requestId: String(event.requestId) }, browser.sessionId); return; }
     const paused: PausedSend = { requestId: String(event.requestId), request: event.request as PausedSend["request"],
       ...(typeof event.networkId === "string" ? { networkId: event.networkId } : {}),
       ...(typeof event.responseStatusCode === "number" ? { responseStatusCode: event.responseStatusCode } : {}) };

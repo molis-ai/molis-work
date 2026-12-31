@@ -12,7 +12,8 @@ import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/m
 import { type PluginDefinition, type PluginManifest, type PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, hostEnabledPlugins, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";

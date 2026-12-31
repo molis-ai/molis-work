@@ -454,7 +454,7 @@ export interface HostReceipts {
 export type HostInteraction = InteractionClient;
 
 /** What the workbench gives Coding's page (`host`): navigation, the shared receipts and reviews, and the page's own requests. */
-export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "showToast" | "projectId" | "route" | "runs" | "boards" | "messages" | "recordSelected"> {
+export interface CodingHost extends Pick<UiPluginClientHost, "checksCard" | "onRefresh" | "showToast" | "projectId" | "route" | "runs" | "boards" | "messages" | "recordSelected"> {
   readonly root: HTMLElement;
   /** Makes the page's lifetime from its root; none when the root is gone or already mounted. */
   mountPluginClient(root: Element): Lifetime | null;
@@ -468,7 +468,7 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   /** The platform draws its network menu in the place given, for the conversation shown (`UiPageNetwork`). */
   showNetwork(place: Element, session: { readonly runtime_id: string; readonly session_id: string } | null): void;
   /** The platform says in the place given what it kept in the person's memory from the conversation shown (`UiPageMemory`). */
-  showKept(place: Element, about: { readonly session_id: string; readonly scene: string } & ({ readonly since: string } | { readonly memory_ids: readonly string[] }) | null): void;
+  showKept(place: Element, about: { readonly session_id: string; readonly scene: string } & ({ readonly since: string } | { readonly memory_ids: readonly string[] }) | { readonly kind: string; readonly id: string; readonly name: string } | null): void;
   openItem(kind: string, id: string, title?: string): void;
   openBeside?(kind: string, id?: string, title?: string): void;
   openPlugin?(kind: string): void;

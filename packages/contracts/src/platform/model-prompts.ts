@@ -1,5 +1,7 @@
 import type { AgentPromptLayer } from "./plugin-agent.js";
 import type { SkillRef } from "../services/agent-definitions.js";
+import { isPluginOrPlatformId } from "./plugin-identity.js";
+import type { MemoryCardRead } from "./plugin-memory.js";
 import type { TextArg, TextRef } from "./ui-surface-types.js";
 
 /**
@@ -57,6 +59,12 @@ export interface PromptDeclaration {
    * so the method a button runs and the one an Agent reads are one text (specs/prompt-governance/spec.md §3.14).
    */
   readonly skills?: readonly SkillRef[];
+  /**
+   * `instruction` only: the cards of the person's memory this call goes by, such as how they like things named. The author only declares them:
+   * the platform reads them, decides whether they may be given, and puts them into the call as data. Given only when the call says what it names
+   * (`PromptCall.names`).
+   */
+  readonly memory_cards?: readonly MemoryCardRead[];
 }
 
 /** A declaration with its one body, as an owner hands it to the register. */
@@ -80,6 +88,19 @@ const isSkillRef = (value: unknown): boolean => {
     && Boolean(ref.source.plugin_id) && typeof ref.skill_id === "string" && Boolean(ref.skill_id);
 };
 
+const MOST_MEMORY_CARDS = 3, CARD_ID = /^[a-z][a-z0-9-]{0,63}$/u;
+const isCardRead = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null || Object.keys(value).some(key => !["provider_id", "category_id", "card_id", "reason", "reason_text"].includes(key))) return false;
+  const { provider_id, category_id, card_id, reason, reason_text } = value as Partial<Record<keyof MemoryCardRead, unknown>>;
+  return isPluginOrPlatformId(provider_id) && [category_id, card_id].every(id => typeof id === "string" && CARD_ID.test(id))
+    && typeof reason === "string" && reason.trim() !== "" && reason.length <= 200 && !/[\r\n]/u.test(reason) && (reason_text === undefined || isText(reason_text));
+};
+const cardOf = ({ provider_id, category_id, card_id }: MemoryCardRead): string => `${provider_id}/${category_id}/${card_id}`;
+/** Two declarations of the same cards, whatever the reasons say. */
+export const sameMemoryCards = (a: PromptDeclaration["memory_cards"], b: PromptDeclaration["memory_cards"]): boolean => {
+  const ids = (all: PromptDeclaration["memory_cards"]) => (all ?? []).map(cardOf).join("\n");
+  return ids(a) === ids(b);
+};
 const isText = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
   const ref = value as { key?: unknown; literal?: unknown };
@@ -111,6 +132,10 @@ export function promptDeclarationProblems(value: unknown, owner: "platform" | "p
   }
   if (prompt.skills !== undefined && (prompt.kind !== "instruction" || !Array.isArray(prompt.skills) || !prompt.skills.every(isSkillRef))) {
     say("skills names the Skills an instruction follows");
+  }
+  if (prompt.memory_cards !== undefined && (prompt.kind !== "instruction" || !Array.isArray(prompt.memory_cards) || !prompt.memory_cards.length || prompt.memory_cards.length > MOST_MEMORY_CARDS || !prompt.memory_cards.every(isCardRead)
+    || new Set(prompt.memory_cards.map(cardOf)).size !== prompt.memory_cards.length)) {
+    say(`memory_cards names up to ${MOST_MEMORY_CARDS} cards an instruction goes by, each once, by its plugin (a UUID or system.<name>), category and card, with a reason on one line`);
   }
   return problems;
 }
@@ -145,7 +170,15 @@ export interface PromptCall {
   readonly data: string;
   /** Explicit evidence from files, messages or other sources. The Runtime fences this JSON separately from the request. */
   readonly materials?: unknown;
+  /** What the call finds a name for, by its kind and id, also one not saved yet under the id it will have. Without it the person's own habits (`memory_cards`) are not given. */
+  readonly names?: PromptNamed | undefined;
 }
+
+/**
+ * `field`: which one of the structured answer (`output`) is the name; without it the whole answer is, where that is plain words. The person sees
+ * which names went by a habit of theirs; `proposed`: this one is put to them first, and is not among those.
+ */
+export interface PromptNamed { readonly kind: string; readonly id: string; readonly field?: string; readonly proposed?: true }
 
 export function isPromptCall(value: unknown): value is PromptCall {
   return typeof value === "object" && value !== null && typeof (value as PromptCall).prompt_id === "string"

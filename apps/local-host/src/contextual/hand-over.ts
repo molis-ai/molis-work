@@ -40,6 +40,10 @@ export const handOverPlaces = (views: readonly ActionView[], nameOf: (view: Acti
 
 type Fragment = FragmentOffersInput["fragment"];
 
+/** Whose files of this kind are, where they can be read now. */
+export const fileSourceOf = (kind: string, views: readonly ActionView[]): ActionView | undefined =>
+  views.find(view => isFileContentSource(view.action) && view.availability.available && view.action.file_source?.kinds.some(entry => entry.kind === kind));
+
 /** Words dragged from another app: nothing here holds them, so they are said to come from the space itself. */
 const words = (text: string, space: string): Fragment => ({ object: { kind: "project", id: space }, granularity: "range", targets: [{ kind: "text_range", text }] });
 
@@ -49,7 +53,7 @@ const words = (text: string, space: string): Fragment => ({ object: { kind: "pro
  * the name alone, the owner is asked only that, and whatever content it answers with all the same goes no further.
  */
 async function fileOf(subject: ActionSubject, nameOnly: boolean, views: readonly ActionView[], actions: ContextualDirectory): Promise<Fragment> {
-  const source = views.find(view => isFileContentSource(view.action) && view.availability.available && view.action.file_source?.kinds.some(entry => entry.kind === subject.kind));
+  const source = fileSourceOf(subject.kind, views);
   if (!source) throw contextualErrors.reference_unavailable("No owner reads this file", { key: "workbench.contextual.error.reference-unavailable" });
   const file = await actions.invoke(actionReferenceOf(source), { subject, ...(nameOnly ? { name_only: true } : {}) }) as FileContent;
   if (file.sensitive !== false) throw contextualErrors.forbidden("Sensitive file is not handed to a plugin", { key: "workbench.contextual.error.file-kept", args: { name: file.title } }, { floor: "C-03" });

@@ -57,12 +57,12 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await view.waitFor(`document.querySelectorAll('[data-feed-attachment]').length === 7`);
   assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-attachment]')].map(node => {
     const name = node.querySelector('strong'), open = node.querySelector('button[data-feed-attachment-action=open]');
-    const ask = node.querySelector('button[data-feed-attachment-action=ask]');
-    return [name.textContent, node.querySelector('small').textContent, open?.contains(name) ? open.getAttribute('aria-label') : null, ask?.innerText ?? null];
+    const others = [...node.querySelectorAll('button:not([data-feed-attachment-action=open])')].map(button => button.innerText);
+    return [name.textContent, node.querySelector('small').textContent, open?.contains(name) ? open.getAttribute('aria-label') : null, ...others];
   })`), [
-    ["布景清单.txt", "1.2 MB", "打开「布景清单.txt」", "提问"], ["报价.xls", "86 KB · 仅支持提问，不能在这里打开", null, "提问"],
-    ["合同扫描.pdf", "40 MB", "打开「合同扫描.pdf」", "提问"], ["搭建录像.mov", "18 MB", "打开「搭建录像.mov」", null],
-    ["灯光控制.exe", "3 MB · 只支持保存，无法在这里打开", null, null], ["合同.docx", "41 KB", "打开「合同.docx」", "提问"],
+    ["布景清单.txt", "1.2 MB", "打开「布景清单.txt」", "提问", "放进…"], ["报价.xls", "86 KB · 仅支持提问，不能在这里打开", null, "提问"],
+    ["合同扫描.pdf", "40 MB", "打开「合同扫描.pdf」", "提问"], ["搭建录像.mov", "18 MB", "打开「搭建录像.mov」"],
+    ["灯光控制.exe", "3 MB · 只支持保存，无法在这里打开", null], ["合同.docx", "41 KB", "打开「合同.docx」", "提问"],
     ["预算.xlsx", "20 KB", "打开「预算.xlsx」", "提问"]]);
   assert.ok(await view.evaluate(`(() => {
     const name = document.querySelector('${file("1")} strong'), size = document.querySelector('${file("1")} small');
@@ -80,6 +80,14 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await view.click(`${file("1")} [data-feed-attachment-action=ask]`);
   await b.waitFor("document.body.innerText.includes('引用：布景清单.txt')", 15_000);
   await shot("wide-ask");
+
+  // 114-2: whatever plugin takes files takes this one, chosen where everything else is put somewhere; what was made can be taken back.
+  await view.click(`${file("1")} [data-feed-attachment-action=put]`);
+  const place = "[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent.startsWith('文档'))";
+  await b.waitFor(place, 15_000);
+  await shot("wide-put");
+  await b.evaluate(`${place}.click(); true`);
+  await b.waitFor("document.body.innerText.includes('已添加到「文档」')", 15_000);
 
   // The shell opens a program only within five seconds of a press: after a longer download the person is told, and the next press opens it.
   await b.evaluate("window.answersAfter = 5_300; true");

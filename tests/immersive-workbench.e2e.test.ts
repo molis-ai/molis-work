@@ -6,6 +6,7 @@ import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStore
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const chrome = sharedGoalChrome();
 import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/code-package.js";
@@ -342,17 +343,18 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
   assert.doesNotMatch(await evaluate<string>(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').getAttribute('title') || ''`), /依赖它的插件不会一并添加|以下插件依赖它，但不会一并添加/);
   // The destination can be personal even when the market was opened in a project.
+  const zh = pageText("zh");
   await selectProject(PERSONAL_SPACE_PROJECT_ID);
   const pages = `[data-market-plugin="${builtinPluginUuid("pages")}"] [data-market-add]`;
   const personalHasPages = async () => (await membership(PERSONAL_SPACE_PROJECT_ID)).includes(builtinPluginUuid("pages"));
   await waitFor(`document.querySelector('${pages}[data-market-membership=available]:enabled')`, 10_000);
   await click(pages);
   await waitFor(`document.querySelector('${pages}[data-market-membership=added]:enabled')`, 10_000);
-  assert.equal(await status(), "已添加到个人空间");
+  assert.equal(await status(), zh("workbench.plugin-workbench.added-to-personal"));
   assert.equal(await personalHasPages(), true);
   await click(pages);
   await waitFor(`document.querySelector('${pages}[data-market-membership=available]:enabled')`, 10_000);
-  assert.equal(await status(), "已从个人空间移除");
+  assert.equal(await status(), zh("workbench.plugin-workbench.removed-from-personal"));
   assert.equal(await personalHasPages(), false);
   // RAC-1313: in this project the same two things are done in place, and the line stays the one sentence: the toast says
   // what came along, once. The current project starts with Feed and Inbox; taking Inbox out takes Feed with it.

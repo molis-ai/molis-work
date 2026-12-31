@@ -2,9 +2,9 @@ import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memo
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
+import { FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -54,11 +54,11 @@ export interface CorrectionEvent { source: "correction"; person_said: readonly s
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
 export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
 
-export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
+export type PageEvent = { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
 
 export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
   const event = intent?.event;
-  return event?.source === "browser-returned" || event?.source === "refresh-offer" ? event : undefined;
+  return event?.source === "refresh-offer" ? event : undefined;
 }
 
 /** The text of this event is somebody's words, to be shown as they were written: a page's for the person, or the person's own to a part. */
@@ -67,7 +67,7 @@ export const relaysWords = (intent?: SendIntent): boolean => pageEventOf(intent)
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
+  const prompt = { "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };
@@ -111,9 +111,17 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   delivered?(runId: string, outcome: RoundInputOutcome): void;
   /**
    * The first round of a conversation the Host opened with nobody watching: it reads, and does nothing else (`reportOnlyAuthority`). It reports
-   * a task no conversation started or, with `schedule_label`, does what a schedule's time came for.
+   * a task no conversation started or, with `schedule_label`, does what a schedule's time came for. Where the person chose whom that may go to
+   * (`StoredWork.scheduled_to`), it hands on to that one what has to be changed.
    */
-  report_only?: true }
+  report_only?: true;
+  /** The person chose somebody for it, and nothing can be handed on now: they do not let work go there, or that plugin can take none. The round only looks, and says so. */
+  not_handed?: "not-let" | "unavailable";
+  /** With `report_only`: the one command it hands its result in with, bound by the Host to the installation whose time came. */
+  report?: BindRoundReport }
+
+/** Binds the hand-in of one round, in the session it runs in. Refused, the round does not start. */
+export type BindRoundReport = (session: { readonly session_id: string }) => ReturnType<NonNullable<AgentActionClient["bindRoundReport"]>>;
 
 export interface AssistantMemorySource extends AssistantMemorySourceRef { text: string }
 
@@ -121,14 +129,15 @@ export function memorySourceIdentity(source: AssistantMemorySourceRef): string {
   return JSON.stringify(source.original ? ["original", source.original.session_id, source.original.input_id, source.original.version] : ["input", source.input_id, source.version]);
 }
 
-/** Only Runtime-owned originals and non-withdrawn personal supplements qualify, never an App display row or a prepared task. */
+/** Only Runtime-owned originals and the personal supplements the model was given qualify, never an App display row or a prepared task. */
 export function typedMemorySources(views: readonly AgentRunView[]): AssistantMemorySource[] {
   const seen = new Set<string>(), sources: AssistantMemorySource[] = [];
   for (const view of views) {
     const original = view.original_input;
     const eligible: AssistantMemorySource[] = [
-      ...(original?.written_by === "person" ? [{ run_id: view.ref.run_id, input_id: null, version: "1" as const, original: original.ref, text: original.text }] : []),
-      ...view.turns.filter(turn => turn.steer && personalInputText(turn.text, turn.steer) !== undefined && turn.steer.state !== "withdrawn")
+      // The words a round goes on from are the earlier round's: learned with that one, or not at all where it never completed.
+      ...(original?.written_by === "person" && !view.frozen.continued_from ? [{ run_id: view.ref.run_id, input_id: null, version: "1" as const, original: original.ref, text: original.text }] : []),
+      ...view.turns.filter(turn => turn.steer && ["applied", "read"].includes(turn.steer.state) && personalInputText(turn.text, turn.steer) !== undefined)
         .map(turn => ({ run_id: view.ref.run_id, input_id: turn.steer!.id, version: "1" as const, text: personalInputText(turn.text, turn.steer!)! })),
     ];
     for (const source of eligible) {
@@ -139,8 +148,13 @@ export function typedMemorySources(views: readonly AgentRunView[]): AssistantMem
   return sources;
 }
 
-export function memoryLearningSources(views: readonly AgentRunView[]): { said: string[]; sources: AssistantMemorySourceRef[] } {
-  const sources = typedMemorySources(views.filter(view => view.phase === "completed")).slice(-6);
+/** How many messages of earlier rounds go beside a round's own, to say what it is about. */
+const EARLIER_MESSAGES = 5;
+
+/** All the person said in this round, however much, after the last of what they said before it; nothing for a round they said nothing in. */
+export function memoryLearningSources(views: readonly AgentRunView[], runId: string): { said: string[]; sources: AssistantMemorySourceRef[] } {
+  const typed = typedMemorySources(views.filter(view => view.phase === "completed")), own = typed.filter(source => source.run_id === runId);
+  const sources = own.length ? [...typed.slice(0, typed.indexOf(own[0]!)).slice(-EARLIER_MESSAGES), ...own] : [];
   return { said: sources.map(source => source.text), sources: sources.map(({ text: _text, ...ref }) => ref) };
 }
 

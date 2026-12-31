@@ -10,6 +10,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { publishingProject } from "./fixtures/published-object.js";
 import { createWorkBriefPlugin, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
+import { issueActions } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { fakeFailureView } from "./fixtures/page-request.js";
@@ -948,7 +949,7 @@ test("WBR-06 WBR-25 only the original step source can restore the button and the
     }
     assert.ok(!JSON.stringify(body.next).includes("Private note"));
   }
-  const readers = (["zh", "en", "ja"] as const).map(locale => ({ ...mountBriefReader(t, call, locale), text: pageText(locale, "work-brief") }));
+  const readers = await Promise.all((["zh", "en", "ja"] as const).map(async locale => ({ ...await mountBriefReader(t, call, locale), text: pageText(locale, "work-brief") })));
   const runButton = (html: string) => html.split("<button").map(part => part.split(">")[0]!)
     .find(tag => tag.includes('data-wb-value="' + pending.option_id + '"') && tag.includes('data-wb-act="run-next"'));
   for (const { text, html, waitUntil } of readers) {
@@ -1265,6 +1266,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   const actionMap = new Map<string, { capability_id: string }>([
     ["work-brief.briefs.get", workBriefActions.get],
     ["work-brief.versions.list", workBriefActions.versions],
+    ["work-brief.issues.list", issueActions.read],
   ]);
   const stop = new AbortController();
   const cleanups: Array<() => void> = [];
@@ -1321,7 +1323,11 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     }
     assert.fail(`timed out waiting for ${label}; html=${inspect().slice(0, 600)}`);
   };
-  await waitUntil(() => bodyHtml.includes("wb-claims"), "Work Brief initial load", () => bodyHtml);
+  // The page opens on the scheduled issues; the main brief is one press from there.
+  await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "Work Brief initial load", () => bodyHtml);
+  const toMain = { ...{ dataset: { wbAct: "main" }, disabled: false, matches: () => false, getAttribute: () => null }, closest: (selector: string): unknown => selector === "[data-wb-act]" ? toMain : null };
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: toMain, preventDefault() {} });
+  await waitUntil(() => bodyHtml.includes("wb-claims"), "the main brief", () => bodyHtml);
 
   // Open the footnote citation popover so the Risk owner's title renders inside .wb-pop as well.
   const citeKey = `cite:${claimId}:0`;
@@ -1369,6 +1375,8 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     location: homeLocation,
     history: { replaceState() {}, pushState() {} },
     scrollTo() {},
+    setInterval: () => 0,
+    clearInterval() {},
   });
   const homeDoc: Record<string, unknown> = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
@@ -1432,6 +1440,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
   const homeCtx = vm.createContext({
     window: homeWin,
+    molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     document: homeDoc,
     location: homeLocation,
     history: homeWin.history,
@@ -1836,7 +1845,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
   assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).marks, []);
 });
 
-function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<ReturnType<typeof fixture>>["call"], locale: WebLocale = "zh") {
+async function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<ReturnType<typeof fixture>>["call"], locale: WebLocale = "zh") {
   let bodyHtml = "", retry: () => void;
   const failures = fakeFailureView(), error = new MiniElement("div");
   const messages: string[] = [], merges: unknown[] = [];
@@ -1874,6 +1883,7 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     ["work-brief.briefs.refresh", workBriefActions.refresh],
     ["work-brief.versions.list", workBriefActions.versions],
     ["work-brief.proposals.resolve", workBriefActions.resolve],
+    ["work-brief.issues.list", issueActions.read],
   ]);
   const stop = new AbortController();
   const cleanups: Array<() => void> = [];
@@ -1938,7 +1948,12 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     button = { dataset: { wbAct, wbValue }, matches: () => false, getAttribute: () => null };
     bodyNode.dispatchEvent(new Event("click"));
   }
-  return { html: () => bodyHtml, unreadableEvents, waitUntil, messages, merges, click, wbHost,
+  const openMain = async () => {
+    await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "scheduled issues");
+    click("main");
+  };
+  await openMain();
+  return { html: () => bodyHtml, openMain, unreadableEvents, waitUntil, messages, merges, click, wbHost,
     failures: failures.shown, retry: () => retry(), editing: () => !!editor,
     submit(text: string) {
       assert.ok(editor);
@@ -1954,7 +1969,7 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
 for (const adding of [true, false]) test(`WBR-05: the ${adding ? "new sentence survives a lost receipt without duplicating a version" : "sentence editor keeps my words through a failed reread"}`, async t => {
   const { call } = await fixture(t);
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "Deliver Friday" }] } });
-  const p = mountBriefReader(t, call), text = "Wait for confirmation\nKeep Tuesday open";
+  const p = await mountBriefReader(t, call), text = "Wait for confirmation\nKeep Tuesday open";
   await p.waitUntil(() => p.html().includes("Deliver Friday"), "brief");
   p.click("edit-claim", adding ? "" : saved.version!.claims[0]!.claim_id);
   await p.waitUntil(p.editing, "editor");
@@ -2009,7 +2024,7 @@ test("WBR-05: the page reopens only changed and added choices and drops a choice
   await call(workBriefActions.save, { request_id: once(), draft });
   const read = () => call<BriefView>(workBriefActions.get, { brief_id });
   const before = await read();
-  const { html, click, waitUntil, messages, merges, refresh, select, open } = mountBriefReader(t, call);
+  const { html, click, waitUntil, messages, merges, refresh, select, open } = await mountBriefReader(t, call);
   const text = pageText("zh", "work-brief");
   await waitUntil(() => html().includes("Tuesday") && html().includes("Friday"), "two versions of the same sentence");
   click("pick", `theirs:${date}`);
@@ -2064,7 +2079,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
 
   assert.deepEqual(createWorkBriefPlugin().manifest.ui?.views?.[0]?.record_kinds, ["brief"]);
 
-  const { html, waitUntil, open, select, editor, unreadableEvents, click, wbHost } = mountBriefReader(t, call);
+  const { html, openMain, waitUntil, open, select, editor, unreadableEvents, click, wbHost } = await mountBriefReader(t, call);
   await waitUntil(() => html().includes("Home brief body"), "initial home brief render");
 
   // Open topic brief via host.onOpenRecord (matching UiPluginClientHost OpenRecordRequest).
@@ -2079,6 +2094,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   assert.equal(await open("missing-brief-id"), false);
   await waitUntil(() => unreadableEvents.some(detail => detail.itemId === "missing-brief-id"), "item-unreadable event for missing brief");
   select(null);
+  await openMain();
   await waitUntil(() => html().includes("Home brief body"), "return to home brief");
 
   // P2-9: both entry points respect unsaved work. A cancelled switch never marks the target unreadable.

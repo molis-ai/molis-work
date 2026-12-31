@@ -5,7 +5,7 @@ import { mergeInOrder, reasonOrder, wayOrder, type WorkPath, type WorkPathAhead,
 import { format, listArg, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hrefFor } from "../../arrival/project-line.js";
 import { type AwayGroupView, type AwayRowView, type AwaySceneView, type PathNowView, type PathRowView, renderSceneChoice } from "../../matters-parts.js";
-import { dayWords, leadOf, ownReason, whyWords } from "../../matters-words.js";
+import { dayWithin, dayWords, leadOf, ownReason, whyWords } from "../../matters-words.js";
 import type { MattersHost } from "./ports.js";
 
 /**
@@ -37,7 +37,7 @@ const standingOf = ({ line, live, unread }: ElsewhereProject): Standing => line 
 const STANDING = { unread: "workbench.matters.away-unread", reading: "workbench.matters.away-reading", failed: "workbench.matters.away-failed", stale: "workbench.matters.away-stale", kept: "workbench.matters.away-kept" } as const;
 /** Beside the other projects', with its name. One that is being read says nothing yet. */
 const STANDING_NAMED = { unread: "workbench.matters.away-unread-named", failed: "workbench.matters.away-failed-named", stale: "workbench.matters.away-stale-named", kept: "workbench.matters.away-kept-named" } as const;
-const standingWords = (project: ElsewhereProject): string[] => { const its = standingOf(project); return its === "now" ? [] : [t.text(STANDING[its], { when: project.line ? dayWords(project.line.read_at) : "" })]; };
+const standingWords = (project: ElsewhereProject): string[] => { const its = standingOf(project); return its === "now" ? [] : [t.text(STANDING[its], { when: project.line ? dayWithin(project.line.read_at) : "" })]; };
 
 function projectMark(project: ElsewhereProject): string {
   const { joined, line } = project;
@@ -157,7 +157,7 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     /** What the line says of them at its end: how old what is not open is. */
     notes: (): string[] => joined().flatMap(project => {
       const { title, line } = project, its = standingOf(project), nothing = its === "now" || its === "reading" || its === "kept" && !line!.now && !line!.rows.length;
-      return [...(line?.partial ? [t.text("workbench.matters.away-partial-named", { project: title })] : []), ...(nothing ? [] : [t.text(STANDING_NAMED[its], { project: title, when: line ? dayWords(line.read_at) : "" })])];
+      return [...(line?.partial ? [t.text("workbench.matters.away-partial-named", { project: title })] : []), ...(nothing ? [] : [t.text(STANDING_NAMED[its], { project: title, when: line ? dayWithin(line.read_at) : "" })])];
     }),
     joinedWords(): string {
       const names = joined().map(({ title }) => title);

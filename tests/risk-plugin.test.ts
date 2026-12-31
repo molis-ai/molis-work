@@ -587,7 +587,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.create),
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
-          const item: ScheduleItem = { revision: "1", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, runs: [] };
+          const item: ScheduleItem = { revision: "1", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, hand_to: null, runs: [] };
           tasks.set(item.id, item);
           return { item };
         },

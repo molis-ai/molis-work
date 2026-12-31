@@ -9,12 +9,12 @@ import { isDeepStrictEqual } from "node:util";
 import { BLUEPRINT_ANSWER, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { blueprintFilePath, inspectBlueprintLocales } from "./blueprints.js";
-import { isRecord, compareCodeUnits } from "./json-value.js";
+import { isRecord, compareCodeUnits, parseJson } from "./json-value.js";
 import { pluginTextOwner } from "./ui/text-lookup.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { materialTypeOf, type MaterialBytes, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./digest.js";
 
 /** Files a code package can ship. The CLI reads the declared assets, Studio selects them from a build, and the Host checks the payload. */
 export function codePackageFiles(manifest: PluginManifest) {
@@ -189,9 +189,7 @@ function utf8Of(bytes: Buffer): string | null {
 }
 
 function jsonOf(bytes: Buffer): unknown {
-  const text = utf8Of(bytes);
-  if (text === null) return undefined;
-  try { return JSON.parse(text); } catch { return undefined; }
+  return parseJson<unknown>(utf8Of(bytes), undefined);
 }
 
 const errors = /* @__PURE__ */ defineErrorCodes("material", {
@@ -272,7 +270,7 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
   if (problems.length) refuseDeclarations(problems);
   const header = readSkillHeader(markdown, options, id => resources.map(({ path, role, bytes }): SkillResourceDeclaration => ({
     path: `${CONTENT_PACKAGE_FILES.skills}/${id}/${path}`, role, media_type: mediaTypeOf(path),
-    bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes: bytes.length, sha256: sha256Hex(bytes),
   })));
   const folder = `${CONTENT_PACKAGE_FILES.skills}/${header.declaration.skill_id}`;
   return { ...header, files: new Map([[`${folder}/${CONTENT_PACKAGE_FILES.body}`, body],

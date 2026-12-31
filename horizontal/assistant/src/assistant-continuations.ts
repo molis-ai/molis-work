@@ -4,6 +4,7 @@ import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type A
 import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { stateOf } from "./assistant-present.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
@@ -303,19 +304,23 @@ function watchContinuationRun(
     if (signal.aborted) return;
     const adapter = host.adapter(RUNTIME);
     const stops: Array<() => void> = [];
-    let ended = false, replaying = true;
+    let ended = false, replaying = true, stands: AssistantWorkState | undefined;
+    // What the runtime alone knows of a round, that it came to wait for the person, goes on or is over, is a change of the work like a saved one.
+    const moved = () => { if (!signal.aborted) ports.store.workChanged(work.work_id); };
     const cleanup = () => { for (const stop of stops.splice(0)) { try { stop(); } catch { /* ignore */ } } observers.delete(cleanup); };
     const finish = () => {
       if (ended) return;
       ended = true;
       ports.onProgress?.();
       queueMicrotask(cleanup);
-      if (!signal.aborted) void ports.changed(work, () => !signal.aborted).catch(() => undefined);
+      // Told once what its end leads to is settled: whoever hears of it reads how the work stands then.
+      if (!signal.aborted) void ports.changed(work, () => !signal.aborted).catch(() => undefined).then(moved);
     };
     const progress = () => { if (!replaying && !ended) ports.onProgress?.(); };
     const offRun = adapter.observe(run, view => {
       if (work.delegated_by) ports.delegation?.(work, view);
-      if (!agentRoundOver(view)) { progress(); return; }
+      const before = stands; stands = stateOf(view.phase, false);
+      if (!agentRoundOver(view)) { if (!replaying && !ended && stands !== before) moved(); else progress(); return; }
       if (!ended && view.activity.some(step => step.child_run && step.state === "started")) onSubagent(run, work.work_id);
       finish();
     });

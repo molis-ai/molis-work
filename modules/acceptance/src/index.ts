@@ -22,7 +22,7 @@ import { mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import type { SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 import { AcceptanceStore, acceptanceView, attachedTo, currentRequirements, standsOn, type DecisionVoucher, type DeliveryRow } from "./store.js";
 
-export { ACCEPTANCE_JOURNAL, ACCEPTANCE_SCHEMA_SQL, acceptanceReplica, acceptanceSyncKey } from "./replica.js";
+export { ACCEPTANCE_JOURNAL, ACCEPTANCE_SCHEMA_SQL, acceptanceReplica } from "./replica.js";
 export { acceptanceRequirementTarget, projectDecisionVoucher } from "./voucher.js";
 export { acceptanceView, type DecisionVoucher } from "./store.js";
 

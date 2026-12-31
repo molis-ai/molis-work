@@ -5,7 +5,6 @@ import { QUESTION_REASK, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
 import { codingData } from "./model-data.js";
 import { roundChecks } from "./round-checks.js";
-import { writeCheckIds } from "./write-checks.js";
 import { noticeFields, requestWords } from "./words.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./interaction-data.js";
@@ -81,7 +80,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     const previousCommand = replayedCheck?.command;
     const call = check ? body.rerun_check : previousCommand?.call_id;
     if (call === undefined) {
-      if (writeCheckIds(checked).length || !roundChecks({ ...checked, write_checks: [] }).none) throw changed();
+      if (!roundChecks(checked).none) throw changed();
       readCheck = { run_id: ref.run_id };
       evidence = codingData("project_check", { operation: "read_only_check", run: ref });
     } else {

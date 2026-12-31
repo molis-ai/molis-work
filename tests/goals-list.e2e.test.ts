@@ -180,6 +180,13 @@ test("91B-2 every view opens the same Goal page, names the way back, and returns
   const width = await goals.evaluate<number>(`${list}.getBoundingClientRect().width`);
   await goals.click('.tree-node[data-select-goal="PLATFORM"]');
   await opened("PLATFORM");
+  const order = await goals.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-tree-root] [data-tree-item]'), row => row.dataset.goalId)`);
+  const next = order[order.indexOf("PLATFORM") + 1];
+  assert.ok(next);
+  await goals.click("[data-goal-next]");
+  await opened(next);
+  await goals.click("[data-goal-previous]");
+  await opened("PLATFORM");
   // Where the list stood under the open Goal (the click itself scrolls its target into view first) is where it stands on the way back.
   await goals.evaluate(`${list}.scrollTop = 60`);
   const top = await goals.evaluate<number>(`${list}.scrollTop`);
@@ -204,7 +211,9 @@ test("91B-2 every view opens the same Goal page, names the way back, and returns
   await view("kanban");
   const edges = await goals.evaluate<number[]>(`(() => {
     const bar = document.querySelector('[data-goal-stage-chrome]').getBoundingClientRect();
-    const columns = [...document.querySelectorAll('[data-kanban-column]')].map(column => column.getBoundingClientRect());
+    const groups = [...document.querySelectorAll('[data-kanban-column]')];
+    if (groups.some(group => group.checkVisibility() !== Boolean(group.querySelector('[data-kanban-card]')))) throw new Error("Only populated columns should appear");
+    const columns = groups.filter(group => group.checkVisibility()).map(column => column.getBoundingClientRect());
     return [bar.left, columns[0].left, bar.right, columns.at(-1).right].map(Math.round);
   })()`);
   assert.equal(edges[0], edges[1], JSON.stringify(edges));

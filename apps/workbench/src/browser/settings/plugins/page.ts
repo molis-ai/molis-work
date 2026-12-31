@@ -46,7 +46,7 @@ export interface Preview {
   origins?: { title: string; origins: string[]; added?: string[] }[];
   auth_pins?: { title: string; method: string; addresses: string[]; added?: string[] }[];
   local_access?: { files: boolean; network: boolean; reason: string };
-  memory?: { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[] };
+  memory?: { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[]; goes_by: { card: string; reason: string }[] };
   turns_on?: readonly string[];
   turns_on_ids?: readonly string[];
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };

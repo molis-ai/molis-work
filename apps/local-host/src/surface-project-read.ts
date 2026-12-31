@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { HostPersonEntry } from "./project-host-ports.js";
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as subjectKey, ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
@@ -196,7 +196,6 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
   };
 }
 
-const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 /** Time ran out before these were read. That says nothing about them, so nobody is told to do without them: asking again may tell. */
 const notInTime = () => new ActionError("actions.timeout", "Selected subjects were not read in time", { text_key: "workbench.surfaces.error.references-unread" });
 export function discussionSurfaceRequest(views: DiscussionViews): SurfaceRequest {

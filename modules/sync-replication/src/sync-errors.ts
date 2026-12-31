@@ -1,7 +1,7 @@
 import type { SpaceSyncPolicy, SyncQuotaStatus, SyncSelectionIdentity } from '@molis-ai/molis-work-contracts/modules/sync-replication';
-import { ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
-import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_RESPONSE_ERROR_TEXT_KEYS, syncErrorTextKey, type SyncErrorCode } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { createSyncErrorFactory } from '@molis-ai/molis-work-plugin-sdk';
 import { syncFailureCode } from '@molis-ai/molis-work-sync-journal';
 
 export type SyncSelection = SpaceSyncPolicy['selections'][number];
@@ -9,28 +9,20 @@ export type SyncSelection = SpaceSyncPolicy['selections'][number];
 /** Exact owner and collection identity; no display-name, format-version or array-position inference. */
 export const syncNamespace = (s: SyncSelectionIdentity) => JSON.stringify([s.plugin_uuid, s.collection_id]);
 
-const errors = defineErrorCodes('sync_replication', SYNC_ERROR_KINDS);
-const shared = {
-  invalid: 'common.error.invalid',
-  forbidden: 'common.error.forbidden',
-  conflict: 'common.error.conflict',
-  too_large: 'common.error.too-large',
-  unavailable: 'common.error.unavailable',
-} as const satisfies Record<(typeof SYNC_ERROR_KINDS)[keyof typeof SYNC_ERROR_KINDS], string>;
-
 // The service can report the same reason on a request, a rejected item or a transport backoff.
 export const syncResponseKeys = SYNC_RESPONSE_ERROR_TEXT_KEYS;
 
 export type SyncReplicationErrorReason = SyncErrorCode | keyof typeof SYNC_RESPONSE_ERROR_TEXT_KEYS;
 
-export function syncError(kind: SyncFailureReason, reason: SyncReplicationErrorReason, details?: Readonly<Record<string, unknown>>): ActionError {
-  const code = `sync_${kind}` as const;
-  const key = Object.hasOwn(SYNC_RESPONSE_ERROR_TEXT_KEYS, reason)
-    ? SYNC_RESPONSE_ERROR_TEXT_KEYS[reason as keyof typeof SYNC_RESPONSE_ERROR_TEXT_KEYS]
-    : syncErrorTextKey(reason) ?? shared[SYNC_ERROR_KINDS[code]];
-  return errors[code]('Sync operation refused: ' + reason, { key },
-    { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
-}
+export const syncError = createSyncErrorFactory<SyncReplicationErrorReason>('sync_replication', {
+  message: reason => 'Sync operation refused: ' + reason,
+  text: reason => {
+    const key = Object.hasOwn(SYNC_RESPONSE_ERROR_TEXT_KEYS, reason)
+      ? SYNC_RESPONSE_ERROR_TEXT_KEYS[reason as keyof typeof SYNC_RESPONSE_ERROR_TEXT_KEYS]
+      : syncErrorTextKey(reason);
+    return key ? { key } : undefined;
+  },
+});
 
 /** A cycle may fail for several independent collections. Only presentation data travels with a status. */
 export interface SyncProblem {

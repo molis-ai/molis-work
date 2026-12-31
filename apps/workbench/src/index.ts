@@ -28,7 +28,7 @@ export type {
   MolisWorkSettingsView,
 } from "./settings-view.js";
 export { hostSettingsSectionLabel, type WebProjectNavigation } from "./settings-navigation.js";
-export { manifestSettingsViews, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
+export { checksAddress, manifestSettingsViews, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
 export {
   ARRIVAL_CLIENT_SCRIPT,
   renderMolisWorkChooserSearchClientScript,

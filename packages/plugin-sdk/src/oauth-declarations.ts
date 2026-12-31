@@ -1,4 +1,4 @@
-import { isRecord } from "./json-value.js";
+import { isNonBlankText as text, isRecord } from "./json-value.js";
 import {
   OAUTH_CLIENT_AUTHS,
   OAUTH_GRANTS,
@@ -360,10 +360,6 @@ function compiles(value: unknown): boolean {
 
 function pointer(value: unknown): value is string {
   return typeof value === "string" && POINTER.test(value);
-}
-
-function text(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
 }
 
 /** Every string in a JSON value, keys included. */

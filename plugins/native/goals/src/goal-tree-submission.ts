@@ -378,4 +378,3 @@ export function createGoalTreeSubmissionApplication(ports: GoalTreeSubmissionPor
   },
   };
 }
-export type GoalTreeSubmissionApplication = ReturnType<typeof createGoalTreeSubmissionApplication>;

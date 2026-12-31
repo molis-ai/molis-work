@@ -64,9 +64,9 @@ export function createGoalStateExplainer(_readText: GoalStatusTranslate) {
 }
 
 export const GOAL_DISPLAY_STATUSES: readonly GoalDisplayStatus[] = [
-  "continue",
-  "in_progress",
   "waiting_user",
+  "in_progress",
+  "continue",
   "waiting",
   "blocked",
   "completed",

@@ -1,0 +1,24 @@
+{
+  "plugin_uuid": "f245c5bf-f5a1-41c2-8c78-3a022142e346",
+  "name": "个人事务与每日简报",
+  "summary": "记下要办的事和约好的时间，理清每天先做什么，并通过简报了解最新变化。",
+  "publisher_id": "molis-work",
+  "name_text": {
+    "key": "personal-day.title"
+  },
+  "summary_text": {
+    "key": "personal-day.work"
+  },
+  "locales": {
+    "default": "zh",
+    "text_prefix": "personal-day",
+    "available": [
+      "zh",
+      "en",
+      "ja"
+    ]
+  },
+  "system": {
+    "default_state": "manual"
+  }
+}

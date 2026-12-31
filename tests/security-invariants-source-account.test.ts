@@ -19,7 +19,8 @@ import {
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDeclaredSourceAccountClient, pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
-import { createSourceAccountClient, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createSourceAccountClient } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";

@@ -1,4 +1,4 @@
-import { isCanonicalUnsignedString } from './amounts.mjs';
+import { canonicalOr } from './amounts.mjs';
 import {
   BillingInsufficientError,
   BillingUncertainError,
@@ -6,7 +6,7 @@ import {
 } from './billing-client.mjs';
 import { GatewayError } from './errors.mjs';
 import { deriveAttemptId, isValidGatewayId } from './identity.mjs';
-import { gatewayEnvName, readLedgerRow, writeLedger } from './ledger.mjs';
+import { gatewayEnvName, readLedgerRow, writeLedger, ZERO_LEDGER_AMOUNTS } from './ledger.mjs';
 import { normalizePromptId } from './metering.mjs';
 import { PRICING_MODELS, PRICING_VERSION } from './pricing.mjs';
 import { acceptedClockTimestamp } from './renewal.mjs';
@@ -23,18 +23,10 @@ import {
 const DEFAULT_MODEL = 'molis/deepseek-flash';
 const DEFAULT_SPACE = 'local';
 
-function safeTimestamp(value, fallback) {
-  return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
-}
-
 /** Accept historical instants and up to +5s clock skew; future outliers are clamped to now. */
 function boundedTimestamp(value, fallback, now) {
   if (!Number.isSafeInteger(value) || value < 0) return fallback;
   return acceptedClockTimestamp(value, now) ? value : Math.min(value, now);
-}
-
-function canonicalAmount(value) {
-  return isCanonicalUnsignedString(value) ? value : '0';
 }
 
 function stateIdentity(state) {
@@ -71,18 +63,18 @@ function stateMetadata(state, env, now) {
     promptId: normalizePromptId(state.promptId),
     startedAt,
     occurredAt,
-    estimatedInputTokens: canonicalAmount(state.estimatedInputTokens),
-    estimatedOutputTokens: canonicalAmount(state.estimatedOutputTokens ?? state.expectedMaxOutput),
+    estimatedInputTokens: canonicalOr(state.estimatedInputTokens, '0'),
+    estimatedOutputTokens: canonicalOr(state.estimatedOutputTokens ?? state.expectedMaxOutput, '0'),
   };
 }
 
 function skeletonRow(metadata, identity, attemptId, {
-  status, errorCode, attribution, usageSource, heldCredits, now, holdId,
+  status, errorCode, attribution, now,
 }) {
   return {
     request_id: identity.requestId,
     attempt_id: attemptId ?? null,
-    billing_hold_id: holdId ?? null,
+    billing_hold_id: null,
     upstream_request_id: null,
     env: metadata.env,
     owner_kind: identity.ownerKind,
@@ -100,17 +92,10 @@ function skeletonRow(metadata, identity, attemptId, {
     completion_tokens: '0',
     estimated_input_tokens: metadata.estimatedInputTokens,
     estimated_output_tokens: metadata.estimatedOutputTokens,
-    usage_source: usageSource,
+    usage_source: 'ZERO',
     attribution,
-    held_credits: heldCredits,
-    settled_credits: '0',
-    released_credits: '0',
-    upstream_cost_micro_cny: '0',
-    recognized_rev_micro_cny: '0',
-    gross_profit_micro_cny: '0',
-    leakage_micro_cny: '0',
-    hold_overrun_micro_cny: '0',
-    abort_risk_micro_cny: '0',
+    held_credits: '0',
+    ...ZERO_LEDGER_AMOUNTS,
     status,
     error_code: errorCode ?? null,
     fault_reason: null,
@@ -209,13 +194,13 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
   const metadata = stateMetadata(state, env, now);
   const statePatch = {};
   let holdId = isValidGatewayId(state.holdId) ? state.holdId : null;
-  let holdReserved = canonicalAmount(state.holdReserved ?? state.heldReserved ?? state.holdAmount ?? state.holdRequest?.body?.amount);
+  let holdReserved = canonicalOr(state.holdReserved ?? state.heldReserved ?? state.holdAmount ?? state.holdRequest?.body?.amount, '0');
 
   if (!holdId && state.holdRequest) {
     try {
       const result = await executeHoldRequest(env, state.holdRequest);
       holdId = result.hold.id;
-      holdReserved = canonicalAmount(result.hold.reserved);
+      holdReserved = canonicalOr(result.hold.reserved, '0');
       statePatch.holdId = holdId;
       statePatch.holdReserved = holdReserved;
       statePatch.holdExpiresAt = Number.isSafeInteger(result.hold.expiresAt)
@@ -227,8 +212,6 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
           status: 'insufficient_credits',
           errorCode: 'INSUFFICIENT_CREDITS',
           attribution: 'ZERO_COST',
-          usageSource: 'ZERO',
-          heldCredits: '0',
           now,
         });
         return { done: true, statePatch: { ...statePatch, phase: 'done' } };
@@ -238,8 +221,6 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
           status: 'forbidden',
           errorCode: error.code,
           attribution: 'ZERO_COST',
-          usageSource: 'ZERO',
-          heldCredits: '0',
           now,
         });
         return { done: true, statePatch: { ...statePatch, phase: 'done' } };
@@ -252,8 +233,6 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
             status: 'upstream_error',
             errorCode: 'INVALID_HOLD_RESPONSE',
             attribution: 'PLATFORM_FAULT',
-            usageSource: 'ZERO',
-            heldCredits: '0',
             now,
           });
           return { done: true, statePatch: { ...statePatch, phase: 'done' } };
@@ -266,14 +245,9 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
           status: 'upstream_error',
           errorCode: error.code,
           attribution: 'ZERO_COST',
-          usageSource: 'ZERO',
-          heldCredits: '0',
           now,
         });
         return { done: true, statePatch: { ...statePatch, phase: 'done' } };
-      }
-      if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') {
-        return { retry: true, statePatch };
       }
       return { retry: true, statePatch };
     }
@@ -284,8 +258,6 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
       status: 'upstream_error',
       errorCode: 'GATEWAY_INTERRUPTED',
       attribution: 'PLATFORM_FAULT',
-      usageSource: 'ZERO',
-      heldCredits: '0',
       now,
     });
     return { done: true, statePatch: { ...statePatch, phase: 'done' } };
@@ -297,6 +269,7 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
     if (!receipt) receipt = await readBillingReceipt(env.DB, attemptId);
   }
 
+  const finished = ledger => ({ done: true, ledger, statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' } });
   if (receipt) {
     try {
       const settlement = await settleReceipt(env, receipt);
@@ -308,14 +281,10 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
         endedAt: now,
         ttftMs: receipt.ttftMs,
       });
-      return {
-        done: true,
-        ledger: row,
-        statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' },
-      };
+      return finished(row);
     } catch (error) {
       if (error instanceof BillingUncertainError) return { retry: true, statePatch };
-      if (error instanceof GatewayError && error.status === 409) {
+      if (error instanceof GatewayError && [400, 402, 403, 409].includes(error.status)) {
         // Deterministic settle conflict cannot converge by replaying every 60s; record the
         // failed closure once (with the body-free receipt facts) and stop the alarm loop.
         const row = await writeTerminalLedger(env, receipt, null, {
@@ -325,28 +294,7 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
           endedAt: now,
           ttftMs: receipt.ttftMs,
         });
-        return {
-          done: true,
-          ledger: row,
-          statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' },
-        };
-      }
-      if (error instanceof GatewayError && [400, 402, 403].includes(error.status)) {
-        const row = await writeTerminalLedger(env, receipt, null, {
-          status: 'settle_failed',
-          errorCode: error.code,
-          startedAt: receipt.occurredAt,
-          endedAt: now,
-          ttftMs: receipt.ttftMs,
-        });
-        return {
-          done: true,
-          ledger: row,
-          statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' },
-        };
-      }
-      if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') {
-        return { retry: true, statePatch };
+        return finished(row);
       }
       return { retry: true, statePatch };
     }
@@ -364,13 +312,9 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
       endedAt: now,
       ttftMs: null,
     });
-    return {
-      done: true,
-      ledger: row,
-      statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' },
-    };
+    return finished(row);
   } catch (error) {
-    if (written && error instanceof GatewayError && error.status === 409) {
+    if (written && error instanceof GatewayError && [400, 402, 403, 409].includes(error.status)) {
       const row = await writeTerminalLedger(env, written, null, {
         status: 'settle_failed',
         errorCode: error.code,
@@ -378,28 +322,7 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
         endedAt: now,
         ttftMs: null,
       });
-      return {
-        done: true,
-        ledger: row,
-        statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' },
-      };
-    }
-    if (written && error instanceof GatewayError && [400, 402, 403].includes(error.status)) {
-      const row = await writeTerminalLedger(env, written, null, {
-        status: 'settle_failed',
-        errorCode: error.code,
-        startedAt: metadata.startedAt,
-        endedAt: now,
-        ttftMs: null,
-      });
-      return {
-        done: true,
-        ledger: row,
-        statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' },
-      };
-    }
-    if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') {
-      return { retry: true, statePatch };
+      return finished(row);
     }
     return { retry: true, statePatch };
   }

@@ -2,7 +2,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, type PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition, PluginSyncCollectionOwner } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { isAttentionId, type AttentionOwnedEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { checkAttentionEntry, splitFields, sqlPlaceholders, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { checkAttentionEntry, isJsonObject, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPortableConfig, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const syncErrors = defineErrorCodes("host", { attention_sync_invalid: "invalid", attention_sync_scope: "forbidden" });
@@ -80,7 +80,7 @@ export function attentionCollection(projectId: string, declaration: PluginAttent
 }
 
 function wire(value: unknown, entryId: string, spaceId: string, declaration: PluginAttentionDeclaration): AttentionOwnedEntry {
-  if (!isPlainRecord(value) || !isPlainRecord(value.entry)) invalidSync();
+  if (!isJsonObject(value) || !isJsonObject(value.entry)) invalidSync();
   if (value.spaceId !== spaceId) throw syncErrors.attention_sync_scope("Attention sync space mismatch", { key: "common.error.forbidden" });
   const entry = value.entry;
   const checked = checkAttentionEntry(Object.fromEntries(COLUMNS.filter(column => Object.hasOwn(entry, column)).map(column => [column, entry[column]])), declaration);
@@ -94,12 +94,6 @@ function upsert(db: PluginSyncBusinessDatabase, entry: AttentionOwnedEntry, revi
   db.prepare(`INSERT INTO ${ATTENTION_ENTRIES_TABLE} (${COLUMNS.join(", ")}) VALUES (${sqlPlaceholders(COLUMNS.length)})
     ON CONFLICT (entry_id) DO UPDATE SET ${COLUMNS.filter(column => column !== "entry_id").map(column => `${column} = excluded.${column}`).join(", ")}`)
     .run(...COLUMNS.map(column => written[column] as string | number | null));
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 function invalidSync(): never {

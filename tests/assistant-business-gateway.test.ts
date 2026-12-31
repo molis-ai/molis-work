@@ -1,7 +1,8 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { assistantGateway as fixture, count, until, write } from "./fixtures/assistant-gateway.js";
-import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -2094,7 +2095,7 @@ test("an owner's refusal is stored as its code under the call id before it cross
   assert.deepEqual(order, ["stored call-7 todo.item_locked", "thrown HOST_RESPONSE_INVALID"]);
 });
 
-test("a refusal under an owner's own code reaches the model with the sort its owner declared, and never its diagnostic", async () => {
+test("a refusal with no words beyond its kind reaches the model with the sort its owner declared, and never its diagnostic", async () => {
   const view = { ...count, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
   const answer = async (error: ActionError) => {
     const { executors } = prologueActionGateway({ operate: true, client: { discover: async () => [view], invoke: async () => { throw error; } } });
@@ -2109,6 +2110,35 @@ test("a refusal under an owner's own code reaches the model with the sort its ow
   assert.equal(await answer(new ActionError("notes.expired", "private diagnostic", { kind: "forbidden", text_key, recovery: "reconnect" })), "notes.expired: forbidden");
   assert.equal(await answer(new ActionError("notes.try_later", "private diagnostic", { kind: "forbidden", text_key, recovery: "retry" })), "notes.try_later: forbidden");
   assert.equal(await answer(new ActionError("notes.denied", "public explanation", { kind: "forbidden", text_key: "" })), "notes.denied: public explanation");
+});
+
+test("a refusal gives the model the sentence the person reads for it, through every tool, and never the developer's message (decision 144)", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const plugin = { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, system = { provider_id: "system.fixture", kind: "system", title: "Fixture" };
+  const answers = async (provider: object, raise: () => ActionError) => {
+    const view = { ...count, provider, availability: { available: true } } as ActionView, reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const client = { discover: async () => [view], invoke: async () => { throw raise(); } };
+    const fixed = prologueActionTools({ client, tools: [view] }), gateway = prologueActionGateway({ client, operate: true });
+    const read = async (call: () => unknown) => { try { await call(); } catch (thrown) { return (thrown as Error).message; } return assert.fail("refused"); };
+    const said = [await read(() => gateway.executors["read-capability"]!({ args: { ...reference, input: {} } } as never)), await read(() => fixed.executors[fixed.names[0]!]!({ args: {} } as never))];
+    assert.equal(said[0], said[1], "a fixed tool and the gateway say the same");
+    return said[0]!;
+  };
+  const text_key = "workbench.assistant-executor.executor-not-in-project", words = chinese({ owner: "workbench", key: text_key });
+  await runWithLocale("zh", async () => {
+    const named = () => new ActionError("notes.full", "private diagnostic", { kind: "conflict", text_key });
+    for (const provider of [plugin, system]) assert.equal(await answers(provider, named), `notes.full: conflict. ${words}`);
+    assert.equal(await answers(system, () => new ActionError("actions.conflict", "private diagnostic", { text_key })), `actions.conflict: ${words}`, "a platform code already says its kind");
+    // A plugin cannot have the Host's sentences read out for it, not even where a system action passes its failure on.
+    for (const provider of [plugin, system]) assert.equal(await answers(provider, () => pluginRaised(named())), "notes.full: conflict");
+    // The kind's shared sentence adds nothing to the kind.
+    assert.equal(await answers(plugin, () => new ActionError("notes.full", "private diagnostic", { kind: "conflict", text_key: "common.error.conflict" })), "notes.full: conflict");
+    // A denied read keeps what it is told to do about it, after the reason.
+    assert.equal(await answers(plugin, () => new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), `notes.shut: forbidden. ${words} ${GATEWAY_FEEDBACK.readDenied.body}`);
+    const failed = await answers(plugin, () => new ActionError("plugin.model_failed", "private diagnostic", { kind: "upstream", text_key: "common.error.upstream", details: { reason: "model_provider.rate_limited" } }));
+    const person = localizeActionErrorResponse(new ActionError("plugin.model_failed", "private diagnostic", { kind: "upstream", text_key: "common.error.upstream", details: { reason: "model_provider.rate_limited" } }), "zh").body.error;
+    assert.ok(failed.endsWith(`. ${person}`), "why the model call failed, as the person reads it");
+  });
 });
 
 test("a refused read gives fixed tools and the gateway the same complete SDK receipt without the private diagnostic", async () => {

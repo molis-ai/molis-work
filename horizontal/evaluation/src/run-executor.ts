@@ -19,6 +19,7 @@ import type {
   EvaluationRunView,
   EvaluationSampleView,
   EvaluationStep,
+  EvaluationTask,
   EvaluationUnknownReason,
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
@@ -251,11 +252,11 @@ async function collectWork(client: ActionClient, caller: ActionCallContext, clie
   return { records, evidence, coverage, ...(totals ? { totals } : {}), ...(retryReceipts ? { retryReceipts } : {}) };
 }
 
-/** What the Assistant's rounds left in the environment of one question. What was set up before it spoke has no round and is left out. */
+/** What the Assistant's rounds left in the environment of one question. What was set up before it spoke has no round and is left out; `since`: so are the rounds of earlier conversations. */
 export async function collectTaskWork(client: ActionClient, caller: ActionCallContext, clientFor: (caller: ActionCallContext) => ActionClient, sample: EvaluationSampleView,
-  project_id: string): Promise<CollectedWork> {
+  project_id: string, since?: string): Promise<CollectedWork> {
   const records = await queryAllObservationRecords(client, caller, { project_id });
-  return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined));
+  return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (since === undefined || record.occurred_at >= since)));
 }
 
 /** A question nobody answered: every expectation stays open, for that reason and no other. */
@@ -274,6 +275,10 @@ interface Scored {
   readonly usage: EvaluationRunView["usage"];
 }
 
+/** What the person said in the earlier conversations, each on its own. */
+const saidBefore = (before: NonNullable<EvaluationTask["before"]>): string =>
+  before.map(({ turns }, index) => [`Conversation ${index + 1}:`, ...turns.map(({ text, incognito }) => `- ${incognito ? "(said in incognito) " : ""}${text}`)].join("\n")).join("\n\n");
+
 async function score(ctx: RunExecutionContext, work: CollectedWork, coverage: ReturnType<typeof deriveRunCoverageUnknowns>, answer?: EvaluationAnswer): Promise<Scored> {
   const { sample, caller } = ctx, { records } = work, funnel = funnelOf(work.totals?.work);
   const limitations = records.length && !funnel.completed && !answer ? [...coverage.limitations, words("workbench.evaluation.limit.no-confirmed-work")] : coverage.limitations;
@@ -282,7 +287,7 @@ async function score(ctx: RunExecutionContext, work: CollectedWork, coverage: Re
   for (const expectation of sample.expectations) {
     results.push(await evaluateExpectation(expectation, {
       records, evidenceByRecord: work.evidence, retryReceipts: work.retryReceipts, funnel, runCoverageUnknowns: coverage.unknownReasons, workMode: sample.work_mode,
-      request: sample.task?.turns.join("\n\n") ?? sample.initial_intent, judge: ctx.judge, judgeOptions: ctx.input.judge, ...(answer ? { answer } : {}), caller,
+      request: sample.task?.turns.join("\n\n") ?? sample.initial_intent, ...(sample.task?.before ? { saidBefore: saidBefore(sample.task.before) } : {}), judge: ctx.judge, judgeOptions: ctx.input.judge, ...(answer ? { answer } : {}), caller,
     }));
   }
   return { results, unknowns: coverage.unknownReasons, limitations, records, funnel, usage: usageOf(work.totals?.model, records) };

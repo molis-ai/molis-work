@@ -144,7 +144,7 @@ export type AgentNetworkUp = { type: "agent-network-show"; id: number; session: 
   | { type: "agent-network-layout"; id: number; box: FrameBox | null } | { type: "agent-network-close"; id: number };
 export type AgentNetworkDown = { type: "agent-network-size"; id: number; width: number; height: number };
 /** What the platform kept in the person's memory, on a place the page keeps under its latest answer (memory-kept.ts, 116-4). */
-export type MemoryKeptUp = { type: "memory-kept-show"; id: number; about: import("@molis-ai/molis-work-contracts/platform/ui").UiKeptMemoryAbout | import("@molis-ai/molis-work-contracts/platform/ui").UiLookedMemoryAbout }
+export type MemoryKeptUp = { type: "memory-kept-show"; id: number; about: import("@molis-ai/molis-work-contracts/platform/ui").UiKeptMemoryAbout | import("@molis-ai/molis-work-contracts/platform/ui").UiLookedMemoryAbout | import("@molis-ai/molis-work-contracts/platform/ui").UiNamedMemoryAbout }
   | { type: "memory-kept-layout"; id: number; box: (FrameBox & { clip?: { left: number; top: number; right: number; bottom: number } }) | null } | { type: "memory-kept-close"; id: number };
 export type MemoryKeptDown = { type: "memory-kept-size"; id: number; height: number; /** The person has just opened it: all of it is brought into view. */ opened?: true };
 export type ConnectionNeedUp = { type: "connection-need-open"; id: number; target: unknown }
@@ -169,6 +169,10 @@ export type LetterDown = { type: "letter-size"; id: number; height: number } | {
 export type SendCardUp = { type: "send-card-open"; id: number; target: unknown; grants?: true; drops?: true } | { type: "send-card-layout"; id: number; box: FrameBox | null } | { type: "send-card-close"; id: number };
 export type SendCardDown = { type: "send-card-size"; id: number; height: number } | { type: "send-card-shown"; id: number; grants?: true } | { type: "send-card-reveal"; id: number }
   | { type: "send-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSendCardOutcome; error?: string };
+/** The checks card on a place the page keeps for it (checks-card.ts, S-42). Up: which round it is about, a place and closing. Down: its height and what the person decided; never a command, a check or a result. */
+export type ChecksCardUp = { type: "checks-card-open"; id: number; target: unknown } | { type: "checks-card-layout"; id: number; box: FrameBox | null } | { type: "checks-card-close"; id: number };
+export type ChecksCardDown = { type: "checks-card-size"; id: number; height: number } | { type: "checks-card-shown"; id: number } | { type: "checks-card-reveal"; id: number }
+  | { type: "checks-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiChecksCardOutcome; error?: string };
 /**
  * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
@@ -234,12 +238,14 @@ export type FrameUp =
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
   | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string; credential?: string }
-  | { type: "embed-open"; id: number; target: { surface: string; itemId: string; title?: string } }
+  | { type: "embed-open"; id: number; target: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedTarget }
   | { type: "embed-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "embed-close"; id: number }
+  | { type: "embed-mark"; id: number; mark: number; way: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedMarkWay; credential?: string }
+  | { type: "embed-mark-end"; id: number; mark: number }
   | { type: "open-record-result"; id: number; shown: boolean }
   | { type: "locate-text-result"; id: number; found: boolean }
-  | ConnectionNeedUp | LetterUp | SendCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
+  | ConnectionNeedUp | LetterUp | SendCardUp | ChecksCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction"; at?: number } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
@@ -305,9 +311,10 @@ export type FrameDown =
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
+  | { type: "embed-marked"; mark: number; shown?: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedMark | null; error?: string }
   /** What became of a `download` or `print`: `done` is false when the person closed the card that asked for one more press. */
   | { type: "output-done"; id: number; done: boolean; error?: string }
-  | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
+  | ConnectionNeedDown | LetterDown | SendCardDown | ChecksCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
   | { type: "page-column-edge"; id: number; end: number }
   | { type: "page-column"; center: number | null; width: number; gap: number; frame: number; side?: boolean }

@@ -2,10 +2,12 @@ import { isExactAction, actionReferenceOf, sha256Json } from "@molis-ai/molis-wo
 import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
 import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, errorCode, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
@@ -13,8 +15,9 @@ import {
   STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
   type StudioSpeaker, studioStandardsText,
 } from "@molis-ai/molis-work-plugin-studio";
-import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
+import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID, sessionSubagentExecution, withParts } from "@molis-ai/molis-work-service-agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
 import { type AgentContinuationStarts, roundRoleSkills } from "../agent-continuation-starts.js";
@@ -22,6 +25,7 @@ import type { HostActionClient } from "../local-host-project-line.js";
 import { tellPart } from "../notifications/person-notices.js";
 import { modelRoundLocale, replyLanguage } from "../product-home.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
+import { studioAttachmentOwner } from "./attachments.js";
 import { isWebLocale } from "../web-locale.js";
 
 /** What the Studio's rounds need of the Host they run in. */
@@ -53,12 +57,20 @@ interface Bound {
   session_id: string | null;
   /** The language of the person's latest message, which the team answers in. */
   locale: string | null;
+  /** The latest message itself: what the team works on now is for it. */
+  said: string | null;
+  /** What the Studio does once that work is done. */
+  finished?: (() => void) | undefined;
+  /** The latest round a message of the person's began. */
+  theirs?: string;
+  /** While above zero nobody of the team may do anything: the draft's folder is being swapped (`whileStill`). */
+  still: number;
   /** Members whose end is being waited for, by their conversation. */
   readonly watched: Map<string, () => void>;
 }
 
 /** A round of a draft: whose it is, what opened it, and whether it may change the requirement list. */
-interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly mayEditRequirements?: boolean; readonly person?: boolean; readonly call?: StudioCall }
+interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly mayEditRequirements?: boolean; readonly person?: boolean; readonly request_id?: string; readonly call?: StudioCall }
 
 const failing = repeatingFailure("plugin-studio", "dispatch_failed"), clearing = repeatingFailure("plugin-studio", "member_sandbox_not_cleared");
 /** What the Studio's conversations belong to: a platform Agent of the personal space. */
@@ -101,10 +113,29 @@ export class PluginStudioRounds implements StudioAgentPort {
     await this.ports.ready();
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
-    const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, call: round });
+    bound.said = round.task;
+    // What is to happen at the end goes by who asked for the work last. A message that starts nothing leaves the work, and that, as they were.
+    const before = bound.finished;
+    bound.finished = round.finished;
+    try { return await this.#begin(bound, round); }
+    catch (error) { bound.finished = before; throw error; }
+  }
+
+  async #begin(bound: Bound, round: StudioRound) {
+    // Said while a round of theirs is on, it goes to that round, which takes it up after the step it is at. A round the team went on with by
+    // itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
+    const on = round.person && round.session_id ? await this.#roundOn(round.session_id) : undefined;
+    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) return on; }
+    else if (on) {
+      round.signal?.throwIfAborted();
+      await round.beforeEffect?.();
+      await this.#endRound(on);
+    }
+    const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, ...(round.request_id ? { request_id: round.request_id } : {}), call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
-    const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...(said ? { original_input: said } : {}) }, authority);
+    const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...filesOf(round.files), ...(said ? { original_input: said } : {}) }, authority);
+    bound.theirs = ref.run_id;
     return { session_id: session.session_id, run_id: ref.run_id };
   }
 
@@ -126,12 +157,15 @@ export class PluginStudioRounds implements StudioAgentPort {
     }
     const bound = this.#bind(draft, session_id);
     bound.locale = call.locale;
+    if (call.finished) bound.finished = call.finished;
     const { latest_run: last, recovery } = view;
     // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
     if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
     // It works on the message that opened it: the round that was cut off may have been one the team went on with, so resuming never unlocks requirements.save.
     const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text ?? last.original_input?.text;
     if (!words) return { session_id, run_id: null };
+    bound.said ??= words;
+    bound.finished = call.finished;
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
       this.#authority(bound, { words, mayEditRequirements: false, call }));
     return { session_id, run_id: ref.run_id };
@@ -162,6 +196,76 @@ export class PluginStudioRounds implements StudioAgentPort {
   async read(session_id: string) {
     await this.ports.ready();
     return this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
+  }
+
+  async #roundOn(session_id: string): Promise<{ session_id: string; run_id: string } | undefined> {
+    const { latest_run, recovery } = await this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
+    return latest_run && !recovery && !agentRoundOver(latest_run) ? { session_id, run_id: latest_run.ref.run_id } : undefined;
+  }
+
+  /** Stops a round and waits until it is over. */
+  async #endRound(run: { session_id: string; run_id: string }): Promise<void> {
+    const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
+    const over = new Promise<void>(resolve => {
+      const stop = adapter.observe(run, view => { if (agentRoundOver(view)) { queueMicrotask(() => stop()); resolve(); } });
+    });
+    await adapter.control(run, { kind: "stop" });
+    await over;
+  }
+
+  /** False when the round ended before it could take the words: they begin the next one then. */
+  async #tell(run: { session_id: string; run_id: string }, { task, request_id, beforeEffect, signal }: StudioRound): Promise<boolean> {
+    const { inputs } = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
+    if (!inputs) return false;
+    signal?.throwIfAborted();
+    await beforeEffect?.();
+    try { await inputs.send(run, { text: task, require_running: true, ...(request_id ? { key: request_id } : {}) }, () => { signal?.throwIfAborted(); }); return true; }
+    catch (error) { if (errorCode(error) === "agent.message_closed") return false; throw error; }
+  }
+
+  async round(run: { session_id: string; run_id: string }) {
+    await this.ports.ready();
+    return this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).read(run);
+  }
+
+  carries(build_uuid: string): boolean { return this.#bound.has(build_uuid); }
+
+  async waits(build_uuid: string, session_id: string) {
+    await this.ports.ready();
+    const { agentHost } = this.ports, bound = this.#bound.get(build_uuid);
+    const view = (await agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.read(STUDIO.project_id, session_id))?.find(one => one.session_id === session_id);
+    // What a member asks that is the person's is known where the parts are handed out; a draft nobody has come back to has none at work.
+    return view ? await (bound && agentHost.dispatches(bound.owner))?.seen(view) ?? view : null;
+  }
+
+  async stopWaiting(build_uuid: string, session_id: string, { beforeEffect, signal }: Pick<StudioCall, "beforeEffect" | "signal">) {
+    for (const { wait } of openWaits(await this.waits(build_uuid, session_id) ?? undefined)) {
+      signal?.throwIfAborted();
+      await beforeEffect?.();
+      await this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration!.control(STUDIO.project_id, { kind: "cancel-wait", wait_id: wait.wait_id }, LOCAL_PERSON_ACTOR_ID);
+    }
+  }
+
+  async answerMember(draft: StudioDraftWork, session_id: string, subagent_id: string, answer: AgentAnswerControl, call: StudioCall) {
+    const asked = (await this.waits(draft.build_uuid, session_id))?.asks?.find(one => one.subagent_id === subagent_id && one.question.pending_id === answer.pending_id);
+    if (!asked) return false;
+    const { agentHost } = this.ports, adapter = agentHost.adapter(PROLOGUE_RUNTIME_ID), bound = this.#bind(draft, session_id), handedOut = agentHost.dispatches(bound.owner);
+    const parts = handedOut && withParts(adapter.subagents, adapter, handedOut);
+    if (!parts?.command) return false;
+    const authority = this.#authority(bound, { call });
+    const [session, parent] = await Promise.all([adapter.readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id: asked.parent_run.session_id }), adapter.read(asked.parent_run)]);
+    const { pending_revision = asked.question.pending_revision, ...said } = answer;
+    if (pending_revision === undefined) return false;
+    const result = await parts.command(asked.parent_run, subagent_id, { ...said, pending_revision, request_id: call.call_id ?? newCallId(), child_run: asked.child_run },
+      { actor_id: LOCAL_PERSON_ACTOR_ID, by_person: true, execution: sessionSubagentExecution(agentHost, authority, session, parent) });
+    return result.state !== "not-applied";
+  }
+
+  async takeUp(draft: StudioDraftWork, { session_id, run_id }: { session_id: string; run_id: string }, pending_id: string, call: StudioCall) {
+    await this.ports.ready();
+    const bound = this.#bind(draft, session_id), scene = this.ports.agentHost.dispatches(bound.owner);
+    if (!scene) throw studioErrors.agent_unavailable("Runtime keeps no answers", { key: "common.error.unavailable" });
+    await scene.takeUp(await scene.own(session_id), run_id, pending_id, this.#authority(bound, { call }));
   }
 
   async control(run: { session_id: string; run_id: string }, control: AgentRunControl, call: Pick<StudioCall, "beforeEffect" | "signal"> = {}) {
@@ -200,6 +304,26 @@ export class PluginStudioRounds implements StudioAgentPort {
     const { conversation } = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
     if (!conversation) throw studioErrors.agent_unavailable("Runtime keeps no conversation goals", { key: "common.error.unavailable" });
     await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description });
+  }
+
+  lastSaid(buildUuid: string): string | null { return this.#bound.get(buildUuid)?.said ?? null; }
+
+  async whileStill<T>(buildUuid: string, sessionId: string | null, work: () => Promise<T>): Promise<T> {
+    const bound = this.#bound.get(buildUuid), session = sessionId ?? bound?.session_id;
+    // Unbound, nothing of the draft runs by itself (`resume`).
+    if (!bound || !session) return work();
+    bound.still++;
+    try {
+      const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID), handouts = adapter.collaboration?.boards?.handouts;
+      await handouts?.load(session);
+      // From here on none of them starts another round or passes another check; what is under way is stopped and waited for.
+      await Promise.all([session, ...(handouts?.of(session) ?? []).map(({ part_id }) => part_id)].map(async session_id => {
+        const { latest_run } = await adapter.readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
+        if (latest_run && !agentRoundOver(latest_run)) await this.#endRound(latest_run.ref);
+      }));
+      bound.said = null;
+      return await work();
+    } finally { bound.still--; }
   }
 
   async end(buildUuid: string, sessionId: string | null): Promise<void> {
@@ -243,9 +367,10 @@ export class PluginStudioRounds implements StudioAgentPort {
   }
 
   /** Asked inside the Home's transactions as well, so it reads no table: deleting a draft ends its work first (`end`). */
-  #assertActive({ draft, revoked }: Pick<Bound, "draft" | "revoked">): void {
+  #assertActive({ draft, revoked, still }: Pick<Bound, "draft" | "revoked" | "still">): void {
     if (this.ports.lifecycle() !== "running") throw closed();
     if (revoked.signal.aborted) throw gone(draft.build_uuid);
+    if (still > 0) throw new ActionError("actions.cancelled", "The draft is being put back to an earlier build", { text_key: "common.error.cancelled" });
   }
 
   /** From here on what the draft's team has waiting goes on by itself. Asked again, it is the same one. */
@@ -254,7 +379,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     if (known) { known.session_id ??= session_id; return known; }
     const { agentHost, hands, continuations, homeDirectory } = this.ports;
     const owner = { ...STUDIO, install_id: studioDraftInstallId(draft.build_uuid), actor_id: LOCAL_PERSON_ACTOR_ID };
-    const bound: Bound = { draft, owner, revoked: new AbortController(), over: new AbortController(), session_id, locale: null, watched: new Map() };
+    const bound: Bound = { draft, owner, revoked: new AbortController(), over: new AbortController(), session_id, locale: null, said: null, still: 0, watched: new Map() };
     this.#bound.set(draft.build_uuid, bound);
     // A runtime that keeps no task graph has nothing to hand out on: the creation assistant works alone there.
     if (!agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards) return bound;
@@ -264,7 +389,10 @@ export class PluginStudioRounds implements StudioAgentPort {
       chosenFor: part => { const role = memberOf(part); return role && preferencesOf(draft, role.role_id); },
       onward: (_round, start) => start(),
       // Of the draft's own conversation the person is told what waits for their word; how a turn of it ended its page shows.
-      changed: () => {}, passed: () => {}, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
+      changed: () => {}, passed: () => {}, tell: (of, part, news) => {
+        if (of.id === part.id && news?.what === "done") bound.finished?.();
+        tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null);
+      } }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);
     const withdraw = continuations.serve(owner, async request => mayGoOnAlone(request, PLUGIN_STUDIO_AGENT)
       ?? await dispatches.goOn(request) ?? goOn(agentHost, request, owner, this.#authority(bound, {})));
@@ -327,8 +455,10 @@ export class PluginStudioRounds implements StudioAgentPort {
       // The draft's folder is its team's to write in: what they write there is not asked about one file at a time.
       directories: { revision: draft.build_uuid, default: { workspace_id: draft.build_uuid, canonical_path: draft.directory },
         folders: [{ workspace_id: draft.build_uuid, canonical_path: draft.directory, access: "read_write" }], instructions_trusted: false },
+      // The pictures a round brings are the draft's own attachments, read by the platform.
+      attachmentImage: async ref => (await readConversationAttachment(homeDirectory, studioAttachmentOwner(draft.build_uuid), ref, { as: "image" })).image!,
       startedBy: opened.person ? "person" : "job", revocationSignal: revoked.signal,
-      ...(opened.person && opened.words !== undefined ? { original_input: { input_id: call_id, text: opened.words, written_by: "person", occurred_at: new Date().toISOString(), install_id: owner.install_id } } : {}),
+      ...(opened.person && opened.words !== undefined ? { original_input: { input_id: opened.request_id ?? call_id, text: opened.words, written_by: "person", occurred_at: new Date().toISOString(), install_id: owner.install_id } } : {}),
       sessionInstallation: { generation: "platform", childSlot: async (session, subject, grant) => {
         const reservation = sha256Json([subject, session, grant.version]);
         return hands.slots().slot(session, reservation, () => { this.#assertActive(bound); grant.assertCurrent(); }, null);
@@ -400,6 +530,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       discoverOne,
       check: permitted,
       direct: view => studio(actionReferenceOf(view)),
+      // A draft is its team's to work in, and its page has nothing to confirm on: a member that asked for a confirmation would wait for good.
+      confirms: false,
       invoke: async (reference: ExactActionReference, input, signal) => {
         await permitted(reference, input);
         const call = () => client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);
@@ -409,6 +541,22 @@ export class PluginStudioRounds implements StudioAgentPort {
     };
   }
 }
+
+/**
+ * A document goes along as its words, whole while there is room in one call and else for the round to read as it needs; a picture goes as
+ * itself, and a model that takes none is refused where the round starts.
+ */
+const filesOf = (files: StudioRound["files"]) => {
+  let room = AGENT_TEXT_MATERIAL_CHARS;
+  const words = files.flatMap(({ attachment: { ref, title }, text }) => {
+    if (text === undefined) return [];
+    const fits = text.length <= room;
+    if (fits) room -= text.length;
+    return [{ material_id: ref.subject.id, title, text, ...(fits ? {} : { read_by_range: true as const }) }];
+  });
+  const pictures = files.filter(({ attachment }) => attachment.kind === "image").map(({ attachment: { ref, title, media_type } }) => ({ material_id: ref.subject.id, title, attachment: ref, media_type }));
+  return { ...(words.length ? { text_materials: words } : {}), ...(pictures.length ? { image_materials: pictures } : {}) };
+};
 
 /** The model, effort and turns the person chose for a role in Advanced Settings; what they left open is as the round that hands out works. */
 function preferencesOf(draft: StudioDraftWork, role_id: string) {

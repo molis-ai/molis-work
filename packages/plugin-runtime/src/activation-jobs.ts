@@ -106,7 +106,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
   let closed = false;
   let unsubscribeRevocations: (() => void) | undefined;
   const window = new AsyncLocalStorage<{ open: boolean }>();
-  const jobs = new Map<AbortController, { readonly project: string | null; readonly called: boolean; readonly check: () => void }>();
+  const jobs = new Map<AbortController, { readonly project: string | null; readonly called: boolean; readonly platform: boolean; readonly check: () => void }>();
   // A cancelled handle settles immediately; its work may still be unwinding. Keep that work until it really exits.
   const settling = new Map<Promise<void>, { readonly project: string | null; readonly called: boolean }>();
   /** By a job's own checks record: whether a command kept it (or a job such a command kept), rather than the activation's `start()`. */
@@ -236,7 +236,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       if (originAuth.signal.aborted) onOriginAbort();
       else originAuth.signal.addEventListener("abort", onOriginAbort, { once: true });
     }
-    jobs.set(controller, { project, called, check });
+    jobs.set(controller, { project, called, platform: !!platform, check });
     ensureSubscribed();
     const run = (locale?: ActionLocale) => outsidePluginAction(() => runInPluginJob({ ...scope, caller: { ...caller, locale } }, () => work(control)));
     const stopped = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }));
@@ -259,16 +259,25 @@ export function createActivationJobs(gate: ActivationJobGate) {
     void done.catch(() => undefined);
     return Object.freeze({ done, cancel: () => controller.abort(new ActionError("actions.cancelled", "Background job cancelled", { text_key: "common.error.cancelled" })) });
   };
+  /** Until `run` settles, a job may be kept outside every action. */
+  const inWindow = <T>(run: () => T): T => {
+    const state = { open: true }, close = () => { state.open = false; };
+    let result: T;
+    try { result = window.run(state, run); } catch (error) { close(); throw error; }
+    if (isThenable(result)) void result.then(close, close);
+    else close();
+    return result;
+  };
   return {
-    keep,
-    /** Runs the activation's `start()`: until it settles, a job may be kept outside every action. */
+    keep: (job: string, work: (control: PluginJobControl) => Promise<void>) => keep(job, work),
+    keepForPlatform: (job: string, work: (control: PluginJobControl) => Promise<void>) => inWindow(() => keep(job, work, true)),
+    /**
+     * Runs the plugin's `start()`, which may keep jobs until it settles. The code of one activation is started again when its worker ended or
+     * was renewed: what the earlier code kept is over then, also a job that had not begun, so it never runs beside what this start keeps.
+     */
     starting<T>(run: () => T): T {
-      const state = { open: true }, close = () => { state.open = false; };
-      let result: T;
-      try { result = window.run(state, run); } catch (error) { close(); throw error; }
-      if (isThenable(result)) void result.then(close, close);
-      else close();
-      return result;
+      for (const [controller, job] of jobs) if (!job.platform) controller.abort(pluginStopped());
+      return inWindow(run);
     },
     stopProject(projectId: string, reason: "deleted" | "closed") {
       stoppedUpTo.set(projectId, { begun: lastBegunPluginInvocation(), reason });
@@ -420,7 +429,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   async runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> {
     if (!jobs) throw backgroundErrors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
     let result!: T;
-    await outsidePluginAction(() => jobs.starting(() => jobs.keep(job, async control => { result = await work(control); }, true))).done;
+    await outsidePluginAction(() => jobs.keepForPlatform(job, async control => { result = await work(control); })).done;
     return result;
   }, stopProject(projectId) {
     for (const [controller, project] of active) {

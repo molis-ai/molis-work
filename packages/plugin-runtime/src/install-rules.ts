@@ -13,6 +13,7 @@ import type {
   PluginInstanceRecord,
   PluginManifest,
   PluginPackageBundle,
+  PluginTrial,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import {
@@ -195,12 +196,19 @@ export function withoutPendingConsents(record: PluginInstanceRecord): PluginInst
   return settled;
 }
 
+/** The same installation, kept: nothing of it says that it is being tried. */
+export function withoutTrial(record: PluginInstanceRecord): PluginInstanceRecord {
+  const { trial: _trial, ...kept } = record;
+  return kept;
+}
+
 /** The record a confirmed replacement saves: the same installation, now running `target`. */
 export function replacementRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
-  deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
+  deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string; trial?: PluginTrial | null;
 }): PluginInstanceRecord {
+  const trial = options.trial === undefined ? stopped.trial : options.trial;
   return {
-    ...withoutPendingConsents(stopped), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...withoutTrial(withoutPendingConsents(stopped)), ...(trial ? { trial } : {}), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }
@@ -507,7 +515,7 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
 }
 
-/** What a call made inside another carries of whom it answers: inside one that answers a model, plugins or the person alone, it answers those too, whoever it is made as and however long after (a job it keeps). */
-export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "person_only" | "answers_plugins"> | undefined): Pick<ActionCallContext, "for_model" | "person_only" | "answers_plugins"> {
-  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.person_only ? { person_only: true as const } : {}), ...(outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {}) };
+/** What a call made inside another carries of whom it answers: inside one that answers a model, plugins or the person alone, it answers those too, and goes without what that one does, whoever it is made as and however long after (a job it keeps). */
+export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "person_only" | "answers_plugins" | "reads_without"> | undefined): Pick<ActionCallContext, "for_model" | "person_only" | "answers_plugins" | "reads_without"> {
+  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.person_only ? { person_only: true as const } : {}), ...(outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {}), ...(outer?.reads_without?.length ? { reads_without: outer.reads_without } : {}) };
 }

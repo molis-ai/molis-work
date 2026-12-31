@@ -427,7 +427,8 @@ test("S-30 a page puts something somewhere by its own button only as the person 
   assert.deepEqual(put, []);
   await receive({ ...ask, credential: "pressed" });
   await receive({ ...ask, credential: "pressed" });
-  assert.deepEqual(put, [{ phase: "put", item: { plugin: "owner", id: "a", title: "甲" }, to: "assistant", at: { x: 101, y: 52 } }], "one press, once");
+  // What it says it is goes along as a word only: the Host takes it for a kind whose files the page's own plugin answers for, and for nothing else (`tests/contextual-object.test.ts`).
+  assert.deepEqual(put, [{ phase: "put", item: { plugin: "owner", id: "a", title: "甲", kind: "goal" }, to: "assistant", at: { x: 101, y: 52 } }], "one press, once");
   scope.visible = false;
   await receive({ ...ask, credential: "again" });
   assert.equal(put.length, 1, "nor while it is out of sight");

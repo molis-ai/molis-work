@@ -17,7 +17,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { personalContinuationOpenings } from "./prologue-session-index.js";
 import { bindChildGateway, childPromptDelivery, childRoleRestorer, childTail } from "./prologue-round-children.js";
 import { rolePromptReader } from "./prologue-model-switch.js";
-import { stopSdkRun } from "./prologue-common.js";
+import { sayStopping, stopControl, stopSdkRun } from "./prologue-common.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
 import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagents.js";
@@ -266,8 +266,7 @@ async function continueSubagentAttempt(
     selectPrompt: clause => { dispatch!.select(clause, compaction!.prompt_id); } });
   const compactor: typeof summarize = summarize && aroundSummaries(summarize, (request, write) => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => write(request)));
   const parentFolder = parentAttempt.frozen.directory?.canonical_path;
-  const resolveCheck = directory && parentFolder ? await roundChecks(deps, { session_id: parentRun.session_id, root_path: parentFolder,
-    beforeDispatch: authority.prepare, selectPrompt: dispatch?.select }, parentIndex).catch(error => { work?.release(); throw error; }) : undefined;
+  const resolveBatchChecks = directory && parentFolder ? roundChecks(deps, { root_path: parentFolder, beforeDispatch: authority.prepare }) : undefined;
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
   const modelIdleMs = modelIdleMsOf(parentAttempt.frozen.budget?.max_duration_ms === undefined
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
@@ -278,7 +277,7 @@ async function continueSubagentAttempt(
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
     ...(renewedRoot ? { renewedRoot } : {}),
     ...(compactor ? { compactor } : {}),
-    ...(resolveCheck ? { resolveCheck } : {}),
+    ...(resolveBatchChecks ? { resolveBatchChecks } : {}),
     ...(trusted ? { context: { projectTrusted: true } } : {}),
     ...(input.reservation ? { resumeReservation: input.reservation } : { history: "session" as const, readOpening }),
     ...(queued ? { queued } : {}),
@@ -308,7 +307,7 @@ async function continueSubagentAttempt(
     ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, undefined, child.session)
     : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
-  try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
+  try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); stopControl(continued.run, continued.control, "cancelled"); work?.release(); throw error; }
   const newRunId = continued.run.ref.id;
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
@@ -328,13 +327,17 @@ async function continueSubagentAttempt(
     watchReplyIds(state, continued.run);
     watchSourceLinks(state, child.session.id, continued.run);
   }
-  if (rootRef) state.runRoots.set(newRunId, rootRef);
+  if (rootRef) {
+    state.runRoots.set(newRunId, rootRef);
+    // Not waited for: its events are listened to below. Its first step that changes anything waits until what may not be changed is known.
+    void deps.folderChecks?.roundStarted(child.session.id, newRunId).catch(() => undefined);
+  }
   const bridgeFailed = async () => {
     const failReason = "Host review or ownership record of the subtask failed; it was stopped";
     const errors = state.subagentBridgeErrors.get(parentRun.run_id) ?? {};
     errors[newRunId] = failReason;
     state.subagentBridgeErrors.set(parentRun.run_id, errors);
-    continued.control.stop("cancelled");
+    stopControl(continued.run, continued.control, "cancelled");
     try {
       await deps.index.update(parentRun.session_id, saved => {
         const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
@@ -346,9 +349,10 @@ async function continueSubagentAttempt(
   };
   let continuedDone = false;
   let unsubContinued: (() => void) | undefined;
-  const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
+  const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => stopControl(continued.run, continued.control, "cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
+    deps.folderChecks?.observe(child.session.id, newRunId, event);
     for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
@@ -361,6 +365,7 @@ async function continueSubagentAttempt(
       deps.options.reviewQueue?.releaseRun(newRunId);
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
+      void deps.folderChecks?.roundEnded(newRunId).catch(() => undefined);
       childController?.abort(subtaskOver(event.type === "completed" || event.type === "failed", assertCurrent, state.actionControllers.get(parentRun.run_id)?.signal)); state.actionControllers.delete(newRunId);
       childCleanup.abort();
     }
@@ -371,7 +376,7 @@ async function continueSubagentAttempt(
     }
     if (event.type === "awaiting-approval" && deps.approvals) {
       void deps.approvals.mirrorPending({ pendingRef: event.pendingRef, owner: parentIndex.owner, run: childRun })
-        .catch(rootRef ? bridgeFailed : () => continued.control.stop("cancelled"));
+        .catch(rootRef ? bridgeFailed : () => stopControl(continued.run, continued.control, "cancelled"));
     }
   });
   try {
@@ -395,7 +400,7 @@ async function continueSubagentAttempt(
     bound.resolve();
   } catch (error) {
     bound.reject(error);
-    continued.control.stop("cancelled");
+    stopControl(continued.run, continued.control, "cancelled");
     throw error;
   }
   return childRun;
@@ -420,6 +425,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
     }, {
       inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
+      stopping: run => sayStopping(run),
       waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),

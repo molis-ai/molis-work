@@ -52,7 +52,7 @@ export { AGENT_WORK_KIND } from "./plugin-capability-specs.js";
 export type { PluginAgentClient, PluginAgentRole, PluginAgentStartInput, PluginAgentWork } from "./plugin-capability-specs.js";
 export type { PluginReadGroupDeclaration } from "./plugin-capability-specs.js";
 export type { PluginInstallationClient, PluginInstallationView } from "./plugin-core-specs.js";
-export type { MemoryCardDeclaration, MemoryCategoryDeclaration, MemoryCategoryRead, PluginMemoryDeclaration } from "./plugin-memory.js";
+export type { MemoryCardDeclaration, MemoryCategoryDeclaration, MemoryCardRead, MemoryCategoryRead, PluginMemoryDeclaration } from "./plugin-memory.js";
 export type { PluginNotificationClient, PluginNotificationPost, PluginNotificationReceipt, PluginNotificationSettle } from "./notifications.js";
 
 /** The provider id the Host registers its plugin install service under (installing, and importing Skills as a package): one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
@@ -95,7 +95,16 @@ export interface PluginInstanceRecord {
   package_source?: "release";
   /** Defaults this release installation still needs to record in the consent ledger. Only the ledger can authorize them. */
   pending_preinstall_consents?: readonly PluginConsentGrant[];
+  /**
+   * The person is still trying it out (batch 114-2): it runs as any installed plugin does, in the personal space alone, until they keep it.
+   * Written with the first installation from the sheet that said so; it goes when they keep it, uninstall it or install another package over it.
+   */
+  trial?: PluginTrial;
 }
+
+/** Who made the package a person is trying, as the Host proved it: the plugin whose page handed it over, and that plugin's own name for the work. */
+export interface PluginTrialSource { readonly plugin_id: string; readonly ref: string }
+export interface PluginTrial { readonly source: PluginTrialSource; readonly since: string }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */
 export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
@@ -280,9 +289,16 @@ export interface PluginRuntimeApi {
     deployment: PluginDeployment;
     grants?: string[];
     retain_private_data?: boolean;
+    /** Only a new installation starts a trial; one that stands keeps what it has. */
+    trial?: PluginTrialSource;
   }): PluginLifecycleReceipt;
-  /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
-  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  /**
+   * Explicit replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. `trial`: what the
+   * replaced installation's trial becomes (`null` ends it); absent, it stays as it is.
+   */
+  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; trial?: PluginTrial | null; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  /** The person keeps what they were trying: the installation `expected` names goes on as it is, without `trial`. */
+  endTrial(installId: string, expected: Pick<PluginInstanceRecord, "installation_generation" | "manifest_digest" | "package_digest">, assertCurrent?: () => void): Promise<PluginInstanceRecord>;
   /**
    * Whether the installation, installed and not stopped, holds `permission` now: the Host's one permission service answers (its
    * `servicePermits`, the same answer every service the plugin uses reads), so the person's switch takes effect at once (perm-11b).

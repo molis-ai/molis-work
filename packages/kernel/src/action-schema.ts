@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { hash } from "node:crypto";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
@@ -194,14 +193,14 @@ export function checkCatalogActionSchemas(definitions: ActionContracts): string 
   const schemas = actionSchemas(definitions);
   const check = createActionSchemaCompiler();
   for (const schema of schemas) check(schema);
-  return hash("sha256", JSON.stringify(schemas));
+  return sha256Json(schemas);
 }
 
 /** Only the Host's build supplies the check result. Changed contents go through the ordinary registration check. */
 export function freezeCatalogActions(definitions: ActionContracts, checkedDigest: string): void {
   freezeActionDeclaration(definitions);
   const schemas = actionSchemas(definitions);
-  if (hash("sha256", JSON.stringify(schemas)) !== checkedDigest) return;
+  if (sha256Json(schemas) !== checkedDigest) return;
   for (const schema of schemas) checkedSnapshots.set(schema, {});
 }
 

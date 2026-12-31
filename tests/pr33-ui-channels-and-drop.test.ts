@@ -6,7 +6,7 @@ import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contrac
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderCharacters } from "@molis-ai/molis-work-app-workbench/testing";
-import { renderSideBrowser, SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { renderSideBrowser, SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -51,7 +51,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const makeNode = (selector: string) => {
     const node = Object.assign(new EventTarget(), {
       selector,
-      hidden: selector === "[data-browser-live]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
+      hidden: selector === "[data-browser-live]" || selector === "[data-browser-pages]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
       disabled: false,
       checked: true,
       value: "",
@@ -144,6 +144,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
     },
     WebSocket: FakeWebSocket,
     ResizeObserver: class { observe() {} },
+    MutationObserver: class { observe() {} },
     molisWorkRequest: request,
     TextEncoder,
   });
@@ -151,7 +152,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const panel = renderSideBrowser({ icon: () => "", readText: String, escapeHtml: String });
   assert.match(panel, /data-browser-live\b/u, "the rendered browser needs a visible error channel");
-  vm.runInContext(SIDE_BROWSER_SCRIPT, realm);
+  vm.runInContext(SIDE_CONTROLS_SCRIPT, realm);
   assert.equal(sockets.length, 1, "mounting the browser opens one connection");
   const ws = sockets[0]!;
 

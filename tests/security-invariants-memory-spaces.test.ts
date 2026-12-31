@@ -121,13 +121,13 @@ test("a reader switched off reads nothing there, and an outside tool is never gi
   assert.deepEqual(await f.reads(reader("project-a", "agent", TABLES)), []);
 });
 
-test("a plugin's AI gets preferences and conventions, a project's facts only in that project, and never an experience", { timeout: 60_000 }, async t => {
+test("a plugin's AI gets preferences and conventions, and a project's facts and experiences only in that project", { timeout: 60_000 }, async t => {
   const f = await home(t);
   await f.keep("偏好：短句", ["*"], "preference"); await f.keep("个人背景：住在杭州", ["*"], "fact"); await f.keep("经验：先跑一遍再改", ["*"], "experience");
   await f.keep("甲的背景：客户是学校", ["project-a"], "fact"); await f.keep("甲的经验：导出要分页", ["project-a"], "experience"); await f.keep("个人空间的约定：用中文", [PERSONAL]);
   f.linked.add("project-a");
-  assert.deepEqual(await f.reads(reader("project-a", "agent", TABLES), false), ["个人空间的约定：用中文", "偏好：短句", "甲的背景：客户是学校"].sort());
-  assert.deepEqual(await f.reads(reader(PERSONAL, "agent", TABLES)), ["个人空间的约定：用中文", "偏好：短句"].sort(), "from the personal space a project's background is not its own");
+  assert.deepEqual(await f.reads(reader("project-a", "agent", TABLES), false), ["个人空间的约定：用中文", "偏好：短句", "甲的背景：客户是学校", "甲的经验：导出要分页"].sort(), "not what the person learned elsewhere");
+  assert.deepEqual(await f.reads(reader(PERSONAL, "agent", TABLES)), ["个人空间的约定：用中文", "偏好：短句"].sort(), "from the personal space a project's background and experiences are not its own");
   assert.equal((await f.reads(reader("project-a"))).length, 6, "the Assistant gets them all");
 });
 

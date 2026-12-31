@@ -62,7 +62,7 @@ Run from the repository root and compile to `dist` before previewing or testing 
 
 ```bash
 pnpm --filter @molis-ai/molis-work-design-system run build
-node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/coss-control-language.test.ts tests/visual-foundation.test.ts tests/design-system-giants.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts
+node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/style-source-rules.test.ts tests/visual-foundation.test.ts tests/design-system-giants.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts
 ```
 
 Extra checks:
@@ -82,12 +82,12 @@ Open `http://127.0.0.1:4182/__ui/catalog`.
 
 - Owns: design tokens, controls, icons, themes, and accessibility basics.
 - Does not own: business decisions of product pages, plugin state, or routing.
-- Public entry: `@molis-ai/molis-work-design-system` (`src/index.ts`, `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./home-page-adoption`, `./unsaved-inputs`, `./browser`); contract `@molis-ai/molis-work-contracts/platform/ui`.
+- Public entry: `@molis-ai/molis-work-design-system` (`src/index.ts`, `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./unsaved-inputs`, `./browser`); contract `@molis-ai/molis-work-contracts/platform/ui`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (`/ui`, `/browser`, `/page-globals`); direction follows [PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md).
 - Invariants:
   - Token values live only in `resources/` (loaded via `src/baseline.ts`); the 194 public names stay locked in `tests/fixtures/baseline-token-names.json` (`tests/ui-baseline.test.ts`).
   - Every shipped file under `resources/` or `fonts/` (except `fonts/README.md` and `registry.json`) has a row in `resources/registry.json` matching `apps/local-host/src/web-assets.ts` (`tests/ui-resources.test.ts`).
   - Server-side HTML escapes text and attributes with `escapeHtml`; browser-safe floating helpers stay in `@molis-ai/molis-work-plugin-sdk/browser` (`tests/design-system-floating.test.ts`).
   - `HIDDEN_SCROLLBAR_STYLES` hides scrollbars except under forced colors; `roving-focus` updates only affected focus groups; `styles/motion-finish.ts` avoids `:has()` on `::details-content`.
-- Run after a change: `node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/coss-control-language.test.ts tests/visual-foundation.test.ts tests/design-system-giants.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/style-source-rules.test.ts tests/visual-foundation.test.ts tests/design-system-giants.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts`
 - Related handbooks: [DESIGN.md](../../docs/design/DESIGN.md), [UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md), [SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md), [tooling/design-board](../../tooling/design-board/README.md), [DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md). Historical rollout notes live in `specs/archive/soft-workbench-rollout/` and `specs/archive/coss-primitive-library/`.

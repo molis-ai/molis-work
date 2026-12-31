@@ -477,7 +477,7 @@ export function renderReplyCarried(round: number, most: number): string {
 export function renderEventCard(card: { readonly id: string; readonly facts: string; readonly body: string; readonly parked?: boolean; readonly title?: string; readonly mark?: string }): string {
   const id = escapeHtml(card.id);
   const buttons = card.parked
-    ? iconButton("message", uiText.text("workbench.work-line.back-to-dialog"), { "data-event-unpark": card.id }) + iconButton("x", uiText.text("workbench.work-line.close"), { "data-event-close": card.id })
+    ? iconButton("message", uiText.text("workbench.work-line.back-to-dialog"), { "data-event-unpark": card.id }) + iconButton("minus", uiText.text("workbench.work-line.remove-here"), { "data-event-close": card.id })
     : iconButton("pin", uiText.text("workbench.work-line.park-side-panel"), { "data-event-park": card.id });
   return `<article class="work-card" data-event-card="${id}"${card.parked ? " data-parked" : ""}>`
     + `<section class="work-card-part work-card-ask" data-card-ask hidden><h4 data-card-ask-title>${uiText("workbench.work-line.asked-of-you")}</h4><div class="work-card-decisions" data-card-decisions hidden></div><div data-card-ask-body></div></section>`

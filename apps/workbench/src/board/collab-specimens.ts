@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { AgentReviewDocument, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
+import { catalogFigure, resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { SESSION_SOURCE_STYLES, WHO_STYLES, renderPermitRow, renderTranscript, type MwPermitNote, type MwTranscriptEntry, type MwTranscriptOptions } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderBadge, renderButton, renderComposer, renderStatusMark, renderSubtaskConversation, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AGENT_REVIEW_STYLES, assistantComposerLabels, renderAgentReviewSurface, subtaskConversationLabels } from "@molis-ai/molis-work-app-workbench/board-parts";
@@ -217,10 +217,6 @@ export const SUBTASK_SPECIMEN_STYLES = `
  * no tool is called.
  */
 
-function sessionFigure(caption: string, body: string): string {
-  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
-}
-
 interface Row { readonly id: string; readonly name: string; readonly line: string; readonly on: boolean; readonly note?: MwPermitNote; readonly badges?: string; readonly current?: boolean }
 
 function permitRow(row: Row): string {
@@ -295,11 +291,11 @@ function longSpecimen(): string {
 export function renderSessionSourceSection(): string {
   return `<section class="mw-catalog__section" id="session-sources" data-primitive="session-sources"><h2>${escapeHtml(t.text("workbench.session-source-specimens.title"))}</h2>
     <div class="mw-catalog__specimens">
-      ${sessionFigure(t.text("workbench.session-source-specimens.permit-states"), statesSpecimen())}
-      ${sessionFigure(t.text("workbench.session-source-specimens.permit-edges"), edgesSpecimen())}
-      ${sessionFigure(t.text("workbench.session-source-specimens.log-normal"), logSpecimen())}
-      ${sessionFigure(t.text("workbench.session-source-specimens.log-search"), searchSpecimen())}
-      ${sessionFigure(t.text("workbench.session-source-specimens.log-long"), longSpecimen())}
+      ${catalogFigure(t.text("workbench.session-source-specimens.permit-states"), statesSpecimen())}
+      ${catalogFigure(t.text("workbench.session-source-specimens.permit-edges"), edgesSpecimen())}
+      ${catalogFigure(t.text("workbench.session-source-specimens.log-normal"), logSpecimen())}
+      ${catalogFigure(t.text("workbench.session-source-specimens.log-search"), searchSpecimen())}
+      ${catalogFigure(t.text("workbench.session-source-specimens.log-long"), longSpecimen())}
     </div>
   </section>`;
 }

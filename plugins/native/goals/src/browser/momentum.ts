@@ -221,6 +221,21 @@ export function momentumClient(host: MomentumHost) {
     kanban.querySelectorAll<HTMLDetailsElement>("details[data-kanban-group]").forEach((group) => { group.open = true; });
   };
   bindKanbanBoardEvents(workspace, shell, openColumns);
+  let filtered: ReadonlySet<string> | null = null;
+  // The tree keeps ancestors for context. The other views show only matches.
+  const syncFilter = () => {
+    const included = (id?: string) => !filtered || filtered.has(id ?? "");
+    workspace.querySelectorAll<HTMLElement>("[data-kanban-card], [data-graph-node]").forEach(item => {
+      item.hidden = !included(item.dataset.goalId);
+    });
+    graphElement()?.querySelectorAll<SVGElement>("[data-graph-edge]").forEach(edge => {
+      edge.toggleAttribute("hidden", !included(edge.dataset.edgeFrom) || !included(edge.dataset.edgeTo));
+    });
+    kanbanElement()?.querySelectorAll("[data-kanban-column]").forEach(column => {
+      const count = column.querySelector(".goal-kanban-count");
+      if (count) count.textContent = String(column.querySelectorAll("[data-kanban-card]:not([hidden])").length);
+    });
+  };
   const syncKanbanSelection = () => {
     const selected = state.expanded ? getSelected() : state.graphSelected;
     kanbanElement()?.querySelectorAll<HTMLElement>("[data-kanban-card]").forEach((card) => {
@@ -252,7 +267,7 @@ export function momentumClient(host: MomentumHost) {
     queueSave, openGoal: (id) => selectGoal(id), openFrame: (id) => openGoalFrame(id), selectNode: selectGraphNode,
   });
   const applyBoardVisibility = () => applyMomentumVisibility(shell, graphElement, kanbanElement, listElement, state, openColumns, view);
-  const loadGoalGraph = createGraphLoader(host, state, graphElement, kanbanElement, readWidth, view, applyBoardVisibility, syncKanbanSelection, openColumns);
+  const loadGoalGraph = createGraphLoader(host, state, graphElement, kanbanElement, readWidth, view, applyBoardVisibility, () => { syncFilter(); syncKanbanSelection(); }, openColumns);
   const syncGoalWorkspace = (mode: string, active: boolean) => {
     if (!shell || !frame) return;
     const graph = graphElement();
@@ -307,7 +322,17 @@ export function momentumClient(host: MomentumHost) {
   return {
     /** Back from the open Goal to the view it covers, the keyboard on the Goal it showed last. */
     collapse, graphElement, loadGoalGraph, syncGoalWorkspace,
-    updateGraphVisibility: () => { view.drawGoalGraph(); syncKanbanSelection(); },
+    updateGraphVisibility: (visible: ReadonlySet<string> | null) => {
+      const changed = filtered !== null || visible !== null;
+      filtered = visible;
+      if (changed) {
+        syncFilter();
+        if (shell?.dataset.boardView === "canvas" && !state.expanded) view.fitGoalGraph();
+        else state.needsInitialCenter = true;
+      }
+      view.drawGoalGraph();
+      syncKanbanSelection();
+    },
     readMomentumState: () => ({ canvasView: state.graphLoadedOnce ? { ...view.readView(), selectedGoal: state.graphSelected } : state.pendingView }),
     restoreMomentumState: (ui: { canvasView?: CanvasView | null } | null | undefined) => {
       if (!ui?.canvasView) return;

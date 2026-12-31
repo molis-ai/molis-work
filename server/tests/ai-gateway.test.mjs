@@ -17,11 +17,12 @@ import {
   PRICING_MODELS,
   clampMaxOutput,
   computeUpstreamCostMicro,
-  creditsForCostMicro,
-  estimateFallbackOutputTokens,
+  requestedUnitsForCostMicro,
+  estimateTokensFromBytes,
   estimateInputTokens,
   quoteHoldCredits,
-  settleAmounts,
+  revenueMicroCnyFromUnits,
+  grossProfitMicroCny,
 } from '../src/ai-gateway/pricing.mjs';
 import { LIGHT_TASK_PROMPT_IDS, measureInputBytes } from '../src/ai-gateway/metering.mjs';
 import {
@@ -632,6 +633,12 @@ test('1. pricing formulas use exact v2026.12 micro-CNY, one ceiling and 1150x un
   const cases = [
     {
       pricing: FLASH,
+      usage: { cacheHitTokens: '0', cacheMissTokens: '0', completionTokens: '0' },
+      cost: '0',
+      units: '0',
+    },
+    {
+      pricing: FLASH,
       usage: { cacheHitTokens: '15000', cacheMissTokens: '5000', completionTokens: '1500' },
       cost: '22600',
       units: '25990000',
@@ -658,16 +665,12 @@ test('1. pricing formulas use exact v2026.12 micro-CNY, one ceiling and 1150x un
   for (const item of cases) {
     const cost = computeUpstreamCostMicro(item.usage, item.pricing);
     assert.equal(cost, item.cost);
-    assert.equal(creditsForCostMicro(cost, item.pricing), item.units);
-    const settled = settleAmounts(item.usage, item.pricing);
-    assert.equal(settled.costMicroCny, cost);
-    assert.equal(settled.requestedUnits, item.units);
-    assert.equal(settled.recognizedRevMicroCny, (BigInt(item.units) / 1000n).toString());
-    assert.equal(
-      settled.grossProfitMicroCny,
-      (BigInt(settled.recognizedRevMicroCny) - BigInt(cost)).toString(),
-    );
-    const revenue = BigInt(settled.recognizedRevMicroCny);
+    const units = requestedUnitsForCostMicro(cost, item.pricing);
+    assert.equal(units, item.units);
+    const recognized = revenueMicroCnyFromUnits(units);
+    assert.equal(recognized, (BigInt(item.units) / 1000n).toString());
+    assert.equal(grossProfitMicroCny(recognized, cost), (BigInt(recognized) - BigInt(item.cost)).toString());
+    const revenue = BigInt(recognized);
     const margin = (revenue - BigInt(cost)) * 10000n;
     assert.ok(margin >= revenue * 1000n, 'net margin must stay >= 10%');
   }
@@ -675,29 +678,23 @@ test('1. pricing formulas use exact v2026.12 micro-CNY, one ceiling and 1150x un
     computeUpstreamCostMicro({ cacheHitTokens: '1', cacheMissTokens: '1', completionTokens: '1' }, FLASH),
     '11',
   );
-  assert.equal(creditsForCostMicro('0', FLASH), '0');
-  assert.deepEqual(settleAmounts({ cacheHitTokens: '0', cacheMissTokens: '0', completionTokens: '0' }, FLASH), {
-    costMicroCny: '0',
-    requestedUnits: '0',
-    recognizedRevMicroCny: '0',
-    grossProfitMicroCny: '0',
-  });
+  assert.equal(requestedUnitsForCostMicro('0', FLASH), '0');
   assert.deepEqual(
     computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, FLASH),
     '123200',
   );
-  assert.deepEqual(creditsForCostMicro('123200', FLASH), '141680000');
+  assert.deepEqual(requestedUnitsForCostMicro('123200', FLASH), '141680000');
   assert.deepEqual(
     computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, PRO),
     '474000',
   );
-  assert.deepEqual(creditsForCostMicro('474000', PRO), '545100000');
+  assert.deepEqual(requestedUnitsForCostMicro('474000', PRO), '545100000');
   assert.equal(estimateInputTokens(0), '256');
   assert.equal(estimateInputTokens(100), '296');
-  assert.equal(estimateFallbackOutputTokens(0), '0');
-  assert.equal(estimateFallbackOutputTokens(3), '0');
-  assert.equal(estimateFallbackOutputTokens(7), '1');
-  assert.equal(estimateFallbackOutputTokens(8), '2');
+  assert.equal(estimateTokensFromBytes(0), '0');
+  assert.equal(estimateTokensFromBytes(3), '0');
+  assert.equal(estimateTokensFromBytes(7), '1');
+  assert.equal(estimateTokensFromBytes(8), '2');
   assert.equal(clampMaxOutput(undefined, FLASH), 16384);
   assert.equal(clampMaxOutput(999999, FLASH), 32768);
   assert.equal(clampMaxOutput(undefined, PRO), 32768);
@@ -920,7 +917,7 @@ test('6. insufficient credits returns 402 without calling DeepSeek and records l
   assert.equal(rows[0].settled_credits, '0');
 });
 
-test('7. vision request to deepseek-v4-pro is rejected before createHold', async (t) => {
+test('7. vision request to deepseek-v4-pro is rejected before requesting a hold', async (t) => {
   const f = fixture(t);
   f.deepseek.handler = async () => { throw new Error('DeepSeek must not be called'); };
   const response = await f.call('/v1/ai/local/chat/completions', {

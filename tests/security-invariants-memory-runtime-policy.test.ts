@@ -106,19 +106,21 @@ test("only the exact receipt of a suggestion is read back by who formed it", asy
   assert.deepEqual([await f.allowed(learning, pending), await f.allowed(explicit, pending)], [false, false]);
 });
 
-test("a plugin's AI is closed to experiences in the store itself, and stores only what it could read back", async t => {
+test("a plugin's AI is closed in the store itself to experiences of anywhere but this project, and stores only what it could read back", async t => {
   const f = await fixture(t), agent: AgentMemoryCaller = { ...caller, consumer: "agent", current_scene: "common", plugin_id: PLUGIN };
-  assert.deepEqual((await f.decide(agent, request("read", { id: null }))).restrictions, [{ kinds: ["experience", "habit", "project-decision"], read: "none" }]);
+  assert.deepEqual((await f.decide(agent, request("read", { id: null }))).restrictions, [{ kinds: ["habit", "project-decision"], read: "none" }]);
   assert.equal((await f.decide(caller, request("read", { id: null }))).restrictions, undefined);
-  // Named, a memory is judged by where it is used: the person's own background stays closed though this project's facts are open.
+  // Named, a memory is judged by where it is used: the person's own background and experiences stay closed though this project's are open.
   const closed = async (...ids: string[]) => { const one = request("read", { id: null }), said = await f.decide(agent, { ...one, refs: ids.map(id => ({ kind: "memory", id, revision: 1 })) } as Request);
     // Closed whole, one a running round carries is taken out of it; every other read that names it is refused (`memory-running-round.test.ts`).
     return said.allowed && !said.restrictions?.some(one => one.read === "none" && !one.kinds) ? said.restrictions?.[0]?.kinds : "refused"; };
   f.known.set("here", { spaces: ["project-a"], kind: "fact" }); f.known.set("own", { spaces: ["*"], kind: "fact" });
   f.known.set("rule", { spaces: ["*"], kind: "convention" }); f.known.set("lesson", { spaces: ["project-a"], kind: "experience" });
+  f.known.set("own lesson", { spaces: ["*"], kind: "experience" }); f.known.set("lesson elsewhere", { spaces: ["project-b"], kind: "experience" });
   assert.deepEqual([await closed("here"), await closed("rule"), await closed("unknown")], [["preference", "convention", "experience", "habit", "project-decision"],
     ["preference", "fact", "experience", "habit", "project-decision"], ["fact", "experience", "habit", "project-decision"]]);
-  assert.deepEqual([await closed("own"), await closed("lesson"), await closed("rule", "own")], ["refused", "refused", "refused"]);
+  assert.deepEqual(await closed("lesson"), ["preference", "convention", "fact", "habit", "project-decision"]);
+  assert.deepEqual([await closed("own"), await closed("own lesson"), await closed("lesson elsewhere"), await closed("rule", "own")], ["refused", "refused", "refused", "refused"]);
   // Several asked for at once: one used everywhere does not close this project's facts beside it.
   assert.deepEqual(await closed("rule", "here"), ["preference", "experience", "habit", "project-decision"]);
   const store = async (who: AgentMemoryCaller, meta: { kind: string; namespace?: string; spaces: string[] }) =>
@@ -126,6 +128,7 @@ test("a plugin's AI is closed to experiences in the store itself, and stores onl
   const plugin: AgentMemoryCaller = { ...agent, consumer: "plugin" };
   assert.equal(await store(plugin, { kind: "preference", namespace: PLUGIN, spaces: ["project-a"] }), true);
   assert.equal(await store(plugin, { kind: "preference", spaces: ["project-a"] }), false, "outside its own namespace");
-  assert.equal(await store(plugin, { kind: "experience", namespace: PLUGIN, spaces: ["project-a"] }), false);
+  assert.equal(await store(plugin, { kind: "experience", namespace: PLUGIN, spaces: ["project-a"] }), true);
+  assert.equal(await store(plugin, { kind: "experience", namespace: PLUGIN, spaces: ["*"] }), false, "an experience that is not this project's");
   assert.equal(await store(plugin, { kind: "fact", namespace: PLUGIN, spaces: ["*"] }), false, "a fact that is not this project's");
 });

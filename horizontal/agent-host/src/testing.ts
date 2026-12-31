@@ -20,6 +20,7 @@ export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { createWorkWaits } from "./adapters/prologue-work-graphs.js";
 export { commandCaches } from "./adapters/prologue-write-checks.js";
+export { fileInCode, looseScripts, runsPackageScript, scriptPathsNow } from "./checks/command-line.js";
 export { openCommandBoundary } from "./adapters/command-boundary-probe.js";
 export { waitForRunChange, runViewVersion } from "./run-wait.js";
 export { prologueEffects } from "./adapters/prologue-effects.js";

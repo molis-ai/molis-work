@@ -17,7 +17,7 @@ const me = { kind: "person", actor_id: "user" } as const, tasks = [
   task("asked", "waiting", { changeable: true, attempt: { session_id: "s", run_id: "r" } }),
 ];
 const states = Object.fromEntries(["queued", "running", "waiting", "held", "checking", "failed", "skipped", "done", "unknown"].map(state => [state, state])) as Record<AgentBoardTask["state"], string>;
-const board = (hand?: BoardHand) => renderTaskBoard({ label: "任务", lines: conversationTaskLines({ session_id: "s", version: 1, tasks }, { words: { states, elapsed: String }, worker: () => undefined, now: 0, ...(hand ? { hand } : {}) }),
+const board = (hand?: BoardHand) => renderTaskBoard({ label: "任务", lines: conversationTaskLines({ session_id: "s", version: 1, tasks }, { words: { states, elapsed: String, fresh: String }, worker: () => undefined, now: 0, ...(hand ? { hand } : {}) }),
   ...(hand ? { foot: renderBoardFoot(hand, tasks) } : {}) });
 const lineOf = (html: string, id: string) => new RegExp(`<(button|div)[^>]*class="mw-task-line"[^>]*data-task="${id}"[^>]*>`).exec(html)![0];
 
@@ -28,7 +28,7 @@ test("only a step nobody has begun opens its changes, right under its own line, 
   assert.doesNotMatch(lineOf(closed, "read"), /data-step-change/);
   assert.match(lineOf(closed, "asked"), /data-step-change="also"/);
   // A heading whose steps were all taken off opens its own changes instead of folding.
-  const bare = conversationTaskLines({ session_id: "s", version: 1, tasks: [task("stage", "queued", { changeable: true }), task("gone", "skipped", { parent: "stage" })] }, { words: { states, elapsed: String }, worker: () => undefined, now: 0, hand: {} })[0]!;
+  const bare = conversationTaskLines({ session_id: "s", version: 1, tasks: [task("stage", "queued", { changeable: true }), task("gone", "skipped", { parent: "stage" })] }, { words: { states, elapsed: String, fresh: String }, worker: () => undefined, now: 0, hand: {} })[0]!;
   assert.deepEqual([bare.phase, bare.attrs?.["data-step-change"]], [undefined, ""]);
   assert.match(closed, /添加步骤/);
   // A board kept through a cut, or one of another's, is only read: there is nothing to press on what has not started.
@@ -73,7 +73,7 @@ test("the end of the list says what became of a change, and offers to go on only
 
 test("a step the AI was at when it stopped offers to go on right under it, with nothing changed first, in one place", () => {
   const its = { kind: "session", relation: "self", session_id: "s" } as const, left = [task("read", "done"), task("doing", "held", { holder: its, attempt: { session_id: "s", run_id: "r" }, changeable: true }), task("next", "queued", { after: ["doing"], changeable: true })];
-  const draw = (hand: BoardHand, on: readonly AgentBoardTask[] = left) => renderTaskBoard({ label: "任务", lines: conversationTaskLines({ session_id: "s", version: 1, tasks: on }, { words: { states, elapsed: String }, worker: () => undefined, now: 0, hand }), foot: renderBoardFoot(hand, on) });
+  const draw = (hand: BoardHand, on: readonly AgentBoardTask[] = left) => renderTaskBoard({ label: "任务", lines: conversationTaskLines({ session_id: "s", version: 1, tasks: on }, { words: { states, elapsed: String, fresh: String }, worker: () => undefined, now: 0, hand }), foot: renderBoardFoot(hand, on) });
   const places = (html: string) => html.split(/(?=class="mw-(?:task-line|step-add)")/u).flatMap(part => part.includes("data-board-go-on") ? [/data-task="([^"]+)"/u.exec(part)![1]] : []);
   const rests: BoardHand = {}, place = { querySelector: () => null } as never;
   keepHand(place, rests, left, { goesOn: "here" });
@@ -93,7 +93,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
   // Only what the AI itself was at: steps it never began, a sub-task's, and one that waits for the person first say nothing by themselves.
   for (const [state, more] of [["queued", { holder: its }], ["held", { holder: { kind: "session", relation: "subtask", session_id: "p", subagent_id: "p", title: "一部分" } }], ["waiting", { holder: me }]] as const) assert.deepEqual(places(draw({ now: { goesOn: "here" } }, [task("one", state, more)])), [], state);
   // A heading it was at, with all that it held over, says that it stands.
-  const heading = conversationTaskLines({ session_id: "s", version: 1, tasks: [task("stage", "held", { holder: its }), task("part", "done", { parent: "stage" })] }, { words: { states, elapsed: String }, worker: () => undefined, now: 0, hand: { now: { goesOn: "here" } } })[0]!;
+  const heading = conversationTaskLines({ session_id: "s", version: 1, tasks: [task("stage", "held", { holder: its }), task("part", "done", { parent: "stage" })] }, { words: { states, elapsed: String, fresh: String }, worker: () => undefined, now: 0, hand: { now: { goesOn: "here" } } })[0]!;
   assert.deepEqual([heading.phase, heading.note, heading.below?.(0).includes("data-board-go-on")], [true, "held", true]);
 });
 

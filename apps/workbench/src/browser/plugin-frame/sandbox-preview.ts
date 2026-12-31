@@ -6,6 +6,7 @@ import { frameEnvironment, frameLanguage } from "./appearance.js";
 import { installFrameFailures } from "./child.js";
 import { framePage, frameRequests, pageDrafts } from "./frame-io.js";
 import { sanitizeFrameToastOptions } from "./parent-shell.js";
+import { SKETCH_REQUEST } from "./sketch.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { pageRefreshTransport, readFrameData, replyPageData } from "./view.js";
 
@@ -122,6 +123,12 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
     };
     frame.contentWindow!.postMessage({ type: "studio-sandbox-init", challenge: page.challenge, config: { ...config, initial } satisfies FrameConfig }, "*", [port2]);
   };
+
+  // The workbench around this page asks what the draft's page looks like: the frame that has it answers.
+  scope.listen(window, "message", incoming => {
+    const { isTrusted, source, origin, data, ports } = incoming as MessageEvent<{ type?: unknown } | null>;
+    if (isTrusted && source === window.parent && origin === location.origin && data?.type === SKETCH_REQUEST && ports[0]) frame.contentWindow!.postMessage(data, "*", [ports[0]]);
+  });
 
   const unlisten = scope.listen(window, "message", incoming => {
     const event = incoming as MessageEvent<{ type?: string; challenge?: string } | undefined>;

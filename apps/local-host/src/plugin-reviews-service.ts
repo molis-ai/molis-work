@@ -1,6 +1,6 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { invalidActionInput as invalid, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isDirectLocalPerson, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -102,7 +102,6 @@ export interface PluginReviewsServiceOptions {
 }
 
 const OPERATION_ID = /^[a-zA-Z0-9-]{8,80}$/;
-const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 
 interface ReviewsRuntime {
   readonly options: PluginReviewsServiceOptions;

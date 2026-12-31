@@ -12,8 +12,8 @@ import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { bindDatabaseSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { replicaSchemaSql, type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-sync-journal';
-import { createProjectContentReplicaFactory, installProjectReplicaJournal } from '@molis-ai/molis-work-module-sync-replication';
+import { initializeReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-sync-journal';
+import { createProjectContentReplicaFactory, createProjectReplicaJournal, createProjectReplicaSection } from '@molis-ai/molis-work-module-sync-replication';
 
 const DIGEST = attentionContentDigest({ subject_type: 'feed_item', subject_id: 'missing-on-new-device', reason: 'manual', detail: { source_id: 'saved-source' }, status: 'open' });
 const AT = '2026-11-08T00:00:00.000Z';
@@ -25,7 +25,11 @@ function fixture(){
  const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare<ReplicaInputValue[],Record<string,ReplicaOutputValue>>(sql)};
  const space=personalStorageSpace('https://auth.example','work','user');bindDatabaseSpace(port,space);
  db.exec(replicaSchemaSql('attention'));
- const definition=attentionContentReplicationDefinition();installProjectReplicaJournal(port,'attention',[definition],['project']);
+ const definition=attentionContentReplicationDefinition();
+ initializeReplica(namespacedReplicaDatabase(port, 'attention'));
+ const mark=(key:string)=>replicaMarkSql(key).replace(/\breplica_/g,'attention_replica_');
+ createProjectReplicaSection(port,definition,'').installJournal(mark);
+ createProjectReplicaJournal(port,'',[definition]).installJournal(mark);
  const replica=createProjectContentReplicaFactory([definition],'attention','project_attention')(port,{spaceId:space.spaceId,projectId:'project',title:'Test',authorize(){}});
  return {db,owner,replica};
 }

@@ -10,12 +10,12 @@ import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJEC
 import { bindPageEvents } from "./events.js";
 import { createNotesController, noteSummaryOf } from "./notes.js";
 import { blankNote, call, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, repeatPreview, ruleChanged, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type NoteEditor, type Rows, type Scope } from "./util.js";
-import { period, renderAsk, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderShell } from "./views.js";
+import { period, renderAsk, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderPeriod, renderShell } from "./views.js";
 
 const uiText = globalThis.t;
 const FOCUS_KEYS = ["data-jelly-tab", "data-jelly-mode", "data-jelly-step", "data-jelly-act", "data-jelly-filter", "data-jelly-toggle", "data-jelly-open",
   "data-jelly-day", "data-jelly-note", "data-jelly-note-mode", "data-jelly-note-body", "data-jelly-note-day", "data-jelly-kind", "data-jelly-row",
-  "data-jelly-draft-category", "data-jelly-all-day", "data-jelly-category-name", "data-jelly-category-delete"];
+  "data-jelly-note-step", "data-jelly-note-title", "data-jelly-all-day", "data-jelly-category-name", "data-jelly-category-delete"];
 
 /** What the person can write in the entry's form, as one text to compare. */
 const written = (draft: Draft): string =>
@@ -46,8 +46,15 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
   const entry = draft.occurrence, title = value("title"), notes = value("notes");
   draft.title = entry && title === entry.title.replaceAll("\r", "").replaceAll("\n", "") ? entry.title : title;
   draft.notes = entry && notes === entry.notes.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? entry.notes : notes;
-  draft.start_date = value("start_date");
+  const start = value("start_date"), end = value("end_date");
+  // Moving a single-day entry keeps its end with its start. An explicit end is never moved.
+  if (start && start !== draft.start_date && end === draft.start_date) {
+    const field = form.elements.namedItem("end_date") as HTMLInputElement;
+    field.value = start;
+  }
+  draft.start_date = start;
   draft.end_date = value("end_date");
+  draft.category_id = value("category_id") || draft.category_id;
   draft.reminder_minutes = value("reminder_minutes");
   if (!draft.allDay) { draft.start_time = value("start_time"); draft.end_time = value("end_time"); }
 }
@@ -108,6 +115,7 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     const field = view.querySelector<HTMLInputElement>(selector);
     if (field && field.value !== value) field.value = value;
   };
+  let quickDay: string | undefined;
   let saidNotice: unknown, saidLoadError: unknown, panelOf: Draft | null = null, saidPanelError: unknown;
 
   function draw(name: string, html: string, keepTyped = false): boolean {
@@ -177,19 +185,33 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     }
     const calendar = state.tab === "calendar";
     draw("head", renderHead(state));
-    draw("filters", calendar ? renderFilters(state) : "", keepTyped);
     setField("[data-jelly-search]", state.query);
     const framed = draw("body", renderBody(state));
     if (calendar) {
+      draw("period", renderPeriod(state));
+      draw("filters", renderFilters(state), keepTyped);
       const rows = draw("main", renderMain(state, hooks.getNoteDays()));
       if (framed || rows) hooks.listDrawn(view.querySelector<HTMLElement>("[data-jelly-list]"), framed);
       draw("day", renderDay(state));
+      if (framed || quickDay !== state.selected) {
+        quickDay = state.selected;
+        setField("[data-jelly-quick]", state.quickDrafts.get(quickDay) ?? "");
+      }
       draw("day-note", renderDayNote(state));
     } else {
       setField("[data-jelly-note-search]", state.noteQuery);
       view.querySelector(".jelly-notes")?.toggleAttribute("data-open", Boolean(state.note.note || state.note.dirty || state.note.open));
       draw("rows", renderNoteRows(state));
       draw("note", renderNoteEditor(state));
+      setField("[data-jelly-note-day]", state.note.day ?? "");
+      const day = view.querySelector<HTMLElement>("[data-jelly-date-label]");
+      if (day) day.textContent = state.note.day
+        ? uiText.text("common.generated.formatted", { value: dateArg(state.note.day, "date") })
+        : uiText.text("jelly.note.pin-day");
+      const jump = view.querySelector<HTMLElement>("[data-jelly-act=goto-day]");
+      if (jump) jump.hidden = !state.note.day;
+      const tools = view.querySelector<HTMLElement>("#jelly-note-menu-button");
+      if (tools) tools.hidden = !state.note.note && !state.note.day;
       const remove = view.querySelector<HTMLElement>("[data-jelly-act=delete-note]");
       if (remove) remove.hidden = !state.note.note;
     }
@@ -371,10 +393,10 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
         ...(draft.zone === entry.time_zone ? {} : { time_zone: draft.zone }) });
     } else if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
     state.draft = null;
-    if (!state.dayNote.dirty && !state.dayNote.saving) {
-      const range = period(state);
+    if (!state.dayNote.dirty && !state.dayNote.saving && !state.dayNote.conflict) {
+      const { start, end: last } = period(state);
       state.selected = draft.start_date;
-      if (state.selected < range.start || state.selected > range.end) state.anchor = state.selected;
+      if (state.selected < start || state.selected > last) state.anchor = state.selected;
     }
     ctx.paint();
     await ctx.refresh();
@@ -493,14 +515,18 @@ async function toggleDone(ctx: EntryCtx, entry: JellyOccurrence): Promise<void> 
 }
 
 async function quickAdd(ctx: EntryCtx, input: HTMLInputElement): Promise<void> {
-  const typed = input.value, title = typed.trim();
+  const typed = input.value, title = typed.trim(), day = ctx.state.selected;
   if (!title || ctx.adding) return;
   ctx.adding = true;
   try {
-    const { item } = await call<{ item?: JellyItem }>(ctx.host, "jelly.item.create", { item: { title, kind: "task", start_date: ctx.state.selected, time_zone: homeZone() } });
-    if (input.value === typed) input.value = "";
+    const { item } = await call<{ item?: JellyItem }>(ctx.host, "jelly.item.create", { item: { title, kind: "task", start_date: day, time_zone: homeZone() } });
+    if (ctx.state.quickDrafts.get(day) === typed) ctx.state.quickDrafts.delete(day);
+    if (day === ctx.state.selected) {
+      const field = ctx.view.querySelector<HTMLInputElement>("[data-jelly-quick]") ?? input;
+      if (field.value === typed) field.value = "";
+    }
     await ctx.refresh();
-    if (item) landEntry(ctx.view, item.id);
+    if (item && day === ctx.state.selected) landEntry(ctx.view, item.id);
   } finally {
     ctx.adding = false;
   }
@@ -599,8 +625,17 @@ function createPicking(host: JellyHost, view: HTMLElement, state: JellyState, op
       life = new AbortController();
       const bar = view.querySelector<HTMLElement>("[data-jelly-bar]");
       refresh = bindListboxSelection(list, {
-        signal: AbortSignal.any([host.scope.signal, life.signal]), selected: state.picked, keyOf: row => row.dataset.jellyRow!, action: "[data-jelly-toggle]", checkbox: "[data-jelly-pick]", bar, open,
+        signal: AbortSignal.any([host.scope.signal, life.signal]), selected: state.picked, keyOf: row => row.dataset.jellyRow!, action: "[data-jelly-toggle]", checkbox: "[data-jelly-pick]", bar,
+        open: id => {
+          if (!list.hasAttribute("data-selecting")) return open(id);
+          if (state.picked.has(id)) state.picked.delete(id); else state.picked.add(id);
+          refresh?.();
+        },
         onChange: rows => {
+          if (!rows.length && list.hasAttribute("data-picking")) {
+            list.removeAttribute("data-selecting");
+            view.querySelector("[data-jelly-act=pick]")?.setAttribute("aria-pressed", "false");
+          }
           list.toggleAttribute("data-picking", rows.length > 0);
           if (!bar) return;
           bar.hidden = rows.length === 0;
@@ -653,6 +688,7 @@ export function bindSelectItem(host: JellyHost, state: JellyState, deps: {
           if (!current()) return;
           state.tab = "notes";
           state.note = blankNote();
+          delete state.fromDay;
           state.noteQuery = query;
         });
       });
@@ -687,6 +723,9 @@ export function bindSelectItem(host: JellyHost, state: JellyState, deps: {
           if (!current()) return;
           const selected = state.note.note;
           if (selected && !state.noteQuery && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
+          delete state.fromDay;
+          delete state.selection;
+          state.noteOrder = state.notes.map(row => row.id);
           state.notice = null;
           state.tab = "notes";
           deps.paint();
@@ -744,7 +783,7 @@ export function mountJelly(host: JellyHost): void {
   const state: JellyState = {
     tab: "calendar", mode: "month", anchor: today, selected: today, categories: [], occurrences: [], loaded: null,
     filter: new Set(), query: "", load: "loading", error: null, draft: null, dayNote: blankNote(), note: blankNote(),
-    notes: [], notesCursor: null, noteQuery: "", noteRead: false, notesRead: false, categoriesOpen: false, picked: new Set(), notice: null,
+    notes: [], notesCursor: null, noteQuery: "", noteRead: false, notesRead: false, categoriesOpen: false, picked: new Set(), quickDrafts: new Map(), notice: null,
   };
   const toast = (message: string, undo?: () => void) => host.showToast(message, undo ? { undo } : undefined);
   const failureToast = createFailureToast(root, scope);
@@ -754,7 +793,18 @@ export function mountJelly(host: JellyHost): void {
   let notes!: ReturnType<typeof createNotesController>;
   let entries!: ReturnType<typeof createEntryOps>;
   const repeat = createRepeatPanel(host, view, state, () => painter.paint());
-  const picking = createPicking(host, view, state, id => run(async () => { await entries.openEntry(id); painter.paint(); }));
+  const inspect = async (id: string): Promise<void> => {
+    const row = state.occurrences.find(item => item.id === id);
+    if (!row) return;
+    if (row.start_date > state.selected || row.end_date < state.selected) {
+      const selected = state.loaded && row.start_date < state.loaded.start ? state.loaded.start : row.start_date;
+      await show(() => { state.selected = selected; });
+      if (state.selected !== selected) return;
+    }
+    await entries.openEntry(id);
+    painter.paint();
+  };
+  const picking = createPicking(host, view, state, id => run(() => inspect(id)));
   const painter = createPainter(host, view, state, {
     getNoteDays: () => notes.getNoteDays(),
     paintStatus: () => notes.paintStatus(),
@@ -777,7 +827,7 @@ export function mountJelly(host: JellyHost): void {
       if (affects(JELLY_ITEM_SUBJECT_KIND) || affects(JELLY_CATEGORY_SUBJECT_KIND)) reads.push(entries.loadCalendar(signal));
       if (affects(JELLY_NOTE_SUBJECT_KIND)) {
         if (state.mode === "month") reads.push(notes.refreshNoteDays(signal));
-        if (state.mode !== "list") reads.push(notes.loadDayNote(signal));
+        reads.push(notes.loadDayNote(signal));
       }
     } else if (affects(JELLY_NOTE_SUBJECT_KIND)) {
       reads.push(notes.loadNotes(false, signal, true));
@@ -800,7 +850,7 @@ export function mountJelly(host: JellyHost): void {
   async function show(change: () => void): Promise<void> {
     const editor = state.tab === "notes" ? state.note : state.dayNote;
     await notes.saveNote(editor);
-    if (editor.conflict) return;
+    if (editor.conflict || editor !== (state.tab === "notes" ? state.note : state.dayNote) || scope.signal.aborted) return;
     change();
     painter.paint();
     await refresh();
@@ -813,7 +863,7 @@ export function mountJelly(host: JellyHost): void {
     loadNotes: notes.loadNotes, reloadNote: notes.reloadNote, queueSave: notes.queueSave,
     saveNote: notes.saveNote, openNote: notes.openNote, deleteNote: notes.deleteNote,
     draftFor: entries.draftFor,
-    openEntry: entries.openEntry, readForm: () => readDraftForm(state.draft, view),
+    openEntry: inspect, readForm: () => readDraftForm(state.draft, view),
     saveEntry: () => work.press(view.querySelector<HTMLButtonElement>("[data-jelly-save]"), entries.saveEntry),
     closePanel: painter.closePanel, openRepeat: () => repeat.open(painter.refuse), closeRepeat: repeat.close, changePicked: entries.changePicked, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,
     quickAdd: entries.quickAdd, saveCategory: entries.saveCategory, deleteCategory: entries.deleteCategory,

@@ -20,7 +20,7 @@ export function requestedWork() {
   if (!location.hash.startsWith(WORK_HASH)) return;
   const params = new URLSearchParams(location.hash.slice(1)), id = params.get("assistant-work");
   history.replaceState(history.state, "", location.pathname + location.search);
-  return id ? { id, alongside: params.get("beside") === "page" } : undefined;
+  return id ? { id, alongside: params.get("beside") === "page", round: params.get("round") ?? undefined } : undefined;
 }
 
 export function workLink(id: string, styles: string, pick: () => void) {
@@ -294,6 +294,9 @@ function createHeadBar(options: Pick<Options, "display" | "island" | "readText" 
   const drawHead = () => {
     display.presentation?.paint();
     const work = session.curId ? workById(session.curId) : null, about = eventOf();
+    // The conversation that stands here, for the browser panel beside it (`side-tools/browser/front.ts`).
+    const talk = work && (work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id);
+    if (talk) island.dataset.conversation = talk; else delete island.dataset.conversation;
     const own = !about && work ? host.lineEvent?.({ kind: WORK_KIND, id: session.curId! }) : null;
     const projectLabel = session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
     const place = session.currentWorkItem ? session.currentWorkItem.name + " · " + projectLabel : projectLabel;

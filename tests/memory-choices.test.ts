@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_UNFILED } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import type { MemoryCaller, MemoryConversationState } from "@molis-ai/molis-work-service-memory";
+import { AssistantMemoryBridge } from "../horizontal/assistant/dist/assistant-memory-bridge.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // 116-4 (plan §5.3, §5.4): what the person has every round given, and what they keep out of one conversation.
@@ -87,4 +88,39 @@ test("moved back to the list, a memory still says what it was last used for", { 
   assert.equal(await last(), null, "looked at, never used");
   env.ledger().noteUses([{ memory_id, memory_version: 1, work: "w", work_id: "w", at: "2026-12-01T00:00:00.000Z", consumer: "assistant", title: "周报" }]);
   assert.deepEqual([(await last())?.title, at > (await service.list(person)).items[0]!.looked_at!], ["周报", true]);
+});
+
+test("P1-13 toggling incognito on a pre-round work preserves inherited skipped memories", () => {
+  const work: { work_id: string; session_id: string | null; executor: { kind: "assistant" }; remembering?: MemoryConversationState } = {
+    work_id: "work-pre-round",
+    session_id: null,
+    executor: { kind: "assistant" },
+    remembering: { incognito: false, no_earlier: false, skipped: ["mem-1", "mem-2"] },
+  };
+  const store = {
+    get: () => work,
+    rounds: () => [],
+    update: (_actorId: string, _workId: string, _expected: unknown, patch: { remembering?: MemoryConversationState }) => {
+      work.remembering = patch.remembering;
+      return work;
+    },
+  };
+  const bridge = new AssistantMemoryBridge(
+    store as never,
+    { memory: () => ({ conversationState: () => ({ incognito: false, no_earlier: false }), saveConversation: () => {} }) as never } as never,
+    LOCAL_PERSON_ACTOR_ID,
+    new Map(),
+    new Set(),
+    {} as never,
+  );
+
+  const state = () => work.remembering;
+  bridge.setRemembering(work.work_id, { incognito: true, no_earlier: false });
+  assert.deepEqual(state(), { incognito: true, no_earlier: false, skipped: ["mem-1", "mem-2"] });
+
+  bridge.setRemembering(work.work_id, { incognito: false, no_earlier: false });
+  assert.equal(state()?.incognito, false);
+  assert.equal(state()?.no_earlier, false);
+  assert.equal(typeof state()?.ended_at, "string");
+  assert.deepEqual(state()?.skipped, ["mem-1", "mem-2"]);
 });

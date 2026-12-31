@@ -1,4 +1,4 @@
-import { canonicalJsonText, isRecord } from "./json-value.js";
+import { canonicalJsonText, isNonBlankText as nonEmptyText, isRecord } from "./json-value.js";
 import { DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, isArtifactContinueAction, isIrreversible, isSubjectReader, type ActionMetadata, type DeliveredMaterialKind, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, PLACEMENT_COPY_INPUT_TYPE, PLACEMENT_COPY_INPUT_SCHEMA, PLACEMENT_COPY_OUTPUT_TYPE, PLACEMENT_MOVE_INPUT_SCHEMA, PLACEMENT_MOVE_INPUT_TYPE, PLACEMENT_MOVE_OUTPUT_TYPE, PLACEMENT_RESULT_SCHEMA, SEARCH_SURFACE_SCHEMA, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, PLACEMENT_RELATION_ROLES, isFileContentSource, isFileEntriesSource, isObjectCopier, isObjectMover, isSearchEntriesSource, type FileSourceKind, type FragmentOfferChoice, type PlacementRelationRole, type SearchSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA, ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -19,9 +19,9 @@ const PLACES: ReadonlySet<string> = new Set(SURFACE_PLACES);
 
 const POSITIONS: ReadonlySet<string> = new Set(ITEM_ATTACH_POSITIONS);
 
-const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-
 const words = (value: unknown, max: number): value is string => nonEmptyText(value) && value.length <= max;
+
+const optionalTextRef = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
 
 const ownId = (value: unknown): value is string => nonEmptyText(value) && ID_PATTERN.test(value);
 
@@ -40,8 +40,7 @@ function inputFields(action: Record<string, unknown>): Record<string, unknown> {
 
 /** The part both declarations share: its words, the field that takes the selected text, and which places it applies in. */
 function destinationValid(value: Record<string, unknown>): boolean {
-  const key = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
-  return nonEmptyText(value.title) && nonEmptyText(value.verb) && key(value.verb_text) && nonEmptyText(value.describe)
+  return nonEmptyText(value.title) && nonEmptyText(value.verb) && optionalTextRef(value.verb_text) && nonEmptyText(value.describe)
     && (value.material_field === undefined || typeof value.material_field === "string")
     && (value.prepare === undefined || reference(value.prepare)) && placesValid(value.places);
 }
@@ -104,9 +103,8 @@ const isDraftsMaterial = (material: Record<string, unknown>) => Object.keys(mate
 function startValid(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isRecord(value) || Object.keys(value).some(field => !["title", "title_text", "hint", "hint_text", "icon", "open"].includes(field))) return false;
-  const key = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
   const open = value.open;
-  return nonEmptyText(value.title) && nonEmptyText(value.hint) && key(value.title_text) && key(value.hint_text)
+  return nonEmptyText(value.title) && nonEmptyText(value.hint) && optionalTextRef(value.title_text) && optionalTextRef(value.hint_text)
     && (value.icon === undefined || words(value.icon, 80))
     && (open === undefined || (isRecord(open) && words(open.view_id, 120) && words(open.panel, 120) && Object.keys(open).length === 2));
 }
@@ -118,12 +116,11 @@ function needProblems(key: string, action: Record<string, unknown>, needs: unkno
   if (needs === undefined) return [];
   if (!Array.isArray(needs) || needs.length === 0) return [`Action ${key} intake.needs must be a non-empty list, or omitted`];
   const fields = inputFields(action), required = isRecord(action.input_schema) && Array.isArray(action.input_schema.required) ? action.input_schema.required : [];
-  const text = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
   const problems: string[] = [], seen = new Set<unknown>();
   for (const need of needs as unknown[]) {
     const value = isRecord(need) ? need : {}, name = String(value.field ?? "");
-    if (!isRecord(need) || Object.keys(need).some(field => !NEED_FIELDS.includes(field)) || !nonEmptyText(value.field) || !nonEmptyText(value.title) || !text(value.title_text)
-      || !text(value.blank_text) || (value.blank !== undefined && !nonEmptyText(value.blank)) || (value.item_kind !== undefined && !words(value.item_kind, 80))) {
+    if (!isRecord(need) || Object.keys(need).some(field => !NEED_FIELDS.includes(field)) || !nonEmptyText(value.field) || !nonEmptyText(value.title) || !optionalTextRef(value.title_text)
+      || !optionalTextRef(value.blank_text) || (value.blank !== undefined && !nonEmptyText(value.blank)) || (value.item_kind !== undefined && !words(value.item_kind, 80))) {
       problems.push(`Action ${key} intake.needs entry ${name} is invalid: requires field and title, with optional title_text, blank, blank_text and item_kind`);
       continue;
     }

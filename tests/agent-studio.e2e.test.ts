@@ -20,7 +20,7 @@ import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
@@ -49,6 +49,7 @@ import {
   PLUGIN_STUDIO_PROVIDER_ID,
   pluginStudioActions,
   StudioDrafts,
+  StudioPlans,
   type StudioDraft,
   type StudioSandboxCall,
   type StudioSandboxReport,
@@ -61,6 +62,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
+import { testProjectReference } from "./fixtures/test-home.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -297,8 +299,8 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
 
   // 1. Real Studio workbench surface framed in Chrome (`plugin-builder` srcdoc frame).
   const studioFrame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
-  await studioFrame.waitFor(`Boolean(document.querySelector('[data-agent-studio] [data-studio-drafts]'))`, WAIT_MS);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
+  await studioFrame.waitFor(`document.querySelector('[data-agent-studio] [data-act=example]')?.checkVisibility()`, WAIT_MS);
   if (shouldSaveReviewScreenshots()) {
     const folder = reviewEvidenceUrl("agent-studio/");
     await mkdir(folder, { recursive: true });
@@ -449,59 +451,102 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(!JSON.stringify(receipts()).includes(end));
 });
 
-test("Studio distinguishes drafts with the same title when selecting and confirming a deletion", { timeout: 90_000 }, async t => {
+test("Studio tells drafts with the same title apart, and deletes the one that is open after asking", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, localHost } = browser;
   assert.ok(projectId && localHost);
   await browser.setViewport(1440, 960);
+  const call = <T>(name: string, input: Record<string, unknown>) => localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
+  const title = "Studio Notes", made: StudioDraft[] = [];
+  for (let one = 0; one < 2; one += 1) made.push((await call<{ draft: StudioDraft }>("drafts.create", { title })).draft);
   const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
-  await frame.waitFor("document.querySelector('[data-studio-empty-drafts]')?.checkVisibility()", WAIT_MS);
-  const title = "Studio Notes";
-  const create = async (count: number) => {
-    await frame.click("[data-studio-new-title]");
-    await frame.frameCommand("Input.insertText", { text: title });
-    await frame.click("[data-studio-create]");
-    await frame.waitFor(`document.querySelectorAll('[data-studio-draft-row]').length === ${count} && !document.querySelector('[data-studio-delete]').disabled`, WAIT_MS);
-    return frame.evaluate<string>("document.querySelector('[data-studio-uuid]').textContent");
-  };
-  const rows = () => frame.evaluate<string[]>("[...document.querySelectorAll('[data-studio-draft-row]')].map(row => row.innerText.trim())");
-  const first = await create(1);
-  assert.deepEqual(await rows(), [title]);
-  const second = await create(2);
-  assert.notEqual(first, second);
-  const labels = await rows();
-  const marker = (uuid: string) => first.slice(0, 8) === second.slice(0, 8) ? uuid : uuid.slice(0, 8);
-  for (const uuid of [first, second]) assert.equal(labels.filter(label => label.includes(title) && label.includes(marker(uuid))).length, 1);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
+  const rows = "[...document.querySelectorAll('.as-drafts [data-act=open]')]";
+  await frame.waitFor(`${rows}.length === 2`, WAIT_MS);
+  const labels = await frame.evaluate<string[]>(`${rows}.map(row => row.innerText.trim())`);
+  assert.ok(labels.every(label => label.includes(title) && label.length > title.length), "each says when it was made");
 
-  const firstRow = labels.findIndex(label => label.includes(marker(first))) + 1;
-  await frame.click(`[data-studio-draft-row]:nth-child(${firstRow})`);
-  await frame.waitFor(`document.querySelector('[data-studio-title]').innerText.includes('${marker(first)}')`);
-  await frame.click(".as-extra summary");
+  const [gone, kept] = made as [StudioDraft, StudioDraft];
+  await frame.click(`[data-act=open][data-value="${gone.build_uuid}"]`);
+  await frame.waitFor(`document.querySelector('[data-studio-title]')?.checkVisibility() && document.querySelector('[data-studio-title]').textContent === ${JSON.stringify(title)}`, WAIT_MS);
   const dialog = "[data-page-dialog=confirm][open]";
   for (const action of ["button", "submit"]) {
-    await frame.click("[data-studio-delete]");
+    await frame.waitFor("document.querySelector('#as-more [data-act=delete]').hidden === false", WAIT_MS);
+    await frame.click("#as-more-button");
+    await frame.click("#as-more [data-act=delete]");
     await frame.waitFor(`document.querySelector('${dialog}')?.checkVisibility()`);
-    const message = await frame.evaluate<string>(`document.querySelector('${dialog}').innerText`);
-    assert.ok(message.includes(title) && message.includes(marker(first)) && !message.includes(marker(second)));
+    assert.ok((await frame.evaluate<string>(`document.querySelector('${dialog}').innerText`)).includes(title));
     await frame.click(`${dialog} button[type=${action}]`);
     await frame.waitFor(`!document.querySelector('${dialog}')`);
-    if (action === "button") assert.deepEqual(await rows(), labels);
+    if (action === "button") assert.equal((await call<{ drafts: StudioDraft[] }>("drafts.list", {})).drafts.length, 2);
   }
-  await frame.waitFor("document.querySelectorAll('[data-studio-draft-row]').length === 1");
-  assert.deepEqual(await rows(), [title]);
-  const { drafts } = await localHost.homeActionClient().invoke(homePersonCaller(),
-    { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.list" }, {}) as { drafts: StudioDraft[] };
-  assert.deepEqual(drafts.map(draft => [draft.plugin_uuid, draft.title]), [[second, title]]);
+  await frame.waitFor(`${rows}.length === 1`, WAIT_MS);
+  assert.deepEqual((await call<{ drafts: StudioDraft[] }>("drafts.list", {})).drafts.map(draft => draft.build_uuid), [kept.build_uuid]);
 });
 
-test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-09), then installs via real Studio package button & install sheet", { timeout: 120_000 }, async t => {
+test("B13 The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 180_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, localHost, sessionId } = browser;
+  assert.ok(projectId && localHost);
+  await browser.setViewport(1440, 960);
+  const { draft } = await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "Pocket Ledger" }) as { draft: StudioDraft };
+  // The page's calls go through the workbench: one of them is refused here as often as `refusing` says.
+  let refusing: { action: string; times: number } | null = { action: "plugin_builder.drafts.list", times: 1 };
+  const off = browser.on("Fetch.requestPaused", (params, session) => {
+    const { requestId, request } = params as { requestId: string; request: { postData?: string } };
+    const refuse = refusing && refusing.times > 0 && request.postData?.includes(refusing.action);
+    if (refuse) refusing!.times -= 1;
+    void browser.command(refuse ? "Fetch.fulfillRequest" : "Fetch.continueRequest", refuse
+      ? { requestId, responseCode: 503, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "Not now", code: "actions.unavailable", recovery: "retry" })).toString("base64") }
+      : { requestId }, session).catch(() => undefined);
+  });
+  t.after(off);
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/host/plugin-page-action*" }] }, sessionId);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  const visit = async () => {
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+    await browser.waitFor(`document.body.dataset.projectId === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}`, WAIT_MS);
+  };
+  await visit();
+
+  await frame.waitFor("document.querySelector('[data-load-failed]')?.innerText.trim().length > 0", WAIT_MS);
+  assert.equal(refusing.times, 0);
+  assert.equal(await frame.evaluate("document.querySelectorAll('[data-act=open]').length"), 0, "a list that was not read is not called empty");
+  await frame.click("[data-load-failed] button");
+  await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 1", WAIT_MS);
+
+  await frame.click("[data-act=open]");
+  await frame.waitFor(`document.querySelector('[data-studio-title]').textContent === ${JSON.stringify(draft.title)}`, WAIT_MS);
+  await frame.waitFor("document.querySelector('#as-more [data-act=delete]').hidden === false", WAIT_MS);
+  refusing = { action: "plugin_builder.drafts.delete", times: 1 };
+  await frame.click("#as-more-button");
+  await frame.click("#as-more [data-act=delete]");
+  await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
+  await frame.waitFor("[...document.querySelectorAll('[data-failure-toast]')].some(toast => toast.checkVisibility() && toast.innerText.trim())", WAIT_MS);
+  assert.equal(await frame.evaluate("document.querySelector('[data-studio-title]').textContent"), draft.title, "what was refused changed nothing");
+
+  // B6: a read that fails as the page opens says nothing of the draft that was open. It is still the one to come back to.
+  const opened = `!document.querySelector("[data-studio-work]")?.hidden && document.querySelector("[data-studio-title]")?.textContent === ${JSON.stringify(draft.title)}`;
+  refusing = { action: "plugin_builder.drafts.list", times: 1 };
+  await visit();
+  await frame.waitFor(opened, WAIT_MS);
+  assert.equal(refusing.times, 0);
+  refusing = { action: "plugin_builder.drafts.get", times: 1 };
+  await visit();
+  await frame.waitFor("document.querySelector('[data-studio-start]')?.hidden === false && document.querySelectorAll('.as-drafts [data-act=open]').length === 1", WAIT_MS);
+  assert.equal(refusing.times, 0);
+  await visit();
+  await frame.waitFor(opened, WAIT_MS);
+});
+
+test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 240_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 960);
-  const { projectId, homeDirectory, databasePath, localHost } = browser;
-  assert.ok(projectId && localHost);
+  const { homeDirectory, localHost } = browser;
+  assert.ok(localHost);
 
   const homeActions = localHost.homeActionClient();
   const studioCall = <T>(capabilityId: string, input: Record<string, unknown>) =>
@@ -525,24 +570,18 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
     (error: { code?: string }) => error.code === "plugin_builder.package_unbuilt",
   );
 
-  // 2. Open the real Plugin Studio workbench surface in Chrome, build, and launch sandbox_preview via UI buttons.
+  // 2. A build of the team's shows beside the conversation, running in the sandbox, with nothing to press for it.
+  const built = await studioCall<{ ok: boolean }>("plugin_builder.build", { build_uuid: draft.build_uuid });
+  assert.equal(built.ok, true, JSON.stringify(built));
   const studioFrame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
-  await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-draft-row="${draft.build_uuid}"]'))`, WAIT_MS);
-  await studioFrame.click(`[data-studio-draft-row="${draft.build_uuid}"]`);
-  await studioFrame.waitFor(`document.querySelector('[data-studio-uuid]')?.textContent === ${JSON.stringify(draft.plugin_uuid)}`, WAIT_MS);
-
-  const primary = () => studioFrame.evaluate<string[]>(`[...document.querySelectorAll('[data-studio-detail] .mw-btn--primary')].filter(b => b.checkVisibility()).map(b => b.hasAttribute('data-studio-build') ? 'build' : b.hasAttribute('data-studio-preview') ? 'preview' : 'other')`);
-  assert.deepEqual(await primary(), ["build"]);
-  await studioFrame.click("[data-studio-build]");
-  await studioFrame.waitFor(`!document.querySelector('[data-studio-build]')?.disabled && !document.querySelector('[data-studio-feedback]')?.hidden`, WAIT_MS);
-
-  assert.deepEqual(await primary(), ["preview"]);
-  await studioFrame.click("[data-studio-preview]");
-  await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-open-preview]')?.dataset.previewUrl)`, WAIT_MS);
-  const previewUrl = await studioFrame.evaluate<string>(`document.querySelector('[data-studio-open-preview]').dataset.previewUrl`);
-  const clientUrl = await studioFrame.evaluate<string>(`document.querySelector('[data-studio-open-preview]').dataset.clientUrl`);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
+  await studioFrame.waitFor(`Boolean(document.querySelector('[data-act=open][data-value="${draft.build_uuid}"]'))`, WAIT_MS);
+  await studioFrame.click(`[data-act=open][data-value="${draft.build_uuid}"]`);
+  await studioFrame.waitFor("document.querySelector('[data-studio-work]').dataset.stage === 'ready' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
+  await browser.waitFor("document.querySelector('[data-plugin-embedded=sandbox] iframe')?.checkVisibility()", WAIT_MS);
+  const previewUrl = await browser.evaluate<string>("document.querySelector('[data-plugin-embedded=sandbox] iframe').getAttribute('src')");
   assert.ok(previewUrl.startsWith(`/studio-sandbox/${draft.build_uuid}?i=`));
+  const { client_url: clientUrl = "" } = await studioCall<{ client_url?: string }>("plugin_builder.sandbox.preview", { build_uuid: draft.build_uuid });
   assert.ok(clientUrl.startsWith(`/studio-sandbox/${draft.build_uuid}/client.mjs?i=`));
 
   // Verify undeclared permission is refused inside the sandbox without blocking preview or install.
@@ -588,15 +627,34 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   await browser.command("Target.closeTarget", { targetId: previewTarget }).catch(() => undefined);
   await browser.command("Page.bringToFront", {}, browser.sessionId);
 
-  // 4. Reset sandbox from Studio UI button: C-09 immediately invalidates old preview_url & client_url (404).
-  await studioFrame.click(".as-extra > summary");
-  await studioFrame.click("[data-studio-sandbox-reset]");
-  await studioFrame.waitFor(`!document.querySelector('[data-studio-sandbox-reset]')?.disabled && document.querySelector('[data-studio-open-preview]')?.hidden === true`, WAIT_MS);
+  // 4. C-09: a reset invalidates the old preview_url and client_url at once (404).
+  await studioCall("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });
   assert.equal((await fetch(browser.origin + previewUrl)).status, 404, "C-09: preview_url immediately 404 after sandbox reset");
   assert.equal((await fetch(browser.origin + clientUrl, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client_url immediately 404 after sandbox reset");
 
-  // 5. Click the REAL Studio 3b Install button (`[data-studio-package-install]`) -> real workbench install sheet -> trusted press!
-  await studioFrame.click("[data-studio-package-install]");
+  // Where there is room for one of the two, the way back from the code and what the preview is are still in sight.
+  await browser.setViewport(390, 844);
+  const inSight = (selector: string) => studioFrame.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)})?.checkVisibility())`, WAIT_MS);
+  await studioFrame.click("#as-more-button");
+  await studioFrame.click("#as-more [data-act=code]");
+  await inSight("[data-code] pre");
+  await studioFrame.click("[data-act=tool]");
+  await browser.waitFor("document.querySelector('[data-plugin-embedded=sandbox] iframe')?.checkVisibility()", WAIT_MS);
+  await inSight("[data-cap] span");
+  await browser.setViewport(1440, 960);
+
+  // 5. Start the trial on the page -> the real install sheet of the workbench -> trusted press. It opens as well where the ways to choose from
+  //    still stand: the assistant has built one to try something out, and the person tries that.
+  new StudioPlans(homeDirectory).save(draft.build_uuid, { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" }], options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }], pages: [], rules: [], uses: [] });
+  await browser.reloadPage();
+  await studioFrame.waitFor("document.querySelector('[data-studio-work]')?.dataset.stage === 'pick' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
+  assert.deepEqual(await studioFrame.evaluate("[...document.querySelectorAll('[data-act=pick]')].map(one => [one.querySelector('.as-name').getAttribute('aria-label') ?? one.querySelector('.as-name').textContent, one.getAttribute('aria-pressed'), ...['mark', 'why'].map(part => one.querySelector(`.as-credit__${part}`).checkVisibility())])"),
+    [["A list", "true", true, true], ["A board", "false", true, true]], "beside a tool the ways are a list to choose from: which is chosen and why each, in sight");
+  await studioFrame.click("[data-act=draw]");
+  await studioFrame.waitFor("Boolean(document.querySelector('.as-pad svg')?.getAttribute('viewBox'))", WAIT_MS);
+  assert.ok(await studioFrame.evaluate<boolean>("(() => { const sheet = document.querySelector('.as-pad svg'), [, , width, height] = sheet.getAttribute('viewBox').split(' ').map(Number); return width > 300 && Math.abs(width / height - sheet.clientWidth / sheet.clientHeight) < .02; })()"), "a circle that is drawn is a circle in the picture");
+  await studioFrame.click("[data-act=pad-leave]");
+  await studioFrame.click("[data-act=try]");
 
   // Wait for review sheet to settle via real DOM + rAF steady-time guard (zero fixed sleeps).
   await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)})?.dataset.stage === "review"`, WAIT_MS);
@@ -623,11 +681,12 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   })()`);
   await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...confirmPoint, button: "left", clickCount: 1 }, browser.sessionId);
   await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...confirmPoint, button: "left", clickCount: 1 }, browser.sessionId);
-  await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)})?.dataset.stage === "done"`, WAIT_MS);
 
-  // 6. Execute the newly installed plugin inside the real project ExtensionHost.
-  const projectActions = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath }));
-  const baseCaller = person(projectId);
+  // 6. On trial it is the plugin itself, in the person's space: its page stands beside the conversation, and its actions run in the real ExtensionHost.
+  await studioFrame.waitFor("document.querySelector('[data-studio-work]').dataset.stage === 'trial'", WAIT_MS);
+  const reference = await testProjectReference(localHost, homeDirectory)(PERSONAL_SPACE_PROJECT_ID);
+  const projectActions = localHost.actionClient(reference);
+  const baseCaller = person(PERSONAL_SPACE_PROJECT_ID);
   const projectCaller = { ...baseCaller, permissions: [...(baseCaller.permissions ?? []), "notes:read", "notes:write"] };
   const ops = await operationsOf(projectActions, projectCaller, draft.plugin_uuid);
   const initialInstalled = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
@@ -680,6 +739,120 @@ test("Studio preview mounts only the default function exported by client.mjs", a
     namedFunction: { ready: undefined, text: "" },
     defaultObject: { ready: undefined, text: "" },
   });
+});
+
+test("A new draft has a page from its first action on: what each takes to fill in, what it answers, and a question before something goes for good", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor } = browser;
+  assert.ok(localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft } = await actions.invoke(studio.create, { title: "Units" });
+  const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
+  // Only what the tool does is added: the page is the one the draft started with.
+  const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
+  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
+    permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
+  manifest.actions = [
+    declared("units.convert", "Convert", { value: { type: "number", title: "Value" }, to: { title: "To", oneOf: [{ const: "mi", title: "Miles" }, { const: "ft", title: "Feet" }] }, note: { type: "string", title: "Note" } }, ["value", "to"], { result_view: { summary: "Converted", title_pointer: "/said" } }),
+    declared("units.list", "All units", { cursor: { type: "string" } }, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: { name: { type: "string", title: "Name" } } } }, next_cursor: { type: ["string", "null"] } } } }),
+    { ...declared("units.keep", "Remember one", { name: { type: "string", title: "Name" } }, ["name"], { kind: "operation", effect: "local_write", output_schema: { type: "object", properties: { id: { type: "string" } } } }), operation: "command" },
+    { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive" }), operation: "command" },
+    declared("units.read", "Read a file", { pages: { type: "array", items: { type: "object" } } }, ["pages"]),
+  ];
+  await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest));
+  const source = await readFile(join(folder, "src/index.ts"), "utf8");
+  await writeFile(join(folder, "src/index.ts"), source.replace("actions: [],", `actions: [
+    { capability_id: "units.convert", version: 1, handle: (_caller: unknown, input: any) => { if (input.value < 0) throw new Error("nothing is that short"); return { said: input.value + " km = " + input.value * 0.62 + " " + input.to, note: "note" in input ? "given" : "two places" }; } },
+    { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [{ name: "mile" }], next_cursor: null } : { units: [{ name: "kilometre" }], next_cursor: "2" } },
+    { capability_id: "units.keep", version: 1, handle: () => ({ id: "5f0c0a52-kept" }) },
+    { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
+    { capability_id: "units.read", version: 1, handle: () => ({}) },
+  ],`).replace("export default", "let cleared = 0;\nexport default"));
+  const input = { build_uuid: draft.build_uuid }, build = await actions.invoke(studio.build, input);
+  assert.ok(build.ok, JSON.stringify(build.errors));
+  assert.deepEqual(build.warnings.filter(({ code }) => code === "drawn_by_hand"), []);
+  const preview = await actions.invoke(studio.sandboxPreview, input);
+  assert.ok(preview.ok && preview.preview_url, JSON.stringify(preview.problems));
+  await navigate(() => command("Page.navigate", { url: origin + preview.preview_url }, sessionId));
+  await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError");
+  const frame = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+  const answer = "document.querySelector('[data-answer]').innerText", lead = "document.querySelector('[data-lead]')?.textContent", choose = (title: string) => frame.evaluate(`[...document.querySelectorAll("[data-tool]")].find(one => one.textContent.trim() === ${JSON.stringify(title)}).click()`);
+
+  await frame.waitFor("!!document.querySelector('form')");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.value.value = "5"; form.elements.to.value = "mi"; form.requestSubmit(); })()`);
+  await frame.waitFor(`${lead} === "5 km = 3.1 mi"`);
+  assert.match(String(await frame.evaluate(answer)), /Rounded\s+two places/u, "what was left empty is not sent, and the rest of the answer stands under it by its name");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.value.value = "-5"; form.requestSubmit(); })()`);
+  await frame.waitFor("!document.querySelector('[role=alert]').hidden");
+  assert.equal(await frame.evaluate(answer), "", "the answer before does not stand under what failed now");
+
+  await choose("All units");
+  await frame.waitFor(`${answer}.includes("kilometre")`);
+  assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "how a long answer is read on is not asked of the person");
+  await frame.click("[data-more]");
+  await frame.waitFor(`${answer}.includes("kilometre") && ${answer}.includes("mile") && !document.querySelector("[data-more]")`);
+
+  await choose("Remember one");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.name.value = "league"; form.requestSubmit(); })()`);
+  await frame.waitFor(`${answer}.trim() !== ""`);
+  assert.doesNotMatch(String(await frame.evaluate(answer)), /5f0c0a52/u, "an id is nothing to read: it only says that it is done");
+
+  await choose("Forget all");
+  await frame.evaluate(`document.querySelector("form").requestSubmit()`);
+  await frame.waitFor("document.querySelector('[data-page-dialog=confirm][open]')?.checkVisibility()");
+  assert.equal(await frame.evaluate(answer), "", "nothing goes before the person said so");
+  await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
+  await frame.waitFor(`${lead} === "gone 1"`);
+
+  await choose("Read a file");
+  assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "what nobody can fill in by hand is left to the assistant, and says so");
+});
+
+test("A board of the component board is dragged from column to column, moved with the keys, and goes back when saving fails", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor } = browser;
+  assert.ok(localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft } = await actions.invoke(studio.create, { title: "Board" }), input = { build_uuid: draft.build_uuid };
+  await writeFile(join(new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft, "src/client.ts"), `import { renderButton, renderKanban } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindKanban } from "@molis-ai/molis-work-plugin-sdk/browser";
+export default function mount(host) {
+  const columns = [{ id: "quoted", label: "Quoted", cards: [{ id: "c1", title: "Bowl Noodles", body: renderButton({ label: "Call" }) }, { id: "c2", title: "South Wind" }] }, { id: "signed", label: "Signed", cards: [] }, { id: "lost", label: "Lost", cards: [] }];
+  host.root.innerHTML = renderKanban({ label: "Clients", columns });
+  globalThis.told = [];
+  host.root.addEventListener("click", event => { if (event.target.closest("[data-kanban-card]")) told.push("pressed"); });
+  bindKanban(host.root, { signal: host.scope.signal, moved: async (card, column) => { told.push(card + ">" + column); if (column === "lost") throw new Error("no"); }, failed: () => told.push("failed") });
+}
+`);
+  const build = await actions.invoke(studio.build, input);
+  assert.deepEqual([build.ok, build.warnings.filter(({ code }) => code === "drawn_by_hand")], [true, []]);
+  const preview = await actions.invoke(studio.sandboxPreview, input);
+  await navigate(() => command("Page.navigate", { url: origin + preview.preview_url }, sessionId));
+  await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError");
+  const frame = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+  await frame.waitFor("!!document.querySelector('[data-kanban-card=c1]')");
+  const at = () => frame.evaluate<string>(`[...document.querySelectorAll("[data-kanban-column]")].map(column => column.dataset.kanbanColumn + ":" + [...column.querySelectorAll("[data-kanban-card]")].map(card => card.dataset.kanbanCard).join("+") + "/" + column.querySelector("[data-kanban-count]").textContent).join(" ")`);
+  // The preview's frame fills its page, so a place in the one is a place in the other.
+  const middle = (selector: string) => frame.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + 14 }; })()`);
+  const mouse = (type: string, point: { x: number; y: number }, buttons: number) => command("Input.dispatchMouseEvent", { type, ...point, button: type === "mouseMoved" ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, sessionId);
+  async function drag(card: string, column: string) {
+    const from = await middle(`[data-kanban-card=${card}]`), to = await middle(`[data-kanban-column=${column}]`);
+    await mouse("mousePressed", from, 1);
+    for (const part of [0.1, 0.5, 1]) await mouse("mouseMoved", { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part }, 1);
+    await mouse("mouseReleased", to, 0);
+  }
+
+  await drag("c1", "signed");
+  await frame.waitFor("told.length > 0");
+  assert.deepEqual([await at(), await frame.evaluate("told")], ["quoted:c2/1 signed:c1/1 lost:/0", ["c1>signed"]], "it is there at once, and the drag was no press on the card");
+  await drag("c2", "lost");
+  await frame.waitFor("told.includes('failed')");
+  assert.equal(await at(), "quoted:c2/1 signed:c1/1 lost:/0", "what was not saved is where it was");
+  await frame.evaluate(`(() => { const card = document.querySelector("[data-kanban-card=c1]"); card.focus(); card.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true })); })()`);
+  await frame.waitFor("told.includes('c1>quoted')");
+  assert.deepEqual([await at(), await frame.evaluate("document.activeElement.dataset.kanbanCard")], ["quoted:c2+c1/2 signed:/0 lost:/0", "c1"], "the keys do the same, and stay with the card");
 });
 
 /** A page as Studio's own instructions ask for it: words from `locales/`, first draw from `host.view.initial`, a reread on refresh. */
@@ -799,6 +972,21 @@ test("Studio preview runs a page on the installed page's own host: words, first 
     own: { rows: ["from the page"], refreshes: [] },
     after: { rows: ["from the page", "from elsewhere"], refreshes: [{ keys: ["signal", "target", "trigger"], trigger: "invalidated", topics: ["self"], live: true }] },
   });
+  // Another version goes in while the page shows something else: opened after that, the plugin's page is the new one's, with nothing to load again.
+  const tile = (id: string) => evaluate(`document.querySelector('[data-work-surface-open="${id}"]').click()`);
+  await evaluate("addEventListener('pagehide', () => { localStorage.clear(); sessionStorage.clear(); })");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openSurface=artifacts` }, sessionId));
+  const held = `document.querySelector('[data-surface-pool] [data-work-surface="${plugin_uuid}"]')?.dataset.pluginPageSource`;
+  await waitFor(`Boolean(${held})`, WAIT_MS);
+  const before = await evaluate<string>(held), declared = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
+  await writeFile(join(root, "manifest.json"), JSON.stringify({ ...declared, summary: "Its second version" }));
+  await writeFile(join(root, "src/client.ts"), PARITY_CLIENT + "\nglobalThis.version = 2;\n");
+  assert.ok((await actions.invoke(studio.build, { build_uuid })).ok);
+  const next = await project.invoke(installer, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: (await actions.invoke(studio.package, { build_uuid })).bundle }) as { preview_id: string };
+  await project.invoke(installer, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: next.preview_id, consent: true });
+  await waitFor(`Boolean(${held}) && ${held} !== ${JSON.stringify(before)}`, WAIT_MS);
+  await tile(plugin_uuid);
+  await installedPage.waitFor("globalThis.version === 2", WAIT_MS);
 });
 
 test("Studio preview says why a page could not open, in the person's language", async t => {

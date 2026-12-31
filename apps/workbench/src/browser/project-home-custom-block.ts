@@ -1,3 +1,4 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomePageData, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { CATEGORY_COLOR_IDS, escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -74,7 +75,7 @@ function sanitizeBodyHtml(html: string): string {
 }
 
 function buildCustomBlockBridge(challenge: string, assetId: string, origin: string, tokens: Readonly<Record<string, string>>): string {
-  const cfg = JSON.stringify({ challenge, assetId, origin, tokens }).replaceAll("<", "\\u003c");
+  const cfg = jsonForScriptText({ challenge, assetId, origin, tokens });
   return `(${blockBridgeSource})(${cfg});`;
 }
 

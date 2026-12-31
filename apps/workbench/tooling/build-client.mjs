@@ -83,8 +83,11 @@ const BROWSER_BUNDLES = [
     ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
   })),
   factory("board/browser/assistant-frame", "startBoard", "dist-board/board-assistant-frame.js"),
-  factory("browser/side-tools/entry", "sideTools", "dist/side-tools-client.js"),
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/side-tools/help.ts"], outfile: "dist/side-help-client.js" },
+  ...["controls", "help"].map((entry) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/side-tools/" + entry + ".ts"],
+    outfile: "dist/side-" + entry + "-client.js",
+  })),
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/onboarding/entry.ts"], outfile: "dist/context-onboarding-client.js" },
   ...["runtime", "plugins/frames"].map((entry) => ({
     ...DEFAULT_BROWSER,
@@ -129,13 +132,6 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/entry.ts"], outfile: "dist/memory-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/loader.ts"], outfile: "dist/memory-loader.js" },
-  {
-    ...DEFAULT_BROWSER,
-    entryPoints: ["src/browser/write-checkers-factory.ts"],
-    banner: { js: "const molisWorkWriteCheckers = (host) => {" },
-    footer: { js: "}" },
-    outfile: "dist/write-checkers-client.js",
-  },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/project-directories-entry.ts"], outfile: "dist/project-directories-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-view-height.ts"], outfile: "dist/settings-view-height-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/conditions-frame.ts"], outfile: "dist-board/board-conditions-frame.js" },

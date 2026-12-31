@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {PersonalSync,syncNamespace,SYNC_STORE_BASELINE,hasProtectedSyncPayloads,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,syncNamespace,hasProtectedSyncPayloads,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {SYNC_STORE_BASELINE} from '@molis-ai/molis-work-module-sync-replication/testing';
 import {ensureStorageSpace,personalStorageSpace,createLazyFileSecretStore,createLocalPayloadProtection,openBaselineHomeSqlite,homeSqlitePath} from '@molis-ai/molis-work-storage';
 import type {SyncLocalProtection} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 

@@ -324,11 +324,6 @@ test("CUI-25: a saved round reads by the same facts as one of this device: names
   assert.deepEqual(run.turns.map(turn => [turn.kind, Boolean(turn.steer), turn.text]), [["user", false, "修好用例"], ["user", true, "顺便看看标题"], ["assistant", false, "改不了。"]], "another session's report has a sender only a live record can check");
   // A round no words of the person's opened says so, instead of an empty message of theirs.
   assert.equal(savedRound([{ type: "prompt", role: "user", source: "app", text: "Continue", atMs: 1 }, { type: "text-delta", text: "接着做。" }, { type: "completed" }]).requested, false);
-  // The check after a write travels with it; one whose receipt could not be read says so, and a round without any says that there was none.
-  const receipt = (callId: string) => ({ type: "command-receipt", callId, commandId: "cmd-" + callId, effectRef: { kind: "effect", id: "e-" + callId, revision: 1 }, receiptRef: { kind: "resource", id: "r-" + callId, revision: 1 } });
-  assert.deepEqual(savedRound([receipt("w1:diagnostics"), receipt("w2:diagnostics"), receipt("w3:diagnostics"), receipt("t"), { type: "completed" }], { ends: { "w1:diagnostics": 0, "w2:diagnostics": "timed-out", t: 0 } }).write_checks,
-    [{ call_id: "w1", exit_code: 0, timed_out: false, cancelled: false }, { call_id: "w2", exit_code: null, timed_out: true, cancelled: false }, { call_id: "w3", unreadable: true }]);
-  assert.deepEqual(run.write_checks, []);
   const checked = { call_id: "step", settled: { outcome: "failed", at: AT } };
   for (const settled_steps of [null, [null], [checked, checked], [{ ...checked, settled: { outcome: "unknown", at: AT } }],
     [{ ...checked, settled: { outcome: "completed", at: AT, by: "model" } }]]) {

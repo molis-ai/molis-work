@@ -245,6 +245,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   };
   state.turns.push(view.turns[0]!);
 
+  const pinned = role.memory?.pinned.map(one => one.memory_id) ?? [];
   const record: RunRecord = {
     memory_binding: memoryBinding,
     view,
@@ -252,7 +253,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     control: started.control,
     model,
     ...(role.memory ? { memory_context: { consumer: role.memory.consumer, current_scene: role.memory.current_scene, spaces: [...role.memory.spaces],
-      ...(carriedMemories(role.memory).length ? { carried: carriedMemories(role.memory) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
+      ...(pinned.length ? { carried: pinned } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
     unsubscribe: () => {},
     listeners: new Set(),
   };

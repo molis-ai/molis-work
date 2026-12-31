@@ -29,11 +29,11 @@ export function checkedQuiet(input: NotificationQuietInput, { pages: installed, 
     enabled: input.enabled ?? true, created_at: existing?.created_at ?? now.toISOString() };
 }
 
-/** Whether a quiet time holds banners back at `now`, with this page in front. */
-export function quietNow(rule: NotificationQuietRule, surface: string | null, now: Date): boolean {
-  if (!rule.enabled || rule.until !== undefined && rule.until <= now.toISOString()) return false;
+/** Where a quiet time holds banners back at `now`: on every page (`true`), or with one of these in front. */
+export function quietNow(rule: NotificationQuietRule, now: Date): true | readonly string[] {
+  if (!rule.enabled || rule.until !== undefined && rule.until <= now.toISOString()) return [];
   if (rule.kind === "pause") return true;
-  if (rule.kind === "places") return !rule.surfaces?.length || surface !== null && rule.surfaces.includes(surface);
+  if (rule.kind === "places") return rule.surfaces?.length ? rule.surfaces : true;
   const { from = "", to = "" } = rule, clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  return from <= to ? from <= clock && clock < to : from <= clock || clock < to;
+  return (from <= to ? from <= clock && clock < to : from <= clock || clock < to) || [];
 }

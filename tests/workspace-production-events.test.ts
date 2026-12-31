@@ -129,7 +129,7 @@ test("a settled operation reaches Git even when another installation's action se
         try { settle({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
         return { work_id: "work-inside" };
       } },
-      { ...assistantScheduledActions.read, handle: () => ({ works: [] }) },
+      { ...assistantScheduledActions.read, handle: () => ({ works: [], arranged: [] }) },
     ] });
   const ports = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: project, actorId: "web-user",
     observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };

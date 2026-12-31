@@ -482,7 +482,7 @@ test("single file with explicit --retries or --timeout-seconds enters the coordi
 
 test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gate/CI self-tests, and --exclude-* flags filter before sharding", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  assert.equal(VISUAL_AUDIT_TESTS.length, 9, "113-2 (user 2026-12-06) deleted the 17 crawls that only checked looks");
+  assert.equal(VISUAL_AUDIT_TESTS.length, 8, "113-2 (user 2026-12-06) deleted the 17 crawls that only checked looks; the dark repeat of touch-targets went on 2026-12-30");
   assert.equal(new Set(VISUAL_AUDIT_TESTS).size, VISUAL_AUDIT_TESTS.length, "each visual audit entry is listed once");
   for (const file of VISUAL_AUDIT_TESTS) {
     assert.equal(existsSync(path.join(root, file)), true, `${file} exists`);
@@ -521,17 +521,17 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
   assert.match(output, /left out 1 visual-audit files of 1/);
   assert.match(output, /shard 1\/1 of 0 files has no file/);
   // The person's decision of 2026-12-21: the live-model evaluations (every case needs a model key) are left out of the full suite.
-  assert.equal(LIVE_MODEL_TESTS.length, 2);
+  assert.equal(LIVE_MODEL_TESTS.length, 3);
   for (const file of LIVE_MODEL_TESTS) {
     assert.equal(existsSync(path.join(root, file)), true, `${file} exists`);
     assert.equal(isLiveModelTest(file), true, file);
-    assert.match(readFileSync(path.join(root, file), "utf8"), /MINIMAX_API_KEY/, `${file} needs the model key`);
+    assert.match(readFileSync(path.join(root, file), "utf8"), /MINIMAX_API_KEY|LIVE_KEY/, `${file} needs the model key`);
   }
   assert.equal(isLiveModelTest("tests/live-product-integration.e2e.test.ts"), false, "a file with cases that run without a key stays in");
   const live = spawnSync(process.execPath, [runner, "--exclude-live-model", "--shard", "1/1", ...LIVE_MODEL_TESTS], { encoding: "utf8", timeout: 60_000 });
   const liveOutput = `${live.stdout}${live.stderr}`;
   assert.equal(live.status, 0, liveOutput);
-  assert.match(liveOutput, /left out 2 live-model files of 2/);
+  assert.match(liveOutput, /left out 3 live-model files of 3/);
 });
 
 test("P0-04 A4-2 --fail-on-all-skipped fails when every case in a file skips and passes when at least one case executes", () => {

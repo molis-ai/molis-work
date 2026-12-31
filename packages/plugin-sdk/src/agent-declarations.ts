@@ -2,14 +2,14 @@ import {
   CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL, hostToolWithin, isAgentHostTool,
   type AgentConversationDeclaration, type AgentManifest, type AgentTakesWork, type AgentRoleDeclaration, type AgentRoleExecution, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptDeclarationProblems, type PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE, ROUND_MATERIALS_INPUT_TYPE, ROUND_MATERIALS_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { AGENT_REASONING_EFFORTS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertJsonSchema } from "./json-schema.js";
-import { isRecord } from "./json-value.js";
+import { isNonBlankText, isRecord } from "./json-value.js";
 import { validToken } from "./declaration-problems.js";
 
 // The checks a Manifest's `agent` block gets (the `methods` block's are in `skill-declarations.ts`). `parsePluginManifest` is the one caller; they return every problem, in
@@ -54,10 +54,9 @@ const block = (fields: Record<string, FieldRule>): FieldRule => (value, path) =>
 const share = (value: unknown, below = 1) => typeof value === "number" && value > 0 && value < below;
 const whole = (least: number, most: number, must: string) => rule(value => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most, must);
 const tokens = whole(1, Number.MAX_SAFE_INTEGER, "a whole number of tokens above 0");
-const text = (value: unknown) => typeof value === "string" && value.trim() !== "";
 const filled = (holds: (value: unknown) => boolean) => (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(holds);
 /** A file of the round's own folder, named from it: nothing above it, nothing absolute. */
-const inFolder = (value: unknown) => text(value) && !/^[\\/]|^[a-z]:|(^|[\\/])\.\.?([\\/]|$)/iu.test(value as string);
+const inFolder = (value: unknown) => isNonBlankText(value) && !/^[\\/]|^[a-z]:|(^|[\\/])\.\.?([\\/]|$)/iu.test(value);
 
 /**
  * `agent.conversation`, held to its fields: unlike the rest of the Agent block a field it does not have is refused, not ignored (S-105),
@@ -84,7 +83,7 @@ function conversationProblems(conversation: unknown, roles: ReadonlySet<string>,
     done: block({
       done_action: asked(GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE, "defineGoalCheckAction"),
       changed_files: block({ paths: rule(filled(inFolder), "a list of files, each relative to the round's folder") }),
-      checks_passed: rule(filled(check => isRecord(check) && text(check.command) && (check.args === undefined || Array.isArray(check.args) && check.args.every(arg => typeof arg === "string"))
+      checks_passed: rule(filled(check => isRecord(check) && isNonBlankText(check.command) && (check.args === undefined || Array.isArray(check.args) && check.args.every(arg => typeof arg === "string"))
         && Object.keys(check).every(key => key === "command" || key === "args")), "a list of commands, each { command, args? }"),
       stuck_after: whole(1, 10, "a whole number from 1 to 10"),
     } satisfies Record<keyof NonNullable<AgentConversationDeclaration["done"]>, FieldRule>),
@@ -197,7 +196,7 @@ function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<st
     problems.push(`Agent role ${role.role_id}: submit-result and a result_schema of an object are declared together`);
   } else if (role.result_schema) {
     try { assertJsonSchema(role.result_schema, (_kind, reason) => { throw new Error(reason); }); }
-    catch (error) { problems.push(`Agent role ${role.role_id}: result_schema is not valid: ${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { problems.push(`Agent role ${role.role_id}: result_schema is not valid: ${errorMessage(error)}`); }
   }
   if (role.skills !== undefined && (!Array.isArray(role.skills) || !role.skills.every(ref => ref?.source?.kind === "plugin"
     && typeof ref.source.plugin_id === "string" && Boolean(ref.source.plugin_id) && validToken(ref.skill_id)))) {

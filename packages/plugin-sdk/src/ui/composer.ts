@@ -1,3 +1,4 @@
+import { decodeLinkComponent } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerControl } from "../page-globals.js";
 import { renderButton, icon, type StateRingState, renderStateRing } from "./state-ring.js";
@@ -415,6 +416,7 @@ export function renderFrame(options: {
   </section>`;
 }
 
+/** A few small controls side by side. `label` is for whoever cannot see them and is not shown: a heading over rows is `renderSettingsSection`. */
 export function renderGroup(options: { body: string; label?: string; className?: string }): string {
   return `<div class="${cx("mw-group", options.className)}" data-slot="group"${
     options.label ? ` role="group" aria-label="${escapeHtml(options.label)}"` : ""
@@ -465,17 +467,13 @@ export function renderList(values: string[], empty: string): string {
   return `<ul class="doc-list">${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul>`;
 }
 
-function safeDecodeSegment(segment: string): string {
-  try { return decodeURIComponent(segment); } catch { return segment; }
-}
-
 export function prefixLocalLinks(html: string, routePrefix: string): string {
   // Global assets, settings, capabilities and onboarding keep their root URLs. Project settings use the __PROJECT_SETTINGS__ token.
   // Only href itself is rewritten. Data attributes retain their own values.
   const prefixed = routePrefix
     ? html.replace(/(\s)href="\/(?!assets\/|locale(?:\?|")|projects\/|onboarding(?:[/?#"])|settings(?:[/?#"])|capabilities(?:[/?#"]))/g, `$1href="${routePrefix}/`)
     : html;
-  const project = routePrefix ? encodeURIComponent(safeDecodeSegment(routePrefix.split("/")[2]!)) : "";
+  const project = routePrefix ? encodeURIComponent(decodeLinkComponent(routePrefix.split("/")[2]!)) : "";
   return prefixed
     .replaceAll('href="__PROJECT_INDEX__"', 'href="/"')
     .replaceAll('href="__SYSTEM_CAPABILITIES__"', `href="/settings/kit${project ? `?project=${project}` : ""}"`)

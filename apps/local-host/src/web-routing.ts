@@ -9,7 +9,7 @@ import { expectingRefusal } from "@molis-ai/molis-work-kernel";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
-import { sqliteErrorName } from "@molis-ai/molis-work-storage";
+import { readStorageSpace, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { AccountHostOptions } from "./account-host.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { isOwnedInstaller, type RuntimeIntegrationService, type MolisWorkWebServiceManager } from "@molis-ai/molis-work-service-installer";
@@ -135,21 +135,16 @@ export interface WebRequestContext {
   readonly agentReady: () => Promise<void>;
 }
 
-export function projectNavigation(project: MolisWorkProjectRecord): WebProjectNavigation {
+export function projectNavigation(project: MolisWorkProjectRecord) {
   return {
     project_id: project.project_id,
     display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
     database_path: project.database_path,
-  };
+  } satisfies WebProjectNavigation;
 }
 
 export function settingsProject(project: MolisWorkProjectRecord): WebSettingsProject {
-  return {
-    project_id: project.project_id,
-    display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
-    database_path: project.database_path,
-    created_at: project.created_at,
-  };
+  return { ...projectNavigation(project), created_at: project.created_at };
 }
 
 export function installationDiagnostics(homeDirectory: string | undefined, projectCount: number): WebInstallationDiagnostics {
@@ -242,7 +237,7 @@ export function createWebCatalogAccess(requestedHome: string, open: (options: Mo
   let retry: ReturnType<typeof setTimeout> | undefined;
   const refreshProjectCount = (catalog: MolisWorkProjectCatalog): void => {
     const before = catalog.catalogDataStamp();
-    projectCount = catalog.listProjects().length;
+    projectCount = visibleProjects(catalog.homeDirectory, catalog.listProjects()).length;
     projectCountStamp = before !== null && catalog.catalogDataStamp() === before ? before : null;
   };
   const prepare = () => opening ??= open({ homeDirectory }).then(catalog => {
@@ -270,7 +265,7 @@ export function createWebCatalogAccess(requestedHome: string, open: (options: Mo
       try { return await operation(catalog); }
       finally {
         const after = catalog.catalogDataStamp();
-        if (!ready || after === null || after !== projectCountStamp) {
+        if (!ready || after === null || after !== projectCountStamp || readStorageSpace(catalog.homeDirectory)?.kind === "team") {
           try { refreshProjectCount(catalog); }
           catch { projectCountStamp = null; ready = false; }
         }

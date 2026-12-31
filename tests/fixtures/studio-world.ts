@@ -9,9 +9,9 @@ import type { TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { homePrompts, hostBoardPermission, hostPermissionAnswers, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host/testing";
+import { homePrompts, hostBoardPermission, hostPermissionAnswers, pluginStudioAttachments, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host/testing";
 import {
-  PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
+  PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioCatalogPort, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
 } from "@molis-ai/molis-work-plugin-studio";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
@@ -56,6 +56,13 @@ export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise
   }
 }
 
+/** What the rest of Molis Work offers here: one action, and one service a plugin can ask for. */
+export const STUDIO_CATALOG: StudioCatalogPort = {
+  offers: async () => [], elsewhere: () => [], made: () => ({ pages: [], does: [], offers: [], reasons: {} }),
+  actions: async () => [{ capability_id: "todo.create", provider_id: "todo", provider: "Todos", title: "Add a todo", description: "Adds one todo.", effect: "local_write", available: true, input_schema: { type: "object", properties: { title: { type: "string" } } } }],
+  permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined,
+};
+
 /** `script` answers each role's model calls in order, over every draft unless a draft's title is named: `"Title/qa"`. One that runs out ends its turn. */
 export async function studioWorld(t: TestContext, script: Partial<Record<string, StudioTurn[]>>) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-studio-team-"))), partition = () => join(home, "projects", "personal");
@@ -83,11 +90,14 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const sandbox: StudioSandboxPort = {
     start: async draft => ({ ok: true, version: start(draft), problems: [], actions: [], views: [] }),
     invoke: async draft => { if (!sandboxes.has(keyOf(draft))) start(draft); return { ok: true, output: { from: keyOf(draft) }, invalidated: [] }; },
-    preview: async () => { throw new Error("no preview here"); },
+    preview: async ({ build_uuid, plugin_uuid }) => ({ ok: false, build_uuid, plugin_uuid, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
+    rehearse: async () => ({ ok: true, problems: [] }),
+    kept: () => [],
     reset: async ref => { cleared.push(keyOf(ref)); sandboxes.delete(keyOf(ref)); },
     running: ref => sandboxes.get(keyOf(ref)) ?? null,
     clear: async build_uuid => { for (const key of [...sandboxes.keys()]) if (key.startsWith(build_uuid)) { cleared.push(key); sandboxes.delete(key); } },
   };
+  const attachments = pluginStudioAttachments(home);
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, rounds!: PluginStudioRounds, slots!: DispatchSlots, service!: ActionService, running = true;
   const open = async () => {
     running = true;
@@ -103,7 +113,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     const made = rounds = new PluginStudioRounds({ homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => running ? "running" : "closed",
       continuations: { serve: (owner, starter) => { starters.set(owner.install_id, starter); return agentContinuationStarts(host).serve(owner, starter); } }, hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref),
       recoverHelpers: (caller, authorize) => recoverPluginSubagents(caller, host, Promise.resolve(), () => ({ dispatchSlots: () => slots }), authorize) });
-    service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox }));
+    service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox, catalog: () => STUDIO_CATALOG, attachments: () => attachments }));
     registerEmptySkillCatalog(service);
   };
   const close = async () => { running = false; await adapter.close(); slots.close(); };

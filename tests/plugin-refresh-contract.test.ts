@@ -264,9 +264,10 @@ test("120-3: a conversation that moved on refreshes its receiver's view for the 
   const hear = (event_type_id: string, payload: object) => onEvent!({ event_type_id, payload } as never, { beforeEffect() {}, signal: new AbortController().signal } as never);
   await hear("host.assistant.work.changed", { work_id: "w1", subject: { kind: "note", id: "n1" } });
   await hear("host.workspace.changed", { workspace_id: "ws", cause: "agent-change" });
-  assert.deepEqual(told, [{ topics: ["view:notes"], subjects: [{ kind: "note", id: "n1" }] }, { topics: ["view:notes"] }]);
+  await hear("host.assistant.work.changed", { work_id: "w2" });
+  assert.deepEqual(told, [{ topics: ["view:notes"], subjects: [{ kind: "note", id: "n1" }] }, { topics: ["view:notes"] }, { topics: ["view:notes"] }], "a conversation the plugin's own time opened names no object: the view is read again");
   // A project without a Home shows no pages: a plugin that hears an event only to read its views again still starts, and answers it.
   const alone = refreshOnDelivery({} as never, manifest as never, {} as never, "p1");
   await alone.onEvent!({ event_type_id: "host.assistant.work.changed", payload: { work_id: "w1", subject: { kind: "note", id: "n1" } } } as never, { beforeEffect() {}, signal: new AbortController().signal } as never);
-  assert.equal(told.length, 2);
+  assert.equal(told.length, 3);
 });

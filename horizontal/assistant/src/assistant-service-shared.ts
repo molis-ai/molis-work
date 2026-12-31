@@ -122,6 +122,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     /** A Skill one round accepted, as the catalog's record of uses keeps it. */
     recordSkillUse(use: SkillUse): void;
   };
+  /** Holds the one command a round that a plugin's time opened hands in with to that installation's own data (`assistant.scheduled.run`). */
+  scheduledReport?: Pick<import("./assistant-scheduled.js").ScheduledPorts, "reportTo" | "stillReads">;
   /** The platform memory of this Home (specs/archive/memory-system). Absent: the Assistant keeps and recalls nothing. */
   /** `editor`: the Assistant's own call context, whose edits the memory owner asks the permission service about (see memory-host `withExecution`). */
   memory?(...execution: [] | [control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, editor?: ActionCallContext]): MemoryService | undefined;
@@ -130,6 +132,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   memorySources?: Pick<NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]>, "check">;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;
+  /** A round of this conversation is over, which changes no record of the conversation itself. */
+  roundOver?(workId: string): void;
   /** A live run, subagent, or work board changed: signal the Home's `/api/events` SSE stream so pages reread without polling. */
   onProgress?(): void;
 }
@@ -165,9 +169,7 @@ export interface AssistantCaller {
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
 /** Captions are rendered in the reader's language. Only the event itself goes to a model. */
 export function pageEventText(event: import("./assistant-inputs.js").PageEvent): string {
-  return event.source === "browser-returned"
-    ? uiText.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again")
-    : uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
+  return uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
 }
 
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
@@ -244,10 +246,18 @@ export function belongsElsewhere(projectId: string, context: ActionSubjectContex
 /** What a conversation is called as an object of the platform. */
 export const ASSISTANT_WORK_KIND = "assistant_work";
 
+/** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`, those a plugin makes for one of them too). */
+export const callingWork = (context: { readonly audit_actor_id?: string }): string | null => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
+
 /** The partition chosen at work creation (spec R15). */
 export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {
   return work.scope.project_id;
 }
+
+/** What every call of a conversation carries of whom its answers go to besides the person: the plugin that opened it, those it did that for, and what nothing is read by there. */
+export type GivenWith = Pick<ActionCallContext, "answers_plugins" | "reads_without">;
+export const givenWith = ({ opened_by, opened_with }: Pick<StoredWork, "opened_by" | "opened_with">): GivenWith => ({
+  ...(opened_by ? { answers_plugins: [opened_by, ...(opened_with?.plugins ?? [])] } : {}), ...(opened_with?.without?.length ? { reads_without: opened_with.without } : {}) });
 
 /** Resolve actions and files through the reference bound when the Host created the work. */
 export function workReference(work: StoredWork): LocalHostProjectReference {

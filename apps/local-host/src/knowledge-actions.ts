@@ -188,12 +188,13 @@ async function buildKnowledgeCatalogSnapshot(
   const caller = await ports.ownerContext(projectId), client = ports.clientFor(caller);
   const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, view => isKnowledgeSourceAction(view) && (!isSearchEntriesSource(view.action) || allowedForPlugin(view))) });
   if (isClosed()) return null;
-  const unsettled = new Set(current.unsettled());
+  // Each read of `views` checks every source's authority again. What follows runs without a pause, so one check covers all the pieces; `prepareRead` checks anew.
+  const unsettled = new Set(current.unsettled()), views = current.views;
   const pieces = knowledgeCatalog(current, projectId).map(piece => { piece.assertCurrent = current.assertCurrent; return piece; });
   return {
     unsettled,
     pieces: pieces.flatMap(piece => {
-      const owner = subjectOwner(current.views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
+      const owner = subjectOwner(views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
       if (!owner || !owner.state && previous && knowledgeCardSource(previous).state_required) return [];
       if (!owner.state) return [piece];
       return [{ ...piece, revision: `content-v1:${searchRevisionOf([piece.title, piece.summary, piece.content])}`,
@@ -325,7 +326,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     const asked: KnowledgeAccess = { client: ports.clientFor(caller), caller, workspace: caller, beforeEffect: caller.beforeEffect };
     if (caller.audience !== "plugin" || !caller.project_id || !caller.permissions.includes(KNOWLEDGE_READ_PERMISSION) || !ports.ownerContext) return asked;
     const owner = await ports.ownerContext(caller.project_id), origin = { ...action, provider_id: KNOWLEDGE_PROVIDER_ID };
-    return { ...asked, client: pluginKnowledgeClient(asked.client), reader: { ...owner, ...(caller.signal ? { signal: caller.signal } : {}),
+    return { ...asked, client: pluginKnowledgeClient(asked.client), reader: { ...owner, ...(caller.reads_without?.length ? { reads_without: caller.reads_without } : {}), ...(caller.signal ? { signal: caller.signal } : {}),
       validate_authority: async reference => { await caller.validate_authority?.(origin); await owner.validate_authority?.(reference); },
       assert_authority_current: (reference, permissions) => { caller.assert_authority_current?.(origin); owner.assert_authority_current?.(reference, permissions); } } };
   };

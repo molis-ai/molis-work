@@ -3,8 +3,7 @@
 //   1. Compare adopt bar (`mw-compare-adopt-bar`): sticky decision footer under side-by-side current/draft panes.
 //   2. Check summary (`mw-check-summary`): clickable status mark button opening a check-detail popover.
 //   3. Edit conflict (`mw-edit-conflict`): field-level manual-edit vs new-draft comparison with three choices (keep / use new / merge).
-// One set of rules and renderers shared by `/__ui/catalog`, `docs/design/kit/`, and the workbench's First Page. Browser-safe:
-// `@molis-ai/molis-work-design-system/home-page-adoption`.
+// One set of rules and renderers shared by `/__ui/catalog` and `docs/design/kit/` via `@molis-ai/molis-work-design-system`.
 import {
   cx,
   escapeHtml,

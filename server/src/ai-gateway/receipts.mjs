@@ -1,5 +1,6 @@
+import { isValidGatewayId } from './identity.mjs';
 import { assertSafeTimestamp, parseUnsignedDecimal } from './amounts.mjs';
-import { ATTRIBUTIONS, USAGE_SOURCES, isValidGatewayId, normalizePromptId } from './metering.mjs';
+import { ATTRIBUTIONS, USAGE_SOURCES, normalizePromptId } from './metering.mjs';
 import {
   PRICING_MODELS,
   PRICING_VERSION,
@@ -69,22 +70,12 @@ function optionalTerminalStatus(value) {
   return value;
 }
 
-function decimalField(input, key, field, fallback) {
-  const raw = input[key];
+function decimalField(input, field, fallback) {
+  const raw = input[field];
   if (raw === undefined || raw === null) {
     if (fallback !== undefined) return fallback;
     fail(field, 'is required');
   }
-  try {
-    return parseUnsignedDecimal(raw, field).toString();
-  } catch (error) {
-    fail(field, error instanceof Error ? error.message : 'invalid decimal');
-  }
-}
-
-function optionalDecimalField(input, key, field, fallback) {
-  const raw = input[key];
-  if (raw === undefined || raw === null) return fallback;
   try {
     return parseUnsignedDecimal(raw, field).toString();
   } catch (error) {
@@ -133,24 +124,19 @@ export function normalizeBillingReceipt(input) {
   if (!ATTRIBUTIONS.includes(input.attribution)) fail('attribution', 'is not a supported attribution');
   const usageSource = input.usageSource;
   const attribution = input.attribution;
-  const estimatedInputTokens = optionalDecimalField(input, 'estimatedInputTokens', 'estimatedInputTokens', '0');
-  const estimatedOutputTokens = optionalDecimalField(input, 'estimatedOutputTokens', 'estimatedOutputTokens', '0');
-  const inputHitTokens = decimalField(input, 'inputHitTokens', 'inputHitTokens');
-  const inputMissTokens = decimalField(input, 'inputMissTokens', 'inputMissTokens');
-  const outputTokens = decimalField(input, 'outputTokens', 'outputTokens');
-  const reservedUnits = decimalField(input, 'reservedUnits', 'reservedUnits');
-  const requestedUnits = decimalField(input, 'requestedUnits', 'requestedUnits');
-  const costMicroCny = decimalField(input, 'costMicroCny', 'costMicroCny');
-  const abortRiskMicroCny = optionalDecimalField(input, 'abortRiskMicroCny', 'abortRiskMicroCny', '0');
+  const estimatedInputTokens = decimalField(input, 'estimatedInputTokens', '0');
+  const estimatedOutputTokens = decimalField(input, 'estimatedOutputTokens', '0');
+  const inputHitTokens = decimalField(input, 'inputHitTokens');
+  const inputMissTokens = decimalField(input, 'inputMissTokens');
+  const outputTokens = decimalField(input, 'outputTokens');
+  const reservedUnits = decimalField(input, 'reservedUnits');
+  const requestedUnits = decimalField(input, 'requestedUnits');
+  const costMicroCny = decimalField(input, 'costMicroCny');
+  const abortRiskMicroCny = decimalField(input, 'abortRiskMicroCny', '0');
   const capped = capToHold({ costMicroCny, requestedUnits, reservedUnits });
-  const billedUnits = optionalDecimalField(input, 'billedUnits', 'billedUnits', capped.billedUnits);
-  const releasedUnits = optionalDecimalField(input, 'releasedUnits', 'releasedUnits', capped.releasedUnits);
-  const holdOverrunMicroCny = optionalDecimalField(
-    input,
-    'holdOverrunMicroCny',
-    'holdOverrunMicroCny',
-    capped.holdOverrunMicroCny,
-  );
+  const billedUnits = decimalField(input, 'billedUnits', capped.billedUnits);
+  const releasedUnits = decimalField(input, 'releasedUnits', capped.releasedUnits);
+  const holdOverrunMicroCny = decimalField(input, 'holdOverrunMicroCny', capped.holdOverrunMicroCny);
   if (billedUnits !== capped.billedUnits) fail('billedUnits', 'does not match the capped hold');
   if (releasedUnits !== capped.releasedUnits) fail('releasedUnits', 'does not match the capped hold');
   if (holdOverrunMicroCny !== capped.holdOverrunMicroCny) {

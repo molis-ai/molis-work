@@ -115,10 +115,10 @@ test("S-assistant-stream: reopening a work and reading or acting on its tasks ke
   const other = await server.createProject("Other work");
   const target = "/api/assistant/works/" + result.work.work_id;
   const wrong = "/projects/" + other.project_id;
-  const attempt = target + "/sdk-subtasks/" + result.run_id + "/unknown";
+  const helper = target + "/subtasks/" + encodeURIComponent(JSON.stringify([result.run_id, "unknown"])), part = target + "/subtasks/part";
   const read = (path: string, prefix: string, headers = {}) => fetch(server.origin + prefix + path, { headers: { origin: server.origin, ...headers } });
-  assert.equal((await read(target + "/sdk-subtasks", "")).status, 200);
-  for (const path of [target, "/api/assistant/characters?work=" + result.work.work_id, "/api/assistant/requests/" + requestId, target + "/rounds", target + "/objects", target + "/sdk-subtasks", attempt, target + "/subtask"]) {
+  assert.equal((await read(target, "")).status, 200);
+  for (const path of [target, "/api/assistant/characters?work=" + result.work.work_id, "/api/assistant/requests/" + requestId, target + "/rounds", target + "/objects", helper, part]) {
     for (const response of [await read(path, wrong), await read(path, "", { "x-molis-context-page": "unbound" })]) {
       assert.equal(response.status, 403, path);
       assert.ok(!(await response.text()).includes("说明本周上线情况"), path);
@@ -140,7 +140,7 @@ test("S-assistant-stream: reopening a work and reading or acting on its tasks ke
   const decision = await act(target + "/cards/absent/run", { revision: 1 });
   assert.equal(decision.text_key, "workbench.assistant.error.confirm-in-project");
   assert.equal((await act(target + "/undo/absent", {})).text_key, decision.text_key);
-  for (const path of [attempt, target + "/take-back", target + "/control", "/api/assistant/send"]) {
+  for (const path of [helper, helper + "/requests/one", helper + "/reviews/one", part, part + "/requests/one", part + "/reviews/one", target + "/control", "/api/assistant/send"]) {
     await act(path, { work_id: result.work.work_id, kind: "stop", subtask: {}, request_id: randomUUID() });
   }
   await act(target + "/control", { kind: "stop" });

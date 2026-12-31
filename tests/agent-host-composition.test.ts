@@ -18,7 +18,7 @@ import {
   composeAgentHost,
   molisWorkHostProjectReference,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, type PluginAgentStartInput, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -443,22 +443,12 @@ test("装配缺服务时按主人给出带码的错误，调用方分得出缺�
   }
 });
 
-test("BL-221 BL221-REFUSAL-01 BL221-REFUSAL-02 missing Runtime and inference reject through public composition", async () => {
+test("BL-221 BL221-REFUSAL-02 missing inference rejects through public composition", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bl221-missing-services-"));
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const composition = composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null });
-  const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: "project-a" });
   let resolved = 0;
   try {
-    await assert.rejects(localHost.actionClient(reference).invoke(
-      { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] },
-      agentWriteCheckerActions.list, {}),
-    (error: unknown) => {
-      assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "host.agent_runtime_unavailable");
-      assert.equal(error.kind, "unavailable");
-      return true;
-    });
     await assert.rejects(composition.inference.completeText({
       protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "unused", prompt: "unused",
       credential_ref: "unused", resolveCredential: () => { resolved++; return null; },

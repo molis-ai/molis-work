@@ -63,6 +63,8 @@ export interface RunDeps {
   readonly surfaces: () => PrologueSurfaces | undefined;
   /** Whether a conversation's work may reach the network, and the conversation's own switch for it. */
   readonly network: import("./prologue-network.js").RoundNetwork;
+  /** The person's checks of the folders rounds work in; none where no permission service or folder owner is given. */
+  readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
   /** Whether a round may write nothing now because of a write of its group (`heldByGroup`). */
   readonly heldByGroup: (session: string, run: string | undefined, to?: import("./prologue-delegations.js").HandedTo) => Promise<boolean>;
   readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
@@ -125,6 +127,8 @@ async function openSessionOf(deps: PortDeps, sessionId: string) {
 
 // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
 const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+/** A wait on something outside is looked at this often at least: left to the SDK, a look comes ever later, up to an hour after the thing is there. A look only reads and asks no model. */
+const LOOK_AT_LEAST_EVERY_MS = 60_000;
 
 /** The runtime's memory layer from the App's policy, at start and each time the App hands over a new one. */
 export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
@@ -184,7 +188,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
     // Decision 88 D8: remove the SDK's default 15-minute wall-clock kill across subagents, memory formation, and on-demand reading;
     // model streams are instead guarded by the user-configurable `modelIdleMinutes` idle watchdog.
-    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER }, continuationCoalesceMs: CONTINUE_TOGETHER_MS }, ...(options.memory ? { memory: nodeMemoryConfig(options.memory.policy) } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER }, continuationCoalesceMs: CONTINUE_TOGETHER_MS }, ...(options.memory ? { memory: nodeMemoryConfig(options.memory.policy) } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS, external: { maxIntervalMs: LOOK_AT_LEAST_EVERY_MS } }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse }, ...(options.modelPrice ? { priceEstimator: runtimePrice(options.modelPrice) } : {}) } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -316,26 +320,12 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
 }
 
 function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
-  Required<Pick<PrologueRuntimePort, "readCommandOutput" | "readWriteChecks">> {
+  Required<Pick<PrologueRuntimePort, "readCommandOutput">> {
   return {
     async readCommandOutput(sessionId, ref) {
       const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
       if (!match) throw match === null ? new Error("Command reference resolves to multiple runs") : agentErrors.command_receipt_unknown("No durable command receipt", { key: "workbench.prologue.error.command-unknown" });
       return readCommandReceipt(deps.runtime, ref.run_id, match);
-    },
-    async readWriteChecks(sessionId, runId, writeIds) {
-      const found = await matchCommandReceipts(deps, sessionId, runId, new Set(writeIds.map(id => `${id}:diagnostics`)));
-      const results = [];
-      for (const call_id of writeIds) {
-        const match = found.get(`${call_id}:diagnostics`);
-        if (!match) continue;
-        const receipt = await readCommandReceipt(deps.runtime, runId, match).catch(() => undefined);
-        if (receipt) results.push({ call_id, checker: receipt.after_write_check?.display_name ?? null,
-          version: receipt.after_write_check?.version ?? null, exit_code: receipt.exit_code,
-          timed_out: receipt.timed_out === true || receipt.stop_reason === "timed-out",
-          cancelled: receipt.cancelled === true || receipt.stop_reason === "cancelled" });
-      }
-      return results;
     },
   };
 }
@@ -370,6 +360,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     listenSettledRuns(listen) { state.settledRuns.any.add(listen); return () => { state.settledRuns.any.delete(listen); }; },
     listenPictures(listen) { state.pictureListeners.add(listen); return () => { state.pictureListeners.delete(listen); }; },
+    listenSurfaceWaits(listen) { state.surfaceWaits.add(listen); return () => { state.surfaceWaits.delete(listen); }; },
+    listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
     readPicture: (run, picture_id) => readPicture(deps, run, picture_id),
     listenPersonAsks(listen) { state.personAsks.add(listen); return () => { state.personAsks.delete(listen); }; },
     unexecutedApprovalCall(run, waiting) {

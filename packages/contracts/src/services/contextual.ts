@@ -170,8 +170,8 @@ export const SURFACE_PUT_EVENT = "molis:surface-put";
 
 /** `detail` of `SURFACE_PUT_EVENT`. */
 export interface SurfacePut {
-  /** Objects of the page's own, as its rows (`record_row`) name them. */
-  readonly items: readonly { readonly id: string; readonly title: string }[];
+  /** Objects of the page's own, as its rows (`record_row`) name them. `kind`: one that is no row, a file the page's plugin answers for (`file_source`). */
+  readonly items: readonly { readonly id: string; readonly title: string; readonly kind?: string }[];
   /** `assistant`: into its message box. `page`: into what is open in the work area. */
   readonly to?: "assistant" | "page";
 }

@@ -217,7 +217,7 @@ export type AgentSubagentCommand = {
 
 export type AgentSubagentRequestResult =
   | { state: "applied"; run: AgentRunRef; input_id?: string; answer_delivery?: "delivered" | "queued" }
-  | { state: "not-applied"; reason: string; problems?: readonly AgentQuestionProblem[] }
+  | { state: "not-applied"; reason: string; problems?: readonly AgentQuestionProblem[]; recovery?: import("../platform/actions.js").ActionRecovery }
   | { state: "unknown" };
 
 export interface AgentSubagentControl {

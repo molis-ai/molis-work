@@ -8,7 +8,7 @@ import { blueprintsErrors, type BlueprintSetup, type BlueprintSetupSaveInput, ty
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import type { StepPlan } from "./owners.js";
 
@@ -78,7 +78,6 @@ function putSetup(db: Pick<ReplicaDatabase, "prepare">, actor: string, id: strin
   return Boolean(db.prepare("SELECT 1 FROM blueprint_setups WHERE setup_id=? AND actor_id=?").get(id, actor));
 }
 
-export const BLUEPRINTS_STORE = "home";
 const BLUEPRINTS_SCHEMA = `
     CREATE TABLE IF NOT EXISTS blueprint_drafts (
       draft_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT, revision INTEGER NOT NULL,
@@ -108,7 +107,6 @@ function forgetBlueprintsProject(db: Pick<ReturnType<typeof openHomeBlockDatabas
   db.prepare("DELETE FROM blueprint_drafts WHERE project_id=?").run(projectId);
 }
 
-export const BLUEPRINTS_BASELINE: SqliteBaseline = { version: 1, schema: BLUEPRINTS_SCHEMA };
 export const BLUEPRINTS_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/blueprints",

@@ -1,6 +1,7 @@
 import type { AgentReviewDocument, AgentReviewWords, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { AGENT_CHECK_MOMENTS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewTextChange, type ReviewTextChange } from "./text-diff.js";
 
 /** A plugin's own words on its card: a key it owns, or its literal text (`OwnedTextRef`). */
@@ -45,7 +46,7 @@ function readable(document: AgentReviewDocument, change?: ReviewTextChange | nul
       && (document.env_allowlist === undefined || Array.isArray(document.env_allowlist) && document.env_allowlist.every(name => typeof name === "string"))
       && (document.escalate === undefined || typeof document.escalate === "boolean")
       && (document.same_files === undefined || Number.isSafeInteger(document.same_files?.argument) && typeof document.same_files.directory === "string" && typeof document.same_files.suffix === "string")
-      && (document.after_write_check === undefined || typeof document.after_write_check?.display_name === "string" && Number.isSafeInteger(document.after_write_check.version))
+      && (document.check === undefined || typeof document.check?.display_name === "string" && typeof document.check.command === "string" && AGENT_CHECK_MOMENTS.includes(document.check.when))
       && (document.grants === undefined || typeof document.grants.network === "boolean" && Array.isArray(document.grants.paths)
         && document.grants.paths.every(grant => typeof grant.path === "string" && (grant.access === "read" || grant.access === "write")));
     case "tool-operation": return isReviewWords(document.summary_text) && Array.isArray(document.fields) && document.fields.every(toolField)

@@ -17,6 +17,10 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
   .plugin-stage-detail-bar .form-collect-state, .plugin-stage-detail-bar [data-form-editor-status] { flex: none; white-space: nowrap; }
   .plugin-stage-detail-bar [data-form-editor-status] .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
   .form-tabs { flex: none; }
+  /* Reserve each label's selected width even while a different tab is bold. */
+  .form-tabs > [role=tab]::after {
+    content: attr(aria-label); display: block; visibility: hidden; height: 0; font-weight: var(--weight-title);
+  }
   .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); font-size: 12px; line-height: 1.6; color: var(--muted); }
   .form-status-note.is-error { color: var(--red); }
 

@@ -6,7 +6,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { ImUnread } from "@molis-ai/molis-work-module-local-collab";
 import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type AgentHost, type AgentReviewQueue, waitingPlace } from "@molis-ai/molis-work-service-agent-host";
+import { type AgentHost, type AgentReviewQueue, cardPage, waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { assistantWords, assistantWorkForSession, ASSISTANT_HOME_TABLES } from "@molis-ai/molis-work-service-assistant";
@@ -187,7 +187,8 @@ type ConversationsOnRecord = Pick<AgentHost, "above" | "conversation">;
  * plugin's own that all of it is for, opened by what the plugin's page knows it by, as `tellPart` does.
  */
 function reviewNotice(home: string, request: AgentReviewRequest, { above, conversation }: ConversationsOnRecord): NewNotice {
-  const place = waitingPlace(request), { document, plugin_id, project_id } = request;
+  // It is answered on the page the card stands on.
+  const place = waitingPlace(request), { document, project_id } = request, plugin_id = cardPage(request);
   // It is answered on the session's own page, where the rest of what the tool did is; several at once are one notice, so it names the session.
   if (request.operation?.kind === "external-session" && "action_text" in document && document.action_text && "key" in document.action_text) {
     return { place, open: { surface: plugin_id, project_id, id: place }, text: { owner: "workbench", key: "workbench.notification.session-waits", ...(document.action_text.args ? { args: document.action_text.args } : {}) } };

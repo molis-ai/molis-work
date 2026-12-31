@@ -13,11 +13,7 @@ import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-
-async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {
-  await control.beforeEffect(); control.assertCurrent();
-  return adapter.withEffect ? adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: control.assertCurrent }, operation) : operation();
-}
+import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
 
 /**
  * The Assistant's reminders and follow-ups (W4-05, the first collaborator split out of `AssistantService` along a
@@ -222,7 +218,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         ports.records.save(ports.actorId, { ...rest, enabled: false, last: { due_at: next_at ?? at, at, outcome: "skipped", detail: assistantWords("workbench.assistant-followup.archived") } }, followUp);
         this.#drop(followUp);
       };
-      if (original) await inFollowUpWorkEffect(original.adapter, original.control, stop);
+      if (original) await inAssistantWorkEffect(original.adapter, original.control, stop);
       else await stop();
     }
   }

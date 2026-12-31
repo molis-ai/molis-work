@@ -227,6 +227,10 @@ export async function subscribeSubtask<Update extends { version: string }>(
 
 /** What the view is made of. `parent`: whose sub-task it is; a conversation of its own has none, and says no task of its own (`task`). */
 export type AgentSubtaskRead = { parent?: MwSubtaskLink; children?: MwSubtaskLink[]; details?: MwSubtaskDetail[];
+  /** How it stands in the owner's words, where the platform's own word for it leaves out what the person needs: why it did not finish, what it waits for. */
+  note?: string;
+  /** What the owner lets the person do with it beside the platform's own: carried out by `own`, or by `action` for one that changes nothing there. */
+  actions?: MwSubtaskAction[];
   /** `fresh`: no round of it has begun. `wait`: its last round is over and it waits for something of its own, to go on by itself or, `held`, by the person's word. `below`: something that works for it waits for the person's answer or approval. */
   conversation: Pick<AgentSubagentConversation, "messages" | "phase"> & Partial<Pick<AgentSubagentConversation, "queued_answer" | "input_unavailable" | "extend_budget_available">> & { fresh?: true; wait?: { held: boolean }; below?: "answer" | "approval" }
     & { child: Pick<AgentSubagentView, "role_id"> & Partial<Pick<AgentSubagentView, "child_run" | "role_name" | "task" | "queued" | "budget" | "activity" | "queue_unconfirmed">> } };
@@ -271,6 +275,10 @@ export interface AgentSubtaskSourcePorts {
   subscribe?: SubtaskConversationSource["subscribe"];
   /** A versioned wait may include the read projection. An unchanged heartbeat can return only its version. */
   wait?(target: string, since: string | null, signal: AbortSignal): Promise<AgentSubtaskWait>;
+  /** The owner keeps what is typed for this one itself, with the conversation; `undefined`: the page's own drafts do. */
+  draft?(target: string): (ComposerDraftAdapter & { flush(): Promise<unknown> }) | undefined;
+  /** One of the owner's own `actions` that changes something there: kept as a request until its outcome is known, as the platform's own are. */
+  own?(view: MwSubtaskConversationView, action: MwSubtaskAction): ((requestId: string, signal: AbortSignal) => Promise<AgentSubagentRequestResult>) | undefined;
   /** Questions, approvals and result tools remain the owner's existing actions. */
   action?: SubtaskConversationSource["act"];
 }
@@ -318,17 +326,17 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
     } catch { return { state: "unknown", check: again }; }
     return result.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: result.reason };
   };
-  const command = async (view: MwSubtaskConversationView, input: AgentSubagentCommand, signal: AbortSignal): Promise<SubtaskActionOutcome> => {
-    const answerRef = "pending_id" in input ? JSON.stringify([input.pending_id, input.pending_revision]) : undefined;
-    const saved = draft(view.target);
+  /** A request is noted before it leaves, and stands there until its owner said what became of it. */
+  const carry = async (view: MwSubtaskConversationView, input: { readonly request_id: string; readonly text?: string; readonly action?: { readonly id: string; readonly ref: string } }, signal: AbortSignal,
+    run: () => ReturnType<AgentSubtaskSourcePorts["command"]>): Promise<SubtaskActionOutcome & { readonly result?: AgentSubagentRequestResult }> => {
+    const { action, text } = input, saved = draft(view.target);
     const cancel = () => saved.cancelUnsent(input.request_id, ports.text("action-failed"));
     try {
-      await saved.begin(input.request_id, input.kind === "send" || input.kind === "continue" ? "input" : "action", view.binding,
-        input.kind === "send" || input.kind === "continue" ? input.text : undefined, {
-          ...(answerRef ? { action: { id: input.kind, ref: answerRef } } : {}),
-          alongside: pending => (pending.action?.id === "answer" || pending.action?.id === "resume-answer") && (pending.binding !== view.binding || pending.action.id === "answer" && input.kind === "resume-answer" && pending.action.ref === answerRef),
-          signal,
-        });
+      await saved.begin(input.request_id, text === undefined ? "action" : "input", view.binding, ports.draft?.(view.target) ? undefined : text, {
+        ...(action ? { action } : {}),
+        alongside: pending => (pending.action?.id === "answer" || pending.action?.id === "resume-answer") && (pending.binding !== view.binding || pending.action.id === "answer" && action?.id === "resume-answer" && pending.action.ref === action.ref),
+        signal,
+      });
     } catch (error) {
       if (error instanceof Error && error.name === "SubtaskPendingConflict") return { state: "not-applied", reason: ports.text("unknown") };
       if (signal.aborted) return cancel();
@@ -336,14 +344,19 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
     }
     if (signal.aborted) return cancel();
     let result: Awaited<ReturnType<AgentSubtaskSourcePorts["command"]>>;
-    try { result = await ports.command(view.target, input, signal); } catch { return check(view.target, input.request_id, new AbortController().signal); }
+    try { result = await run(); } catch { return check(view.target, input.request_id, new AbortController().signal); }
     if (result.state === "unknown") return { state: "unknown", check: () => check(view.target, input.request_id, new AbortController().signal) };
     try { await saved.settle(input.request_id, result.state === "applied"); } catch { return { state: "unknown", check: () => check(view.target, input.request_id, new AbortController().signal) }; }
-    if (result.state === "applied" && input.kind === "answer" && result.answer_delivery === "queued" && !signal.aborted) {
+    return result.state === "applied" ? { state: "applied", result } : { state: "not-applied", reason: result.reason, ...(result.recovery ? { recovery: result.recovery } : {}), ...(result.details?.errors ? { errors: result.details.errors } : {}) };
+  };
+  const command = async (view: MwSubtaskConversationView, input: AgentSubagentCommand, signal: AbortSignal): Promise<SubtaskActionOutcome> => {
+    const { result, ...outcome } = await carry(view, { request_id: input.request_id, ...("text" in input && (input.kind === "send" || input.kind === "continue") ? { text: input.text } : {}),
+      ...("pending_id" in input ? { action: { id: input.kind, ref: JSON.stringify([input.pending_id, input.pending_revision]) } } : {}) }, signal, () => ports.command(view.target, input, signal));
+    if (input.kind === "answer" && result?.state === "applied" && result.answer_delivery === "queued" && !signal.aborted) {
       const next = await command(view, { kind: "resume-answer", request_id: crypto.randomUUID(), child_run: input.child_run, pending_id: input.pending_id, pending_revision: input.pending_revision }, signal);
       return next.state === "not-applied" ? { ...next, reason: ports.text("answer-accepted") + " " + next.reason } : next;
     }
-    return result.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: result.reason, ...(result.details?.errors ? { errors: result.details.errors } : {}) };
+    return outcome;
   };
   // The page is read again with every change, and a long conversation has many replies that stay as they were.
   let drawn = new Map<string, MwSubtaskContent>();
@@ -357,7 +370,7 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
         if (error && typeof error === "object" && "status" in error && [401, 403, 404].includes(Number(error.status))) return { state: "denied", reason: ports.text("unavailable") };
         throw error;
       }
-      const { conversation: data, parent, children, details } = found, child = data.child;
+      const { conversation: data, parent, children, details, note, actions = [] } = found, child = data.child;
       const binding = JSON.stringify(child.child_run ?? null), running = !!child.queued || !data.fresh && ["starting", "running", "compacting", "awaiting-input", "awaiting-review", "pausing", "paused"].includes(data.phase);
       const held = !child.queued && ["failed", "stopped", "cancelled"].includes(data.phase) && !armed.has(target + binding);
       const cappedBudget = child.child_run && data.extend_budget_available ? child.budget : undefined;
@@ -371,24 +384,24 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       const pending = await draft(target).pending(), before = drawn, reply = (words: string) => { const content = before.get(words) ?? replyContent(words); drawn.set(words, content); return content; };
       drawn = new Map();
       return { state: "available", view: {
-        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: runStateText(asked ? asked === "answer" ? "awaiting-input" : "awaiting-review" : between ?? (child.queued ? "queued" : data.phase)) }, running,
+        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: note ?? runStateText(asked ? asked === "answer" ? "awaiting-input" : "awaiting-review" : between ?? (child.queued ? "queued" : data.phase)) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: message.kind === "assistant" ? reply(message.text) : { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),
         details: [...(child.activity?.length ? [{ id: "process", title: ports.text("process"), content: { text: child.activity.map(activity => [activity.name, activity.target, activity.summary, activity.output].filter(Boolean).join("\n")).join("\n\n") } }] : []), ...(details ?? [])], children,
-        actions: data.wait ? [{ id: "stop", ref: binding, label: ports.text("stop") }] : child.child_run && child.queue_unconfirmed ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
+        actions: [...data.wait ? [{ id: "stop", ref: binding, label: ports.text("stop") }] : child.child_run && child.queue_unconfirmed ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
           : cappedBudget ? [{ id: "extend-budget", ref: binding, label: ports.text("extend-budget") }]
           : !child.child_run || data.input_unavailable || data.phase === "reconcile-required" ? [] : data.queued_answer ? [{ id: "resume-answer", ref: JSON.stringify(data.queued_answer), label: ports.text("continue"), pendingSafe: true }] : running ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
-          : held ? [{ id: "continue", ref: binding, label: ports.text("continue"), title: ports.text("continue-note") }] : [],
+          : held ? [{ id: "continue", ref: binding, label: ports.text("continue"), title: ports.text("continue-note") }] : [], ...actions],
         ...(pending ? { pending: { blocking: !((pending.action?.id === "answer" || pending.action?.id === "resume-answer") && pending.binding !== binding), kind: pending.kind, requestId: pending.requestId, message: ports.text("unknown"), check: { id: "pending.check", ref: pending.requestId, label: ports.text("check") } } } : {}),
       } };
     },
-    composer: view => ({ kind: "ai", entry: `subtask:${view.target}`, labels: ports.labels, sources: false, draft: { adapter: draft(view.target).adapter },
+    composer: view => ({ kind: "ai", entry: `subtask:${view.target}`, labels: ports.labels, sources: false, draft: { adapter: ports.draft?.(view.target) ?? draft(view.target).adapter },
       receiver: () => ({ label: view.title, icon: "user" }),
       delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: false, reason: ports.labels.unsupported }, "after-run": { available: false, reason: ports.labels.unsupported } }),
       async submit(input, signal) {
         const result = await command(view, { kind: view.running ? "send" : "continue", request_id: input.request_id, child_run: JSON.parse(view.binding), text: input.text }, signal);
-        return result.state === "applied" ? { state: "sent" } : result.state === "not-applied" ? { state: "failed", message: result.reason }
+        return result.state === "applied" ? { state: "sent" } : result.state === "not-applied" ? { state: "failed", message: result.reason, ...(result.recovery ? { recovery: result.recovery } : {}) }
           : { state: "unknown", check: async () => { const found = await result.check(); return found.state === "applied" ? "sent" : found.state === "not-applied" ? "not-sent" : "unknown"; } };
       },
     }),
@@ -405,6 +418,11 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       if (action.id === "continue") { armed.add(view.target + view.binding); return { state: "applied" }; }
       if (action.id === "extend-budget") return command(view, { kind: "extend-budget", attempts: 3, request_id: requestId, child_run: JSON.parse(view.binding) }, signal);
       if (action.id === "stop") return command(view, { kind: "stop", request_id: requestId, child_run: JSON.parse(view.binding) }, signal);
+      const own = ports.own?.(view, action);
+      if (own) {
+        const { result: _, ...outcome } = await carry(view, { request_id: requestId, action: { id: action.id, ref: requestId } }, signal, () => own(requestId, signal));
+        return outcome;
+      }
       if (ports.action) return ports.action(view, action, requestId, signal);
       return { state: "not-applied", reason: ports.text("unavailable") };
     },

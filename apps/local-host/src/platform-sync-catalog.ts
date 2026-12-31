@@ -1,3 +1,4 @@
+import { decodeLinkComponent } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PARTITION_ENABLEMENT_SYNC_KIND } from "@molis-ai/molis-work-contracts/modules/sync-replication";
@@ -24,10 +25,6 @@ export const SHELF_SURFACE = HOST_SURFACE_REGISTRATIONS.find(entry => entry.mani
 /** The platform parts the Host mounts itself and serves under `/api/platform/<name>/…`: Shelf (`ShelfPart`). */
 const HOSTED_NAMES = new Set([SHELF_SURFACE.manifest.plugin_uuid.slice(PLATFORM_ID_PREFIX.length)]);
 
-function decoded(segment: string): string {
-  try { return decodeURIComponent(segment); } catch { return segment; }
-}
-
 /**
  * A platform part the Host mounts (Shelf, 第 44B 批, 113-4) is addressed as `/api/platform/<name>/…`, under a project's path too; inside, the
  * Host routes it as its own id (`/api/plugins/system.<name>/…`). The inner spelling is not an address: from outside it is refused
@@ -35,7 +32,7 @@ function decoded(segment: string): string {
  */
 export function platformPartUrl(url: URL): URL | null {
   const inner = /^(\/projects\/[^/]+)?\/api\/plugins\/([^/]+)(?:\/|$)/u.exec(url.pathname);
-  if (inner && decoded(inner[2]!).startsWith(PLATFORM_ID_PREFIX)) return null;
+  if (inner && decodeLinkComponent(inner[2]!).startsWith(PLATFORM_ID_PREFIX)) return null;
   const outer = /^(\/projects\/[^/]+)?\/api\/platform\/([a-z0-9-]+)(\/.*)$/u.exec(url.pathname);
   if (!outer || !HOSTED_NAMES.has(outer[2]!)) return url;
   const rewritten = new URL(url);

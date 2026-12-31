@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isNonEmptyString } from "@molis-ai/molis-work-contracts/platform/json";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isIrreversible, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_FORM_KINDS, type FormKind, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PLACEMENT_PROVIDER_ID, placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
@@ -303,13 +304,12 @@ export async function prepareSurfacePlacement(context: SurfaceProjectContext, bo
 type Correction = Omit<SurfaceCorrectionInput, "slot" | "position">;
 type ReadValuesFn = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
-const nonEmptyStr = (value: unknown, limit?: number): value is string => typeof value === "string" && value.length > 0 && (limit === undefined || value.length <= limit);
 const invalidCorrection = () => new ActionError("actions.input_invalid", "Invalid display correction request", { text_key: "common.error.invalid" });
 const hiddenSubject = () => new ActionError("actions.subject_unavailable", "Original subject inaccessible", { text_key: "workbench.surfaces.error.unreadable" });
 
 export function positionRecovery(value: unknown): ActionSubject | undefined {
   if (value === undefined) return undefined;
-  if (!isRecord(value) || Object.keys(value).length !== 2 || !nonEmptyStr(value.kind) || !nonEmptyStr(value.id)) throw invalidCorrection();
+  if (!isRecord(value) || Object.keys(value).length !== 2 || !isNonEmptyString(value.kind) || !isNonEmptyString(value.id)) throw invalidCorrection();
   return { kind: value.kind, id: value.id };
 }
 
@@ -318,7 +318,7 @@ export function positionCorrection(value: unknown): Correction | null {
   if (!isRecord(value) || Object.keys(value).some(key => !["correction", "expected_revision", "subject", "form"].includes(key))) throw invalidCorrection();
   const { correction, expected_revision, subject, form } = value;
   if ((correction !== "form" && correction !== "remove" && correction !== "pin" && correction !== "reset")
-    || (expected_revision !== undefined && (!nonEmptyStr(expected_revision, 32) || !/^(?:0|[1-9][0-9]*)$/u.test(expected_revision)))) throw invalidCorrection();
+    || (expected_revision !== undefined && (!isNonEmptyString(expected_revision, 32) || !/^(?:0|[1-9][0-9]*)$/u.test(expected_revision)))) throw invalidCorrection();
   if (correction === "form" ? !PRESENTATION_FORM_KINDS.includes(form as FormKind) : form !== undefined) throw invalidCorrection();
   const revisionField = expected_revision !== undefined ? { expected_revision } : {};
   if (subject === undefined) {

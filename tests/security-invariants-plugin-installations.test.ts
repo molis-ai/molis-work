@@ -16,7 +16,8 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import m_always_on_assert from "node:assert/strict";
 import m_always_on_test from "node:test";
 import type { PluginDefinition as m_always_on_PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 // The ordinary built-in plugins. The Host's catalog also ships the official connector drivers, which decision D3 (specs/plugin-specials-demotion

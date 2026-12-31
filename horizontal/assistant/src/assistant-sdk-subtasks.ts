@@ -8,11 +8,10 @@ import type {
   AgentRunRef,
   AgentRuntimeAdapter,
   AgentSubagentCommand,
-  AgentSubagentConversation,
   AgentSubagentView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { ASSISTANT_INSTALL_ID, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import {
   deliverSubagentAnswer,
@@ -29,7 +28,8 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { type AssistantServicePorts, conversationOf, ownerOf, sessionRef, workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
+import { holdSubtask } from "./assistant-subtask-hold.js";
+import { assistantWorkPermission } from "./assistant-work-permissions.js";
 
 const resultNoticeKey = (parent: AgentRunRef, childId: string, attemptId: string) =>
   `sdk-subtask-result:${JSON.stringify([parent.session_id, parent.run_id, childId, attemptId])}`;
@@ -89,24 +89,16 @@ async function readOriginalGrant(env: SdkSubtaskEnv, work: StoredWork, port: Sub
   return proof;
 }
 
-async function presentSubtaskConversation(env: SdkSubtaskEnv, work: StoredWork, conversation: AgentSubagentConversation) {
-  const childRun = conversation.child.child_run;
-  const has_reviews = Boolean(childRun && (await env.ports.host()).reviews.list(ownerOf(work)).some(review => review.run?.session_id === childRun.session_id && review.run.run_id === childRun.run_id));
-  return { work_id: work.work_id, scope: work.scope, parent_title: work.title, conversation, has_reviews };
-}
-
 async function withSubtaskInput<T>(env: SdkSubtaskEnv, workId: string, parentRunId: string, run: (ctx: SdkOriginalContext & { assertInput: () => void }) => Promise<T>): Promise<T> {
-  const entry = env.store.permissionTransitions.holdWorkInput(workId);
+  const first = env.store.get(env.actorId, workId), held = await holdSubtask(env.store, () => env.ports.host(), workId, () => { assertWorkCurrent(env, first); return first; });
   try {
     const original = await readOriginalSubtask(env, workId, parentRunId);
-    const assertLifetime = await holdAssistantWorkLifetime(await env.ports.host(), original.work);
-    const assertInput = () => { entry.assertCurrent(); assertLifetime?.(); assertWorkCurrent(env, original.work); };
-    assertInput();
-    const result = await run({ ...original, assertInput });
+    held.assertCurrent();
+    const result = await run({ ...original, assertInput: () => { held.assertCurrent(); } });
     env.watchSubagent?.(original.run!, workId);
     env.ports.onProgress?.();
     return result;
-  } finally { entry.release(); }
+  } finally { held.release(); }
 }
 
 async function notifySdkSubtaskResults(env: SdkSubtaskEnv, work: StoredWork, parent: AgentRunRef, keys: ReadonlySet<string>): Promise<void> {
@@ -225,7 +217,7 @@ async function listSdkQuestions(env: SdkSubtaskEnv, work: StoredWork) {
   }))).flat();
 }
 
-/** The Assistant's SDK children use the same Host owner as Coding, addressed through their original Work and parent Run. */
+/** The helpers a round of the Assistant sent off: the runtime's own, as in Coding, each found by the conversation and the round it belongs to. */
 export class AssistantSdkSubtasks {
   private noticing?: Promise<void>;
   private readonly env: SdkSubtaskEnv;
@@ -360,12 +352,12 @@ export class AssistantSdkSubtasks {
     const { work, run, port } = await readOriginalSubtask(this.env, workId, parentRunId);
     if (!port.conversation) throw assistantErrors.unsupported("Subtask reader unavailable", { key: "common.error.invalid" });
     const conversation = await port.conversation(run!, childId);
-    const view = await presentSubtaskConversation(this.env, work, conversation);
     try { assertWorkCurrent(this.env, work); } catch (error) {
-      delete view.conversation.extend_budget_available;
-      view.conversation.input_unavailable = assistantFailureWords(error);
+      delete conversation.extend_budget_available;
+      conversation.input_unavailable = assistantFailureWords(error);
     }
-    return view;
+    const { child_run } = conversation.child, waiting = child_run && this.env.delegations.slots.waiting("subagent:" + child_run.session_id);
+    return { work, conversation: waiting ? { ...conversation, child: { ...conversation.child, queued: true as const } } : conversation };
   }
 
   async check(workId: string, parentRunId: string, childId: string, requestId: string) {
@@ -374,7 +366,7 @@ export class AssistantSdkSubtasks {
     return port.checkRequest(run!, childId, requestId, this.env.actorId);
   }
 
-  async review(workId: string, parentRunId: string, childId: string, input: AssistantSdkSubtaskReview,
+  async review(workId: string, parentRunId: string, childId: string, input: Omit<AssistantSubtaskReview, "part">,
     caller: { beforeEffect(): Promise<void>; assertCurrent(request: AgentReviewRequest): void }) {
     input = structuredClone(input);
     return withSubtaskInput(this.env, workId, parentRunId, async ({ work, adapter, run, port, assertInput }) => {
@@ -387,7 +379,6 @@ export class AssistantSdkSubtasks {
         throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
       if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
       if (input.remember !== undefined && !AGENT_REVIEW_REMEMBER.includes(input.remember)) throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
-      if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       const authority = await this.env.ports.authority(work), parent = await adapter.read(run!);
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });
       const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
@@ -399,8 +390,7 @@ export class AssistantSdkSubtasks {
       };
       const control = { beforeEffect: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); current(); }, assertCurrent: current };
       return host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.env.actorId,
-        ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}),
-        ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, control);
+        ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, control);
     });
   }
 

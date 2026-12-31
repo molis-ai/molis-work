@@ -28,7 +28,7 @@ export function renderPageHead(options: {
   const { search, more } = options;
   const count = options.count || options.countAttrs ? `<small class="mw-num"${renderAttrs(options.countAttrs)}>${escapeHtml(options.count ?? "")}</small>` : "";
   const find = options.directory ? renderDirectoryButton() : search ? `<label class="mw-input-group mw-page-head__search">${icon("search")}<input class="mw-input" type="search" autocomplete="off" placeholder="${escapeHtml(search.label)}" aria-label="${escapeHtml(search.label)}"${renderAttrs(search.attrs)}></label>` : "";
-  const actions = find || options.actions || more ? `<div class="mw-page-head__actions">${find}${options.actions ?? ""}${more ? renderMore(more) : ""}</div>` : "";
+  const actions = find || options.actions || more ? `<div class="mw-page-head__actions">${find}${options.actions ?? ""}${more ? renderPageMore(more) : ""}</div>` : "";
   const views = options.views ? `<div class="mw-page-head__views">${options.views}</div>` : "";
   return `<header class="${cx("mw-page-head", options.className)}"${renderAttrs(options.attrs)}><h1>${escapeHtml(options.title)}${count}</h1>${actions}${views}</header>`;
 }
@@ -38,14 +38,15 @@ export function renderDirectoryButton(): string {
   return renderButton({ label, variant: "ghost", icon: "search", iconOnly: true, attrs: { title: label, "data-mw-open-directory": true } });
 }
 
-function renderMore({ id, items = "", help = false }: { id: string; items?: string; help?: boolean }): string {
+/** The page's less used things behind one button (`renderPageHead`'s `more`), for a page whose head is its own. `end`: the menu keeps to the side of the button the page's words are on. */
+export function renderPageMore({ id, items = "", help = false, end = false }: { id: string; items?: string; help?: boolean; end?: boolean }): string {
   const label = uiText.text("common.presentation.more"), helpLabel = uiText.text("common.help.title");
   const helpAttrs = { "data-mw-help-trigger": true, "data-help-topic": "page", "aria-controls": "mw-help-region" };
   // A menu of one is a button: the page's help is the only thing here, so it is pressed directly.
   if (!items) return help ? renderButton({ label: helpLabel, variant: "ghost", icon: "question", iconOnly: true, attrs: { ...helpAttrs, title: helpLabel } }) : "";
   const helped = help ? renderMenuItem({ label: helpLabel, iconName: "question", attrs: helpAttrs }) : "";
   return renderButton({ label, variant: "ghost", icon: "more", iconOnly: true, attrs: { id: `${id}-button`, title: label, "data-anchored-menu": true, popovertarget: id, "aria-controls": id, "aria-haspopup": "menu", "aria-expanded": "false" } })
-    + renderMenu({ items: items + helped, labelledBy: `${id}-button`, className: "mw-anchored-menu", attrs: { id, popover: "auto" } });
+    + renderMenu({ items: items + helped, labelledBy: `${id}-button`, className: "mw-anchored-menu", attrs: { id, popover: "auto", ...(end ? { "data-menu-end": true } : {}) } });
 }
 
 export function renderDirectoryViews(views: {

@@ -33,8 +33,10 @@ function ledeOf(answer: PresentationOverview, owner: TextOwner): SurfaceLede | u
   const lede = answer.lede, label = lede && tryOwnedTextRef(lede.label, owner);
   if (!lede || !label) return undefined;
   const text = lede.invite && tryOwnedTextRef(lede.invite.text, owner), action = lede.invite && tryOwnedTextRef(lede.invite.action, owner);
-  return { label, ...(isValidTimestamp(lede.as_of) ? { as_of: lede.as_of } : {}), sentences: lede.sentences.map(({ text, sources, mark }) => ({ text, ...(sources?.length ? { sources: [...sources] } : {}), ...(mark ? { mark } : {}) })),
-    ...(text && action ? { invite: { text, action } } : {}) };
+  const { latest } = lede, newest = latest && isValidTimestamp(latest.at) && tryOwnedTextRef(latest.label, owner);
+  return { label, ...(lede.subject ? { subject: { kind: lede.subject.kind, id: lede.subject.id } } : {}), ...(isValidTimestamp(lede.as_of) ? { as_of: lede.as_of } : {}), sentences: lede.sentences.map(({ text, sources, mark }) => ({ text, ...(sources?.length ? { sources: [...sources] } : {}), ...(mark ? { mark } : {}) })),
+    ...(text && action ? { invite: { text, action } } : {}),
+    ...(latest && newest ? { latest: { label: newest, at: latest.at, ...(latest.text?.trim() ? { text: latest.text } : {}), subject: { kind: latest.subject.kind, id: latest.subject.id } } } : {}) };
 }
 
 const installation = (plugin: HomePlugin): SurfaceInstallationRef => {

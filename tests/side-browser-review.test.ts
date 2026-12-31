@@ -5,9 +5,10 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { frontConversation } from "./fixtures/browser-front.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // LQ-02
@@ -36,7 +37,7 @@ test("browser approval reports a saved site permission separately from an unconf
           return response;
         }
         return { reviews: [{
-          request: { review_id: "r", plugin_id: "coding", reference: { version: "2" }, document: {
+          request: { review_id: "r", run: { session_id: "s" }, plugin_id: "coding", reference: { version: "2" }, document: {
             kind: "tool-operation", tool: "surface-act", summary_text: [site], fields: [{ key: "site", value: site }],
           } },
           decisions: { approve: { available: true }, reject: { available: true } },
@@ -44,7 +45,7 @@ test("browser approval reports a saved site permission separately from an unconf
       },
     });
     const panel = bindBrowserReviews({
-      routePrefix: route, approval, visible: () => false, current: () => null, say() {},
+      routePrefix: route, approval, session: () => "s", visible: () => false, current: () => null, say() {},
       fail(error: unknown, fallback?: string, saved?: string) { failures.push({ error, fallback, saved }); },
     });
     panel.follow({ control: { mode: "person" } });
@@ -100,10 +101,11 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), { available: async () => () => live });
 
   // Run the shipped panel. Only the approval has content, and its desktop copy has no focusable box.
+  const front = frontConversation("s");
   const reject = { getAttribute: (name: string) => name === "data-browser-action" ? "reject" : null };
   const document = Object.assign(new EventTarget(), {
     body: { dataset: { projectId: "p" }, hasAttribute: () => false }, visibilityState: "visible",
-    activeElement: null as unknown, querySelector: (selector: string) => root.querySelector(selector),
+    activeElement: null as unknown, querySelector: (selector: string) => selector === "[data-computer]" ? null : front.find(selector) ?? (front.find(selector) === null ? null : root.querySelector(selector)),
   });
   const heading = { focus: () => { document.activeElement = heading; } };
   const copy = { scrollTop: 0, getClientRects: () => [] };
@@ -116,15 +118,16 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     querySelector(selector: string): object | null {
       if (selector === "#workbench-plugin-titles") return { textContent: JSON.stringify({ plugin: "Coding" }) };
       if (selector === "[data-browser-approval]") return approval;
+      if (selector === "[data-browser-pages]") return null;
       if (selector === '[data-browser-action="reject"]') return approval.innerHTML.includes(selector.slice(1, -1)) ? reject : null;
       return root;
     },
   });
   let asks = 0;
   let reads = 0, hold: Promise<void> | undefined;
-  runInNewContext(SIDE_BROWSER_SCRIPT, {
+  runInNewContext(SIDE_CONTROLS_SCRIPT, {
     document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder,
-    WebSocket: EventTarget, ResizeObserver: class { observe() {} },
+    ...front.realm, ResizeObserver: class { observe() {} },
     t: { text: (key: string, args?: { who?: string }) => args?.who ? `${args.who} ${key}` : key }, say: { text: () => "Unavailable" },
     async molisWorkRequest(path: string) {
       assert.equal(path, "/projects/p/api/agent/reviews?status=pending");
@@ -140,12 +143,19 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   shown(true);
   document.dispatchEvent(new Event("molis-work:attention"));
   await setImmediate();
+  assert.deepEqual(choices(), [], "on the person's own page nobody's step is asked about");
+  front.listed({ session_id: "another" });
+  await setImmediate();
+  assert.deepEqual(choices(), [], "nor is another conversation's");
+  front.listed();
+  await setImmediate();
   assert.deepEqual(choices(), ["reject", "approve-once", "approve-site"]);
   assert.match(approval.innerHTML, /<h2[^>]*>Coding workbench\.side-panel-review\.asks-confirm</u, "it says whose AI asks");
   assert.equal(asks, 1);
+  const before = reads;
   shown(false);
   await advance();
-  assert.equal(reads, 1, "a closed panel does no background checks");
+  assert.equal(reads, before, "a closed panel does no background checks");
   shown(true);
   document.activeElement = reject;
   // Let one slow answer arrive with the original choices. No later page or queue event prompts a read.
@@ -195,7 +205,7 @@ test("P1-9 browser review refuses approve while held (including mid-save takeove
         return await decideHandler();
       }
       return { reviews: decided ? [] : [{
-        request: { review_id: "r", plugin_id: "coding", reference: { version: "2" }, document: {
+        request: { review_id: "r", run: { session_id: "s" }, plugin_id: "coding", reference: { version: "2" }, document: {
           kind: "tool-operation", tool: "surface-act", summary_text: [site], fields: [{ key: "site", value: site }],
         } },
         decisions: { approve: { available: true }, reject: { available: true } },
@@ -203,7 +213,7 @@ test("P1-9 browser review refuses approve while held (including mid-save takeove
     },
   });
   const panel = bindBrowserReviews({
-    routePrefix: route, approval, visible: () => true,
+    routePrefix: route, approval, session: () => "s", visible: () => true,
     current: () => ({ control: { mode, work_id: "w1" }, origin: site }),
     say() {},
     fail(error: unknown, fallback?: string, saved?: string) { failures.push({ error, fallback, saved }); },
@@ -262,6 +272,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
   const site = "https://example.org";
   const packs = [shippedPagePack("workbench", "en")], text = pageTextForPacks("en", packs);
   const approval = { dataset: {} as Record<string, string>, hidden: true, innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
+  const front = frontConversation("s");
   let clickHandler: ((event: { isTrusted: boolean; target: unknown }) => void) | undefined;
   const root = Object.assign(new EventTarget(), {
     addEventListener(type: string, fn: unknown) {
@@ -272,6 +283,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
     querySelector(selector: string): object | null {
       if (selector === "#workbench-plugin-titles") return { textContent: JSON.stringify({ coding: "Coding" }) };
       if (selector === "[data-browser-approval]") return approval;
+      if (selector === "[data-browser-pages]") return null;
       return root;
     },
   });
@@ -279,13 +291,13 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
     body: { dataset: { projectId: "p" }, hasAttribute: () => false },
     visibilityState: "visible",
     activeElement: null as unknown,
-    querySelector: (selector: string) => root.querySelector(selector),
+    querySelector: (selector: string) => selector === "[data-computer]" ? null : front.find(selector) ?? (front.find(selector) === null ? null : root.querySelector(selector)),
   });
   const writes: Array<{ path: string; body: unknown }> = [];
   let decided = false;
-  runInNewContext(SIDE_BROWSER_SCRIPT, {
+  runInNewContext(SIDE_CONTROLS_SCRIPT, {
     document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
-    WebSocket: EventTarget, ResizeObserver: class { observe() {} },
+    ...front.realm, ResizeObserver: class { observe() {} },
     t: { text }, say: createTextReader({ locale: "en", packs }),
     async molisWorkRequest(path: string, init?: { body?: unknown }) {
       if (init?.body) {
@@ -295,7 +307,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
         return { receipt: { review_id: "r", status: (init.body as { decision: string }).decision === "approve" ? "approved" : "rejected" } };
       }
       return { reviews: decided ? [] : [{
-        request: { review_id: "r", plugin_id: "coding", reference: { version: "1" }, document: {
+        request: { review_id: "r", run: { session_id: "s" }, plugin_id: "coding", reference: { version: "1" }, document: {
           kind: "tool-operation", tool: "surface-act", summary_text: [site], fields: [{ key: "site", value: site }],
         } },
         decisions: { approve: { available: true }, reject: { available: true } },
@@ -303,7 +315,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
     },
   });
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: "browser", open: true } }));
-  document.dispatchEvent(new Event("molis-work:attention"));
+  front.listed();
   await setImmediate();
   assert.equal(approval.hidden, false);
   assert.ok(clickHandler, "browser entry must register a click listener");

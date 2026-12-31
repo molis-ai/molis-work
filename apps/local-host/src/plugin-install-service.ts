@@ -1,7 +1,7 @@
 import { pluginMemoryPreview, type PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionExecutionContext, asActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, type ActionExecutionContext, asActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { ClosedPluginPermission, PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
@@ -17,7 +17,7 @@ import { readBundledPackages } from "./bundled-packages.js";
 import { assertConnectorText, connectorWords, hasIntegrationDeclarations, installedAuthPins } from "@molis-ai/molis-work-service-connectors";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
-import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput } from "./installed-plugin-consent-actions.js";
+import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput } from "./installed-plugin-consent-actions.js";
 import { hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
 import { artifactReadViews, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
@@ -29,6 +29,7 @@ import { skillInstallPreviews } from "./skill-authoring.js";
 import { assertSurfacePresentation, type SurfaceInstallCatalog, withSurfacePresentationCheck } from "./surface-installation.js";
 import { directoryWordResolver, manifestWordResolver } from "./ui-text-provider.js";
 import type { PackageControlOutcome } from "./code-package.js";
+import { renewTrial, type TrialConsent, trialPreview, type TrialPreview, type TrialRenewal, type TrialRenewalResult } from "./plugin-trial.js";
 
 function completed(record: PluginInstanceRecord | null): record is PluginInstanceRecord {
   return !!record && record.install_id === record.plugin_id && record.state === "uninstalled" && record.execution === "sandbox"
@@ -90,7 +91,13 @@ export interface PluginInstallPorts {
   closePermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): Promise<void>;
   predecessorInfo?(manifest: PluginManifest, projectId: string): Promise<{ name: string | null; can_inherit_grants: boolean }>;
   inheritPredecessorGrants?(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<number>;
-  installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void): Promise<void>;
+  installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void, trial?: PluginTrialSource | null): Promise<void>;
+  /** The person's agreement that better versions of what they are trying come by themselves (`plugin-trial.ts`). */
+  trials?: TrialConsent;
+  /** Whether something of the plugin's is being waited for now: a version nobody pressed for takes its place once nothing is. */
+  underWay?(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
+  /** The installation goes on as it is, no longer a trial. */
+  endTrial?(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
   /** Starts it again in this project, or with `everywhere` in every open one, so it runs with what it now holds. */
   reloadInstalled?(projectId: string, pluginId: string, everywhere?: boolean): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -153,6 +160,8 @@ export interface PluginInstallPreviewResult {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** Among what the package asks for, what the person had turned off for this plugin: the sheet marks each, and only then may agreeing turn it on again. */
   closed_permissions?: readonly ClosedPluginPermission[];
+  /** What installing it does to a trial: starts one, carries it on, or ends the one that stands (batch 114-2). */
+  trial?: TrialPreview;
 }
 
 export interface PluginInstallCompanion { plugin_id: string; name: string }
@@ -168,6 +177,8 @@ interface Held extends PreviewOwner {
   bundle: PluginPackageBundle;
   pkg: KeptPackage;
   view: PluginInstallPreviewResult;
+  /** Whose work it is, when it was handed over as a trial. */
+  trial?: PluginTrialSource;
 }
 
 /** What confirming answers: the installed plugin. */
@@ -324,6 +335,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
   if (!prior && shipped.has(manifest.plugin_uuid) && !shipped.matches(manifest.plugin_uuid, digest)) {
     throw pluginErrors.id_namespace_conflict("First install requires the bundled plugin contents", { key: "workbench.plugin-install.error.bundled-first" });
   }
+  const trial = trialPreview(input.trial, prior, { project_id: who.project_id, runtime_scope, digest }, ports.trials);
   if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await requirePresentationCatalog(ports, who.project_id));
   const installed = prior?.package_digest ? ports.packages.installed(prior).packaged : undefined;
   const skills = skillInstallPreviews(pkg, installed);
@@ -391,12 +403,12 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
     ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on, turns_on_ids } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
-    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}),
+    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
       ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
   };
-  return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id };
+  return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id, ...(input.trial ? { trial: input.trial } : {}) };
 }
 
 async function rollbackAfterGrantInheritance(
@@ -457,14 +469,25 @@ async function finalizeConfirmedInstall(
     }
     try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller); }
     catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: id }); }
+    // Only the sheet that started the trial said that later versions come by themselves; one that carries it on leaves the person's choice as it is.
+    if (held.trial && held.view.trial?.state === "starts") {
+      try { ports.trials?.record(held.pkg.manifest, held.view.name, held.trial, caller); }
+      catch (error) { hostLog.warn("plugins", "trial_consent_unrecorded", error, { plugin_id: id }); }
+    }
     if ((fixedAtStart(held.pkg.manifest, reopened) || held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && ports.reloadInstalled) {
       assertCurrent();
       try { await ports.reloadInstalled(held.project_id, id, reopened.some(row => row.scopes.includes("home"))); }
       catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: id }); }
     }
   }
+  if (held.view.trial?.state === "ends") await endTrialConsent(ports, id);
   if (obsolete && obsolete !== release.digest) ports.packages.discard(id, obsolete);
 }
+
+/** What is left of it only lets a trial be renewed, and there is none any more: a write that fails is worth a log line, not the person's act. */
+const endTrialConsent = async (ports: PluginInstallPorts, pluginId: string): Promise<void> => {
+  await ports.trials?.end(pluginId).catch((error: unknown) => hostLog.warn("plugins", "trial_consent_unended", error, { plugin_id: pluginId }));
+};
 
 async function confirmHeld(
   ports: PluginInstallPorts, held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void, inheritPredecessorGrants = false, reopen = false,
@@ -489,6 +512,10 @@ async function confirmHeld(
     return result;
   }
   if (prior?.package_digest !== held.priorDigest) throw pluginErrors.preview_unknown("Installed package changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
+  // Kept, uninstalled or put on trial meanwhile: what the sheet said about the trial is no longer so.
+  if (trialPreview(held.trial, prior, { project_id: held.project_id, runtime_scope, digest: held.digest }, ports.trials)?.state !== held.view.trial?.state) {
+    throw pluginErrors.preview_unknown("The trial changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
+  }
   const currentInstalled = prior?.package_digest ? ports.packages.installed(prior).packaged : undefined;
   if ((held.pkg.manifest.methods?.length ?? 0) > 0) {
     const activeScenes = await activeSkillScenesFor(ports, runtime_scope, held.project_id, caller?.locale ?? activeLocale() ?? undefined);
@@ -503,7 +530,8 @@ async function confirmHeld(
     assertCurrent();
     assertCleanupFinished(ports.packages.record(id));
     const release = ports.packages.save(held.bundle, held.pkg);
-    try { await ports.installInProject(held.project_id, release, assertCurrent, complete); }
+    const { state } = held.view.trial ?? {};
+    try { await ports.installInProject(held.project_id, release, assertCurrent, complete, undefined, state === "starts" ? held.trial : state === "ends" ? null : undefined); }
     catch (error) {
       const active = ports.packages.record(id)?.package_digest;
       if (active !== release.digest && prior?.package_digest !== release.digest) ports.packages.discard(id, release.digest);
@@ -638,9 +666,49 @@ export class PluginInstallService {
     const lockOptions = input.action === "uninstall" ? undefined : { partitionId: who.project_id };
     return this.ports.packages.withInstallation(
       input.plugin_id,
-      () => this.ports.control(who.project_id, input.action === "enable" ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) }),
+      async () => {
+        const outcome = await this.ports.control(who.project_id, input.action === "enable" ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) });
+        if (input.action === "uninstall") await endTrialConsent(this.ports, input.plugin_id);
+        return outcome;
+      },
       lockOptions,
     );
+  }
+
+  /** The person keeps what they were trying: from here on every replacement is theirs to press. Nothing else of it changes, and nothing is asked again. */
+  async keepTrial({ plugin_id, target }: PluginTrialKeepInput, projectId: string, caller: ActionExecutionContext): Promise<{ plugin_id: string }> {
+    return this.ports.packages.withInstallation(plugin_id, async () => {
+      const selected = () => {
+        const record = this.ports.packages.record(plugin_id);
+        if (!record || record.state === "uninstalled" || !sameInstalledRelease(target, record))
+          throw new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
+        return record;
+      };
+      selected();
+      await caller.beforeEffect();
+      assertInstallAuthority(caller);
+      const record = selected();
+      if (record.trial) await this.ports.endTrial?.(projectId, record, () => assertInstallAuthority(caller));
+      await endTrialConsent(this.ports, plugin_id);
+      return { plugin_id };
+    });
+  }
+
+  /**
+   * Puts a better version of what the person is trying in its place with nobody pressing (S-plugin-trial). No action reaches it: the Host part of the
+   * plugin that made the version calls it, and it goes through what a confirmed sheet goes through, up to what only a person can agree to.
+   */
+  async renewTrial(input: TrialRenewal): Promise<TrialRenewalResult> {
+    const { ports } = this, who = { project_id: PERSONAL_SPACE_PROJECT_ID, actor_id: LOCAL_PERSON_ACTOR_ID };
+    if (!ports.trials) throw pluginErrors.trial_renewal_denied("Trials need the permission service", { key: "workbench.plugin-trial.error.not-agreed" });
+    return renewTrial<Held>({
+      consent: ports.trials, packages: ports.packages,
+      installedHere: async pluginId => (await ports.installed(who.project_id)).find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled")?.record,
+      preview: (bundle, trial) => buildInstallPreview(ports, { bundle: bundle as Record<string, unknown>, trial }, who),
+      install: (held, assertOpen) => confirmHeld(ports, held, undefined, assertOpen),
+      installRelease: release => ports.installInProject(who.project_id, release),
+      underWay: async pluginId => ports.underWay?.(pluginId),
+    }, input);
   }
 
   async repair(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }> {

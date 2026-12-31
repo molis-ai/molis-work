@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome, type CallWords } from "@molis-ai/molis-work-kernel";
@@ -6,7 +6,7 @@ import { redactSecrets, sameActionReference, errorCode } from "@molis-ai/molis-w
 import { resolveHomeDirectory, withFileLock } from "@molis-ai/molis-work-storage";
 
 /** A Home reached through a link still has the same transport identity. */
-export const actionGatewayHomeId = (home: string) => createHash("sha256").update(resolveHomeDirectory(home)).digest("hex");
+export const actionGatewayHomeId = (home: string) => sha256Hex(resolveHomeDirectory(home));
 
 /** What a forwarding process may ask the gateway for; each has its own checks and its own body size (`action-gateway-http.ts`). */
 export const ACTION_GATEWAY_OPERATIONS = ["discover", "discoverOne", "invoke", "home.snapshot", "management.invoke", "plugin.install",

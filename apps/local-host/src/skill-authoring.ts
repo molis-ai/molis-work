@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { lstatSync, realpathSync } from "node:fs";
 import type { CharacterImportRuntimeId, CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { CONTENT_PACKAGE_FILES, type ContentPackageDraft, type PluginAgentBody, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type ContentPackageDraft, type PluginAgentBody, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMethodDeclaration, SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import {
   SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, skillErrors,
@@ -14,7 +15,7 @@ import {
   type SkillInstallPreview, type SkillScope,
 } from "@molis-ai/molis-work-contracts/services/skills";
 import { activeLocale, hostLog, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { contentPackageDraft, mintAssetUuid, skillFromFolder, stripSkillFrontmatter, type FolderSkill } from "@molis-ai/molis-work-plugin-sdk";
+import { contentPackageDraft, mintAssetUuid, skillBodyPath, skillFromFolder, stripSkillFrontmatter, type FolderSkill } from "@molis-ai/molis-work-plugin-sdk";
 import { matchLocale, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { skillDisplayWords } from "./agent-definitions/display-words.js";
@@ -141,7 +142,7 @@ export class SkillImportService {
     const found = source.kind === "runtime" ? this.ports.scan(source.runtime_id) : this.directories.read(source.directory_id, who);
     const sourceName = source.kind === "runtime" ? externalTool(source.runtime_id).display_name : readWorkbenchText("workbench.settings-skills.project-directory");
     if (!found) throw skillErrors.import_source_unavailable("Skill source unavailable", { key: "workbench.settings-skills.no-skills-found-in-this-source" });
-    const plugin_id = sourcePluginUuid(createHash("sha256").update(`${source.kind}\0${source.kind === "runtime" ? source.runtime_id : ""}\0${found.root}`).digest("hex"));
+    const plugin_id = sourcePluginUuid(sha256Hex(`${source.kind}\0${source.kind === "runtime" ? source.runtime_id : ""}\0${found.root}`));
     const isPersonal = who.project_id === PERSONAL_SPACE_PROJECT_ID;
     const installed = (isPersonal ? undefined : await this.ports.installed(plugin_id, "project", who.project_id)) ?? await this.ports.installed(plugin_id, "home", who.project_id);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(isPersonal ? "home" : "project", who.project_id, locale) : builtinActiveSkillScenes();
@@ -220,7 +221,6 @@ function assertScopeInPartition(scope: SkillScope, who: Who): void {
   }
 }
 
-const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId}/${CONTENT_PACKAGE_FILES.body}`;
 
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const name = input.name.trim(), description = input.description.trim(), body = input.body.trim();
@@ -235,7 +235,7 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
 const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
   skill_id: skillId, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,
-  ...(fields.argument_hint ? { argument_hint: fields.argument_hint } : {}), body: bodyPath(skillId),
+  ...(fields.argument_hint ? { argument_hint: fields.argument_hint } : {}), body: skillBodyPath(skillId),
 }) as PluginMethodDeclaration;
 
 const authoredFolderSkill = (declaration: PluginMethodDeclaration, body: string | Uint8Array): FolderSkill =>

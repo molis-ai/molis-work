@@ -3,6 +3,8 @@ import type { MemorySessionTarget } from "@molis-ai/molis-work-contracts/service
 declare global {
   /** Draws which memories an answer was given in the place given, once the memory program is here (`loader.ts`, `looked.ts`). */
   var molisLookedMemories: import("./looked.js").MountLooked | undefined;
+  /** The same for what a search of earlier conversations found (`past.ts`). */
+  var molisPastFound: import("./past.js").MountPastFound | undefined;
 }
 
 /** What the memory block on the right shows, asked for from anywhere in the workbench. */

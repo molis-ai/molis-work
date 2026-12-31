@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingOnboardingTake } from "./route-actions.js";
@@ -12,8 +13,7 @@ const onboardingErrors = defineErrorCodes("coding", { onboarding_root_mismatch: 
 
 /** The session a take makes, named by the take itself: a retry, even after a crash between the two writes, finds the same one. */
 function sessionFor(projectId: string, requestId: string): string {
-  const hex = createHash("sha256").update(`coding.onboarding.take\0${projectId}\0${requestId}`).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${(8 | (parseInt(hex[16]!, 16) & 3)).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  return uuidFromDigest(sha256Hex(`coding.onboarding.take\0${projectId}\0${requestId}`));
 }
 
 export function codingOnboarding(a: CodingActivation): void {

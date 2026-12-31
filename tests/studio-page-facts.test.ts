@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import "./fixtures/studio-page-words.js";
+import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
+import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
+
+// Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
+// records (closing the page, stopping, answering from elsewhere) must lead to the same screen.
+
+const round = (phase: string, more: object = {}) => ({ ref: { session_id: "s", run_id: "r" }, phase, ended_at: ["completed", "failed", "stopped"].includes(phase) ? "2026-12-29T00:00:00Z" : null, awaiting_input: [], turns: [], activity: [], ...more });
+const session = (latest: object | null, more: object = {}) => ({ session: { runtime_id: "prologue", session_id: "s" }, title: "", runs: [], latest_run: latest, ...more });
+const plan = (options: { id: string }[], chosen: object = {}) => ({ plan: { steps: [], options: options.map(one => ({ title: one.id, why: "", ...one })), pages: [], rules: [], uses: [] }, chosen, choose_again: false });
+const build = (version: string) => ({ kept_id: 1, version, created_at: "2026-12-29T00:00:00Z", words: null, views: [], actions: [] });
+const facts = (more: object = {}): StudioFacts => ({
+  draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null, resting: false,
+  plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, look: null, drawn: [], requirements: [] }, builds: [], uses: null, ...more,
+}) as unknown as StudioFacts;
+const requirement = (more: object = {}) => ({ requirement_id: "q1", statement: "a", expected: "b", result: null, ...more });
+const waiting = (state = "waiting") => ({ session_id: "s", wait: { wait_id: "w", run_id: "r", state } });
+
+test("the screen follows from the records, whatever led to them", () => {
+  const ways = plan([{ id: "o1" }, { id: "o2" }]), picked = plan([{ id: "o1" }, { id: "o2" }], { option: "o1" }), on = session(round("running")), over = session(round("completed"));
+  const cut = session(round("reconcile-required", { ended_at: null }), { recovery: { required: true } });
+  const screens: [string, StudioFacts][] = [
+    ["talk", facts()],
+    ["talk", facts({ session: on })],
+    ["pick", facts({ session: over, plan: ways })],
+    // The assistant is still ending the turn it proposed them in.
+    ["pick", facts({ session: on, plan: ways })],
+    // Built only to try something out, or not looked at yet: the ways come first. Made and checked without a choice, it is made.
+    ["pick", facts({ session: over, plan: ways, builds: [build("1")] })],
+    ["pick", facts({ session: over, plan: ways, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
+    ["ready", facts({ session: over, plan: ways, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement({ result: "passed" })] } })],
+    ["make", facts({ session: on, plan: picked })],
+    ["make", facts({ session: on, qa: { version: null, look: null, drawn: [], requirements: [requirement()] } })],
+    ["make", facts({ session: on, plan: picked, builds: [build("1")] })],
+    // Its members are at work between the assistant's turns.
+    ["make", facts({ session: over, waits: waiting(), plan: picked })],
+    ["halted", facts({ session: session(round("stopped")), plan: picked })],
+    ["halted", facts({ session: session(round("reconcile-required", { ended_at: null }), { recovery: { required: true } }), plan: picked })],
+    ["ready", facts({ session: over, plan: picked, builds: [build("1")] })],
+    // Something of it runs, and it was cut off before anybody checked it: that is not made. What was checked is, however the turn ended.
+    ["halted", facts({ session: cut, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
+    ["halted", facts({ session: session(round("failed")), plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: ["client.css:1 color"], requirements: [requirement({ result: "passed" })] } })],
+    ["ready", facts({ session: cut, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement({ result: "passed" })] } })],
+    ["ready", facts({ session: over, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
+    ["trial", facts({ session: over, plan: picked, builds: [build("1")], installed: { trial: true, content: "c", current: true, renewal: null } })],
+    // Changing it takes nothing away from the person who uses it.
+    ["trial", facts({ session: on, plan: picked, builds: [build("1")], installed: { trial: true, content: "c", current: true, renewal: null } })],
+    ["kept", facts({ session: over, plan: picked, builds: [build("1")], installed: { trial: false, content: "c", current: true, renewal: null } })],
+  ];
+  assert.deepEqual(screens.map(([, given]) => stageOf(given)), screens.map(([screen]) => screen));
+});
+
+test("a turn that is on counts before the last read of the session, and one held for the person is not work", () => {
+  const ended = facts({ session: session(round("completed")) });
+  assert.equal(working(ended), false);
+  assert.equal(working(ended, round("running") as never), true);
+  assert.equal(working(facts({ session: session(round("completed")), waits: { ...waiting(), continuation: { state: "blocked" } } })), false);
+  // Closed meanwhile, its team goes on only once the person does: nothing is said to be under way, and there is something to go on with.
+  const left = { session: session(round("completed")), waits: { ...waiting("failed"), continuation: { state: "eligible", auto: true } }, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } };
+  assert.deepEqual([working(facts(left)), stageOf(facts(left))], [true, "make"]);
+  assert.deepEqual([working(facts({ ...left, resting: true })), stageOf(facts({ ...left, resting: true }))], [false, "halted"]);
+});
+
+test("questions of the assistant's come before those of its members, each with whose it is", () => {
+  const own = { pending_id: "1", prompt: "Which day?" }, member = { subagent_id: "m", parent_run: { session_id: "s", run_id: "r" }, child_run: { session_id: "c", run_id: "x" }, question: { pending_id: "2", prompt: "Which colour?" } };
+  const found = asked(facts({ session: session(round("awaiting-input", { awaiting_input: [own] })), waits: { session_id: "s", asks: [member] } }));
+  assert.deepEqual(found.map(one => [one.pending_id, one.part?.subagent_id]), [["1", undefined], ["2", "m"]]);
+  // The stream names the question; the card comes with the session.
+  const live = round("awaiting-input", { awaiting_input: [{ pending_id: "1", unavailable_code: "loading" }] }), read = session(round("awaiting-input", { awaiting_input: [{ ...own, view: {} }] }));
+  assert.deepEqual(asked(facts({ session: read }), live as never).map(unread), [false]);
+  assert.deepEqual(asked(facts({ session: session(round("running")) }), live as never).map(unread), [true]);
+  // Cut off with Molis Work, it can be answered no more: the page offers to go on instead.
+  assert.deepEqual(asked(facts({ session: session(round("reconcile-required", { awaiting_input: [own] }), { recovery: { required: true } }) })), []);
+  // A turn that is over asks nothing any more.
+  assert.deepEqual(asked(facts({ session: session(round("stopped", { awaiting_input: [own] })) })), []);
+});
+
+test("the one line names the most particular step that runs", () => {
+  const task = (id: string, state: string, parent?: string) => ({ id, generation: 1, title: id, title_from: "ai", state, ...(parent ? { parent } : {}) });
+  assert.equal(doingNow(null), null);
+  assert.equal(doingNow({ session_id: "s", version: 1, tasks: [task("all", "running"), task("page", "running", "all"), task("later", "waiting", "all")] } as never), "page");
+  assert.equal(doingNow({ session_id: "s", version: 1, tasks: [task("all", "done")] } as never), null);
+});
+
+test("a rule shows the word the person chose in its place, and one without a word is said as it is", () => {
+  const rule = { id: "r1", text: "Ask {days} after a quote", choices: ["7 days later", "3 days later"] };
+  assert.deepEqual(ruleParts(rule, {}).map(part => part.text), ["Ask ", "7 days later", " after a quote"]);
+  assert.equal(ruleParts(rule, { r1: "3 days later" })[1]!.text, "3 days later");
+  assert.deepEqual(ruleParts({ ...rule, text: "Never delete" }, {}), [{ text: "Never delete" }]);
+});
+
+test("what the person picked goes along as far as the plan still offers it", () => {
+  const plan = { steps: [], options: [], uses: [], pages: [{ id: "p1", title: "List", why: "" }, { id: "p3", title: "Board", why: "" }], rules: [{ id: "r1", text: "Ask {days}", choices: ["7 days", "3 days"] }, { id: "r2", text: "{Always} keep", choices: ["Always", "Never"] }] };
+  assert.deepEqual(standingPicks(plan as never, { later: new Set(["p2", "p3"]), rules: { r1: "3 days", r2: "Sometimes", r9: "gone" } }), { later: ["p3"], rules: { r1: "3 days" } });
+});
+
+test("only what a build holds is connected, and only what QA could not see is left to the person", () => {
+  const use = (state: string) => ({ kind: "permission", id: state, asked: false, available: true, state });
+  assert.equal(connected({ from: "package", uses: [use("written"), use("added"), use("planned")] } as never), 2);
+  const seen = { version: "2", requirements: [requirement({ result: "passed" }), requirement({ requirement_id: "q2", result: "unverifiable" }), requirement({ requirement_id: "q3", result: "unverifiable", person: { result: "right", version: "2" } }),
+    requirement({ requirement_id: "q4", result: "unverifiable", person: { result: "right", version: "1" } })] };
+  assert.deepEqual(toLookAt(seen as never).map(one => one.requirement_id), ["q2", "q4"], "what they saw on an earlier build says nothing of this one");
+});
+
+test("B3 what was built is held against the plan by their records: what is more, what is missing, and what was put off", () => {
+  const use = (id: string, state: string) => ({ kind: "permission", id, state, asked: false, available: true }), uses = [use("storage:private", "written"), use("notifications:write", "added"), use("model:invoke", "planned")];
+  const agreed = { plan: { steps: [], options: [], rules: [], uses: [], pages: [{ id: "p1", title: "Clients", why: "" }, { id: "p2", title: "Quotes", why: "" }] }, chosen: { later: ["p2"] }, choose_again: false };
+  const ids = (given: object) => { const { added, left, later } = against(facts(given)); return [added.map(({ id }) => id), left.map(({ id }) => id), later]; };
+  assert.deepEqual(ids({ plan: agreed, uses: { from: "package", uses } }), [["notifications:write"], ["model:invoke"], ["Quotes"]]);
+  // Before there is a build all of it is only planned, and nothing of that is missing yet.
+  assert.deepEqual(ids({ plan: agreed, uses: { from: "plan", uses: [use("model:invoke", "planned")] } }), [[], [], ["Quotes"]]);
+  assert.deepEqual(ids({ uses: { from: "package", uses } }), [[], [], []], "nothing was agreed on, so nothing is more or less");
+});
+
+test("B4 B7 the conversation is read a turn at a time: what the person said and handed over, their answers where they were asked, what came of it, and what they added on the way", () => {
+  const given = (input_id: string, text: string) => ({ ref: { input_id }, text, written_by: "person" }), frozen = { text_materials: [], image_materials: [] };
+  const brought = (title: string, digit: string) => ({ material_id: `ca_${digit.repeat(64)}`, title });
+  const handed = { ...frozen, text_materials: [{ material_id: "studio-plan", title: "The plan" }, brought("November.xlsx", "a")], image_materials: [brought("taxi.png", "b")] };
+  const turn = (turn_id: string, kind: string, text: string, sequence: number, more = {}) => ({ turn_id, kind, text, sequence, ...more });
+  const rounds = [
+    { ref: { session_id: "s", run_id: "1" }, original_input: given("i1", "Track contracts"), frozen: handed, turns: [turn("a", "user", "Track contracts", 1), turn("b", "assistant", "Looking first", 2), turn("c", "assistant", "Three ways to do it", 6)],
+      activity: [{ call_id: "w", sequence: 3, name: "write", state: "failed", summary: "write", error_code: "TOOL_ARGUMENTS_INVALID", output: "The \"write\" tool requires \"text\"." }, { call_id: "q", sequence: 4, answers: [{ values: ["30 days before", "<b>mine</b>"] }] }, { call_id: "helper", sequence: 5, answered_by_parent: true, answers: [{ values: ["not theirs"] }] }] },
+    { ref: { session_id: "s", run_id: "2" }, original_input: given("i1", "Track contracts"), frozen: { ...frozen, continued_from: {} }, turns: [turn("a", "user", "Track contracts", 1), turn("d", "assistant", "It is ready", 3)], activity: [] },
+    { ref: { session_id: "s", run_id: "3" }, original_input: given("i2", "Make it red"), frozen, turns: [turn("a", "user", "Make it red", 1), turn("e", "user", "and larger", 2, { steer: { id: "x", state: "read" } }), turn("f", "assistant", "Red and larger", 3)], activity: [] },
+  ];
+  const words = (html: string) => html.replace(/<[^>]+>/g, "|").split("|").map(one => one.trim()).filter(Boolean);
+  const turns = threadTurns(rounds as never);
+  // All of what is said, and nothing of what the tools answered.
+  assert.deepEqual(turns.map(words), [["November.xlsx", "taxi.png", "Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "[plugin-builder.page.thread.earlier]", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
+  assert.equal(turns[1]!.match(/data-receipt=/gu)?.length, 1, "only what was said while a round was on has a receipt");
+  assert.deepEqual(threadTurns([]), []);
+});

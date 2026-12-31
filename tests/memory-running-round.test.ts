@@ -154,18 +154,20 @@ test("assertStands stops a plugin reader on card downgrade full->usual and bridg
   const assistant: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", current_scene: "assistant" };
   const stands = (id: string, reader = plugin) => { try { service.assertStands(reader, [id]); return true; } catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; } };
 
-  // 1) Experience on a card opened in full stands until the card downgrades to usual.
-  const exp = (await service.write(person, { text: "上次部署前忘了清缓存", kind: "experience", spaces: ["here"], card_id: NOTICES })).memory!.memory_id;
-  assert.equal(stands(exp), true);
+  // 1) An experience used everywhere, on a card opened in full, stands until the card downgrades to usual; one of the project stands either way.
+  const exp = (await service.write(person, { text: "上次部署前忘了清缓存", kind: "experience", spaces: ["*"], card_id: NOTICES })).memory!.memory_id;
+  const here = (await service.write(person, { text: "这个项目的测试要先建索引", kind: "experience", spaces: ["here"], card_id: NOTICES })).memory!.memory_id;
+  assert.deepEqual([stands(exp), stands(here)], [true, true]);
   opens.set(`${NOTICES} ${CODING}`, "usual");
-  assert.equal(stands(exp), false, "downgrading full->usual revokes experience from a plugin round");
+  assert.equal(stands(exp), false, "downgrading full->usual revokes from a plugin round an experience that is not this project's");
+  assert.equal(stands(here), true);
   assert.equal(stands(exp, { ...assistant, session_id: "talk", spaces: ["*", "here", PERSONAL] }), true, "assistant still reads experiences");
 
-  // 2) Project fact stands while in the project, then stops once moved to personal (even when bridged).
+  // 2) A project's fact or experience stands while in the project, then stops once moved to personal (even when bridged).
   const fact = (await service.write(person, { text: "本项目使用 PostgreSQL 16", kind: "fact", spaces: ["here"] })).memory!.memory_id;
   assert.equal(stands(fact), true);
-  await service.change(person, { memory_id: fact, action: "spaces", spaces: [PERSONAL] });
-  assert.equal(stands(fact), false, "moving a project fact to personal revokes it from a plugin round");
+  for (const memory_id of [fact, here]) await service.change(person, { memory_id, action: "spaces", spaces: [PERSONAL] });
+  assert.deepEqual([stands(fact), stands(here)], [false, false], "moving either to personal revokes it from a plugin round");
 
   // 3) Auto-promoted preference records memory_kind in recordPromoted so plugin assertStands does not false-fail.
   const quote = "以后代码评审意见都先写结论再列问题";

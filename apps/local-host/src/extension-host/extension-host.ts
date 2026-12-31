@@ -164,6 +164,12 @@ export class ExtensionHost {
     return moved;
   }
 
+  /** The worker of this plugin, in any partition, in which a call is under way. */
+  callingIn(pluginUuid: string): { ended(tell: () => void): void } | undefined {
+    const channel = [...this.#plugins.values()].find(one => one.about.plugin_uuid === pluginUuid && one.calling());
+    return channel && { ended: tell => { channel.callEnded.add(tell); } };
+  }
+
   /** Drop a worker that ended: its channel, and its instance's name for it when it is still the current one. */
   #forget(worker: string): void {
     this.#plugins.delete(worker);
@@ -221,6 +227,7 @@ export class ExtensionHost {
     this.#forget(plugin);
     this.#send({ t: "unload", plugin });
     channel.fail(error);
+    channel.tellCallEnded();
     return true;
   }
 
@@ -463,6 +470,15 @@ export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: num
   if (!pool || pool.closing) return 0;
   const moved = await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
   return moved.reduce((sum, count) => sum + count, 0);
+}
+
+/** A call under way in any worker of this plugin's, or none. Asking starts no process and holds nothing back. */
+export async function pluginCallUnderWay(homeDirectory: string, pluginUuid: string): Promise<{ readonly ended: Promise<void> } | undefined> {
+  const pool = existingHomeTable(homeDirectory, hosts);
+  if (!pool || pool.closing) return undefined;
+  const running = await Promise.all([...pool.tiers.values()].map(host => host.catch(() => undefined)));
+  const calling = running.map(host => host?.callingIn(pluginUuid)).find(Boolean);
+  return calling && { ended: new Promise<void>(resolve => { calling.ended(resolve); }) };
 }
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */

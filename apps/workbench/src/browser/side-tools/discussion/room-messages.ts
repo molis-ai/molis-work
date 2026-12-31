@@ -11,23 +11,6 @@ import {
 } from "./room-state.js";
 import type { DiscussionView } from "./view.js";
 
-const highlights = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
-function highlightMessage(id: string): void {
-  for (const node of document.querySelectorAll<HTMLElement>(
-    '.mw-disc-scroll > [data-message="' + CSS.escape(id) + '"]',
-  )) {
-    // Come to twice in a row, it stays marked for as long as the second time asks.
-    clearTimeout(highlights.get(node));
-    node.dataset.highlight = "true";
-    highlights.set(
-      node,
-      setTimeout(() => {
-        delete node.dataset.highlight;
-      }, 1800),
-    );
-  }
-}
-
 /** Reads the page that holds a message, walking back from `initial`. */
 async function readPageOf(
   id: string,
@@ -118,7 +101,6 @@ async function fetchRoomMessages(
     reading.count();
     view.paintAll();
     view.checkAttached();
-    if (locate && !missing) highlightMessage(locate);
   } catch (error) {
     if (current()) throw error;
   }

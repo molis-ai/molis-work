@@ -1,5 +1,5 @@
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
-import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
+import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { ROUND_REPORT_TOOL } from "./prologue-action-invocation.js";
 import { actionToolReview, gatewayReview } from "./prologue-gateway-review.js";
@@ -10,6 +10,7 @@ import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reviewField, reviewText } from "../review-decisions.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
@@ -21,11 +22,11 @@ import { bindUnknownWrite, headOf, isUnknownWrite, settleSaid } from "./prologue
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
-import { reviewNotice } from "../review-helpers.js";
+import { reviewRefresh, reviewNotice, type PolicySource } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
-import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
-import { reversibleAppAction, standingPlaces } from "./prologue-surfaces.js";
+import { commandPermission, localPagePermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
+import { BLANK_PAGE, reversibleAppAction, servedHere, standingPlaces } from "./prologue-surfaces.js";
 
 /**
  * What the person reviews before a held operation goes through (W4-06 split this out of the Node composition): the
@@ -41,11 +42,16 @@ interface ReviewDeps {
   readonly surfaces: () => PrologueSurfaces | undefined;
   readonly conversationBoards: ConversationBoards;
   readonly decisions: ReviewDecisionStore;
+  readonly folderChecks: import("./prologue-checks.js").RoundChecks;
 }
 
 type Pending = Parameters<ProloguePendingPort["document"]>[0];
 type Effect = NonNullable<ReturnType<Runtime["effects"]["get"]>>;
 type Card = Awaited<ReturnType<ProloguePendingPort["document"]>>;
+type ActiveRun = NonNullable<ReturnType<RoundState["activeRuns"]["get"]>>;
+type RunDirectories = NonNullable<Awaited<ReturnType<typeof attemptOf>>["attempt"]>["frozen"]["directories"];
+/** A lasting answer to a step on an interface; `permission` is what it rests on, when that is not the interface's own. */
+interface SurfaceAnswer { readonly source: PolicySource; readonly permission?: ReviewPermission; assertCurrent(): void }
 
 const attemptOf = async (deps: ReviewDeps, pending: Pending) => {
   const index = await deps.index.read(pending.origin!.session!);
@@ -142,7 +148,9 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
   const review = await readResource(deps.runtime, ref);
   const index = pending.origin?.session ? await deps.index.read(pending.origin.session) : undefined;
   const attempt = index?.attempts.find(each => each.run_id === pending.origin?.run);
-  const root = pending.origin?.run && (deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runRoots.get(pending.origin.run) : attempt?.root_ref);
+  // What runs beside a round's own steps, for this very conversation, has a root the Host took for it in the same folder.
+  const beside = pending.origin?.session && deps.folderChecks.rootFor(review.rootRef?.id)?.session === pending.origin.session;
+  const root = pending.origin?.run && (beside ? review.rootRef : deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runRoots.get(pending.origin.run) : attempt?.root_ref);
   if (!root || review.rootRef?.kind !== root.kind || review.rootRef?.id !== root.id || review.rootRef?.revision !== root.revision) throw agentErrors.review_not_permitted("Review root does not match the authorized workspace", { key: "common.error.forbidden" });
   const childDirectory = index?.parent_run && attempt?.frozen.directory?.canonical_path;
   if (review.kind === WORKSPACE_COMMAND_KIND && review.version === 1
@@ -152,23 +160,20 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     // Extra access the command names (paths, network) is shown exactly as asked; one the card cannot read is not approvable.
     const grants = review.grants === undefined ? undefined : commandGrants(review.grants);
     if (grants === null) throw agentErrors.review_unreadable("Cannot read additional command access", { key: "workbench.agent-review.unreadable" });
-    // The person's after-write check (§6.0p.3): which checker, from which list version, as its executor noted under this key.
-    const check = isAfterWriteCheckOperationKey(review.operationKey) ? attempt?.write_checks?.[review.operationKey] ?? null : undefined;
-    if (check === null) throw agentErrors.review_unreadable("Original write checker unavailable", { key: "workbench.agent-review.unreadable" });
     const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined;
     const work = run?.work, directories = attempt?.frozen.directories, directory = attempt?.frozen.directory?.canonical_path;
     const ordinary = typeof review.operationKey === "string" && /^(?:run|start)-command:[1-9][0-9]*$/.test(review.operationKey);
     // What a decision on this command allows comes from the plan the runtime published, as published (105-1a).
     const plan = { executable: review.executable, argv: review.argv, cwd: review.cwd, envAllowlist: review.envAllowlist,
       background: review.background === true, outlivesRun: review.outlivesRun === true, ...(directory ? { workspacePath: directory } : {}) };
-    // A person's own checker names the file it checks each time; nothing about it is offered as a rule for other files.
-    const permission = permit && index ? commandPermission(index.owner, { ...plan, timeoutMs: review.timeoutMs, escalate: review.escalate,
-      ...(review.grants !== undefined ? { grants: review.grants } : {}) },
     // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
-    // Nor for one in a round whose every change is the person's to see: its after-write check is asked each time too, whatever the tier
+    // Nor for one in a round whose every change is the person's to see: the person's checks are asked each time there too, whatever the tier
     // (S-assistant-round-folder, user 2026-12-23).
-    Boolean(directory && attempt?.frozen.directory?.realpath_verified && !directories?.review_each_change && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present"),
-    check ? undefined : await commandFile(plan)) : undefined;
+    const mayKeep = Boolean(directory && attempt?.frozen.directory?.realpath_verified && !directories?.review_each_change && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present");
+    // One of the person's checks answers to the switch they turned it on with, and to nothing else (S-42).
+    const checked = await deps.folderChecks.review(review, mayKeep), check = checked?.check;
+    const permission = permit && index ? checked?.permission ?? commandPermission(index.owner, { ...plan, timeoutMs: review.timeoutMs, escalate: review.escalate,
+      ...(review.grants !== undefined ? { grants: review.grants } : {}) }, mayKeep && !check, check ? undefined : await commandFile(plan)) : undefined;
     if (permission) permit!(permission);
     const sameFiles = permission?.files?.[0]?.slot;
     // An exact command kept for this Work answers later ones by itself, so it is offered only inside a working sandbox (D-28).
@@ -188,7 +193,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       timeout_ms: review.timeoutMs, env_allowlist: review.envAllowlist, escalate: review.escalate, ...(grants ? { grants } : {}),
       ...(review.background === true ? { background: true, outlives_run: review.outlivesRun === true } : {}),
       ...(sameFiles ? { same_files: sameFiles } : {}),
-      ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
+      ...(check ? { check: { display_name: check.display_name, command: check.command, when: check.when } } : {}) };
   }
   if (review.kind !== "workspace-patch" || review.version !== 1 || typeof review.path !== "string"
     || typeof review.baseExists !== "boolean" || typeof review.baseText !== "string" || typeof review.nextText !== "string") throw agentErrors.review_unreadable("Incomplete edit review", { key: "workbench.agent-review.unreadable" });
@@ -229,9 +234,27 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   const surfaceReviews = new WeakMap<Pending, SurfaceReview>();
   const exactPermissions = new WeakMap<Pending, ExactPermission>();
   const proposalPermissions = new WeakMap<Pending, ReviewPermission>();
+  /**
+   * What lets a plugin's round act on a page served from this computer without a question (Decision 138): it works in the project's own
+   * read-write folder, and the project is not cautious. Either one taken back is asked about again from the next step on. A page that shows
+   * another site inside it is asked about as that site is: the sign-ins there are the person's.
+   */
+  const localPage = async (owner: { project_id: string; plugin_id: string }, directories: RunDirectories, run: ActiveRun, action: string, review: SurfaceReview): Promise<SurfaceAnswer | undefined> => {
+    if (!directories || directories.review_each_change || owner.plugin_id === ASSISTANT_PLUGIN_ID || !run.stop || !run.usePolicy || run.workSelection) return undefined;
+    const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
+    if (!directories.read_write.includes(folder) || action !== "navigate" && await review.showsOtherSites()) return undefined;
+    const permission = localPagePermission(owner);
+    const [tier, writable] = await Promise.all([options.reviewQueue?.matchRule(permission, false), options.reviewQueue?.matchRule(folderWritePermission(owner, folder, true), false)]);
+    return tier && writable ? { source: tier.source, permission, assertCurrent: () => { tier.assertCurrent(); writable.assertCurrent(); } } : undefined;
+  };
   return {
     async read(ref) {
       return runtime.effects.pendings.read(ref);
+    },
+    async withdrawn(pending) {
+      const ref = pending.effectRef && runtime.effects.get(pending.effectRef)?.proposal.reviewRef;
+      const review = pending.state === "open" && ref ? await readResource(runtime, ref).catch(() => undefined) : undefined;
+      return review?.kind === WORKSPACE_COMMAND_KIND && await deps.folderChecks.withdrawn(pending.ref, review.stdin);
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different
@@ -272,11 +295,13 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const mcp = nativeMcp && effect && typeof subject.input === "string"
         ? run.mcp?.approval(effect.ref, effect.proposal.origin, subject.name, jsonObject(subject.input, "Original MCP arguments unavailable")) : undefined;
       if (nativeMcp && !mcp) throw agentErrors.mcp_refused("Original MCP call or tool binding unavailable", { key: "workbench.prologue.error.tool-changed" });
-      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, runtime.surfaces.reviewTarget(effect.ref)?.expected.scope, Boolean(run.workSelection)) : [];
-      const app = places.length ? await attemptOf(deps, pending).then(async ({ index }) => {
-        const matched = await Promise.all(places.map(place => index && options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place)));
+      const acting = subject?.what === "surface" ? subject.action : "", leaving = effect && subject?.what === "surface" ? runtime.surfaces.reviewTarget(effect.ref)?.expected.scope : undefined;
+      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, leaving, Boolean(run.workSelection)) : [];
+      const app = places.length ? await attemptOf(deps, pending).then(async ({ index, attempt }) => {
+        const matched = await Promise.all(places.map(async (place): Promise<SurfaceAnswer | undefined> => index && ((leaving === BLANK_PAGE ? undefined : await options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place))
+          ?? (servedHere(place) ? await localPage(index.owner, attempt?.frozen.directories, run, acting, surfaceReview!) : undefined))));
         // Where the step ends is what answers it; the page it leaves for another site has to be let as well.
-        return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;
+        return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, permission: matched[0].permission, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;
       }) : undefined;
       // A page changes by itself. On a site the person lets AI act on, one that changed is refused by the runtime as the step is done, and the model looks
       // again. Held for a card that reads the page as it was, it would leave them one they can only refuse. Should the allow not answer it after all, it is
@@ -288,13 +313,15 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
       const facts = mcp?.facts ?? action?.mcp_tool;
       const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
-        : proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
+        : app?.permission ?? proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
           ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
-      const rule = permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
-      const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
+      // A check of the person's wants them asked about this very step: nothing answers it for them.
+      const step = effect?.proposal.origin, theirs = Boolean(step?.run && step.toolCall && state.askedSteps.has(`${step.run}\0${step.toolCall}`));
+      const rule = theirs ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      const automatic = theirs ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent }
         // Never an exact command without a working sandbox, even one kept for this Work before the sandbox went (D-28).
         || exact && run.useExact && (exact.scope.kind !== "command-exact" || runtime.capabilities.sandbox === "present")
@@ -371,9 +398,11 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
       if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection && !permission?.mcp?.trust && permission?.subject.kind !== "browser") throw agentErrors.review_not_permitted("Run cannot reuse this grant", { key: "workbench.agent-review.authority-ended" });
       run.assertAuthority();
-      const held = queue.holdForRun(source, request, permission, run.stop);
+      // Turning a check off stops that check (`prologue-checks.ts`), not the round it looks at.
+      const held = queue.holdForRun(source, request, permission, permission?.standing_only ? async () => {} : run.stop);
+      // For the same reason the round's later requests do not lean on its allow: the check itself is asked about again before each of its processes.
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
-        activate: () => run.usePolicy!(source.id, held.assertCurrent), release: held.release };
+        activate: () => { if (!permission?.standing_only) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
     },
     // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {
@@ -421,6 +450,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
   const queue = deps.options.reviewQueue;
   if (!queue) return undefined;
   const restoredBoards = new Set<string>();
+  /** Over before this process started. Its outcome is put on the record, and nobody is told of it as if it had just happened. */
+  const overBefore = new Set<string>();
   const refreshing = new Map<string, Promise<void>>();
   let closed = false;
   const restore = async (projectId: string) => {
@@ -436,8 +467,12 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       const restored = await pendings.read(pending.ref);
       if (!restored) throw agentErrors.review_unreadable("Cannot read historical approval reference", { key: "common.error.unavailable" });
       const reference = await pendings.reference(restored);
+      if (["denied", "cancelled", "failed", "completed"].includes(effect.state)) overBefore.add(reference.id);
+      const subject = effect.proposal.subject;
+      const plain: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
       const undecided = async () => {
-        const document = await pendings.document(restored);
+        // Nobody can answer it any more: one whose card cannot be drawn again is told in the runtime's words, and keeps none of the others back.
+        const document = await pendings.document(restored).catch(() => plain);
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
         // No decision was saved: the runtime either ended the wait itself (as a live refresh reports it) or it was left unanswered.
@@ -448,10 +483,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       let recorded;
       try { recorded = await deps.decisions.read(reference); }
       catch {
-        const subject = effect.proposal.subject;
-        const document: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
         queue.restoreUnreadableDecision({ review_id: reference.id, reference, run: { session_id: pending.origin.session, run_id: pending.origin.run },
-          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
+          project_id: projectId, plugin_id: index.owner.plugin_id, kind: plain.kind, document: plain, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
         deps.state.reviewEffects.set(reference.id, effect.ref);
         continue;
       }
@@ -515,22 +548,17 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         } else if (await settledBySaying(effect, request.review_id)) {
           continue;
         } else if (effect.state === "completed") {
-          queue.settle(request.review_id, { ok: true });
+          queue.settle(request.review_id, { ok: true }, { restored: overBefore.has(request.review_id) });
         } else if (["failed", "denied", "cancelled"].includes(effect.state)) {
           if (dispatched.state === "not-dispatched") queue.settleNotDispatched(request.review_id, { code: "actions.execution_failed", text_key: "workbench.prologue.error.not-run" });
-          else queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.prologue.error.result-incomplete" } });
+          else queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.prologue.error.result-incomplete" } }, { restored: overBefore.has(request.review_id) });
         }
       }
       if (receipt?.status === "rejected" && ["denied", "cancelled", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);
       if (["denied", "cancelled", "failed", "completed"].includes(effect.state)) deps.state.actionReviews.get(effect.proposal.origin?.session ?? "")?.releaseEffect(effect);
     }
   };
-  const detach = queue.registerRefresh(projectId => {
-    if (closed) return Promise.resolve();
-    const previous = refreshing.get(projectId); if (previous) return previous;
-    const pending = refresh(projectId).finally(() => refreshing.delete(projectId));
-    refreshing.set(projectId, pending); return pending;
-  });
+  const detach = queue.registerRefresh(reviewRefresh(refreshing, () => closed, refresh));
   return async () => { closed = true; detach(); await Promise.allSettled(refreshing.values()); };
 }
 

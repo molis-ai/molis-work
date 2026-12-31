@@ -306,7 +306,7 @@ export function collapsePage(root: HTMLElement): void {
   root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
 }
 
-export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<Record<string, string>>, initial: UiPageView["initial"] = {}): UiPageView<HTMLElement> {
+export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<Record<string, string>>, initial: UiPageView["initial"] = {}, takeCredential: () => string | undefined = () => undefined): UiPageView<HTMLElement> {
   let sequence = 0;
   const pending = new Map<number, { finish(result?: UiPageData, error?: Error): void; cancel(): void }>();
   scope.own(() => { for (const entry of [...pending.values()]) entry.cancel(); });
@@ -329,7 +329,7 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
     port.postMessage({ type: "read-page-data", id, ...(query?.object ? { object: query.object } : {}), ...(query?.input ? { input: query.input } : {}) } satisfies FrameUp);
   });
   return { initial, ...childTaskView(port, scope, task), onClosing(action) { if (scope.alive) port.postMessage({ type: "on-closing", action } satisfies FrameUp); },
-    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope), readData: read };
+    embed: childEmbeds(port, scope, takeCredential), surfaceSlot: childSurfaceSlots(port, scope), readData: read };
 }
 
 export function validStageInput(input: unknown): input is Readonly<Record<string, string>> {

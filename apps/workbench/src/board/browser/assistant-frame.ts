@@ -28,7 +28,7 @@ import type { AssistantBoardSamples } from "../assistant-board-frame.js";
  */
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSubtaskView, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 type View = AssistantWorkView;
 type Samples = AssistantBoardSamples & {
   /** The lines beside each field for a questionnaire answer the Runtime refuses, by question, as the Host drew them. */
@@ -125,6 +125,12 @@ const answerQuestion = (id: string, body: string | null) => new Promise<Response
   else resolve(S.answered[id] ? moveOn(id, S.answered[id]!) : refuse());
 }, ANSWER_MS));
 
+/** A part as the Host hands it to the page: what was said in it, and that nothing is sent from here. */
+const subtaskOf = ({ work, rounds, reviews }: AssistantWorkView): AssistantSubtaskView => ({ work_id: work.work_id, project_id: work.scope.project_id, parent: { title: work.delegated_by!.title }, reviews: copy(reviews), process: rounds.flatMap(round => copy(round.activity)),
+  conversation: { phase: rounds.at(-1)?.phase === "completed" ? "completed" : "running", questions: [], input_unavailable: simulated(), child: { role_id: work.work_id, role_name: work.title },
+    messages: rounds.flatMap(round => copy([{ turn_id: "input", kind: "notice" as const, text: round.text, at: round.started_at }, ...round.turns]).map(turn => ({ ...turn, run: { session_id: "", run_id: round.run_id } }))) },
+  part: { work: copy(work), unconfirmed: true } });
+
 const READS: Record<string, () => unknown> = {
   works: () => ({ items: copy(S.works), next_cursor: null }), characters: () => ({ catalog: null, role_tools: [] }), names: () => [],
   capabilities: () => ({ capabilities: [] }), methods: () => ({ methods: [] }), "surface-kinds": () => ({ kinds: [] }),
@@ -135,9 +141,7 @@ function answer(url: URL, method: string, body: string | null, signal?: AbortSig
   if (method === "GET" && parts.length === 1 && READS[parts[0]!]) return json(READS[parts[0]!]!());
   if (method === "GET" && view && parts[2] === "stream") return openWork(id, view, signal);
   if (method === "GET" && view && parts.length === 2) return json(copy(view));
-  if (method === "GET" && parts.length === 3 && parts[2] === "subtask" && view?.work.delegated_by) {
-    return json({ view: copy(view), binding: null, parent_subtask: false, input_unavailable: simulated() });
-  }
+  if (method === "GET" && parts.length === 4 && parts[2] === "subtasks" && view?.work.delegated_by) return json(subtaskOf(view));
   if (method === "GET" && view && parts[2] === "surroundings" && S.surroundings[id]) return json(copy(S.surroundings[id]));
   if (method === "GET" && view && parts[2] === "recovery") return json(copy(S.recovery[id] ?? { blockers: [], rounds: [], steps: [] }));
   if (method === "POST" && view && parts[2] === "recovery" && S.closed[id]) return moveOn(id, S.closed[id]!);

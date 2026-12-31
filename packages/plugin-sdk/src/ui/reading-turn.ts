@@ -55,6 +55,9 @@ export interface ReadingStep {
   readonly outlives?: true;
   /** Why it did not finish, in the person's words. */
   readonly reason?: string;
+  /** With `failed`: it was kept from being done, by a check of the person's or because the file may not be changed. Like a refusal it leaves the
+   * model's reply open, for that is where the person reads what was done instead. */
+  readonly held?: true;
   /** Trusted markup: a command's output, a call's facts. */
   readonly detail?: string;
   /** What is right to do now, from the owner of the step. Never offered for a refusal. A read that failed and has one is said outside the line as well:
@@ -66,6 +69,9 @@ export interface ReadingStep {
    * `no-word`: it was asked and has nothing on record for this step, or answered about the turn alone. That is said in place, and it can be asked again. */
   readonly checked?: "checking" | "no-word" | { readonly happened: boolean; readonly text: string };
 }
+
+/** What a check came to. `own`: a check of the person's, which the model answers to and tells of; not a command the model ran to back its own words. */
+export interface ReadingCheck extends MwMadeRow { readonly own?: true }
 
 export interface ReadingTurn {
   /** Ends a turn's keys, so two turns on one page never share one. Of a turn whose steps have `undos`, its round's id. */
@@ -84,7 +90,7 @@ export interface ReadingTurn {
   readonly tail?: readonly string[];
   /** What this turn made, each from its own record; never what an earlier turn made. */
   readonly made?: readonly MwMadeRow[];
-  readonly checks?: readonly MwMadeRow[];
+  readonly checks?: readonly ReadingCheck[];
 }
 
 export interface ReadingParts {
@@ -195,7 +201,8 @@ export function readTurn(given: ReadingTurn): ReadingParts {
     return { state: "open", text: t.text(step.checked === "no-word" ? "common.reading.no-word" : "common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
   });
   // Only receipts decide this. A failed lookup may have a recovery button, and a way on may need attention even when the outcome is unknown.
-  const incomplete = failures.some(step => step.matters) || turn.checks?.some(row => row.mark === "failed")
+  // What the person's own checks found or held back is said by its row, and the reply tells what the model made of it.
+  const incomplete = failures.some(step => step.matters && !step.held) || turn.checks?.some(row => row.mark === "failed" && !row.own)
     || unsettled.some(one => one.state === "settled" && one.happened === false);
   return { process, made: [...turn.made ?? [], ...undos], results: [...turn.checks ?? [], ...failed], unsettled,
     ...(incomplete ? { originalReply: t.text("common.reading.original-reply") } : {}) };

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous, type WorkExecutorSession, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { heldForPerson, openWaits, queuedByPerson, type AgentConversationBoardPort, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentChosenTaker, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { askInQueue, type Asking } from "../person-asks.js";
@@ -27,6 +27,7 @@ const refusal = {
   withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-let-withdrawn" }, { reason: "delegateDeclined" }),
   folder: () => agentErrors.handout_invalid("The plugin does not work in that folder", { key: "workbench.agent-host.error.handout-folder" }, { reason: "delegateFolder" }),
   looks: () => agentErrors.handout_scope("A round that changes nothing hands on only what changes nothing", { key: "workbench.agent-host.error.handout-looks" }, { reason: "delegateLooks" }),
+  chosen: () => agentErrors.handout_scope("Nobody is there: work goes only to the plugin the person chose beforehand", { key: "workbench.agent-host.error.handout-chosen" }, { reason: "delegateChosen" }),
   gone: (title: string) => agentErrors.handout_invalid("The plugin takes no work now", { key: "workbench.agent-host.error.handout-role", args: { title } }, { reason: "delegateRoleUnavailable" }),
 };
 
@@ -97,8 +98,8 @@ const handCard = (to: DispatchTaker, { title, brief, done, way, original, later,
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
       ...(original ? [reviewField("hand-said", { value: original.said.map(({ text }) => text).join("\n\n") })] : []), reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
       ...(original?.skills?.length ? [reviewField("hand-skill", { value: original.skills.map(skill => skill.title).join("\n") })] : []),
-      ...(original?.materials ?? []).map(({ title: opens, text }) => reviewField("hand-given", text === undefined ? { value: opens } : { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
-    ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
+      ...(original?.materials ?? []).map(({ title: opens, text, at }) => reviewField("hand-given", text === undefined ? { value: opens, reads: at } : { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
+    ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}), ...(later ? { lasting_only: true as const } : {}) };
 };
 
 /** The person's own answer on the card, or a refusal. */
@@ -165,13 +166,44 @@ export async function permitWork(queue: AgentReviewQueue, owner: Asking["owner"]
   return { workspace_id: decision ? decision.folder ?? shown : chosen, assertCurrent: () => { if ((kept || !decision) && !may()) throw refusal.withdrawn(); } };
 }
 
+/**
+ * For a round nobody is there for: the person chose `chosen` before there was one (`AgentDelegation.chosen`), so nobody is asked, and only what they let
+ * for good counts now. The folder is the one they chose then; one that is gone, or several with none chosen, is refused, never made up for by another.
+ */
+export async function permitChosen(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, chosen: AgentChosenTaker, role_id: string, original: AgentHandoutOriginal | undefined): Promise<AgentHandoutPermit> {
+  if (!(await maySend(scene, from, to))()) throw refusal.withdrawn();
+  const { workspace_id } = chosen, { folders } = to;
+  if (workspace_id === undefined ? folders.length > 1 : !folders.some(one => one.workspace_id === workspace_id)) throw refusal.folder();
+  return { role: role_id, plugin_id: to.plugin_id, workspace_id: workspace_id ?? folders[0]?.workspace_id ?? null, once: false, ...(original ? { original } : {}) };
+}
+
+/** What a round nobody is there for may hand on, tell more, answer or stop: only what that plugin does. */
+export async function assertChosen(scene: DispatchScene, from: DispatchConversation, chosen: AgentChosenTaker, to: { readonly role: string | undefined } | { readonly part: DispatchConversation | undefined }): Promise<void> {
+  const plugin_id = "role" in to ? to.role === undefined ? undefined : (await roleNamed(scene, from, to.role)).works?.plugin_id : to.part?.taken?.plugin_id;
+  if (plugin_id !== chosen.plugin_id) throw refusal.chosen();
+}
+
+/**
+ * The person's lasting yes for work that is to go to `to` at times nobody is there (`AgentDelegation.chosen`), asked while they set such a time on the page of
+ * the plugin that keeps it (`asked_on`): the card stands there. It is the giver's own permission, the one a card in its conversations gives. True while it stands.
+ */
+export async function letChosen(queue: AgentReviewQueue, owner: Asking["owner"], to: DispatchTaker, { request_id, asked_on, folder, ...asked }: Pick<Asked, "title" | "brief"> & { readonly request_id: string; readonly asked_on: string; readonly folder?: string | undefined },
+  { signal, assertCurrent }: Pick<Asking, "signal" | "assertCurrent">): Promise<boolean> {
+  const may = () => mayHandWork(queue.permissions, owner, to);
+  if (may()) return true;
+  await askInQueue(queue, { owner, by: { operation: { operation_id: request_id, kind: "hand-work", asked_on } }, signal, assertCurrent: AsyncLocalStorage.bind(assertCurrent) },
+    { about: "hand", document: handCard(to, { ...asked, later: true }, { folder: folder ?? null }), target: asked.title, lasting: handWorkPermission(owner, to), alone: true });
+  return may();
+}
+
 /** A part that is there already is asked to do more: the yes it went out with holds for it, a lasting one only as long as it stands. */
-export async function permitAgain(scene: DispatchScene, from: DispatchConversation, part: DispatchConversation & { readonly taken: DispatchTaken }, handout: AgentHandout, text: string, original: AgentHandoutOriginal | undefined, signal?: AbortSignal): Promise<AgentHandoutPermit> {
+export async function permitAgain(scene: DispatchScene, from: DispatchConversation, part: DispatchConversation & { readonly taken: DispatchTaken }, handout: AgentHandout, text: string, original: AgentHandoutOriginal | undefined, signal?: AbortSignal, unasked?: boolean): Promise<AgentHandoutPermit> {
   const { plugin_id } = part.taken, permit = { role: handout.role ?? "", plugin_id, workspace_id: null, ...(original ? { original } : {}) };
   if (handout.let_once) return { ...permit, once: true };
   const { takers } = await placesOf(scene, from), to = takers.find(taker => taker.plugin_id === plugin_id);
   if (!to?.roles.length) throw refusal.gone(to?.title ?? handout.title);
   if ((await maySend(scene, from, to))()) return { ...permit, once: false };
+  if (unasked) throw refusal.withdrawn();
   const answer = await ask(scene, from, to, { title: handout.title, brief: text, ...(original ? { original } : {}) }, { folder: null }, false, signal);
   return { ...permit, once: !answer.lasting };
 }
@@ -185,7 +217,7 @@ export async function holdPermit(scene: DispatchScene, from: DispatchConversatio
 /**
  * A round that may change nothing goes no further through others: a part goes only to a role another plugin declares to read only, and is told more,
  * answered or stopped only while its conversation there works as one; the person can have changed that on the plugin's own page since. Asked again as
- * what waited for its turn starts.
+ * what waited for its turn starts. The round's own helpers are no part, and not asked about here (`Dispatches.tools`).
  */
 export async function assertLooks(scene: DispatchScene, from: DispatchConversation, to: { readonly role: string | undefined } | { readonly part: DispatchConversation | undefined }): Promise<void> {
   let way: DispatchTaker["roles"][number] | undefined;

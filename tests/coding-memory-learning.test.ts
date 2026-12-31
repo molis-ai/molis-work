@@ -26,6 +26,39 @@ function formation(request: CodingProviderRequest) {
 /** 「自己记」 off: what is drawn out waits for the person. */
 const reviewed = async (f: Awaited<ReturnType<typeof codingProductHost>>) => changeMemoryPrefsByPage(asked(f, f.project.project_id), "project", "reviewed");
 
+test("116-4: what took several rounds of a Coding conversation is kept at night as one lesson of its project, through Coding's own call", { timeout: 90_000 }, async t => {
+  const TRIED = "测试一直报找不到模块，重装依赖没用", HELPED = "清掉 dist 再编一次就过了", LESSON = "测试报找不到模块时，重装依赖没有用，清掉 dist 再编一次就过了。";
+  let looked = 0;
+  const f = await codingProductHost(t, request => {
+    const content = request.messages.at(-1)!.content, prompt = typeof content === "string" ? content : content.map(block => block.text ?? "").join("\n");
+    const data = extractFencedMaterials(prompt)?.data as { sources?: unknown; messages?: { id: string; text: string }[] } | undefined;
+    if (data?.sources) return cogniaModelResponse(JSON.stringify({ drafts: [] }));
+    if (!data?.messages) return cogniaModelResponse("已读。");
+    looked++;
+    const quote = (text: string) => ({ message_id: data.messages!.find(one => one.text === text)!.id, quote: text });
+    return cogniaModelResponse(JSON.stringify({ accounts: [{ ended: quote(HELPED).message_id, paragraphs: [{ text: LESSON, quotes: [quote(TRIED), quote(HELPED)] }] }] }));
+  });
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", {}), adapter = () => ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").schedule!;
+  let ref: AgentRunRef | undefined;
+  for (const text of [TRIED, HELPED]) {
+    const result = await f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, coding + `/sessions/${created.body.session.session_id}/runs`, { task: text, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text } });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    ref = result.body.run.ref;
+    assert.equal((await f.ended(ref)).phase, "completed");
+    await untilSetup(async () => adapter().list("memory.learn").find(task => task.payload.run_id === ref!.run_id && task.payload.source_kind === "plugin-run" && task.state === "done"), "each round is learned from as it ends");
+  }
+  const nights = adapter().list("memory.learn").filter(task => task.payload.source_kind === "plugin-conversation");
+  assert.deepEqual(nights.map(task => [task.state, task.session_id]), [["queued", ref!.session_id]], "one for the conversation, however many rounds it had");
+  const [{ key, session_id, kind, payload }] = nights as [typeof nights[number]];
+  await adapter().cancel(key);
+  await adapter().enqueue({ key: `${key}:over`, session_id, kind, payload, due_at: new Date().toISOString(), max_attempts: 1 });
+  const ended = await settled(f, `${key}:over`);
+  assert.equal(ended.state, "done", JSON.stringify(ended));
+  assert.equal(looked, 1);
+  const kept = await f.call<{ items: { text: string; kind: string; spaces: string[] }[] }>(f.project.project_id, "/api/memory/overview?scope=project");
+  assert.deepEqual(kept.body.items.filter(item => item.text === LESSON).map(item => [item.kind, item.spaces]), [["experience", [f.project.project_id]]], JSON.stringify(kept.body).slice(0, 400));
+});
+
 // MEM-21: Coding's extraction lands in the same durable candidate box, not a new inbox.
 test("MEM-V0-C2 Coding's protected completed round enters the original durable learning runner and forms a reviewed candidate", { timeout: 60_000 }, async t => {
   let extracted = 0;
@@ -254,6 +287,28 @@ test("MEM-V0-C2 with 自己记 on, one message to Coding is enough, and the same
   assert.deepEqual([first!.text, first!.source, first!.basis, first!.approved_by], [text, "auto", "explicit", { by: "policy", policy: "memory.write-gate", version: 1 }]);
   const b = await round(f, text); assert.equal((await settled(f, (await queued(f, b.ref)).key)).state, "done");
   assert.deepEqual([extracted, (await kept()).map(one => one.memory_id)], [2, [first!.memory_id]]);
+});
+
+test("what a Coding conversation learned the hard way is there for the next one in the project (decision 139)", { timeout: 90_000 }, async t => {
+  const text = "这个项目的测试要先清缓存再跑", offered: string[][] = []; let looked = "";
+  const f = await codingProductHost(t, request => {
+    const data = formation(request);
+    if (data) {
+      const slots = data.destinations.find(item => !item.replacement)!.slots; offered.push(Object.keys(slots).sort());
+      const source = data.sources.find(one => one.text === text);
+      return cogniaModelResponse(JSON.stringify({ drafts: source ? [{ slot_id: slots.experience, text, suggested_basis: "explicit", evidence: [{ source_id: source.id, quote: text }] }] : [] }));
+    }
+    if (!JSON.stringify(request.messages).includes("继续修测试") || !request.tools?.some(tool => tool.name === "list-memories")) return cogniaModelResponse("已读。");
+    const last = JSON.stringify(request.messages.at(-1));
+    if (!last.includes("tool_result")) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
+    looked = JSON.stringify(request.messages); return cogniaModelResponse("已看。");
+  });
+  const { project_id } = f.project, first = await round(f, text); assert.equal((await settled(f, (await queued(f, first.ref)).key)).state, "done");
+  assert.deepEqual(offered[0], ["convention", "experience", "fact", "preference"]);
+  const { items } = (await f.call<{ items: Array<{ kind: string; spaces: string[] }> }>(project_id, "/api/memory/overview?scope=project")).body;
+  assert.deepEqual(items.map(item => [item.kind, item.spaces]), [["experience", [project_id]]], "kept where it was learned");
+  await round(f, "继续修测试");
+  assert.ok(looked.includes(text), "a new conversation of the project opens it");
 });
 
 test("MEM-V0-C2 SDK candidate success followed by App projection failure retries the same operation and records one candidate", { timeout: 60_000 }, async t => {

@@ -1,6 +1,7 @@
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readBase64 } from "./browser-utils.js";
 import { openPageDialog } from "./page-dialog.js";
+import { subscribeShellEvents } from "./shell-event-stream.js";
 
 type Item = {
   item: string; revision: number; title: string; content?: string; kind: string;
@@ -329,27 +330,33 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
       if(!signal.aborted && panel.open){ failure(error);main.append(button(t("common.control.retry"),load)); }
     }
   }
+  let events: ReturnType<typeof subscribeShellEvents> | undefined;
+  const stopEvents = () => { events?.close(); events = undefined; };
+  const verify = async () => {
+    if (!panel.open || signal.aborted) return;
+    try {
+      const view = await molisWorkRequest<{status?:TeamSpaceStatus}>("/api/spaces?view=teams", {signal});
+      const now = view.status;
+      if (!now || now.teamId!==teamId || now.role!==state.role || now.membershipId!==state.membershipId || now.workbenchEpoch!==state.workbenchEpoch || now.readOnly!==state.readOnly) hide();
+    } catch { hide(); }
+  };
   function hide(){
     if(dirty&&!manage)return;
+    stopEvents();
     epoch++;
     main.replaceChildren();
     notice.textContent="";
     panel.open=false;
   }
-  panel.ontoggle=()=>{if(!panel.open)hide();else if(!dirty)void load();};
+  panel.ontoggle=()=>{
+    if(!panel.open){hide();return;}
+    if(manage && !events) events=subscribeShellEvents({ frame(event) { if ((event.kind === "platform" && event.topic === "sync") || event.kind === "reset") void verify(); } });
+    if(!dirty)void load();
+  };
   signal.addEventListener("abort",()=>{dirty=false;hide();},{once:true});
   if (manage) {
     window.addEventListener("offline",hide,{signal});
     document.addEventListener("visibilitychange",()=>{if(document.hidden)hide();},{signal});
-    const timer=setInterval(async()=>{
-      if(!panel.open)return;
-      try {
-        const view=await molisWorkRequest<{status?:TeamSpaceStatus}>("/api/spaces?view=teams",{signal});
-        const now=view.status;
-        if(!now || now.teamId!==teamId || now.role!==state.role || now.membershipId!==state.membershipId || now.workbenchEpoch!==state.workbenchEpoch || now.readOnly!==state.readOnly) hide();
-      } catch { hide(); }
-    },10000);
-    signal.addEventListener("abort",()=>clearInterval(timer),{once:true});
   }
   return panel;
 }

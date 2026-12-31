@@ -8,11 +8,12 @@ import { capability, isDirectHuman, type UnifiedPermissionService } from "@molis
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import type { AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
+import { folderState } from "./folder-state.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import {
   CONVERSATION_ASIDE,
+  conversationOfJob,
   mcpProgramFolders,
   type AgentHost,
   type AgentHostWorktree,
@@ -34,6 +35,7 @@ import { agentContinuationStarts, workAuthorityCheck } from "./agent-continuatio
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
 import type { AgentWorks } from "./agent-works.js";
+import { externalSessionWait } from "./sessions-wait.js";
 import { assistantConnectionCheckers, executorDelivery } from "./assistant/assistant-action-policy.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";
 import { draftMaterials } from "./model-draft.js";
@@ -62,12 +64,6 @@ export async function answerAside(
   );
   const result = await generate(prompt.user, promptRequest(prompt, { ...execution, ...(materials.length ? { text_materials: materials } : {}) }));
   return { answer: result.value, kept: result.kept === "truncated" ? "truncated" : "complete" };
-}
-
-/** Where the runtime keeps the person's after-write checkers; the call that asks has started it. */
-export function keptWriteCheckers(prologue: { writeCheckers: AgentWriteCheckerStore } | undefined): AgentWriteCheckerStore {
-  if (!prologue) throw hostErrors.agent_runtime_unavailable("Agent runtime not started for write checks", { key: "common.error.unavailable" });
-  return prologue.writeCheckers;
 }
 
 /** The project's authorized workspaces, from the list when the Host keeps one, else the single one. */
@@ -124,11 +120,11 @@ export function workspaceRefFor(
 
 /**
  * A round's directory is still where it may run: a read-write folder, or one of the Host's worktrees of the default directory (SSC-15); a
- * prepared connection proves its own narrow, durable read grant. A worktree's after-write checkers are the default directory's: it is a
+ * prepared connection proves its own narrow, durable read grant. A worktree's checks are the default directory's: it is a
  * checkout of the same repository.
  */
-export function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<PrologueNodeAdapterOptions["checks"]> {
-  const home = options.homeDirectory ?? resolveConfiguredHome();
+export function hostConditionChecks(options: AgentHostCompositionOptions, agentHost: AgentHost): NonNullable<PrologueNodeAdapterOptions["checks"]> {
+  const home = options.homeDirectory ?? resolveConfiguredHome(), assistants = workAuthorityCheck(options.localHost);
   const runsIn = async (project: string, directory: string) => {
     const places = await runPlaces(options, project);
     const folder = places.writable.find(item => item.canonical_path === directory);
@@ -140,6 +136,12 @@ export function hostConditionChecks(options: AgentHostCompositionOptions): NonNu
   return {
     directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
+    foldersOf: async project => {
+      const listed = options.directoriesFor ? await options.directoriesFor(project) : undefined;
+      const rows = listed ? listed.directories : await workspaceGrants(options, project);
+      return rows.filter(row => row.realpath_verified).map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path }));
+    },
+    folderState,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {
       const held = draft(project, directory);
@@ -152,8 +154,16 @@ export function hostConditionChecks(options: AgentHostCompositionOptions): NonNu
       if (!tree) return undefined;
       return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },
-    owned: assistantConnectionCheckers(home, options.localHost),
-    workAuthority: workAuthorityCheck(options.localHost),
+    owned: [...assistantConnectionCheckers(home, options.localHost), externalSessionWait(options.localHost)],
+    // A job a plugin's conversation started is looked at as a round there could now, while that plugin runs; before that the look is not known yet.
+    workAuthority: async at => {
+      const session_id = conversationOfJob(at.node_id);
+      if (session_id === undefined) return assistants(at);
+      const { owner } = await agentHost.adapter("prologue").readSession({ runtime_id: "prologue", session_id }), scene = agentHost.dispatches(owner);
+      if (!scene) throw new ActionError("actions.plugin_unavailable", "The plugin of this conversation is not running", { text_key: "common.error.unavailable" });
+      const client = await scene.calls(session_id);
+      return client && { actions: { client } };
+    },
   };
 }
 
@@ -218,7 +228,7 @@ export function prologueAdapterOptions(
     budgets: options.prologue!.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
     permissions: options.prologue!.permissions ?? permissions,
     // File, owner and background-job waits each recheck the authority of their own source.
-    checks: hostConditionChecks(options),
+    checks: hostConditionChecks(options, agentHost),
     // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
     // the Host's search path the way every local program is (C-06).
     ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),

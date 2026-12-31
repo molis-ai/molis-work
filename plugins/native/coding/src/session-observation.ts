@@ -1,7 +1,7 @@
 import { stateFromStatus } from "./projection.js";
 import { personalSupplement } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
-import { codingInFlightCaller, isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
+import { isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
@@ -9,15 +9,10 @@ import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from
 import { type CodingWaitView, waitViewOf } from "./waits.js";
 import { takeInRounds } from "./start-round.js";
 import { codingRefusalText } from "./words.js";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentSessionRef, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-
-/** Rounds with what the check after each of their writes came to, as every reader of a round has them. */
-export const withWriteChecks = <Run extends Pick<AgentRunView, "ref" | "command_outputs">>(a: CodingActivation, session: AgentSessionRef, runs: readonly Run[], beforeWrite: CodingBeforeWrite) => a.writeChecks.attach(session.session_id, runs,
-  (runId, ids, signal) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids], signal ? { signal, beforeEffect: beforeWrite, assert_authority_current: beforeWrite.assert_current } : undefined),
-  codingInFlightCaller(beforeWrite));
 
 /** Queries return current projections. Only the activation's observation job persists them (SYS-15-Q1/Q2). */
 export async function readCodingSessions(a: CodingActivation, execution: CodingExecution, beforeWrite: CodingBeforeWrite, persist = false, unread?: () => void) {

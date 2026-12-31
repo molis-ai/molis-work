@@ -2,7 +2,7 @@ import { billingTaskContext } from './task-context.mjs';
 import { CHAT_BODY_BYTES, admitAccount, admitIp, admitTeamAi, boundedText } from './admission.mjs';
 import { verifySubject } from './auth-client.mjs';
 import {
-  canonicalUnsignedString,
+  toStorageDecimal,
   formatUnsignedDecimal,
   parseUnsignedDecimal,
   roundDiv,
@@ -48,6 +48,7 @@ import {
   gatewayEnvName,
   readLedgerRow,
   writeLedger,
+  ZERO_LEDGER_AMOUNTS,
 } from './ledger.mjs';
 import {
   createOutputMeter,
@@ -104,9 +105,9 @@ function normalizePricing(row) {
     upstream_base_url: String(row.upstream_base_url ?? 'https://api.deepseek.com'),
     supports_vision: Number(row.supports_vision) === 1,
     context_tokens: Number(row.context_tokens),
-    input_hit_micro_per_1m: canonicalUnsignedString(row.input_hit_micro_per_1m, 'input_hit_micro_per_1m'),
-    input_miss_micro_per_1m: canonicalUnsignedString(row.input_miss_micro_per_1m, 'input_miss_micro_per_1m'),
-    output_micro_per_1m: canonicalUnsignedString(row.output_micro_per_1m, 'output_micro_per_1m'),
+    input_hit_micro_per_1m: toStorageDecimal(row.input_hit_micro_per_1m, 'input_hit_micro_per_1m'),
+    input_miss_micro_per_1m: toStorageDecimal(row.input_miss_micro_per_1m, 'input_miss_micro_per_1m'),
+    output_micro_per_1m: toStorageDecimal(row.output_micro_per_1m, 'output_micro_per_1m'),
     target_margin_bps: Number(row.target_margin_bps),
     markup_bps: Number(row.markup_bps),
     default_max_output: Number(row.default_max_output),
@@ -262,14 +263,7 @@ function baseLedger(context, env) {
     usage_source: 'ZERO',
     attribution: 'ZERO_COST',
     held_credits: '0',
-    settled_credits: '0',
-    released_credits: '0',
-    upstream_cost_micro_cny: '0',
-    recognized_rev_micro_cny: '0',
-    gross_profit_micro_cny: '0',
-    leakage_micro_cny: '0',
-    hold_overrun_micro_cny: '0',
-    abort_risk_micro_cny: '0',
+    ...ZERO_LEDGER_AMOUNTS,
     status: 'succeeded',
     error_code: null,
     fault_reason: null,
@@ -340,15 +334,6 @@ async function handleHoldFailure(env, context, error) {
       status: 'upstream_error',
       errorCode: error.code,
       attribution: 'ZERO_COST',
-      usageSource: 'ZERO',
-    });
-    throw error;
-  }
-  if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') {
-    await recordRefusalLedger(env, context, {
-      status: 'upstream_error',
-      errorCode: 'BILLING_UNAVAILABLE',
-      attribution: 'PLATFORM_FAULT',
       usageSource: 'ZERO',
     });
     throw error;
@@ -690,7 +675,7 @@ async function handleStatus(request, env, url, requestId, admit) {
     WHERE owner_kind = ?1 AND owner_id = ?2 AND space_kind = ?3 AND created_at >= ?4`)
     .bind(owner.kind, owner.id, spaceKind, monthStart).first() : null;
   const monthlyRequestCount = Number(month?.requests ?? 0);
-  const monthlyUsedCredits = canonicalUnsignedString(month?.settled_credits ?? '0', 'settled_credits');
+  const monthlyUsedCredits = toStorageDecimal(month?.settled_credits ?? '0', 'settled_credits');
   const cacheHitTokensBig = parseUnsignedDecimal(month?.cache_hit_tokens ?? '0', 'cache_hit_tokens');
   const promptTokensBig = parseUnsignedDecimal(month?.prompt_tokens ?? '0', 'prompt_tokens');
   const cacheHitRatio = promptTokensBig > 0n
@@ -701,10 +686,10 @@ async function handleStatus(request, env, url, requestId, admit) {
   const billingConsoleUrl = authOrigin ? `${authOrigin}/console` : null;
   const planName = subscription?.currentPeriod?.planName ?? null;
   const periodEndsAt = subscription?.currentPeriod?.endsAt ?? null;
-  const availableCredits = canonicalUnsignedString(balance.available, 'availableCredits');
+  const availableCredits = toStorageDecimal(balance.available, 'availableCredits');
   const reservedCredits = balance.reserved === null || balance.reserved === undefined
     ? null
-    : canonicalUnsignedString(balance.reserved, 'reservedCredits');
+    : toStorageDecimal(balance.reserved, 'reservedCredits');
   return jsonResponse({
     spaceKind,
     ownerKind: owner.kind,
@@ -974,7 +959,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
   context.holdId = hold.id;
   context.holdAmount = hold.reserved === undefined || hold.reserved === null
     ? context.quoted.holdCredits
-    : canonicalUnsignedString(hold.reserved, 'hold.reserved');
+    : toStorageDecimal(hold.reserved, 'hold.reserved');
   context.abusePolicy = holdResult.abusePolicy === ABUSE_POLICY_FORCE_NON_STREAM
     ? ABUSE_POLICY_FORCE_NON_STREAM
     : ABUSE_POLICY_NORMAL;

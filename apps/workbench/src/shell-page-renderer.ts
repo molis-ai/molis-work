@@ -1,3 +1,4 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";
 import { renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -31,7 +32,7 @@ const restoreWidth = readFileSync(new URL("./restore-width.js", import.meta.url)
 
 /** The session's directory preference applies before the workspace paints. */
 export function directoryWidthPreferenceScript(projectId: string, collection: "current" | "archive" | "trash"): string {
-  return projectId ? restoreWidth + "(" + JSON.stringify(projectId).replaceAll("<", "\\u003c") + "," + JSON.stringify(collection) + ");" : "";
+  return projectId ? restoreWidth + "(" + jsonForScriptText(projectId) + "," + JSON.stringify(collection) + ");" : "";
 }
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 function projectSideTabs(enabled: readonly string[], routePrefix: string, directory: PluginDirectory) {

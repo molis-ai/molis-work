@@ -4,6 +4,8 @@ import test from "node:test";
 import { createContext, runInContext } from "node:vm";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRound, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import "./fixtures/host-provisions.js";
+import { AssistantSubtasks } from "../horizontal/assistant/dist/assistant-subtasks.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { assistantViewFixtures, assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
@@ -54,30 +56,39 @@ test("whoever does a step is named by role or plugin, never by the step's own wo
   assert.ok(!drawn.includes(pageText("zh")("workbench.assistant-board.owner", { task: "画按钮", who: "画按钮" })));
 });
 
+/** A part as the person opens it, by what its conversation holds. */
+const partOf = (view: AssistantWorkView, more: object = {}) => new AssistantSubtasks({ get: () => view.work } as never, "me", {
+  parts: { conversation: async () => ({ view, parent_subtask: false, binding: { work_id: "current", run: { session_id: "s", run_id: round!.run_id } }, ...more }) } } as never).read({ work_id: "current" });
+
 test("a part that failed says why on its own record", async () => {
-  const { assistantWorkSubtaskSource } = assistantModule("../assistant-subtasks", page()) as {
-    assistantWorkSubtaskSource(api: () => Promise<unknown>, storage: object): { read(target: string, signal: AbortSignal): Promise<{ view: { status: { label: string } } }> } };
-  const said = async (more: Partial<AssistantRound>) => {
-    const view: AssistantWorkView = { ...assistantViewFixtures.failed, work: { ...assistantWorkFixture, state: "failed" }, rounds: [{ ...round!, phase: "failed", ...more }] };
-    const storage = { load: async () => null, read: async () => null, get: async () => null, save: async () => {}, flush: async () => {} };
-    return (await assistantWorkSubtaskSource(async () => ({ view, binding: { work_id: "current", run: { run_id: round!.run_id } } }), storage).read(JSON.stringify(["work", "current"]), new AbortController().signal)).view.status.label;
-  };
+  const said = async (more: Partial<AssistantRound>) => (await partOf({ ...assistantViewFixtures.failed, work: { ...assistantWorkFixture, state: "failed" }, rounds: [{ ...round!, phase: "failed", ...more }] })).note;
   assert.equal(await said({ stop_reason: "模型服务没有回应" }), "本轮未完成：模型服务没有回应");
-  assert.equal(await said({}), "失败", "no reason on record: only that it failed");
+  assert.equal(await said({}), undefined, "no reason on record: only that it failed, in the platform's word");
 });
 
 test("the way to where a part is done stands however it stands, and what was asked of it reads as that", async () => {
-  const { assistantWorkSubtaskSource } = assistantModule("../assistant-subtasks", page()) as {
-    assistantWorkSubtaskSource(api: () => Promise<unknown>, storage: object, details: undefined, page: object): { read(target: string, signal: AbortSignal): Promise<{ view: { summary: string; messages: { role: string }[]; actions: { id: string }[] } }> } };
-  const read = async (phase: AssistantRound["phase"]) => {
-    const executor = { kind: "plugin", plugin_id: "coding", title: "Coding", session_id: "c1" }, session = { relation: "session", subject: { kind: "coding_session", id: "c1" }, title: "通知", state: "current", open: { surface: "coding", id: "c1" } };
-    const view = { ...assistantViewFixtures.failed, work: { ...assistantWorkFixture, executor, delegated_by: { work_id: "w0", title: "开会", acceptance: "通知发出去了" } }, objects: [session], rounds: [{ ...round!, phase, written_by: "host" }] };
-    const storage = { load: async () => null, read: async () => null, get: async () => null, save: async () => {}, flush: async () => {} };
-    return (await assistantWorkSubtaskSource(async () => ({ view, binding: { work_id: "current", run: { run_id: round!.run_id } } }), storage, undefined, { openSession() {}, activityLine: () => "" }).read(JSON.stringify(["work", "current"]), new AbortController().signal)).view;
+  const read = (phase: AssistantRound["phase"]) => {
+    const executor = { kind: "plugin", plugin_id: "coding", title: "Coding", session_id: "c1" } as const, session = { relation: "session", subject: { kind: "coding_session", id: "c1" }, title: "通知", state: "current", open: { surface: "coding", id: "c1" } };
+    return partOf({ ...assistantViewFixtures.failed, work: { ...assistantWorkFixture, executor, delegated_by: { work_id: "w0", title: "开会", acceptance: "通知发出去了" } }, objects: [session], rounds: [{ ...round!, phase, written_by: "host" }] } as unknown as AssistantWorkView);
   };
-  const unknown = await read("reconcile-required");
-  assert.deepEqual(Array.from(unknown.actions, one => one.id), ["open-session"], "nothing that changes it before it is known");
-  assert.deepEqual(Array.from((await read("completed")).actions, one => one.id), ["open-session", "take-back"]);
-  assert.equal(unknown.summary, "完成标准：通知发出去了");
-  assert.equal(unknown.messages[0]!.role, "notice", "the brief is the AI's, never the person's own words");
+  const unknown = await read("reconcile-required"), over = await read("completed");
+  assert.deepEqual([unknown.part?.opens?.open.id, unknown.part?.returnable, unknown.part?.stoppable], ["c1", undefined, undefined], "nothing that changes it before it is known");
+  assert.deepEqual([over.part?.opens?.plugin, over.part?.returnable], ["Coding", true]);
+  assert.equal(unknown.conversation.child.task, "完成标准：通知发出去了");
+  assert.equal(unknown.conversation.messages[0]!.kind, "notice", "the brief is the AI's, never the person's own words");
+});
+
+test("a helper a round sent off reads as a part does: named by what it is to do, told that first, and why it waits or did not finish", async () => {
+  const child = { subagent_id: "c", role_id: "reader", role_name: "核查员", task: "核对三个报价\n只看华东", execution: "read-only", parent_run: { session_id: "s", run_id: "r" }, child_run: { session_id: "cs", run_id: "cr" }, state: "failed", result: null, workspace_path: null,
+    activity: [{ call_id: "1", name: "read-file", target: "a.csv", state: "completed" }] };
+  const read = (more: object, conversation: object = {}) => new AssistantSubtasks({} as never, "me", { reviews: async () => [{ review_id: "mine", run_id: "cr", permission_available: true }, { review_id: "before", run_id: "old" }],
+    helpers: { read: async () => ({ work: { title: "比价", work_id: "w", scope: { project_id: "p" } }, conversation: { child: { ...child, ...more }, phase: "failed", questions: [], approvals: [], messages: [{ turn_id: "t", kind: "assistant", text: "读不到", at: "2026-12-29T00:00:00Z", run: child.child_run }], ...conversation } }) } } as never)
+    .read({ work_id: "w", helper: { parent_run_id: "r", child_id: "c" } });
+  const failed = await read({ stop_category: "turn-limit" });
+  assert.deepEqual([failed.conversation.child.role_name, failed.conversation.messages.map(({ kind, text }) => [kind, text]), failed.parent], ["核对三个报价", [["notice", "核对三个报价\n只看华东"], ["assistant", "读不到"]], { title: "比价" }]);
+  assert.match(failed.note!, /^本轮未完成：/u);
+  assert.equal(failed.process.length, 1);
+  assert.deepEqual(failed.reviews.map(({ review_id, permission_available }) => [review_id, permission_available]), [["mine", undefined]], "what this round of it asks, under the permissions of the conversation");
+  assert.equal((await read({ state: "running", queued: true }, { phase: "starting" })).note, "排队中，轮到它就开始");
+  assert.equal((await read({ task: "" })).conversation.child.role_name, "核查员", "what it was told cannot be vouched for: it is named by its role");
 });

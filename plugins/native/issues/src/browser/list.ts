@@ -1,5 +1,5 @@
 import type { IssueListResult } from "../store.js";
-import { afterPress, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, createImeGuard, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml as esc, formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
@@ -47,6 +47,45 @@ export function installList(page: IssuesPage): void {
     return row(item.id, title, wait === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots && !missing), wait);
   };
 
+  const recent = el.root.querySelector<HTMLElement>(".issues-recent");
+  const filter = recent?.querySelector<HTMLInputElement>("[data-issue-filter]");
+  const find = recent?.querySelector<HTMLButtonElement>("[data-issue-find]");
+  const resetFilter = () => {
+    if (!filter) return;
+    filter.hidden = true;
+    filter.value = "";
+    find?.setAttribute("aria-expanded", "false");
+  };
+  const matchRows = () => {
+    if (!filter || !recent) return;
+    const empty = !state.pending.length && !state.rows.length;
+    recent.hidden = empty;
+    if (empty) resetFilter();
+    else if (filter.hidden && filter.value) filter.value = "";
+    const query = filter.hidden ? "" : filter.value.trim().toLocaleLowerCase();
+    let matched = false;
+    for (const button of el.list.querySelectorAll<HTMLButtonElement>(".issues-row")) {
+      const show = !query || (button.textContent ?? "").toLocaleLowerCase().includes(query);
+      button.parentElement!.hidden = !show;
+      if (show) matched = true;
+    }
+    recent.querySelector<HTMLElement>("[role=status]")!.hidden = matched || !query;
+  };
+  const toggleFilter = () => {
+    if (!filter || !find) return;
+    filter.hidden = !filter.hidden;
+    find.setAttribute("aria-expanded", String(!filter.hidden));
+    if (filter.hidden) { filter.value = ""; matchRows(); find.focus(); }
+    else filter.focus();
+  };
+  const filterIme = createImeGuard();
+  if (filter) filterIme.bind(filter, scope.signal);
+  find?.addEventListener("click", toggleFilter, { signal: scope.signal });
+  filter?.addEventListener("input", matchRows, { signal: scope.signal });
+  filter?.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !filterIme.isActive(event)) { event.preventDefault(); event.stopPropagation(); toggleFilter(); }
+  }, { signal: scope.signal });
+
   page.listSettled = afterPress(target => el.list.contains(target) || page.$("more").contains(target), scope.signal);
   let unread: { readonly error: unknown } | null = null;
   const drawRows = () => {
@@ -67,6 +106,8 @@ export function installList(page: IssuesPage): void {
       });
       el.list.children[index]?.append(detail);
     });
+    if (state.fresh && filter) resetFilter();
+    matchRows();
     page.$("more").hidden = !state.next;
     const count = el.list.closest("[data-issue-root]")?.querySelector<HTMLElement>("[data-issue-count]");
     // How many there are is known once the last of them is read.
@@ -144,7 +185,10 @@ export function installList(page: IssuesPage): void {
   };
   page.refreshList = (signal, ids) => load(signal, "refresh", async rows => {
     // A single known row cannot fill a gap left by a failed refresh.
-    if (unread || !ids) return readWindow(rows.length, signal);
+    if (unread || !ids) {
+      if (filter && document.activeElement !== filter) resetFilter();
+      return readWindow(rows.length, signal);
+    }
     const known = new Map(rows.map(row => [row.id, row]));
     if ([...ids].some(id => !known.has(id))) return readWindow(rows.length, signal);
     // A known row needs only its summary, including when it had screenshots.

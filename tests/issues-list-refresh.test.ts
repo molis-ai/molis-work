@@ -27,6 +27,11 @@ class FakeEl {
     return on;
   }
   hasAttribute(name: string) { return this.attrs.has(name); }
+  toggleAttribute(name: string, force = !this.hasAttribute(name)) {
+    if (force) this.setAttribute(name, "");
+    else this.removeAttribute(name);
+    return force;
+  }
   contains() { return false; }
   querySelector(_selector: string): FakeEl | null { return null; }
   closest(_selector: string): FakeEl | null { return null; }
@@ -68,8 +73,11 @@ function makePage(api: IssuesPage["api"]) {
   const more = new FakeEl("button");
   more.hidden = true;
   const elements: Record<string, FakeEl> = { list, "list-error": listError, more };
+  // The main page has a root but no side-panel search controls.
+  const root = new FakeEl("div");
+  root.append(listError, list, more);
   const page = {
-    el: { list, desc: new FakeEl("textarea") },
+    el: { root, list, desc: new FakeEl("textarea") },
     state: {
       rows: [] as IssueSummary[], next: null as string | null, pending: [] as Pending[],
       current: null, editing: false, saving: false, images: [], edits: [],
@@ -89,8 +97,11 @@ function makePage(api: IssuesPage["api"]) {
 }
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
-  const root = new FakeEl("div") as unknown as HTMLElement;
+  const root = Object.assign(new FakeEl("div"), { dataset: {} }) as unknown as HTMLElement;
+  renderIssuesWorkbench(root, true);
+  assert.ok(root.hasAttribute("data-issue-side"));
   renderIssuesWorkbench(root, false);
+  assert.equal(root.hasAttribute("data-issue-side"), false);
   assert.match(root.innerHTML, /data-issue-list-error[^>]*\bhidden\b/);
   const listIndex = root.innerHTML.search(/\bdata-issue-list(?=[\s>])/);
   assert.ok(listIndex > root.innerHTML.indexOf("data-issue-list-error"));

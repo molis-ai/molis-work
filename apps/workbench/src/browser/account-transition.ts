@@ -26,7 +26,7 @@ const scopedNameEntry = (kind: "draft" | "state", base: string): AccountStorageE
 const exactStateKeys = /* @__PURE__ */ new Set([
   "molis-work:return-trips", "molis-work:return-window", "molis-work:return-window-handoff",
   "molis-work-decision-receipt", "molis-work:search-scope", "molis-work:search-landing",
-  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", FIRST_TASK_KEY, OPENING_KEY,
+  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", "molis-memory-side", FIRST_TASK_KEY, OPENING_KEY,
 ]);
 
 /**
@@ -77,7 +77,6 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
 
 export const isAccountStorageOwned = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.match(key));
 const draftEntry = (key: string) => ACCOUNT_STORAGE_ENTRIES.find(entry => entry.kind === "draft" && entry.match(key));
-export const isAccountDraftKey = (key: string): boolean => !!draftEntry(key);
 const isLasting = (key: string): boolean => draftEntry(key)?.lasting === true;
 
 /**

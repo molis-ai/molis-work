@@ -14,12 +14,13 @@ import { resolveModelHostname } from "./node-model-dns.js";
  * tests that start one; the same switch closes them. A command could then call Molis Work's own local service, so `privatePaths` names
  * where the Homes keep their credentials: neither a command nor a file tool gets in there.
  */
-export function commandBoundary(storageRoot: string, { commandHosts, commandLocalPorts, privatePaths = () => [] }:
-  Pick<NonNullable<NodeHostOptions["network"]>, "commandHosts" | "commandLocalPorts"> & { readonly privatePaths?: () => readonly string[] }, env: NodeJS.ProcessEnv = process.env) {
+export function commandBoundary(storageRoot: string, { commandHosts, commandLocalPorts, privatePaths = () => [], readOnlyPaths }:
+  Pick<NonNullable<NodeHostOptions["network"]>, "commandHosts" | "commandLocalPorts"> & { readonly privatePaths?: () => readonly string[]; readonly readOnlyPaths?: () => readonly string[] }, env: NodeJS.ProcessEnv = process.env) {
   return {
     resolveHost: resolveModelHostname,
     network: { env, commandHosts, commandLocalPorts },
     privatePaths,
+    ...(readOnlyPaths ? { readOnlyPaths } : {}),
     ...commandCaches({ path: env.PATH, storageRoot }),
   };
 }

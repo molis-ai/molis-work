@@ -30,3 +30,8 @@ export function objectLinkAt(prefix: string, to: ActionSubject | ObjectLinkPlace
 export const objectLink = (projectId: string, to: ActionSubject | ObjectLinkPlace): string => objectLinkAt(`/projects/${encodeURIComponent(projectId)}`, to);
 /** The same address as an action result's `href_template`: `{project_id}` and `{/pointer}` placeholders stay as written. */
 export const objectLinkTemplate = (to: ObjectLinkPlace): string => objectLinkAt("/projects/{project_id}", to, true);
+
+/** Decode one link component, keeping the original spelling on malformed escapes. */
+export function decodeLinkComponent(value: string): string {
+  try { return decodeURIComponent(value); } catch { return value; }
+}

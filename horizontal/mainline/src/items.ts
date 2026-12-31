@@ -17,6 +17,7 @@ import { untilCancelled } from "./sources.js";
 import { INTENTS_SCHEMA } from "./intents.js";
 import { putSuggestionsBack, type Suggestion, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
 import { LINKS_SCHEMA, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
+import type { BareRelation } from "./relations.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -44,14 +45,14 @@ function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
   for (const table of ["mainline_intents", "mainline_suggestions", "mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
   // What the personal space keeps of this project's matters goes with them, and what the person answered to it.
   const its = "EXISTS (SELECT 1 FROM json_each(said, '$.parts') part WHERE json_extract(part.value, '$.project') = ?)";
-  db.prepare(`DELETE FROM mainline_links WHERE (owner_actor_id, project_id, relation_id) IN (SELECT owner_actor_id, project_id, relation_id FROM mainline_suggestions WHERE ${its})`).run(projectId);
+  db.prepare("DELETE FROM mainline_links WHERE EXISTS (SELECT 1 FROM json_each(relation, '$.projects') WHERE value = ?)").run(projectId);
   db.prepare(`DELETE FROM mainline_suggestions WHERE ${its}`).run(projectId);
   // A work item that was taken out keeps them to bring them back with it.
   for (const { rowid, arrangement } of db.prepare("SELECT rowid, arrangement FROM mainline_arrangements WHERE instr(arrangement, ?) > 0").all(projectId) as { rowid: number; arrangement: string }[]) {
     const kept = JSON.parse(arrangement) as Arrangement;
     for (const entry of kept.removed ?? []) {
-      const gone = new Set(entry.suggestions.flatMap(({ relation_id, said }) => (JSON.parse(said) as Pick<Suggestion, "parts">).parts.some(({ project }) => project === projectId) ? [relation_id] : []));
-      entry.suggestions = entry.suggestions.filter(({ relation_id }) => !gone.has(relation_id)); entry.links = entry.links.filter(({ relation_id }) => !gone.has(relation_id));
+      entry.suggestions = entry.suggestions.filter(({ said }) => !(JSON.parse(said) as Pick<Suggestion, "parts">).parts.some(({ project }) => project === projectId));
+      entry.links = entry.links.filter(({ relation }) => !(JSON.parse(relation) as Pick<BareRelation, "projects">).projects?.includes(projectId));
     }
     db.prepare("UPDATE mainline_arrangements SET arrangement = ? WHERE rowid = ?").run(JSON.stringify(kept), rowid);
   }
@@ -821,33 +822,3 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
   }
   return { item, declarations, subjects, held, ...(next ? { next } : {}), issues };
 }
-
-/** Bound mainline item service over a Home directory without exposing MainlineStore. */
-export function createMainlineService(ports: MainlineItemPorts) {
-  return {
-    ports,
-    read: (caller: ActionExecutionContext, client: ActionClient, request: MainlineReadRequest,
-      taskTable?: Parameters<typeof readMainline>[4]) => readMainline(caller, client, ports, request, taskTable),
-    readSubject: (caller: ActionExecutionContext, client: ActionClient, request: SubjectContextRequest) => readItemSubject(caller, client, ports, request),
-    readContents: (caller: ActionExecutionContext, client: ActionClient, request: MainlineContentsRequest) => readContents(caller, client, ports, request),
-    create: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemCreateRequest) => createItem(caller, client, ports, request),
-    convert: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemConvertRequest) => convertItem(caller, client, ports, request),
-    detach: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemDetachRequest) => detachItem(caller, client, ports, request),
-    setFirst: (caller: ActionExecutionContext, request: MainlineFirstRequest) => setFirst(caller, ports, request),
-    completeObject: (caller: ActionExecutionContext, client: ActionClient, request: MainlineObjectCompleteRequest) => completeObject(caller, client, ports, request),
-    rename: (caller: ActionExecutionContext, request: MainlineItemRenameRequest) => renameItem(caller, ports, request),
-    move: (caller: ActionExecutionContext, request: MainlineItemMoveRequest) => moveItem(caller, ports, request),
-    complete: (caller: ActionExecutionContext, request: MainlineItemCompleteRequest) => completeItem(caller, ports, request),
-    remove: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => removeItem(caller, ports, request),
-    restore: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => restoreItem(caller, ports, request),
-    editGroups: (caller: ActionExecutionContext, request: MainlineGroupEditRequest) => editGroups(caller, ports, request),
-    switchTo: (caller: ActionExecutionContext, request: MainlineSwitchRequest) => switchItem(caller, ports, request),
-    holdsList: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput) => holdsList(caller, ports, input),
-    holdsBind: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationTargetInput) => holdsBind(caller, client, ports, input),
-    holdsRelease: (caller: ActionExecutionContext, input: PlacementRelationTargetInput) => holdsRelease(caller, ports, input),
-    holdsCandidates: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput & PageRequest) => holdsCandidates(caller, ports, input),
-    holdsCreate: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationCreateInput) => holdsCreate(caller, client, ports, input),
-  };
-}
-
-export type MainlineService = ReturnType<typeof createMainlineService>;

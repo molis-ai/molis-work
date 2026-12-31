@@ -19,7 +19,7 @@
 | [plugin-place-key](../../../tests/plugin-place-key.e2e.test.ts) | 移走最后一个标签页后检查项目首页读取次数时，浏览器清理失败。 |
 | [notification-tab-name](../../../tests/notification-tab-name.e2e.test.ts) | 从通知打开改名后的 Coding 会话，等待新标题超时。 |
 
-另有一条历史场景待复查。双窗口待办合并的 12 种组合通过。模拟另一个窗口已删除记录时，没有观察到预期的拒绝响应。最后一次补测排队时暂停。这条外部脚本单独记账。检查器按[决定 88](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88)及 [PA-41](../../../tests/write-checkers-settings-http.test.ts) 验最后一次保存，保留原规则。
+另有一条历史场景待复查。双窗口待办合并的 12 种组合通过。模拟另一个窗口已删除记录时，没有观察到预期的拒绝响应。最后一次补测排队时暂停。这条外部脚本单独记账。检查器按[决定 88](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88)及原 PA-41（`tests/write-checkers-settings-http.test.ts`，已随 `#4151` 退役并由 [security-invariants-checks-http](../../../tests/security-invariants-checks-http.test.ts) 承接）验最后一次保存，保留原规则。
 
 ## 逐项记录
 

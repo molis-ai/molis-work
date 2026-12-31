@@ -170,14 +170,16 @@ export function installDocument(page: ShelfPage): void {
 export function installPageEvents(page: ShelfPage): void {
   const { lifetime, bench } = page;
   lifetime.listen(bench, "molis-work:select-item", async (event) => {
-    const id = (event as CustomEvent<{ itemId?: string } | null>).detail?.itemId;
+    const { itemId: id, page: position } = (event as CustomEvent<{ itemId?: string; page?: number }>).detail ?? {};
     if (!id) return;
     event.preventDefault();
     const request = beginSelection(page);
-    if (page.bench.dataset.expanded === "true" && (page.selected?.item_id === id || page.selClip?.clip_id === id)) return;
+    const same = page.bench.dataset.expanded === "true" && (page.selected?.item_id === id || page.selClip?.clip_id === id);
+    if (same && (!position || page.editing || page.slideNumbers.get(id) === position)) return;
     try {
       if (page.editing) await stopEdit(page);
       if (request !== page.selectionRequest || !lifetime.alive || stageBusy(page)) return;
+      if (position) page.slideNumbers.set(id, position);
       page.wantedId = id;
       await load(page);
       if (lifetime.alive && request === page.selectionRequest) renderBar(page, page.lastBarKind);

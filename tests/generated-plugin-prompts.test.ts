@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { forgetPluginAgentDefinitions, homeAgentDefinitions, pluginAgentRegistration, registerPluginAgentDefinitions, updatePluginAgentDefinitions, withPendingPluginEnable } from "../apps/local-host/src/plugin-instructions.js";
+import { homeAgentDefinitions } from "../apps/local-host/src/agent-definitions/instructions.js";
+import { forgetPluginAgentDefinitions, pluginAgentRegistration, registerPluginAgentDefinitions, updatePluginAgentDefinitions, withPendingPluginEnable } from "../apps/local-host/src/plugin-instructions.js";
 import { packageManifest } from "./fixtures/code-package.js";
 
 // An installed plugin's instructions reach the Home's register the way every plugin's do: the instructions its definition carries,

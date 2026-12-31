@@ -2,14 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
+import type { DiscussionFound, DiscussionStretch, ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
   createLocalCollabService, createServerRequestHandler, ImError,
   type ContinuityService, type DiscussionMessagePart, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
-import { actionErrorKind, actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionHttpStatus, isRecord, untilAborted } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import type { DiscussionMessageAt } from "./discussion-actions.js";
@@ -250,6 +250,9 @@ export function discussionSurfaces(
 /** Who is signed in to the workbench. `own`: the Home is this account's alone; the device's Home is shared by whoever signs in there. */
 export interface DiscussionAccount { name(): string | undefined; readonly own: boolean }
 
+/** How long reading a discussion in place waits for what its own server has of it. */
+const HISTORY_WAIT_MS = 3_000;
+
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
 export function createLocalImServer(
   homeDirectory: string,
@@ -380,6 +383,26 @@ export function createLocalImServer(
         return found ? { message_id: found.id, thread_id: found.threadId, author: found.authorDisplayName, body: found.body } : undefined;
       }
       return teamSpace ? undefined : (resources ??= initialize()).collab.im.messageIn(projectId, messageId);
+    },
+    /** What was looked for in a project's discussion as this device has it, the same way; undefined where it has none. What is typed is not sent to the room's server. */
+    find(projectId: string, query: string | undefined, lines: number): DiscussionFound | undefined {
+      if (stopping) return undefined;
+      const link = cloud?.cache(cache => cache.link(projectId));
+      if (cloud && link) return link.revoked ? undefined : cloud.cache(cache => cache.find(link.room, cloud.member.id, query, lines));
+      return teamSpace ? undefined : (resources ??= initialize()).collab.im.find(projectId, query, lines);
+    },
+    /** What was said around one message, or lately, in one topic. Of a cloud room what was said between is asked for first: one found alone is here without its neighbours. */
+    async near(projectId: string, threadId: string | null, messageId: string | undefined, count: number, signal?: AbortSignal): Promise<DiscussionStretch | undefined> {
+      if (stopping) return undefined;
+      const link = cloud?.cache(cache => cache.link(projectId));
+      if (!cloud || !link) return teamSpace ? undefined : (resources ??= initialize()).collab.im.near(projectId, threadId, messageId, count);
+      if (link.revoked) return undefined;
+      const at = messageId === undefined ? undefined : cloud.cache(cache => cache.message(link.room, messageId))?.sequence;
+      // What came before it and after it, and only for as long as a person waits: without a connection it is read as far as it is here.
+      if (at !== undefined) await untilAborted(Promise.all([cloud.history(link, threadId ?? "", at + 1), cloud.since(link, at)]), AbortSignal.any([AbortSignal.timeout(HISTORY_WAIT_MS), ...(signal ? [signal] : [])]))
+        .catch(error => { signal?.throwIfAborted(); hostLog.warn("host", "discussion_history_unread", error); });
+      const now = cloud.cache(cache => cache.link(projectId));
+      return !now || now.revoked || now.room !== link.room ? undefined : cloud.cache(cache => cache.near(link.room, cloud.member.id, threadId ?? "", messageId, count));
     },
     /** End SSE before http.Server.close waits for its active connections. */
     stop(): void {

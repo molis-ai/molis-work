@@ -1,11 +1,12 @@
-import { requireSynchronous, type WorkExecutorNews, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionView, requireSynchronous, type WorkExecutorNews, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentCollaborationSessionView, AgentContinuationStartAnswer, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { planTextMaterial, type AgentActionReviewControl, type AgentCreateSessionRequest, type AgentDelegation, type AgentRunHandle, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { planTextMaterial, type AgentActionClient, type AgentActionReviewControl, type AgentConversationBoardView, type AgentCreateSessionRequest, type AgentDelegation, type AgentRunHandle, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ChildInformation } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
+import { conversationJobKey, jobToFollow, withReportedJobs } from "../followed-jobs.js";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
 import { ASSIGNMENT } from "../run-prompts.js";
 import { sessionSubagentExecution } from "../run-start.js";
@@ -275,6 +276,31 @@ export class PluginDispatches {
 
   /** What a part's round waits for the person's word on: their yes, or what became of a write that nobody else can say. */
   approvals(run: AgentRunRef | undefined): Promise<Array<{ pending_id: string }>> { return approvalsOfRun(this.#state, run); }
+
+  /**
+   * A round of `session` had an action start work that goes on by itself: it stands as a step where the person follows that conversation until its
+   * owner says it is over, as a job of the Assistant's does. What a part started stands on the board the part was handed out on.
+   */
+  async followJob(session: string, view: Pick<ActionView, "action" | "provider">, output: unknown, assertCurrent: () => void): Promise<void> {
+    const job = jobToFollow(view, output);
+    if (!job) return;
+    await this.#state.boards.handouts.load(session);
+    const of = conversationOf(this.#state, session), taskboard_id = of?.handed_on ?? of?.board;
+    if (!taskboard_id) return;
+    assertCurrent();
+    await this.#state.boards.follow({ taskboard_id, key: conversationJobKey(session, job.tag), ...job.step });
+  }
+
+  /** What a round of that conversation may call now: a look at a job it started is made with this, whatever the round itself was. None where it is not one of these. */
+  async calls(session: string): Promise<AgentActionClient | undefined> {
+    this.#state.ports.assertActive();
+    await this.#state.boards.handouts.load(session);
+    const of = conversationOf(this.#state, session);
+    return of && !of.taken ? (await this.#state.ports.authorize(of.handed_on ? of : undefined)).actions?.(RUNTIME, { session: sessionRef(session) }) : undefined;
+  }
+
+  /** The board of one of its conversations with each job as its owner reads it now. */
+  withJobs(view: AgentConversationBoardView): Promise<AgentConversationBoardView> { return withReportedJobs(view, () => this.calls(view.session_id)); }
 
   /** Hear each change of a part's round, its content included. */
   watch(changed: (id: string) => void): () => void {

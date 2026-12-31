@@ -7,7 +7,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
@@ -23,6 +23,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlAc
 import type { SkillInstallPreview } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import type { TrialPreview } from "./plugin-trial.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
@@ -124,6 +125,9 @@ export const pageInstallErrors = defineErrorCodes("host.package_install", {
 
 const MAX_SHEETS = 64;
 
+const isTrialRef = (value: unknown): value is { ref: string } =>
+  isRecord(value) && Object.keys(value).join() === "ref" && typeof value.ref === "string" && value.ref.length > 0 && value.ref.length <= 200;
+
 /** What the route remembers of a preview it made: the page and project whose sheet asked (per-Home 64-entry FIFO, no wall-clock TTL under Decision 70). */
 interface Sheet {
   page_id: string;
@@ -188,6 +192,8 @@ export interface PageInstallView extends PluginInstallDetails {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** What the person had turned off for this plugin: the sheet marks each, and agreeing turns it on again. */
   closed_permissions?: readonly ClosedPluginPermission[];
+  /** What installing it does to a trial: starts one, carries it on, or ends the one that stands. */
+  trial?: TrialPreview;
   /** The Skills it brings, which AI may use by itself once installed; `runs_scripts` ones run code of the package. */
   skills?: Pick<SkillInstallPreview, "skill_id" | "name" | "description" | "runs_scripts" | "change">[];
   /** The capabilities it needs that this project does not offer now. */
@@ -224,18 +230,21 @@ export async function pagePackageInstall(
   context: WebRequestContext,
   reference: LocalHostProjectReference | undefined,
   body: Record<string, unknown>,
-): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string })> {
+): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string }) | { plugin_id: string; name: string; target: PluginUninstallTarget }> {
   const { page, project } = trustedPluginPage(context, reference);
   const pageId = String(context.request.headers["x-molis-context-page"]);
   const keys = Object.keys(body ?? {});
   await page.beforeEffect();
   if (
     body?.operation === "preview" &&
-    keys.length === 2 &&
-    isRecord(body.bundle)
+    keys.every((key) => ["operation", "bundle", "trial"].includes(key)) &&
+    isRecord(body.bundle) &&
+    (body.trial === undefined || isTrialRef(body.trial))
   ) {
     const sheetActions = await sheetClient(context, project, page);
-    const shown = await sheetActions.invoke(pluginInstallActions.preview, { bundle: body.bundle });
+    const shown = await sheetActions.invoke(pluginInstallActions.preview, { bundle: body.bundle,
+      // Whose work it is comes from the page the Host opened; the page only names which of its own pieces of work this is.
+      ...(body.trial ? { trial: { plugin_id: page.plugin_id, ref: body.trial.ref } } : {}) });
     const home = shown.runtime_scope === "home";
     const { plugins } = home
       ? await sheetActions.invoke(pluginInstallActions.homeInstalled, {})
@@ -279,6 +288,7 @@ export async function pagePackageInstall(
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
       ...(shown.memory ? { memory: shown.memory } : {}),
       ...(closed_permissions.length ? { closed_permissions } : {}),
+      ...(shown.trial ? { trial: shown.trial } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),
@@ -328,6 +338,22 @@ export async function pagePackageInstall(
       ...done,
       ...(release ? { open_surface: release.pluginId } : {}),
     };
+  }
+  if (body?.operation === "trial" && typeof body.plugin_id === "string" && keys.every((key) => ["operation", "plugin_id"].includes(key))) {
+    const { plugins } = await (await sheetClient(context, project, page)).invoke(pluginInstallActions.installed, {});
+    const tried = plugins.find((one) => one.plugin_id === body.plugin_id && one.trial && one.uninstall_target);
+    if (!tried) throw new ActionError("actions.provider_changed", "The plugin is not on trial here", { text_key: "workbench.installed.error.changed" });
+    return { plugin_id: tried.plugin_id, name: tried.name, target: tried.uninstall_target };
+  }
+  if (
+    body?.operation === "keep" &&
+    typeof body.plugin_id === "string" &&
+    isRecord(body.target) &&
+    keys.every((key) => ["operation", "plugin_id", "target"].includes(key))
+  ) {
+    const sheetActions = await sheetClient(context, project, page);
+    await page.beforeEffect();
+    return sheetActions.invoke(pluginControlActions.keepTrial, { plugin_id: body.plugin_id, target: body.target as unknown as PluginUninstallTarget });
   }
   throw new ActionError("actions.input_invalid", "Invalid install sheet request", { text_key: "common.error.invalid" });
 }

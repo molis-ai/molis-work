@@ -56,7 +56,7 @@
 | BL-532 | 不再需要 | 2026-12-28 核对：保留了哪些规则已在卸载结果里说明（BL-915）；插件带来的规则只能用在它自己声明的用途上，别处选不到（`judgment-uses.ts` 的 `other_use`），卸载时没有另外的绑定会丢。确认框已说明数据会一并删除。 |
 | BL-prologue-queue-timer-overflow | 上游已修 | 2026-12-29 核对：队列的计时器只负责唤醒，触发时先重读当前时钟，再按它安排下一项（Prologue `9a2229db5`，`queue.ts` 的 `rearm`）；上游用例「overdue work and the next alarm survive a real Node restart」覆盖停机后恢复。现用的 `bbefe8b6b4` 包已含这处修改。 |
 | BL-skill-category-prompt-text | 已完成 | 2026-12-29 核对：`skill-connector-categories.ts` 已删除，给模型的类别信息改为结构化字段（`skill-catalog.ts` 的 `skillConnections`），不再有中英两份硬写的说明。 |
-| BL-092 | 文案已改 | 2026-12-29 核对：侧栏现在写「这个插件没有提供预览，可以在插件中打开。」（`workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin`），不再把日程叫成文件。 |
+| BL-092 | 文案已改（不做单独侧栏预览） | 2026-12-29 核对：侧栏现在写「这个插件没有提供预览，可以在插件中打开。」（`workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin`），不再把日程叫成文件。2026-12-30 用户确认：Jelly 不需要单独的侧栏预览，维持「在插件中打开」即可。 |
 | BL-b35-stored-text-keys | 已完成 | 2026-12-28 核对：引导读不了外部会话的原因已存键（`context-onboarding-sources.ts` 的 `sessionReadRefusal`）；看图能力没标注时的提示已是平台唯一一条英文内部提示 `vision.unmarked`。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |
 | BL-platform-live-announcer | 已完成 | 2026-12-28 播报原语随 [#2524](https://github.com/molis-ai/molis-work/pull/2524) 进平台、审批卡改用它；2026-12-29 补齐 `announce.ts` 的 `alertHeld` 保留窗并移除侧栏私有 `say`。各页面自己固定角色的状态行保留。 |

@@ -11,7 +11,7 @@
 - `assistantRoundActions`: which actions a round sees, and the checks each of them passes when it runs.
 - The Assistant's own actions for plugins and the work line, and its registered prompts (`horizontal/assistant/prompts`).
 - Whether the person goes on with a conversation (`goes_on`, 122-4): the call that names a new conversation answers it, and the person or the Assistant's own round can change it since (`assistant.conversation.set-finished`, `assistant.conversation.finish`). While it holds, the conversation stays on their line after a reply (`WorkEvent.left_open`), without a notification and without counting as something that waits.
-- Which open work item a new conversation goes into (`ownMatter`, decision 150): the same naming call is given what the project's open work items are called and answers one of them or none, and the Host puts it there with the person's own actions. The conversation says so where it was asked, and takes it back (`AssistantUndoable.put_in`). No item is made this way.
+- Which open work item a new conversation goes into (`ownMatter`, decision 151): the same naming call is given what the project's open work items are called and answers one of them or none, and the Host puts it there with the person's own actions. The conversation says so where it was asked, and takes it back (`AssistantUndoable.put_in`). No item is made this way.
 
 ## Does not own
 

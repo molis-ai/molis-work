@@ -9,7 +9,7 @@ import { ASSISTANT_WORK_KIND, ASSISTANT_WORK_LINE_ACTIONS, putAlone, standingOf 
 import { undoOf } from "./change-undos.js";
 
 /**
- * A new conversation goes by itself into the open work item it belongs to (decision 150). The call that names it is given what those items
+ * A new conversation goes by itself into the open work item it belongs to (decision 151). The call that names it is given what those items
  * are called and says which one, or none; the platform puts it there as the person would, and the conversation says so and takes it back.
  * No item is ever made here, and where nobody can tell it stays on the line by itself (decision 142).
  */

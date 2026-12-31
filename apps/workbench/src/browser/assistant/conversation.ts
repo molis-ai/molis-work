@@ -624,7 +624,7 @@ export function createConversation(options: Options) {
     const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
     return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
   };
-  /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 150). */
+  /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 151). */
   const putInOf = (round: Round): string => {
     const view = session.view;
     if (!view || view.earlier_rounds || view.rounds[0]?.run_id !== round.run_id) return "";

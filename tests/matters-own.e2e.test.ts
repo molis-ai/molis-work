@@ -7,10 +7,10 @@ import { openWork, putInput, readWork, seedWork, sendBrowser, waitWork } from ".
 import { pageText } from "./fixtures/page-text.js";
 
 /**
- * A new conversation goes into the open work item it belongs to (specs/work-mainline §4.2, decision 150), run by the real Host with a scripted
+ * A new conversation goes into the open work item it belongs to (specs/work-mainline §4.2, decision 151), run by the real Host with a scripted
  * model: the conversation says so under what the person said, one press takes it back, and one that belongs to none says nothing.
  */
-test("decision 150: a new conversation says which work item it went into, in three languages and on a phone, and one press takes it out again", { timeout: 180_000 }, async t => {
+test("decision 151: a new conversation says which work item it went into, in three languages and on a phone, and one press takes it out again", { timeout: 180_000 }, async t => {
   const name = "办志愿者答谢会", behavior: IssueModelBehavior = { replyText: "邀请函写好了，时间和地点先空着。" };
   const page = await sendBrowser(t, true, ["pages"], behavior);
   if (!page) return;

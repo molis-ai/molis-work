@@ -140,7 +140,7 @@ interface PresentationObject {
 
 - **一条线的先后（122-2）。** `workPathOf`（`packages/contracts/src/services/work-line.ts`）把读到的事件、任务和排列排成「办完的 → 现在能做的 → 以后会来找人的 → 还没开始的」。页面在已经读到的内容上跑，服务替助理跑，两边是同一个函数。
 - **本人还要接着办的对话（122-4，[决定 142](../post-anticorruption-roadmap/reference/decisions.md#decision-142)）。** 对话自己记 `goes_on`：起名字的那次调用（`assistant.work-title`）顺带答，只记本人自己发起的，已经有人说过就不改。一轮结束后它在线上带 `left_open: true`，`placement` 仍是 `occurred`，所以不算进「等你处理」、不发通知，底栏的「已完成」也不列它。时段以外的只给本人自己的线，别的读者按时段问就只得到那个时段。`mainline.line.read` 把已经在事项里的去掉这个标记，不管那件事项开着、已完成，还是不止一件：暂停或办完的是事项。剩下的由 `workPathOf` 放进 `resting`。说办完时记下时间（`finished_at`），按那个时间列进「之前发生的」，所以很久以前的、停止和失败的也能放回。在新对话中继续时带过去。收起和放回走 `assistant.conversation.set-finished`，助理自己记用 `assistant.conversation.finish`，它的撤销就是前一个。只认助理报的 `left_open`；插件的对象用它自己的 `item.complete`。助理读的那份副本（`S-49`，`line.resting`）只有这些对话的名字，按 `S-conversations-search` 的规则给，有插件在后面问的不给（一骏 2026-12-30 同意）。除了本人，谁读这条线都没有 `left_open`，开过无痕的对话也不给名字。
-- **新对话自己进它所属的事项（[决定 150](../post-anticorruption-roadmap/reference/decisions.md#decision-150)）。** 起名字的那次调用（`assistant.work-title`）多拿一份本项目没办完的事项名字，按编号答属于哪一件，或「都不是」；拿不准就答都不是，对话照旧自己留在线上。平台用本人的动作（`mainline.items.holds` 的绑定）放进去，不新建事项，不多一次模型调用。
+- **新对话自己进它所属的事项（[决定 151](../post-anticorruption-roadmap/reference/decisions.md#decision-151)）。** 起名字的那次调用（`assistant.work-title`）多拿一份本项目没办完的事项名字，按编号答属于哪一件，或「都不是」；拿不准就答都不是，对话照旧自己留在线上。平台用本人的动作（`mainline.items.holds` 的绑定）放进去，不新建事项，不多一次模型调用。
   - 不给名字、也不放的：无痕和开过无痕的对话、个人空间里的、插件打开的、定时或替别的事做的、已经在某件事项里的，以及本人不让助理看事项、不让它放进事项，或把放进事项设成每次都问的。事项或它背后的对象不给 AI 看时，名字也不给（`S-49`）。
   - 放之前再看一遍：本人或助理已经把它放进别处、那件事项已办完或没了，就不放。助理自己归和平台归同一段对话时排队，不会进两件。读名字最多等 5 秒，读不到就只起名、不放。
   - 放进去后留一条撤销记录（`put_in`），用的就是 `assistant.work-item.leave`；对话里在那句话下面说一声，下一轮助理知道本人撤销过，不再放回去。

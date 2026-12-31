@@ -11,7 +11,7 @@ import { ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration } from "../h
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
 /*
- * A new conversation goes into the open work item it belongs to (decision 150): what a model is told of those items, and where the platform puts
+ * A new conversation goes into the open work item it belongs to (decision 151): what a model is told of those items, and where the platform puts
  * the conversation. The mainline is the real service behind a real Host; which one it belongs to is the model's answer (`assistant-work-title.test.ts`).
  */
 installHostUiText();

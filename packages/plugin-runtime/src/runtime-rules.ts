@@ -13,7 +13,6 @@ import type {
   PluginRuntimeApi,
   PluginRuntimeRepository,
   PluginStartContext,
-  PluginTrialSource,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { parsePluginManifest, type KeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
@@ -222,15 +221,6 @@ export interface RuntimeOptions {
   actions?: PluginRuntimeActions;
 }
 
-export interface RuntimeInstallRequest {
-  definition: PluginDefinition;
-  deployment: PluginDeployment;
-  grants?: string[];
-  retain_private_data?: boolean;
-  consents?: readonly PluginConsentGrant[];
-  trial?: PluginTrialSource;
-}
-
 type StartWaiter = { readonly control?: Parameters<PluginRuntimeApi["start"]>[1]; failed?: boolean; error?: unknown };
 
 export interface RuntimeState {
@@ -383,7 +373,7 @@ export function installPreinstalledRecord(s: RuntimeState, given: PluginDefiniti
   return runtimeReceipt(s, "install", finishPreinstall(s, record, defaults, now), false);
 }
 
-export function installPluginRecord(s: RuntimeState, input: RuntimeInstallRequest, readCurrent?: PluginInstanceRecord | null): PluginLifecycleReceipt {
+export function installPluginRecord(s: RuntimeState, input: Parameters<PluginRuntimeApi["install"]>[0], readCurrent?: PluginInstanceRecord | null): PluginLifecycleReceipt {
   const manifest = input.definition.manifest;
   validateManifest(manifest);
   const installId = installIdentity(manifest);

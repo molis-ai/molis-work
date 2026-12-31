@@ -30,7 +30,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertPluginActionCurrent, currentPluginInvocation, ledBy, outsidePluginAction, workBehind } from "./action-scope.js";
 import type { PluginActiveInstance, PluginHostLifecycle } from "./lifecycle.js";
-import { boundedErrorCode, drainWork } from "./lifecycle.js";
+import { addListener, boundedErrorCode, drainWork } from "./lifecycle.js";
 
 // ── Event contract (formerly event-contract.ts) ────────────────────────────
 
@@ -497,8 +497,7 @@ export class PluginEventBus implements PluginEventBusApi {
 
   /** Host seam for the partition's relay: hears each event this bus accepts, after its own subscribers are woken. Not a Plugin API. */
   observeAccepted(listener: (record: PluginEventRecord) => void): () => void {
-    this.#state.acceptedListeners.add(listener);
-    return () => { this.#state.acceptedListeners.delete(listener); };
+    return addListener(this.#state.acceptedListeners, listener);
   }
 
   revoke(projectId: string, pluginId: string): void {
@@ -549,8 +548,7 @@ export class PluginEventBus implements PluginEventBusApi {
   }
 
   observeFailures(listener: (failure: PluginEventDeliveryFailure) => void): () => void {
-    this.#state.failureListeners.add(listener);
-    return () => { this.#state.failureListeners.delete(listener); };
+    return addListener(this.#state.failureListeners, listener);
   }
 
   log(projectId: string, query?: PluginEventLogQuery): PluginEventRecord[] {

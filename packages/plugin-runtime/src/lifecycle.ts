@@ -467,6 +467,11 @@ export function boundedErrorCode(error: unknown, fallback: string): string {
   return code !== undefined && /^[a-z][a-z0-9_.]{1,63}$/u.test(code) ? code : fallback;
 }
 
+export function addListener<T>(listeners: Set<T>, listener: T): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 /** Waits until nothing is pending any more, work queued by the work it waited for included. */
 export async function drainWork(pending: () => readonly Promise<unknown>[]): Promise<void> {
   for (let guard = 0; guard < 1000; guard += 1) {

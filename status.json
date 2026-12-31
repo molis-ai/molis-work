@@ -1,6 +1,6 @@
 {
-  "revision": "f62e4e7ea231d4ce23a39575796dc9dd9162ae45",
-  "generatedAt": "2026-12-31T16:31:35Z",
+  "revision": "28c1bd6dde1d48fad32f821c6ef5637586caa9aa",
+  "generatedAt": "2026-12-31T16:45:44Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 6,
@@ -6832,8 +6832,8 @@
       "batch": "115",
       "title": "外部会话进度进简报，核对厂商差异",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6949,12 +6949,10 @@
         "4758",
         "4850"
       ],
-      "openPrs": [
-        "4850"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "第三段合成这一个 PR。剩本人试用和桌面版。 另有对应的开放 PR。",
+      "note": "第三段合成这一个 PR。剩本人试用和桌面版。；#4850 116-4 合入后的改进：该看的卡自动带上。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9160,7 +9158,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f62e4e7ea231d4ce23a39575796dc9dd9162ae45/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/28c1bd6dde1d48fad32f821c6ef5637586caa9aa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10163,10 +10161,6 @@
       "title": "测试修复 · 弹窗提交时单独核对首页的会话读取"
     },
     {
-      "number": 4807,
-      "title": "编写代码 · 未检查和代码再次变化时统一用「只读检查」"
-    },
-    {
       "number": 4816,
       "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
     },
@@ -10205,10 +10199,6 @@
     {
       "number": 4847,
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
-    },
-    {
-      "number": 4848,
-      "title": "第一次打开项目先出页面框架，插件起来再补正文"
     },
     {
       "number": 4853,

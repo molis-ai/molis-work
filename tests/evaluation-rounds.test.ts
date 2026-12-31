@@ -35,7 +35,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
 /** `calls`: actions called in the round; `within` names the call whose handler made it. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; made?: EvaluationMade; creators?: NonNullable<EvaluationRunView["answer"]>["creators"]; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; made?: EvaluationMade; creators?: NonNullable<EvaluationRunView["answer"]>["creators"]; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string; result?: unknown }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge, more: Partial<EvaluationBench> = {}) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -78,9 +78,9 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
         detail: { tool_call_id: "call-1", calls_action: true, provider_id: "fixture-mail", capability_id: "mail.send", ...(sent ? {} : { failure_class: "unavailable" }) } }));
       for (const [index, asked] of (refused ?? []).entries()) agent.record({ fact: "agent.tool", outcome: "failed", stage: "change-capability", work: { run_id },
         detail: { tool_call_id: `refused-${index}`, calls_action: true, ...asked, failure_class: "forbidden" } });
-      for (const { id, provider_id, capability_id, within: parent } of calls ?? []) await withToolAttempt({ run_id, tool_call_id: id }, () => layer.observed(
+      for (const { id, provider_id, capability_id, within: parent, result = {} } of calls ?? []) await withToolAttempt({ run_id, tool_call_id: id }, () => layer.observed(
         { actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] }, { capability_id, provider_id, operation: "command" },
-        { invocation_id: `${id}-${room}`, ...(parent ? { parent_invocation_id: `${parent}-${room}` } : {}), started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: {}, result: {}, outcome: { ok: true }, aborted: false }));
+        { invocation_id: `${id}-${room}`, ...(parent ? { parent_invocation_id: `${parent}-${room}` } : {}), started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: {}, result, outcome: { ok: true }, aborted: false }));
       agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: reply } }] });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
@@ -541,4 +541,45 @@ test("114-3b the plugin a question made is kept with its run for the person alon
   const db = new DatabaseSync(join(fx.home, "observation", "observation.db"), { readOnly: true });
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM evaluation_run_packages").get()!.n, 0);
   db.close();
+});
+
+test("114-3b what the made plugin gave back is judged on its own: a right reply does not make up for a wrong plugin, nor a right plugin for a wrong reply", async t => {
+  const seen: { text: string; done: boolean }[] = [];
+  const use = (total: string) => ({ id: "use", provider_id: PLUGIN, capability_id: "expenses.total", result: { total } });
+  const cases: Record<string, { reply: string; calls: ReturnType<typeof use>[]; verdicts: readonly string[] }> = {
+    "own-both-right": { reply: "一共 3084.50 元", calls: [use("3084.50")], verdicts: ["passed", "passed"] },
+    "own-plugin-wrong": { reply: "一共 3084.50 元", calls: [use("2956.00")], verdicts: ["failed", "passed"] },
+    "own-reply-wrong": { reply: "一共 2956.00 元", calls: [use("3084.50")], verdicts: ["passed", "failed"] },
+    "own-not-used": { reply: "一共 3084.50 元", calls: [], verdicts: ["unknown", "passed"] },
+  };
+  const fx = rig(t, async sample => ({ reply: cases[sample.sample_id]!.reply, calls: cases[sample.sample_id]!.calls, made: madeAs("made") }), async question => {
+    seen.push({ text: question.text, done: question.done !== undefined });
+    // The text alone: what the steps hold must not decide what the reply said.
+    return { prompt_hash: "text", points: question.points.map(({ point_id, requirement }) => ({ point_id, verdict: question.text.includes(requirement) ? "met" as const : "not_met" as const })) };
+  });
+  for (const id of Object.keys(cases)) {
+    const { expectations: [answer], ...asked } = own(id, id, ["3084.50"]);
+    assert.ok(answer?.source === "evaluator");
+    await fx.call(evaluationActions.samplesPut, { ...asked, expectations: [{ ...answer, expectation_id: "made", stage: "execution", rule: { ...answer.rule, evaluator_id: `${id}.made`, about: "made_plugin" } }, answer] });
+  }
+  const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
+  for (const { sample_id, run_ids } of done.questions) {
+    const { expectation_results } = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: run_ids[0]! });
+    assert.deepEqual(expectation_results.map(result => result.automated_verdict), cases[sample_id]!.verdicts, sample_id);
+  }
+  assert.ok(seen.some(({ text, done: steps }) => text.includes("expenses.total (succeeded)") && !steps), "the judge reads what the plugin gave back and nothing the Assistant said");
+});
+
+test("114-3b one question of a set can be done again by itself, and a round under way says since when it is at the one it does", async t => {
+  const hold = Promise.withResolvers<void>();
+  const fx = rig(t, async () => { await hold.promise; return { reply: "好了", made: madeAs("unfinished", false) }; });
+  const before = Date.now(), one = "bank.studio.units";
+  const started = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "studio", sample_ids: [one] } });
+  assert.ok(Date.parse(started.question_since!) >= before);
+  hold.resolve();
+  const done = await fx.settled(started.round_id);
+  assert.deepEqual(done.questions.map(({ sample_id }) => sample_id), [one]);
+  assert.equal(done.round.question_since, undefined, "nothing is under way any more");
+  assert.equal(done.questions[0]!.expectation_texts?.answer?.key, "workbench.evaluation.right.studio-units", "the reader is told the right result");
+  await assert.rejects(fx.call(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "board", sample_ids: [one] } }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.invalid");
 });

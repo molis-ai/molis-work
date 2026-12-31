@@ -6,7 +6,7 @@ import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, type RowMove, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
-import { type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables, stopsReplacement } from "@molis-ai/molis-work-plugin-studio";
+import { type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openReads } from "../plugin-holdings.js";
@@ -191,8 +191,10 @@ function rowsLeft(library: Library, before: Library, hops: readonly RowMove[]): 
     const done = recorded(db, library, hop), had = readSqliteStore(before.file, old => recorded(old, before, hop));
     const there = sqliteTableExists(db, hop.to) ? new Set(db.prepare(`SELECT ${quoted(hop.to_key)} AS id FROM ${quoted(hop.to)}`).all().map(row => String(row.id))) : new Set<string>();
     const left: number[] = [], rows: Entry[] = [];
-    for (const [index, row] of [...db.prepare(`SELECT * FROM ${quoted(hop.from)} ORDER BY ${quoted(hop.key)}`).iterate()].entries()) {
+    let index = -1;
+    for (const row of db.prepare(`SELECT * FROM ${quoted(hop.from)} ORDER BY ${quoted(hop.key)}`).iterate()) {
       const id = String(row[hop.key]);
+      index += 1;
       if (done.has(id) && (had.has(id) || there.has(id))) continue;
       left.push(index);
       if (rows.length < NAMED) rows.push({ ...row });
@@ -268,17 +270,20 @@ function takeOneOut(library: Library, before: Library, { databases }: PluginMani
 }
 
 const UNIQUE = new Set([1555, 2067, 2579]);
-/** Puts a copy of one row into its table under an id of its own, as a new entry would be. "unsure": it is refused for being like the one it was copied from. */
+/** Whether a table takes a copy of one of its rows under an id of its own, as a new entry would be. "unsure": it is refused for being like that one. */
 function addOneMore(db: SqliteDatabase, table: string, key: string): "taken" | "refused" | "unsure" {
   const columns = (db.prepare(`PRAGMA table_xinfo(${quoted(table)})`).all() as { name: string; hidden: number }[]).filter(({ hidden }) => !hidden).map(({ name }) => name);
   const last = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)} ORDER BY ${quoted(key)} DESC LIMIT 1`).get() as { id: unknown } | undefined;
   if (!last || !columns.includes(key)) return "unsure";
   const id = typeof last.id === "string" ? randomUUID() : typeof last.id === "number" ? last.id + 1 : undefined;
   if (id === undefined) return "unsure";
+  db.exec("BEGIN");
   try {
     db.prepare(`INSERT INTO ${quoted(table)} (${columns.map(quoted).join(", ")}) SELECT ${columns.map(column => column === key ? "?" : quoted(column)).join(", ")} FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).run(id, last.id as string | number);
     return "taken";
   } catch (error) { return UNIQUE.has((error as { errcode?: number }).errcode ?? 0) ? "unsure" : "refused"; }
+  // A constraint that ends the transaction itself leaves none to end.
+  finally { if (db.inTransaction) db.exec("ROLLBACK"); }
 }
 
 // ---- the versions on a copy ------------------------------------------------------------------------------------------------------------
@@ -413,31 +418,38 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       const back = readSqliteStore(library.file, db => out.filter(({ table, key, id }) => db.prepare(`SELECT 1 FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).get(id)));
       findings.push(...back.map(({ table }) => ({ code: "row-came-back", table }) as const));
     }
-    if (before) {
-      const spoken = await here.reminders(), silent = before.reminders.flatMap((one, index) => one && !spoken[index] ? [index] : []);
-      if (silent.length) findings.push({ code: "reminder-refused", ...places(silent) });
-    }
-    const refused = await here.importRefused();
-    if (refused) findings.push({ code: "import-refused", detail: refused });
-
     // And the installed one back in its place.
     if (before) findings.push(...await wayBack(here, library, hops, before, options));
+
+    // What the version does when something new comes, last: it changes what is there.
+    if (before?.reminders.length || options.tables) {
+      if (!await restarted()) return ended([{ code: "restart-changed" }], started_ms);
+      const spoken = before?.reminders.length ? await here.reminders() : [], silent = before?.reminders.flatMap((one, index) => one && !spoken[index] ? [index] : []) ?? [];
+      if (silent.length) findings.push({ code: "reminder-refused", ...places(silent) });
+      const refused = await here.importRefused();
+      if (refused) findings.push({ code: "import-refused", detail: refused });
+    }
     return ended([], started_ms);
   } finally { await here.close(); options.discard(own.home); }
 }
 
+/** The tables of the hops that do not take one entry more: of the old ones, for the version that may be put back, and of the new. None is left in them. */
+function oneMoreRefused(library: Library, hops: readonly RowMove[]): RehearsedFinding[] {
+  const refused = (db: SqliteDatabase, tables: readonly (readonly [string, string])[]) => [...new Map(tables)].filter(([table, key]) => sqliteTableExists(db, table) && addOneMore(db, table, key) === "refused").map(([table]) => table);
+  return !hops.length ? [] : onLibrary(library.file, db => [
+    ...refused(db, hops.map(({ to, to_key }) => [to, to_key])).map(table => ({ code: "row-refused", table }) as const),
+    ...refused(db, hops.map(({ from, key }) => [from, key])).map(table => ({ code: "no-way-back", table }) as const),
+  ]);
+}
+
 async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: Told, { installed, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
-  const findings: RehearsedFinding[] = [], from = [...new Map(hops.map(hop => [hop.from, hop.key])).entries()], to = [...new Map(hops.map(hop => [hop.to, hop.to_key])).entries()];
-  const more = (tables: readonly (readonly [string, string])[]) => onLibrary(library.file, db => tables.filter(([table, key]) => sqliteTableExists(db, table) && addOneMore(db, table, key) === "refused").map(([table]) => table));
-  try { await here.start(installed, () => { if (to.length) findings.push(...more(to).map(table => ({ code: "row-refused", table }) as const)); }); }
+  const findings: RehearsedFinding[] = [];
+  try { await here.start(installed, () => { findings.push(...oneMoreRefused(library, hops)); }); }
   catch { signal?.throwIfAborted(); return [...findings, { code: "no-way-back" }]; }
   const answers = await here.answers(new Set([...before.answers].flatMap(([id, answer]) => answered(answer) ? [id] : [])));
   for (const [id, answer] of before.answers) {
     const said = answers.get(id);
     if (answered(answer) && (!answered(said) || compareAnswers(id, answer, said, before, new Set()).length)) findings.push({ code: "no-way-back", capability_id: id });
   }
-  if (from.length) { await here.close(); findings.push(...more(from).map(table => ({ code: "no-way-back", table }) as const)); }
   return findings;
 }
-
-export const spaceStops = ({ findings }: RehearsedSpace): boolean => findings.some(stopsReplacement);

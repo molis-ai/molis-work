@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
@@ -10,6 +11,7 @@ import test from "node:test";
 import { handlePluginStudioSandboxPreviewHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import type { StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
 import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-space.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { found, library, rowsIn, SPENT, using } from "./fixtures/studio-money.js";
 
@@ -182,6 +184,14 @@ test("S-studio-sandbox-contained: a try is made once for all who ask for it, end
   assert.equal((await h.sandbox.rehearse(ref)).spaces.length, 1, "the next one is made anew");
   assert.ok(copies.mock.callCount() - started >= once);
   assert.deepEqual(rowsIn(mine), before);
+});
+
+test("S-studio-sandbox-contained: a copy that a crash left goes as the Host next starts", { timeout: 60_000 }, async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-copy-crash-"))), left = join(realpathSync(tmpdir()), `molis-work-studio-sandbox-${createHash("sha256").update(home).digest("hex").slice(0, 16)}-crash`);
+  mkdirSync(join(left, "a", "s-1", "projects"), { recursive: true });
+  t.after(() => rmSync(left, { recursive: true, force: true }));
+  await serveHomeRuntime(t, { homeDirectory: home });
+  assert.equal(existsSync(left), false, "nobody had to open the Studio first");
 });
 
 test("S-studio-sandbox-contained: with too little room for the copies nothing is begun, and how much is wanting is said", { timeout: 60_000 }, async t => {

@@ -173,7 +173,7 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await setViewport(1024, 768);
   await go(`/projects/${projectId}/`);
-  await waitFor("document.querySelector('[data-bar-menu=projects]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
+  await waitFor("document.querySelector('[data-bar-menu=projects]')?.checkVisibility() && document.querySelector('[data-work-surface=home] [data-home-group]')");
   assert.equal(await evaluate("document.querySelector('[data-work-surface=home] [data-jot]')"), null, "a project's home has no second place to jot");
   const asked = "performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/api/settings/project-plugins')).length";
   const before = await evaluate<number>(asked);
@@ -214,7 +214,7 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   await press("Enter");
   await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('保存结果未确认')`, 20_000);
   await go(`/projects/${projectId}/`);
-  await waitFor("document.querySelector('[data-bar-menu=projects]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
+  await waitFor("document.querySelector('[data-bar-menu=projects]')?.checkVisibility() && document.querySelector('[data-work-surface=home] [data-home-group]')");
   await click("[data-bar-menu=projects]");
   await click(".project-panel-jot");
   await waitFor(`${text}.checkVisibility() && document.activeElement === ${text}`);

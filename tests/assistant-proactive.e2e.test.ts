@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { openedMatters } from "./fixtures/matters-page.js";
@@ -58,6 +59,35 @@ test("117-5 a new suggestion waits for the person to stop writing, says its line
   await waitFor("!document.querySelector('[data-work-state]').title.includes('条建议')");
 });
 
+test("117-5 turned on in the settings over an open project, it looks as they are closed, and its conversation opens from what names it, in no list", { timeout: 240_000 }, async t => {
+  const f = await openedMatters(t);
+  if (!f) return;
+  const { evaluate, waitFor, click, post, behavior } = f, todo = pluginRouteBase(TODO_PLUGIN_ID).replace(/^\/api\//u, "");
+  const reminder = await f.todo("志愿者提醒");
+  await post(`${todo}/items/${reminder.id}`, { notes: "17:30 在南门集合。" });
+  behavior.script!.push({ name: "report-round", input: { suggestions: [{ kind: "reconcile-facts", words: "提醒里还写着南门", first_step: "核对提醒", sources: [{ kind: reminder.kind, id: reminder.id, quote: "在南门集合" }] }] } }, { text: "有一处要核对。" });
+  await waitFor(`!!document.querySelector('${TEXT}')`);
+  // The page has asked by itself once already, and was told that it is off.
+  await evaluate("new Promise(done => setTimeout(done, 2000))");
+  await evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/proactive' } }))");
+  await waitFor("document.querySelector('[data-proactive-body] [data-proactive=on]')?.checkVisibility()");
+  await click("[data-proactive-body] [data-proactive=on]");
+  await waitFor("document.querySelectorAll('[data-proactive-body] [data-proactive^=\"kind:\"]').length === 9");
+  const look = () => f.localHost!.assistantStore!().list(LOCAL_PERSON_ACTOR_ID, { archived: "any" }).find(work => work.look)?.work_id;
+  assert.equal(look(), undefined, "while the settings are in front, the person has not come back to the project");
+  await click("[data-cover-close]");
+  await waitFor("document.querySelector('[data-work-state]')?.title.includes('1 条建议')");
+  const id = look()!, open = (work: string) => evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${work}' } }))`);
+  const about = "document.querySelector('[data-assistant-head]')?.dataset.about", panel = "document.querySelector('[data-assistant-panel]')";
+  await open(id);
+  await waitFor(`${about} === '${id}' && ${panel}.checkVisibility() && ${panel}.innerText.includes('有一处要核对。')`);
+  await f.shot("look-opened");
+  // The list is read again, and it neither closes the conversation nor shows it.
+  await open("made-up");
+  await waitFor("document.querySelector('[data-toast]').textContent.includes('对话已关闭')");
+  assert.deepEqual(await evaluate(`[${about}, document.querySelectorAll('[data-conversation="${id}"], [data-work-id="${id}"]').length]`), [id, 0]);
+});
+
 test("117-5 the settings page turns it on, keeps each choice and stops it for the day", { timeout: 180_000 }, async t => {
   const f = await openedMatters(t);
   if (!f) return;
@@ -72,8 +102,10 @@ test("117-5 the settings page turns it on, keeps each choice and stops it for th
   await waitFor(`document.querySelector('${body} [data-proactive="kind:0"]')?.checked === false`);
   await evaluate(`document.querySelector('${body} [data-proactive=pause]').click()`);
   await waitFor(`!!document.querySelector('${body} [data-proactive=resume]')`);
+  const said = `document.querySelector('${body} [data-proactive=off]').closest('.mw-settings-section').innerText`, stopped = await evaluate(said);
   const kept = await evaluate<{ paused_until: string; kinds: { on: boolean }[] }>("fetch('/api/assistant/proactive/status').then(answer => answer.json())");
   assert.deepEqual([kept.kinds.filter(one => !one.on).length, Date.parse(kept.paused_until) > Date.now()], [1, true]);
   await evaluate(`document.querySelector('${body} [data-proactive=resume]').click()`);
   await waitFor(`!!document.querySelector('${body} [data-proactive=pause]')`);
+  assert.notEqual(await evaluate(said), stopped, "stopped for the day, it does not say that opening a project begins it");
 });

@@ -594,7 +594,7 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
   const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
   const homeBundle = buildSync({
     stdin: {
-      contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { installLanguageText } from "./appearance-view.js";`,
+      contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { flushTypedDrafts } from "./browser-utils.js"; export { installLanguageText } from "./appearance-view.js";`,
       resolveDir,
       loader: "ts",
     },
@@ -819,7 +819,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
 
   class FakeMutationObserver { observe() {} disconnect() {} takeRecords() { return []; } }
   const textFn = Object.assign((key: string) => key, { text: (key: string) => key });
-  const shownErrors: Array<{ el: CellEl; fallback?: string }> = [];
   const ctx = vm.createContext({
     window: win, document: doc, location: loc, history: win.history,
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -836,7 +835,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), {
       show: (el: CellEl, _error: unknown, fallback?: string) => {
         el.textContent = fallback ?? "failed";
-        shownErrors.push({ el, fallback });
       },
     }),
     molisText: {
@@ -865,35 +863,30 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
   };
   const savedPayloads: HomeLayout[] = [];
   const pendingSaves: Array<{ layout: HomeLayout; resolve(value: unknown): void }> = [];
-  let failClick = false;
+  const saved = async () => {
+    const pending = pendingSaves.shift()!;
+    pending.resolve({ layout: pending.layout, can_undo: true });
+    await new Promise(resolve => setImmediate(resolve));
+  };
   const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
+    flushTypedDrafts(doc: EventTarget): Promise<void>;
     bindArranging(groups: unknown, port: Record<string, unknown>): { dispose(): void };
   };
   homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: { "workbench.position.could-not-read": "Couldn’t load this item." } }]);
+  let shown = true, delayed: Promise<void> | undefined, refreshReadOnly: boolean | undefined;
   const handle = homeView.mountHome({
-    shown: () => true,
+    shown: () => shown,
     root,
-    read: async (suffix: string, body: { layout?: { change: string; layout?: HomeLayout } }) => {
-      if (suffix === "/click") {
-        if (failClick) throw Object.assign(new Error("boom"), { status: 500 });
-        return {
-          kind: "peek",
-          row: {
-            owner: "plugin-a",
-            subject: { kind: "task", id: "t-1" },
-            declaration: { fields: [] },
-            read: { state: "unreadable" },
-          },
-        };
-      }
+    read: async (_suffix: string, body: { recent_reader?: string; layout?: { change: string; layout?: HomeLayout } }, _signal: AbortSignal, readOnly?: boolean) => {
       if (body.layout?.change === "save" && body.layout.layout) {
         savedPayloads.push(body.layout.layout);
         const deferred = Promise.withResolvers<unknown>();
         pendingSaves.push({ layout: body.layout.layout, resolve: deferred.resolve });
         return deferred.promise;
       }
+      if (body.recent_reader && delayed) { refreshReadOnly = readOnly; await delayed; }
       return homeDisplay;
     },
     navigationFrom: () => () => false,
@@ -921,6 +914,9 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     Object.defineProperty(ev, "target", { value: grip(id) });
     groups.dispatchEvent(ev);
   };
+  const refresh = Promise.withResolvers<void>();
+  delayed = refresh.promise;
+  const reading = handle.sync();
   keyMove("c", "ArrowUp");
   assert.deepEqual(domOrder(), ["a", "c", "b"], "1st move updates DOM child order immediately");
   assert.deepEqual(inlineOrders(), ["", "", ""], "no stale inline style.order after 1st move");
@@ -938,20 +934,36 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
   assert.equal(pendingSaves.length, 1, "Save 2/3 remain serialized behind Save 1 in inTurn");
 
   // Now resolve Save 1 with its older layout ["a", "c", "b"]: MUST NOT revert the newer optimistic DOM ["c", "b", "a"]!
-  pendingSaves.shift()!.resolve({ layout: savedPayloads[0], can_undo: true });
-  await new Promise(resolve => setImmediate(resolve));
+  await saved();
   assert.deepEqual(domOrder(), ["c", "b", "a"], "completing superseded Save 1 must not clobber optimistic DOM order");
   assert.equal(pendingSaves.length, 1, "Save 2 started after Save 1 finished");
 
   // Drain Save 2 & Save 3.
-  pendingSaves.shift()!.resolve({ layout: savedPayloads[1], can_undo: true });
-  await new Promise(resolve => setImmediate(resolve));
+  await saved();
   assert.deepEqual(domOrder(), ["c", "b", "a"]);
   assert.equal(pendingSaves.length, 1, "Save 3 started after Save 2 finished");
-  pendingSaves.shift()!.resolve({ layout: savedPayloads[2], can_undo: true });
-  await new Promise(resolve => setImmediate(resolve));
+  await saved();
   assert.deepEqual(domOrder(), ["c", "b", "a"]);
   assert.deepEqual(Array.from(savedPayloads.at(-1)!.blocks).filter(b => ["a", "b", "c"].includes(b.id)).map(b => b.id), ["c", "b", "a"]);
+
+  refresh.resolve();
+  await reading;
+  assert.equal(refreshReadOnly, true, "refresh alone is not a save to wait for on quit");
+  assert.deepEqual(domOrder(), ["c", "b", "a"], "a slower refresh must not restore the old order after saving");
+
+  // Leave with one move at the Host and the next still waiting its turn.
+  keyMove("a", "ArrowUp");
+  keyMove("a", "ArrowUp");
+  shown = false;
+  doc.dispatchEvent(new Event("molis-work:place-changed"));
+  let flushed = false;
+  const leaving = homeView.flushTypedDrafts(doc).then(() => { flushed = true; });
+  await saved();
+  assert.equal(flushed, false, "the first reply cannot release the queued move");
+  assert.deepEqual(Array.from(savedPayloads[4]!.blocks, block => block.id).slice(0, 3), ["a", "c", "b"]);
+  await saved();
+  await leaving;
+  assert.equal(savedPayloads.length, 5, "flushing never resubmits either move");
 
   // Also test arrange.ts commit() fallback when a caller defers `drawn`: pointer drag commits DOM order & clears style.order immediately on drop.
   const isolatedGroups = new CellEl("div", doc);

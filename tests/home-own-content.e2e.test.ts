@@ -130,8 +130,20 @@ test("what a person made on the home outlives a save that fails, a page that is 
   await b.waitFor(`!document.querySelector('[data-home-cell="note"]')`);
   await pen("mouseMoved", 0.8, 1); await pen("mouseReleased", 0.8, 0);
   assert.equal(await b.evaluate("document.querySelectorAll('.home-ink path').length"), 1);
+  const sheet = await b.evaluate("document.querySelector('svg[data-home-ink]').dataset.homeInk");
   await b.click('[data-home-control="layout:done"]');
   const inks = async () => { const { layout, pieces } = await ask<HomeLayoutState & { pieces: Record<string, HomePiece> }>({ layout: { change: "read" } }); return layout!.blocks.flatMap(block => block.kind === "piece" ? [pieces[block.piece_id]!.content] : []).flatMap(content => content.kind === "ink" ? [content.strokes.length] : []); };
   for (let tries = 0; tries < 40 && (await inks())[0] !== 1; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(await inks(), [1]);
+
+  // Ask to leave in the same turn as clearing the drawing, before its save timer can run.
+  await b.click('[data-home-control="adjust"]');
+  await b.click(`[data-home-control="cell:open:${sheet}"]`);
+  await b.evaluate(`(async () => {
+    document.querySelector('[data-home-control^="own:clear:"]').click();
+    const writes = [];
+    document.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: save => writes.push(save) } }));
+    await Promise.all(writes);
+  })()`);
+  assert.deepEqual(await inks(), [0]);
 });

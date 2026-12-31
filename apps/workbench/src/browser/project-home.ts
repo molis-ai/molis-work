@@ -16,6 +16,7 @@ import type { installRenderers } from "./mainline-ui.js";
 import { createCustomBlockController, homePageData, type CustomPageBlockRefreshDetail } from "./project-home-custom-block.js";
 import { bindFirstRun, bindPersonalTasks } from "./project-home-panels.js";
 import { reflow } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { bindArranging } from "./home/arrange.js";
 import { blockSubject, firstLooks, type AddView } from "./home/cells.js";
 import { troubleHtml } from "./home/pieces.js";
@@ -371,18 +372,17 @@ async function arrangeHomeLayout(
     repaint(next: SurfaceHomeDisplay): void;
     drop(): void;
     unsaved(change: HomeLayoutSave | null): void;
-    drawn?(): void;
+    saved?(): void;
     undone(back: boolean): boolean;
-    optimistic?: boolean;
     beforeRows?: string;
-    superseded?: () => boolean;
-    markRowSync?: () => void;
-    takeRowSync?: () => boolean;
+    superseded(): boolean;
+    markRowSync(): void;
+    takeRowSync(): boolean;
   },
 ): Promise<void> {
   const before = shared[0];
-  if (!before || shared[3]) return;
-  const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay) => JSON.stringify(rowOverridesOf(display.layout?.layout));
+  if ((!before && change.change === "read") || shared[3]) return;
+  const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay | null) => JSON.stringify(rowOverridesOf(display?.layout?.layout));
   const priorRows = page.beforeRows ?? rows(before);
   const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
     const next = { ...shared[0]!, layout, ...(pieces ? { pieces } : {}), ...(stays_here ? { stays_here } : {}) };
@@ -390,28 +390,23 @@ async function arrangeHomeLayout(
     if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   };
   try {
-    if (change.change === "save" && !page.optimistic) {
-      const at = new Date().toISOString(), added = Object.fromEntries((change.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }]));
-      put({ layout: change.layout, can_undo: true, pieces: { ...before.pieces, ...added } });
-      page.drawn?.();
-    }
-    const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal);
+    const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal, change.change === "read");
     if (request.signal.aborted) return;
     // Reading says nothing about a change that did not reach the Host: only another change of the person's settles that.
-    if (change.change !== "read") page.unsaved(null);
-    const moved = JSON.stringify(before.layout) !== JSON.stringify(state);
+    if (change.change !== "read") { page.unsaved(null); page.saved?.(); }
+    const moved = JSON.stringify(before?.layout) !== JSON.stringify(state);
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
     if (!shared[0]) return;
     // A newer optimistic drag/edit has already moved the page forward: do not overwrite it with this earlier response.
-    if (page.superseded?.()) {
-      if (priorRows !== JSON.stringify(rowOverridesOf(state.layout))) page.markRowSync?.();
+    if (page.superseded()) {
+      if (priorRows !== JSON.stringify(rowOverridesOf(state.layout))) page.markRowSync();
       return;
     }
     // This page's own change comes back as a notice too: nothing differs, and what is on the page stays as it is.
     if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && Object.keys(pieces).some(id => !shared[0]!.pieces?.[id])
       || stays_here.join() !== (shared[0].stays_here ?? []).join()) put({ ...state, ...(pieces ? { pieces } : {}), stays_here });
-    const rowSyncNeeded = Boolean(page.takeRowSync?.()) || priorRows !== rows(shared[0]);
+    const rowSyncNeeded = page.takeRowSync() || priorRows !== rows(shared[0]);
     if (rowSyncNeeded) await page.sync();
     if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : back ? "workbench.home.layout.undone" : "workbench.home.layout.redone")) + "</p>"
@@ -524,16 +519,19 @@ export function mountHome(host: HomeHost) {
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
-  function drop() {
+  let accessTurn = 0;
+  function drop(leaving = false) {
+    // Leaving releases the view, not the changes it already accepted. Losing access cancels those too.
+    if (!leaving) accessTurn++;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     layoutTurn++; pendingRowSync = false;
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
-  const cancel = (release: boolean) => {
-    if (release) { commitTyping(); own.flush(); }
+  const cancel = () => {
+    pressed(); commitTyping(); own.flush();
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
-    closePeek(); placement.close(false); needsRead = true; if (release) drop();
+    closePeek(); placement.close(false); needsRead = true; drop(true);
   };
   /** The line over the page while it is being customized. A control that has the focus has it still when the line is written anew. */
   function drawBar(html: string) {
@@ -594,17 +592,26 @@ export function mountHome(host: HomeHost) {
   async function sync(invalidate = false) {
     needsRead = true;
     if (!visible()) return;
-    if (invalidate) cancel(true);
+    if (invalidate) cancel();
+    // On return, read the arrangement left by the last queued edit.
+    if (!shared[0]) {
+      caption("workbench.home.loading");
+      if (saving) { await saving; if (!visible()) return; }
+    }
     abortSlices(); shared[1]?.abort();
     const request = shared[1] = new AbortController();
-    if (!shared[0]) caption("workbench.home.loading");
     try {
-      const verify = dirtySlices(); shared[2] = crypto.randomUUID();
-      const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
+      const verify = dirtySlices(), layout = shared[0]?.layout, writing = !!saving; shared[2] = crypto.randomUUID();
+      const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal, true);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
-      const result = withUnsaved(keepWhileReading(shared[0], read));
+      let result = keepWhileReading(shared[0], read);
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
+      // A slow refresh can predate even an edit the Host has already confirmed.
+      if (shared[0] && (writing || layout !== shared[0].layout)) {
+        const { layout, pieces, stays_here } = shared[0];
+        result = { ...result, layout, pieces, stays_here };
+      } else if (unsaved) result = withEdit(result, unsaved);
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
@@ -621,25 +628,20 @@ export function mountHome(host: HomeHost) {
     } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
   }
   let layoutMoved = false, layoutTurn = 0, pendingRowSync = false;
-  /** A change that did not reach the Host stands over what is read until it does: the page says it is still here, so it is. */
-  function withUnsaved(read: SurfaceHomeDisplay): SurfaceHomeDisplay {
-    if (!unsaved) return read;
+  /** A new edit and an unsaved edit on return both stand over what was read. */
+  function withEdit(read: SurfaceHomeDisplay, { layout, pieces }: HomeLayoutSave): SurfaceHomeDisplay {
+    const next = { ...read, layout: { layout, can_undo: true } };
+    if (!pieces?.length) return next;
     const at = new Date().toISOString();
-    return { ...read, layout: { layout: unsaved.layout, can_undo: true }, pieces: { ...read.pieces, ...Object.fromEntries((unsaved.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
+    return { ...next, pieces: { ...read.pieces, ...Object.fromEntries(pieces.map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
   }
-  const arrange = async (
-    change: LayoutChange, focus?: string, drawn?: () => void,
-    options?: { optimistic?: boolean; beforeRows?: string; superseded?: () => boolean },
-  ) => {
+  const arrange = async (change: LayoutChange, saved?: () => void, edit?: { focus?: string; beforeRows: string; turn: number }) => {
     if (change.change === "save") undone = false;
-    const startTurn = layoutTurn;
-    const superseded = options?.superseded ?? (() => layoutTurn !== startTurn);
-    await arrangeHomeLayout(host, groups, status, shared, change, focus, {
+    const startTurn = edit?.turn ?? layoutTurn;
+    const superseded = () => layoutTurn !== startTurn;
+    await arrangeHomeLayout(host, groups, status, shared, change, edit?.focus, {
       sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; },
-      ...(drawn ? { drawn } : {}),
-      ...(options?.optimistic ? { optimistic: true } : {}),
-      ...(options?.beforeRows !== undefined ? { beforeRows: options.beforeRows } : {}),
-      superseded,
+      saved, beforeRows: edit?.beforeRows, superseded,
       markRowSync: () => { pendingRowSync = true; },
       takeRowSync: () => { const had = pendingRowSync; pendingRowSync = false; return had; },
       unsaved: held => {
@@ -663,6 +665,20 @@ export function mountHome(host: HomeHost) {
     if (turning) return;
     turning = true;
     try { while (waiting.length) await waiting.shift()!(); } finally { turning = false; }
+  }
+  // A change may be queued behind a read, before there is an HTTP request to wait for. The last change
+  // settles after the earlier ones, at the Host's reply, without waiting for a refresh of the rows.
+  let saving: Promise<boolean> | undefined;
+  function writeInTurn(step: (saved: () => void) => Promise<void> | void) {
+    if (!shared[0]) return;
+    const start = accessTurn;
+    let finish!: (saved: boolean) => void;
+    const receipt = saving = new Promise<boolean>(resolve => { finish = resolve; });
+    const settle = (saved: boolean) => { if (saving === receipt) saving = undefined; finish(saved); };
+    return inTurn(async () => {
+      try { if (start === accessTurn) await step(() => settle(true)); }
+      finally { settle(false); }
+    });
   }
   /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
   async function rereadLayout(): Promise<void> {
@@ -696,29 +712,18 @@ export function mountHome(host: HomeHost) {
     const layout = editLayout(blocks(), change, rowOverridesOf(before.layout?.layout));
     if (!layout) { stands?.(true); return; }
     undone = false;
-    const myTurn = ++layoutTurn;
-    const at = new Date().toISOString();
-    const addedMap = Object.fromEntries(added.map(piece => [piece.piece_id, { ...piece, created_at: at }]));
-    const nextDisplay: SurfaceHomeDisplay = {
-      ...before,
-      layout: { layout, can_undo: true },
-      ...(added.length ? { pieces: { ...before.pieces, ...addedMap } } : {}),
-    };
+    const turn = ++layoutTurn;
+    const nextDisplay = withEdit(before, { layout, pieces: added });
     shared[0] = nextDisplay;
     repaint(nextDisplay);
     if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
     stands?.(true);
     const beforeRows = JSON.stringify(rowOverridesOf(before.layout?.layout));
-    void inTurn(() => {
-      if (!shared[0]) return;
+    void writeInTurn(saved => {
       // What an earlier change brought and could not save goes with this one, where the page still shows it.
       const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
       const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
-      return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, undefined, {
-        optimistic: true,
-        beforeRows,
-        superseded: () => layoutTurn !== myTurn,
-      });
+      return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, saved, { focus, beforeRows, turn });
     });
   };
   const redraw = () => { if (shared[0]) repaint(shared[0]); };
@@ -835,6 +840,13 @@ export function mountHome(host: HomeHost) {
     keep: (file, signal) => host.keepPicture(file, signal),
     reason: error => why(error, "workbench.home.picture.failed"), failed: message => host.receipt(message),
   });
+  async function flushLayout() {
+    pressed(); own.flush();
+    if ((await saving) === false) throw new Error("Home layout not saved");
+    return !!unsaved || own.drawings.size > 0;
+  }
+  saveOnDraftFlush(document, flushLayout, life.signal);
+  const releasePage = globalThis.molisWorkAccountTransition?.page(root, flushLayout, () => { accessTurn++; }, () => {});
   /** The page has already read the objects its own list shows, by the names their owner gives them now. */
   const objectsHere = (offer: SurfaceBlockOffer) => shared[0]?.display.rows.filter(row => row.owner === offer.plugin_id && row.subject.kind === offer.of).flatMap(row => {
     const field = row.declaration.fields.find(field => field.role === "title")?.key, title = field && "values" in row.read ? row.read.values?.[field] : undefined;
@@ -974,8 +986,8 @@ export function mountHome(host: HomeHost) {
     if (key === "layout:undo" || key === "layout:reset") { own.flush(); 
       // What could not be saved is the last change: taking it back is leaving it, and what the Host has stands.
       if (key === "layout:undo" && unsaved) return inTurn(async () => { unsaved = null; await arrange({ change: "read" }); redraw(); });
-      return inTurn(() => arrange({ change: key === "layout:undo" ? "undo" : "reset" })); }
-    if (key === "layout:save-again") return inTurn(async () => { if (unsaved) await arrange({ change: "save", ...unsaved }); });
+      return writeInTurn(saved => arrange({ change: key === "layout:undo" ? "undo" : "reset" }, saved)); }
+    if (key === "layout:save-again") return writeInTurn(saved => unsaved ? arrange({ change: "save", ...unsaved }, saved) : saved());
     if (own.act(key)) return;
     if (key.startsWith("ask:")) return askFor(key);
     if (key === "add:read-again") { const reading = readOffers(); redraw(); return reading; }
@@ -1047,20 +1059,22 @@ export function mountHome(host: HomeHost) {
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }
   bindHomeControls(root, peek, act, () => closePeek(), onPeekClose, corrections.handle);
-  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(true); };
+  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(); };
   const visibility = () => {
     const next = visible(); if (next === shown) return; shown = next;
     (globalThis as { molisOnDemandHelp?: { syncTips?: () => void } }).molisOnDemandHelp?.syncTips?.();
     if (shown && needsRead) void sync(); else if (!shown) leave();
   };
-  const unwatch = watchHome(root, visibility, () => { cancel(true); if (visible()) void sync(); }, () => { shown = false; leave(); });
+  const unwatch = watchHome(root, visibility, () => { cancel(); if (visible()) void sync(); }, () => { shown = false; leave(); });
   return {
     sync,
     show(block: string) { sought = block; reveal(); },
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
       disposeSlices(); life.abort(); arranging.dispose(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); askedWatch?.stop.abort(); for (const release of releases) release();
-      unwatch(); primary.stop(); shown = false; cancel(true);
+      unwatch(); primary.stop(); shown = false; cancel();
+      // A closed pane may still have an edit queued behind a read.
+      if (saving) void saving.then(releasePage); else releasePage?.();
     },
   };
 }

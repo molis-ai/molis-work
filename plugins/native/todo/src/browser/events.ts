@@ -8,8 +8,6 @@ import { renderLinks } from "./detail-panels.js";
 import { fitArea, targetElement, type TodoPage } from "./page.js";
 import { choiceFor } from "./review.js";
 
-const fieldAttribute = (name: string) => (name.startsWith("waiting.") ? "waiting" : name);
-
 async function openRecord(page: TodoPage, id: string): Promise<boolean> {
   const { el, state } = page;
   if (id.startsWith("batch:")) {
@@ -74,7 +72,7 @@ export function listen(page: TodoPage): void {
       return;
     }
     const field = target.closest<HTMLElement>("[data-todo-field]");
-    if (field && state.selected) { page.queueSave(fieldAttribute(field.dataset.todoField ?? "")); page.paintDraft(); }
+    if (field && state.selected) { page.queueSave(field.dataset.todoField ?? ""); page.paintDraft(); }
   }, { signal });
   el.bench.addEventListener("input", (event) => {
     const field = targetElement(event)?.closest<HTMLInputElement>("[data-todo-field]");
@@ -83,7 +81,7 @@ export function listen(page: TodoPage): void {
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();
     if (name === "title" && showsText(field.value)) { field.setAttribute("aria-invalid", "false"); page.$("[data-todo-title-error]").hidden = true; }
-    page.queueSave(fieldAttribute(name));
+    page.queueSave(name);
     if (field.type === "hidden") page.paintDraft();
   }, { signal });
   window.addEventListener("resize", () => { if (state.selected) { fitArea(page.field("title")); fitArea(page.field("notes")); } }, { signal });

@@ -218,16 +218,20 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));
   assert.equal(waiting.waiting?.contact?.address, "wang@venue.example");
   // Continue typing after the name has left the editor, before the reply gets back.
-  await evaluate(`new MutationObserver((_, observer) => {
-    if (!document.querySelector('[data-todo-save-status][data-mw-state=saving]')) return;
-    observer.disconnect();
-    const field = document.querySelector("[data-todo-field='waiting.what']");
-    field.value = "确认合同金额";
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  }).observe(document.querySelector('[data-todo-save-status]'), { attributes: true })`);
-  await type("[data-todo-field='waiting.who']", "李总");
-  const changed = await until(() => byTitle(waiting.title)?.waiting, row => row?.what === "确认合同金额", "the next edit was not saved");
-  assert.deepEqual([changed?.who, changed?.contact, await evaluate(`document.querySelector("${address}").value`)], ["李总", null, ""]);
+  for (const [who, field, value, email] of [["王经理", "address", "wang@venue.example", "wang@venue.example"], ["李总", "what", "确认合同金额", ""]] as const) {
+    await evaluate(`new MutationObserver((_, observer) => {
+      if (!document.querySelector('[data-todo-save-status][data-mw-state=saving]')) return;
+      observer.disconnect();
+      const node = document.querySelector("[data-todo-field='waiting.${field}']");
+      node.value = ${JSON.stringify(value)};
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+    }).observe(document.querySelector('[data-todo-save-status]'), { attributes: true })`);
+    await type("[data-todo-field='waiting.who']", who);
+    await waitFor("document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved'");
+    const saved = byTitle(waiting.title)!.waiting!;
+    assert.deepEqual([saved.who, saved.contact?.address ?? "", await evaluate(`document.querySelector("${address}").value`)], [who, email, email]);
+  }
+  assert.equal(byTitle(waiting.title)!.waiting?.what, "确认合同金额");
   const multiline = "明天前给王总回电话\n\n再问  回电时间";
   await evaluate(`(() => { const field = document.querySelector('[data-todo-field=title]'); field.value = ${JSON.stringify(multiline)}; field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); })()`);
   await waitFor(`document.querySelector('[data-todo-field=title]').value === ${JSON.stringify(multiline)} && document.querySelector('[data-todo-save-status]').textContent === '已保存'`);

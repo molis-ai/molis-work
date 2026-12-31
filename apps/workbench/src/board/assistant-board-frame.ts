@@ -214,7 +214,10 @@ function planWork(word: SampleWord, at: Iso): { view: AssistantWorkView; surroun
       { job_id: "j-dataset", node_id: "job.board-dataset", work_id: work.work_id, title: word("workbench.catalog.assistant.import-survey"), state: "failed", started_at: at(44), ended_at: at(40) },
     ],
     usage: { input: 17600, output: 600, cached_input: 0, tokens: 18200, rounds: 2, unreported_rounds: 0, coverage: { input: "reported", output: "reported", cached_input: "unknown" } },
-    delegated: [{ work_id: "board-sub-interviews", title: word("workbench.catalog.assistant.interviews", "workbench.catalog.assistant-mixed.interviews"), state: "running", follow_ups: 1, created_at: "2026-10-02T09:12:00.000Z" }, { work_id: "board-sub-survey", title: word("workbench.catalog.assistant.survey", "workbench.catalog.assistant-mixed.survey"), state: "completed", follow_ups: 0, created_at: "2026-10-02T09:12:00.000Z" }],
+    delegated: [{ work_id: "board-sub-interviews", title: word("workbench.catalog.assistant.interviews", "workbench.catalog.assistant-mixed.interviews"), state: "running", follow_ups: 1, created_at: "2026-10-02T09:12:00.000Z" }, { work_id: "board-sub-survey", title: word("workbench.catalog.assistant.survey", "workbench.catalog.assistant-mixed.survey"), state: "completed", follow_ups: 0, created_at: "2026-10-02T09:12:00.000Z" },
+      // What other AI tools on this computer do: one at work, one that waits until its folder is free.
+      { work_id: "x-board-tool-1", title: word("workbench.catalog.assistant.tool-limit"), state: "running", follow_ups: 0, created_at: "2026-10-02T09:20:00.000Z", by: { title: "Codex", tool: { entry_id: "codex", session_key: "board-session" } } },
+      { work_id: "x-board-tool-2", title: word("workbench.catalog.assistant.tool-export"), state: "queued", follow_ups: 0, created_at: "2026-10-02T09:21:00.000Z", by: { title: "Claude Code", tool: { entry_id: "claude-code", behind: "Coding" } } }],
   });
   const surroundings: AssistantWorkSurroundings = {
     environment: { scope: { kind: "project", project_id: BOARD_PROJECT_ID, title: word("workbench.catalog.assistant.project") } },

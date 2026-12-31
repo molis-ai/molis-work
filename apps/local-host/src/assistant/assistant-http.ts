@@ -270,6 +270,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
     homeDirectory: ports.homeDirectory,
     takers: workTakers({ localHost: ports.localHost, homeDirectory: ports.homeDirectory, project: ports.projectReference }),
+    ...(ports.agentHost.outside ? { outside: ports.agentHost.outside } : {}),
     personActions: async (work, use, handed, executorPluginId) => {
       if (handed) {
         if (!executorPluginId) throw assistantErrors.scope("Missing executor for handed-off content", { key: "common.error.forbidden" });
@@ -605,7 +606,12 @@ export const assistantPanelActions = {
     const control = assistantPermissionCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
       ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}), ...(input.body.later ? { later: input.body.later } : {}) };
-    return of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: () => { control.assertCurrent(); } });
+    return of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: () => { control.assertCurrent(); } }, undefined, !entry.page);
+  }),
+  stopTool: panel("works.tools.stop", "local_write", "Stop what another tool does for a conversation", ofItem, async (entry, input, caller) => {
+    const { service, store } = of(entry);
+    await service.delegations.stopTool(store.get(WEB_ACTOR, input.work_id), input.item, assistantPermissionCaller(caller, entry.page));
+    return service.read(input.work_id);
   }),
   answer: panel("works.answer", "local_write", "Answer a pending question", ofWork, (entry, input, caller) => answerQuestion(entry, input.work_id, input.body, assistantPermissionCaller(caller, entry.page)), true),
   questionDraft: panel("works.question_draft", "local_write", "Save the draft of an answer", ofWork, async (entry, { work_id, body }, caller) => {
@@ -701,6 +707,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   }
   const item = parts[3]!;
   if (parts.length === 4) { const one = named<Panel<typeof ofItem>>({ undo: a.undo, reviews: a.review }, parts[2]); return one && run(one.definition, { work_id, item, body }); }
+  if (parts.length === 5 && parts[2] === "tools" && parts[4] === "stop") return run(a.stopTool.definition, { work_id, item, body });
   if (parts.length === 5 && parts[2] === "cards") {
     const card = named<Panel<typeof ofItem>>({ run: a.runCard, dismiss: a.dismissCard, redo: a.redoCard }, parts[4]);
     return card && run(card.definition, { work_id, item, body });

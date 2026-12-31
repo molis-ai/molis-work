@@ -746,7 +746,8 @@ for (const parallel of [false, true]) test(parallel ? "a stalled handoff returns
     assert.equal((await read()).stage, "stopping", "returning alone hands nothing over");
     await press("go-parallel");
     await waitFor(says("Codex 已接收"));
-    const { handoff_id, session_key, project_id, task, carried, whole, original, to } = await read();
+    const { handoff_id, session_key, project_id, task, carried, whole, original, to, message } = await read();
+    assert.equal(message, "Keep the icon\n\n- Check 320 px\n- Keep  contrast");
     assert.deepEqual({ handoff_id, session_key, project_id, task, carried, whole, original, to }, { ...chosen, original: "parallel", to: { kind: "tool", entry_id: "codex" } });
     await service.control.stop({ session_key: key, force: true }, person);
     return;

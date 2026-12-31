@@ -92,7 +92,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 - **每一跳都要留着。** 改过三版的，第三版要同时写着「一到二」和「二到三」。有的项目从没开过第二版，少了第一跳就会得到一张空表，还被数成「都在」。
 - 还有别的表连着旧表（外键）时，那些表要一起抄。否则新添的连不上旧表，会存不进去。
 - **表还留着的，索引原样留着。** 改了内容的索引另起名字，旧的也留着：同名的平台直接跳过，不会更新。旧的唯一索引太严，就是该建新表的理由。触发器不用管：Manifest 校验本来就不许插件声明触发器，② 核过。
-- 编号那一列的类型不变，数字还是数字，字还是字；新表的外键不用「提交时才检查」（`DEFERRABLE INITIALLY DEFERRED`），也不用 `ON CONFLICT ROLLBACK`，否则一条坏的会拖住整批。
+- 编号那一列要能把每一条分开：单独做主键，或单独有唯一索引，不然两条会只剩一条，Manifest 校验直接拒绝。几列合起来才分得开的表抄不了，留着不动，新的内容放在旁边的表里。类型也不变，数字还是数字，字还是字；新表的外键不用「提交时才检查」（`DEFERRABLE INITIALLY DEFERRED`），也不用 `ON CONFLICT ROLLBACK`，否则一条坏的会拖住整批。
 - 声明了同步的表不能出现在 `moved` 里。这一条由 Manifest 校验直接拒绝，因为装上以后整个库会打不开，或把没发出去的改动当成删除。
 
 **第一次抄有多快。** 只算数据库，30,000 条 0.46 秒。装好的插件在自己的进程里，每条要来回好几趟，⓪ 在一台很忙的机器上实测 2,000 条约 15 秒，照此几万条要几分钟；抄过以后再启动几乎不花时间。启动没有总时限，只有 30 秒没动静才算卡住，抄的时候一直有来回，不会被停掉。但这几分钟里插件用不了，② 做了第一件，第二件的时间已经量下来，句子写在 ④：
@@ -111,11 +111,11 @@ await moveRows(services.database, moved[0], (row, tx) => {
 3. **问旧的。** 在一份副本上装现在用的那版，把不用填条件的查询都问一遍，翻到最后一页。问两次，两次不一样的（带「今天」「刚刚」的）不拿来比。
 4. **换成新的。** 在**另一份没动过的副本**上直接装新的，让它抄。不能接着用上一份：旧版会先把更早的数据抄好，看不出少了一跳。
 5. **比。** 逐条按编号比查询的答案；数没抄过来的；看旧表有没有被改过；编号变了的写成「变了的是编号」；没到点的提醒两版各答一次，旧的答得出、新的答不出或报错才算。
-6. **重启。** 停下再起一次，条数不许变。再停下，平台直接在新表里删一条、再起，那一条不许回来；没写 `moved`、每次启动自己抄的，也查得出。照着旧的一条，用新编号往新表里添一条试试，添不进去就列出来。
+6. **重启。** 停下再起一次，条数不许变；现在用的那版每次启动自己也会变的，不算。再从新表里删一条，看它从哪个列表里消失，重启以后不许回来；没写 `moved`、每次启动自己抄的，也查得出。没人看得见的表（比如每次启动重建的索引）重新填上不算。照着旧的一条，用新编号往新表里添一条试试，添不进去就列出来。
 7. **换回旧的。** 再问一遍，和第 3 步比。起不来或答得不一样，都算「换上以后不能换回」。
 8. **本人要看时，当场再拷一份，装上新的。** 不在磁盘上留着等人看，看到的也就是现在的数据。没有页面看着它、有了新的构建、删掉草稿，就拆掉。
 
-**结果怎么用。** 只有三种不能换上，小队接着修：**有没抄过来的、起不来的、重启以后条数会变的**（「没跑过或失败就不装」是 11-29 定的，这三种就是「失败」）。其余的都列给本人看，按「就是这样」就能换；看没看过，确认单上都再写一遍，比如改成外币后合计不同、提醒的时间变了、新版动过旧表。换不回旧的，也由本人决定，单子上写明「换上以后不能换回」。还在试用、改好会自动换上的，只要有一处不一样就不自动换，等本人按。没有能比的查询，写「平台核对不了，请你看一眼」，不写成通过。
+**结果怎么用。** 只有三种不能换上，小队接着修：**有没抄过来的、起不来的、重启以后条数会变的**（「没跑过或失败就不装」是 11-29 定的，这三种就是「失败」）。其余的分两类，都列给本人看，按「就是这样」就能换：和原来不一样的，和平台核对不了的（查询每次答得都不一样、现在用的那版在副本里起不来、附件没放进去）。空间不够、没试成也不能换，下次再问会重试。看没看过，确认单上都再写一遍，比如改成外币后合计不同、提醒的时间变了、新版动过旧表。换不回旧的，也由本人决定，单子上写明「换上以后不能换回」。还在试用、改好会自动换上的，只要有一处不一样就不自动换，等本人按。没有能比的查询，写「平台核对不了，请你看一眼」，不写成通过。
 
 结果只在内存里，按「草稿版本 + 装着的那版」记着：给小队的只有条数和第几条，不同的值只给本人的页面看。没有另建表，重启以后再试一次就是。小队又改了一版，旧结果作废。旧数据又添了几条不算作废，真换上时还会再核对。同一份草稿同时只跑一次，第二个窗口接着看同一次，先核对它有没有权看。
 
@@ -131,8 +131,8 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 预览地址 | 签过名就能打开，QA 的浏览器也行 | 只给本人的页面；QA 的监听不认它 |
 | 报错原文 | 插件写的话会跟着堆栈到模型 | 小队只收到：哪一步、哪个查询、第几条、固定的几种错、两版声明里的名字 |
 | 错误码、词条编号、字段名 | 插件自己取名，能夹带内容 | 错误只报平台固定的几类；字段名只报声明过的 |
-| 控制台输出 | 直接写进宿主的错误输出 | 加「丢掉」选项，副本沙箱用它 |
-| 宿主日志 | 插件启动和提醒出错会带着错误进日志 | 副本沙箱里的插件出错，日志里不带错误内容 |
+| 控制台输出、进程里的管道 | 直接写进宿主的错误输出；同一个进程里的插件能经管道互相递话 | 副本在单独的进程里跑，它写什么都没人读；最后一份副本没了，进程就结束 |
+| 宿主日志 | 插件启动和提醒出错会带着错误进日志；找不到的词条会把名字记下来 | 副本里的插件出错，日志里不带错误内容；找不到的词条不记 |
 | 指着改、画给它看 | 带名字、页面里的路径、最多 400 字；整张图，字都在 | ② 还没有把副本放进创作台的画面，指不到也画不到；④ 接上时，指着改只带控件种类和第几个，画之前先切到起步数据 |
 | 断电后剩下的副本 | 等下次打开创作台才清 | 宿主一启动就清，② 核过并补了用例 |
 
@@ -219,13 +219,13 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 **改成**
 
-> **A sandbox on a copy** (decision 150) is the one place where what the person keeps is in a sandbox. Before the draft's build takes the installed plugin's place it is tried (`rehearse`) on copies of what that plugin keeps, one for each of the person's spaces it keeps something in. The platform makes the copy while the plugin goes on, and writes nothing where the original is. It holds that plugin's library, files, settings and due entries in that one space, and nothing of an account, a secret, another plugin or another space. The installed package and the draft's build run on it in the tier without local access, with the services of any sandbox but no model, no other plugin and nothing that sends, and only the platform calls their actions. Whoever calls the Studio's actions, the team included, is told codes and kinds from fixed lists, places, counts and names the two Manifests declare, and never a word of what is in the copy: not an error's text or code, not the name of a space, not a field that is not declared. What the code prints is dropped, and the Host's log is given none of it. No action knows such a sandbox or its address. What the entries say, and the build on a copy made anew to look at, is answered to the person's own page alone, by a post in their session (`/api/plugin-studio/sandbox-copy/<build_uuid>/{told,look}`; a plugin's page gets `actions.forbidden`), and QA's listener answers `404` to its address. A copy is deleted once it is done with: when the try is over, when no page looks at it any more, with another build, with the draft and as the Host closes; what a crash left goes as the Host next starts.
+> **A sandbox on a copy** (decision 150) is, beside the tables they handed over, the one place where what the person keeps is in a sandbox. Before the draft's build takes the installed plugin's place it is tried (`rehearse`) on copies of what that plugin keeps, one for each of the person's spaces it keeps something in, but for those in the recycle bin. The platform makes the copy while the plugin goes on, and changes nothing in the original. It holds that plugin's library and due entries of that one space, its files there where there is room for them, and the person's settings of the plugin, and nothing of an account, a secret, another plugin or another space. The installed package and the draft's build run on it in the tier without local access and in an extension process of their own (`copiesExtensionHost`), never beside the team's sandbox or a plugin at work, with the services of any sandbox but no model, no other plugin and nothing that sends, and count as no plugin at work in that space. While they are tried only the platform calls their actions. Whoever calls the Studio's actions, the team included, is told codes and kinds from fixed lists, places, counts and names that the two versions declare, and not what is in the copy: not an error's text or code, not the name of a space, not a field that is not declared; a build written for it could still say a little by how many entries it gets wrong. Nothing that process writes is read, and the Host's log is given neither what the code throws nor the names of words it has none for. No action knows such a sandbox or its address. What the entries say, and the build on a copy made anew to look at and use, is answered to the person's own page alone, by a post in their session (`/api/plugin-studio/sandbox-copy/<build_uuid>/{told,look}`; a plugin's page gets `actions.forbidden`), and QA's listener answers `404` to its address. A copy is deleted once it is done with: when the try is over, half a minute after the last page that looks at it is gone, when the draft is tried again or deleted, and as the Host closes; what a crash left goes as the Host next starts.
 
 另有两处跟着改字：服务的名单加上 `ownerFiles` 和 `personSettings`（都在沙箱自己的临时目录里）；「里面唯一的本人数据是交来的表」后面加上「副本沙箱除外」。
 
-**白话**：换新版之前，平台把这个插件在每个空间里存的东西各拷一份，新旧两版都在副本上跑一遍。副本里没有模型、联网、账号和别的插件。小队只知道哪一步错了、第几条、哪个声明过的名字，看不到内容，报错的原话也看不到。内容只有本人自己的页面能看。用完就删，断电剩下的，下次启动时删。
+**白话**：换新版之前，平台把这个插件在每个空间里存的东西各拷一份，新旧两版都在副本上跑一遍，原来的不改。副本在单独的进程里跑，里面没有模型、联网、账号和别的插件。小队只知道哪一步错了、第几条、几条、哪个声明过的名字，看不到内容，报错的原话也看不到。内容只有本人自己的页面能看。用完就删，断电剩下的，下次启动时删。有一处堵不死，照实写进条款：故意写坏的草稿，可以用「错了几条」这个数字带出一点点信息。
 
-**守着它的用例**（`tests/security-invariants-plugin-studio-sandbox-copy.test.ts`）：副本试完，本人的库一个字没变；两个空间各拷各的，试完临时目录是空的；草稿在副本里调模型、派 AI、联网、读写磁盘、起程序、调别的插件，全被拒；把内容写进报错、错误码、字段名、日志，小队的结果和宿主日志里都搜不到；没有本人会话的请求读不到，QA 的监听答「没有」；换了构建、删了草稿、断过电，副本都没了；空间不够就不开始。
+**守着它的用例**（`tests/security-invariants-plugin-studio-sandbox-copy.test.ts`，12 个）：副本试完，本人的库一个字没变；两个空间各拷各的，试完临时目录是空的；草稿在副本里调模型、派 AI、联网、读写磁盘、起程序、调别的插件，全被拒；副本和小队的沙箱、和在用的插件不在一个进程，最后一份副本没了进程也结束；把内容写进报错、错误码、字段名、日志、找不到的词条名，小队的结果和宿主日志里都搜不到；停着的插件不因为副本在跑就算开着；没有本人会话的请求读不到，QA 的监听答「没有」；换了构建、删了草稿、断过电，副本都没了；空间不够就不开始。
 
 ## 4. 边界情况
 

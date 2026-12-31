@@ -268,7 +268,8 @@ export const pluginProjectDatabaseErrors = defineErrorCodes("plugin.project_data
 export interface PluginSchemaObject { readonly type: string; readonly name: string; readonly table: string; readonly automatic: boolean }
 /** The structure of a database's tables, as storage's `describeSqliteSchema` gives it; compared whole, read here only for foreign keys. */
 export interface PluginSchemaShape {
-  readonly tables: Readonly<Record<string, { readonly columns: ReadonlyArray<{ readonly name: string; readonly type: string }>; readonly foreign_keys: ReadonlyArray<{ readonly table: string; readonly to: string | null }> }>>;
+  readonly tables: Readonly<Record<string, { readonly columns: ReadonlyArray<{ readonly name: string; readonly type: string; readonly pk: number }>;
+    readonly foreign_keys: ReadonlyArray<{ readonly table: string; readonly to: string | null }>; readonly indexes: ReadonlyArray<{ readonly unique: boolean; readonly columns: readonly string[]; readonly where: string | null }> }>>;
 }
 /** What the Host lends: an empty in-memory database to try a declaration on (closed after), and storage's two descriptions. */
 export interface PluginProjectSchemaInspector {

@@ -46,7 +46,7 @@ A new version of a plugin opens the database the version before it filled. The p
   });
   ```
 
-  `key` and `to_key` are the columns that hold a row's id. By `moved` the platform counts for itself which rows arrived, so a step that is only in the code counts for nothing. A Manifest is refused when a step names a table or column the schema does not declare, two id columns of different types, the same table twice, or a table that a `sync` collection uses.
+  `key` and `to_key` are the columns that hold a row's id. By `moved` the platform counts for itself which rows arrived, so a step that is only in the code counts for nothing. Both have to tell the rows apart: the primary key by itself, or alone in a `UNIQUE` index. A table whose rows only several columns together tell apart cannot be moved: leave it as it is and put what is new in a table beside it, under the same columns. A Manifest is refused when a step names a table or column the schema does not declare, an id column that may repeat, two id columns of different types, the same table twice, or a table that a `sync` collection uses.
 
   Each old row is copied once, and that it was is recorded with it. Do not copy with an `INSERT … SELECT` of your own at every start: what the person deleted from the new table would come back from the old one the next time the plugin starts, which is after every ten idle minutes. A row that cannot be copied is left out alone, comes back in `failed` with its error and is tried again at the next start. The person does not see it meanwhile, so say on the page how many are missing. What the old row cannot tell is kept as not given (`NULL` here) and shown so: neither guess it nor drop the row.
 

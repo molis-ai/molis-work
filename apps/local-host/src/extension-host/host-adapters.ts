@@ -224,6 +224,8 @@ export const hostUiTextBridge = {
   defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,
   problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
 };
+/** The same for a plugin whose words are the person's: one it does not find is told to nobody, for its name may be what they wrote. */
+export const quietUiTextBridge = { ...hostUiTextBridge, problem: () => {} };
 
 // ---------------------------------------------------------------------------
 // Per-plugin Host call scope and channel

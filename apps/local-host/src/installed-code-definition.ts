@@ -102,7 +102,7 @@ export interface CodeDefinitionPorts {
   localAccess?(manifest: PluginManifest, projectId: string | null | undefined, revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
-  /** It runs on a copy of the person's data: nothing it prints or throws reaches the Host's log (S-studio-sandbox-contained). */
+  /** It runs on a copy of the person's data (`copiesExtensionHost`): what it throws is not written to the Host's log (S-studio-sandbox-contained). */
   readonly quiet?: true;
 }
 
@@ -247,7 +247,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
     if (access?.policy.network) {
       throw new ActionError("extension_host.runtime_unavailable", "The network tier has no Host forwarder", { kind: "unavailable", text_key: "common.error.unavailable" });
     }
-    return activeHost.load(instance.key, entry, about, ports.quiet ? { quiet: true } : {});
+    return activeHost.load(instance.key, entry, about);
   }
   // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
   const issued = forwarder.issue();

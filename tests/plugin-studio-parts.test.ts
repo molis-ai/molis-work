@@ -135,7 +135,7 @@ test("a version that moves the installed one's rows as it should raises nothing,
 
   const two = keeps(ENTRIES + SECOND, FIRST_STEP);
   assert.deepEqual(compared(two, keeps(ENTRIES + SECOND + THIRD, SECOND_STEP)), [["moved_step_missing", "entries", "entries_2"]]);
-  assert.deepEqual(compared(two, keeps(ENTRIES + SECOND, { ...FIRST_STEP, key: "amount" })), [["moved_step_missing", "entries", "entries_2"]], "by other ids every row would be another");
+  assert.deepEqual(compared(two, keeps(ENTRIES + SECOND, { ...FIRST_STEP, key: "amount" })), [["moved_step_missing", "entries", "entries_2"], ["moved_key_repeats", "entries", "amount"]], "by other ids every row would be another");
   assert.deepEqual(compared(two, {} as PluginManifest), [["moved_step_missing", "entries", "entries_2"], ["moved_table_dropped", "entries"]]);
   assert.deepEqual(compared(two, keeps(SECOND + THIRD, FIRST_STEP, SECOND_STEP)), [["moved_table_dropped", "entries"]]);
   assert.deepEqual(compared(keeps(ENTRIES), keeps(SECOND, FIRST_STEP)), [["moved_table_dropped", "entries"]]);
@@ -144,6 +144,14 @@ test("a version that moves the installed one's rows as it should raises nothing,
   const notes = "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, entry TEXT REFERENCES Entries(id));", notes2 = "CREATE TABLE IF NOT EXISTS notes_2 (id TEXT PRIMARY KEY, entry TEXT REFERENCES entries_2(id));";
   assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND, FIRST_STEP)), [["moved_reference_left", "notes", "entry", "Entries"]]);
   assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND + notes2, FIRST_STEP, { from: "notes", key: "id", to: "notes_2", to_key: "id" })), []);
+});
+
+test("the id column of a step has to tell the rows apart, or two rows would arrive as one", () => {
+  const tags = (made: string) => `CREATE TABLE IF NOT EXISTS tags (entry TEXT NOT NULL, tag TEXT NOT NULL${made});`, tags2 = (made: string) => `CREATE TABLE IF NOT EXISTS tags_2 (entry TEXT NOT NULL${made}, tag TEXT NOT NULL);`;
+  const step = { from: "tags", key: "entry", to: "tags_2", to_key: "entry" }, tried = (from: string, to: string) => compared(keeps(from), keeps(from + to, step)).map(([code, table]) => [code, table]);
+  assert.deepEqual(tried(tags(", PRIMARY KEY (entry, tag)"), tags2("")), [["moved_key_repeats", "tags"], ["moved_key_repeats", "tags_2"]]);
+  assert.deepEqual(tried(tags(", PRIMARY KEY (Entry)"), tags2(" UNIQUE")), []);
+  assert.deepEqual(tried(tags("") + "CREATE UNIQUE INDEX one_tag ON tags (entry) WHERE tag <> '';", tags2(" PRIMARY KEY")), [["moved_key_repeats", "tags"]], "an index of some of the rows");
 });
 
 test("an index of a table that stays has to stay as it is, and one bad row may not hold up a new table", () => {

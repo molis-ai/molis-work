@@ -633,10 +633,10 @@ test("moved: a step that is not whole, goes nowhere, comes twice or takes a sync
   assert.deepEqual(movedRefused(movingManifest([STEP], { sync: { protocol_version: 1, collections: [{ ...collection, tracking: [tracked] }] } }, `${TWO_TABLES} CREATE TABLE notes (id TEXT PRIMARY KEY);`)), [], "another table may be synced");
 });
 
-test("moved: a table or a column that the schema beside it does not have, and an id that would change its type, are refused before anything is installed", () => {
+test("moved: a table or a column that the schema beside it does not have, and an id that may repeat or would change its type, are refused before anything is installed", () => {
   assert.deepEqual(movedRefused(movingManifest([{ from: "entry", key: "id", to: "entries_3", to_key: "id" }, { ...STEP, key: "uuid", to_key: "nr" }])),
     [["moved_table_missing", "entry"], ["moved_table_missing", "entries_3"], ["moved_column_missing", "entries", "uuid"], ["moved_column_missing", "entries_2", "nr"]]);
-  assert.deepEqual(movedRefused(movingManifest([{ ...STEP, to_key: "number" }])), [["moved_key_type", "entries.id", "entries_2.number"]]);
+  assert.deepEqual(movedRefused(movingManifest([{ ...STEP, to_key: "number" }])), [["moved_key_repeats", "entries_2", "number"], ["moved_key_type", "entries.id", "entries_2.number"]]);
 });
 
 test("N26: each extended declaration is read", () => {

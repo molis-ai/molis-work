@@ -14,10 +14,10 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type SandboxDraftRef, stopsReplacement, type StudioRehearsal, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, type SandboxDraftRef, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
+import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
 import { type CodeDefinitionPorts, codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
@@ -284,15 +284,21 @@ function installedCopy(home: string, pluginUuid: string): InstalledRelease | und
   return record?.package_digest && record.state !== "uninstalled" ? new PluginPackageStore(home).installed(record) : undefined;
 }
 
+/** What is said of a try in one sentence, by the gravest thing it found. */
+function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null): StudioSandboxProblem {
+  const { code } = finding;
+  if (code === "no-room") return { code, text: readWorkbenchText("workbench.plugin-studio.error.rehearsal-no-room", locale, textArgs({ mb: Math.ceil((finding.count ?? 0) / 1_000_000) })) };
+  if (code === "not-tried") return problemOf(code, "workbench.plugin-studio.error.rehearsal-not-tried", locale);
+  if (stopsReplacement(finding)) return problemOf(code, "workbench.plugin-studio.error.data-left-behind", locale);
+  return isDifference(finding) ? problemOf(code, "workbench.plugin-studio.error.rehearsal-differs", locale) : problemOf(code, "workbench.plugin-studio.error.rehearsal-untold", locale);
+}
+
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
-  const all = spaces.flatMap(({ findings }) => findings), stop = all.filter(stopsReplacement), short = all.find(({ code }) => code === "no-room")?.count;
-  const say = (code: string, key: string, args?: Parameters<typeof readWorkbenchText>[2]) => ({ code, text_key: key, text: readWorkbenchText(key, locale, args) });
-  const first = stop[0] ?? all[0];
+  const all = spaces.flatMap(({ findings }) => findings), stop = all.filter(stopsReplacement), first = stop[0] ?? all.find(isDifference) ?? all[0];
   return {
     ok: !stop.length, alike: !all.length,
-    problems: !first ? [] : [short !== undefined ? say("no-room", "workbench.plugin-studio.error.rehearsal-no-room", textArgs({ mb: Math.ceil(short / 1_000_000) }))
-      : say(first.code, `workbench.plugin-studio.error.${!stop.length ? "rehearsal-differs" : first.code === "not-tried" ? "rehearsal-not-tried" : "data-left-behind"}`)],
+    problems: first ? [rehearsalProblem(first, locale)] : [],
     spaces: spaces.map(({ place, started_ms, findings }) => ({ place, ...(started_ms === undefined ? {} : { started_ms }), findings: findings.map(({ told: _told, ...finding }) => finding) })),
   };
 }
@@ -353,6 +359,7 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #copies = new Map<string, Running>();
   readonly #rehearsals = new Map<string, Rehearsing>();
   readonly #told = new Map<string, Rehearsed>();
+  #held = 0;
   readonly #stopping = new Set<Promise<void>>();
   readonly #queues = new Map<string, DraftQueue>();
   #closed = false;
@@ -467,7 +474,7 @@ class StudioSandbox implements StudioSandboxPort {
     await this.#dropCopies(build_uuid);
     this.#told.delete(build_uuid);
     const own = this.#folders(build_uuid), { code } = own, folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true });
-    const ports = { host: this.#extensionHost, quiet: true } as const;
+    const ports = this.#onCopies, letGo = this.#holdCopies();
     try {
       const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports);
       const spaces: StudioRehearsalView["spaces"][number][] = [];
@@ -485,7 +492,7 @@ class StudioSandbox implements StudioSandboxPort {
       const view: StudioRehearsalView = { spaces };
       this.#told.set(build_uuid, { draft, versions, view });
       return view;
-    } finally { discardSandboxDirs(own); }
+    } finally { discardSandboxDirs(own); await letGo(); }
   }
 
   readRehearsal(buildUuid: string): StudioRehearsalView | null { return this.#told.get(buildUuid)?.view ?? null; }
@@ -502,21 +509,24 @@ class StudioSandbox implements StudioSandboxPort {
       const before = this.#copies.get(key);
       if (before) await this.#remove(before);
       const own = this.#folders(buildUuid), plugin = { plugin_uuid: draft.plugin_uuid, install_id: installIdentity(draft) };
+      const letGo = this.#holdCopies(), stale = () => this.#closed || this.#told.get(buildUuid) !== told;
       let current: Running | undefined;
       try {
         await copyPlugin(this.#home, plugin, space, own.data, signal);
-        const { definition, files } = stageDraftDefinition(draft.build, own.code, parsed.manifest, { host: this.#extensionHost, quiet: true });
+        // Tried again, or gone with its draft, meanwhile: this copy is of what no longer stands.
+        if (stale()) { discardSandboxDirs(own); await letGo(); return null; }
+        const { definition, files } = stageDraftDefinition(draft.build, own.code, parsed.manifest, this.#onCopies);
         const running: Running = { key, copy: true, buildUuid, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest: digest, version: parsed.version, files, title: parsed.manifest.name || draft.plugin_uuid, ...own,
-          definition, beside: [], followers: new Set(), ended: new AbortController(), active: true,
+          definition, beside: [], leaveRoom: () => { void letGo().catch(error => hostLog.warn("plugin-studio", "sandbox_copies_end_failed", error)); }, followers: new Set(), ended: new AbortController(), active: true,
           space: new SandboxSpace({ data: own.data, buildUuid, copyOf: { partition_id: partitionId, install_id: plugin.install_id }, changed: (pluginUuid, target) => announceChange(running, pluginUuid, target) }) };
         current = running;
         this.#copies.set(key, running);
         running.plugin = await running.space.start(definition);
-        if (this.#copies.get(key) !== running) return null;
+        if (stale() || this.#copies.get(key) !== running) { await this.#remove(running); return null; }
         this.#unseen(running);
         return this.#previewOf(running, draft);
       } catch (error) {
-        if (current) await this.#remove(current); else discardSandboxDirs(own);
+        if (current) await this.#remove(current); else { discardSandboxDirs(own); await letGo(); }
         signal?.throwIfAborted();
         return failedSandboxPreview(draft, [problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale)]);
       }
@@ -655,6 +665,19 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   readonly #extensionHost = () => (this.options.extensionHost ?? (() => homeExtensionHost(this.#home)))();
+  /** What runs on a copy runs in a process of its own (`copiesExtensionHost`), for as long as one stands. */
+  readonly #onCopies: CodeDefinitionPorts = { host: () => copiesExtensionHost(this.#home), quiet: true };
+
+  /** Something runs on a copy from here until the answer is called. The last to end takes the process along. */
+  #holdCopies(): () => Promise<void> {
+    this.#held += 1;
+    let over = false;
+    return async () => {
+      if (over) return;
+      over = true;
+      if (--this.#held === 0) await endCopiesExtensionHost(this.#home);
+    };
+  }
 
   /** New folders for the code and the data of one of a draft's sandboxes. */
   #folders(buildUuid: string): { readonly code: string; readonly data: string } {

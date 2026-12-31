@@ -8,11 +8,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { capability, permissionScopeForProject, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { handlePluginStudioSandboxPreviewHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import type { StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
 import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-space.js";
+import { hostTextProblems } from "../apps/local-host/dist/ui-text-provider.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
+import { until } from "./fixtures/studio-world.js";
 import { found, library, rowsIn, SPENT, using } from "./fixtures/studio-money.js";
 
 // S-studio-sandbox-contained, batch 114-4 (decision 150): before a new version takes the installed one's place it is tried on copies of what the
@@ -117,14 +120,30 @@ test("S-studio-sandbox-contained: a name in an answer that no Manifest declares 
   assert.deepEqual(found(tried), [{ code: "entries-changed", capability_id: "money.by", count: 5, at: [1, 2, 3, 4, 5] }, { code: "figures-changed", capability_id: "money.by", count: 5 }]);
 });
 
-test("S-studio-sandbox-contained: what the code on a copy prints is dropped before it reaches the Host's output, where an installed plugin's is kept", { timeout: 60_000 }, async t => {
+test("S-studio-sandbox-contained: what runs on a copy has a process of its own, apart from the team's sandbox and the plugins at work, which ends with the last copy", { timeout: 120_000 }, async t => {
+  // The plugins of one process share its descriptors, so one that holds what the person wrote could hand it to another through them.
+  const where = { actions: [declaredAction("money.where", { query: true, permissions: ["money:read"] })], more: `{ capability_id: "money.where", handle() { return { pid: process.pid }; } },` };
+  const h = await using(t, where), { build_uuid, plugin_uuid } = h.draft, alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  await h.next({ ...where, shown: "id, title, amount, note, 1 AS more" });
+  const shown = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${build_uuid}/look`, { method: "POST", body: { partition_id: "personal" } })).json() as { preview_url: string }, { searchParams } = new URL(shown.preview_url, h.f.origin);
+  const { output: copy } = await (await h.f.request(`/api/plugin-studio/sandbox-preview/${build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "money.where", input: {} } })).json() as { output: { pid: number } };
+  const team = (await h.run(h.draft, "money.where")).output as { pid: number }, use = await h.installed(plugin_uuid, "money.where") as { pid: number };
+  assert.ok(copy.pid !== team.pid && copy.pid !== use.pid && copy.pid !== process.pid, JSON.stringify({ copy, team, use }));
+  assert.equal(alive(copy.pid), true);
+  await h.sandbox.clear(build_uuid);
+  await until(() => !alive(copy.pid));
+  assert.equal(alive(use.pid), true);
+});
+
+test("S-studio-sandbox-contained: what the code on a copy prints, by whatever way, does not reach the Host's output, where an installed plugin's does", { timeout: 60_000 }, async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-copy-quiet-"))), folder = join(home, "plugin-packages", "loud");
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "index.mjs"), "console.log('said aloud'); console.error('said aloud'); process.stderr.write('said aloud\\n'); export default { start() { return {}; } };\n");
-  const said = async (quiet: boolean) => {
-    const child = spawn(process.execPath, ["--input-type=module", "-e", `import { homeExtensionHost, closeHomeExtensionHost } from ${JSON.stringify(new URL("../apps/local-host/dist/extension-host/extension-host.js", import.meta.url).href)};
-      const host = await homeExtensionHost(${JSON.stringify(home)}); await host.load("one", ${JSON.stringify(join(folder, "index.mjs"))}, { plugin_uuid: "6f7f2c52-3f8f-4f7e-9a55-7b1d8d4d9d10", name: "Loud" }, ${JSON.stringify(quiet ? { quiet } : {})});
+  writeFileSync(join(folder, "index.mjs"), `import { writeSync } from "node:fs"; const ways = [() => console.log("said by log"), () => console.error("said by error"), () => process.stderr.write("said by stream\\n"), () => writeSync(2, "said by descriptor\\n"), () => process._rawDebug("said by debug")];
+for (const way of ways) try { way(); } catch {} export default { start() { return {}; } };\n`);
+  const said = async (copies: boolean) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `import { closeHomeExtensionHost, copiesExtensionHost, homeExtensionHost } from ${JSON.stringify(new URL("../apps/local-host/dist/extension-host/extension-host.js", import.meta.url).href)};
+      const host = await ${copies ? "copiesExtensionHost" : "homeExtensionHost"}(${JSON.stringify(home)}); await host.load("one", ${JSON.stringify(join(folder, "index.mjs"))}, { plugin_uuid: "6f7f2c52-3f8f-4f7e-9a55-7b1d8d4d9d10", name: "Loud" });
       await new Promise(done => setTimeout(done, 300)); await closeHomeExtensionHost(${JSON.stringify(home)}); process.exit(0);`], { stdio: ["ignore", "pipe", "pipe"] });
     let text = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", part => { text += part; });
@@ -132,8 +151,31 @@ test("S-studio-sandbox-contained: what the code on a copy prints is dropped befo
     return text;
   };
   const [loud, quiet] = await Promise.all([said(false), said(true)]);
-  assert.match(loud, /said aloud/);
-  assert.doesNotMatch(quiet, /said aloud/);
+  for (const way of ["error", "descriptor"]) assert.match(loud, new RegExp(`said by ${way}`));
+  assert.doesNotMatch(quiet, /said by/);
+});
+
+test("S-studio-sandbox-contained: a word the plugin has none for is not named in the Host's log, for its name may be what the person wrote", { timeout: 120_000 }, async t => {
+  const h = await using(t), logged: string[] = [], folder = join(h.drafts.folders(h.draft.build_uuid).draft, "locales");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "en.json"), JSON.stringify({ format_version: 1, owner: h.draft.plugin_uuid, locale: "en", messages: { "money.kind.food": "Food" } }));
+  t.mock.method(process.stderr, "write", (line: string | Uint8Array) => { logged.push(String(line)); return true; });
+  await h.next({ declared: { ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "money" } } },
+    start: `const { t } = await import("@molis-ai/molis-work-plugin-sdk/ui"); const kindOf = (row: any) => t.text("money.kind." + row.title);`, after: ".map((row: any) => { kindOf(row); return row; })" });
+  const all = logged.join("") + JSON.stringify(hostTextProblems());
+  for (const [, title] of SPENT) assert.ok(!all.includes(title), title);
+});
+
+test("S-studio-sandbox-contained: a plugin that is stopped stays stopped for the Host's permission service while a copy of it runs", { timeout: 120_000 }, async t => {
+  const h = await using(t), trip = await h.f.project("River night", [h.draft.plugin_uuid]), { plugin_uuid, build_uuid } = h.draft, principal = { kind: "plugin", plugin_uuid } as const;
+  await h.installed(plugin_uuid, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
+  await h.next({ permissions: ["files:read"] });
+  const may = (permission: string) => h.f.host.permissions!.service.check({ scope: permissionScopeForProject(trip.project_id), subject: permissionSubjectOf(principal as never), caller: { principal: principal as never, project_id: trip.project_id }, capability: capability.service(permission), effect: "read" } as never).verdict;
+  assert.equal(may("money:read"), "allow");
+  await h.f.host.closeProject(trip.reference);
+  assert.deepEqual([may("money:read"), may("files:read")], ["deny", "deny"]);
+  assert.equal((await h.f.request(`/api/plugin-studio/sandbox-copy/${build_uuid}/look`, { method: "POST", body: { partition_id: trip.project_id } })).status, 200);
+  assert.deepEqual([may("money:read"), may("files:read")], ["deny", "deny"], "the copy is named after the space and is not at work in it");
 });
 
 test("S-studio-sandbox-contained: only the person's own page is told what is in the copy or shown it, and it goes with the page, with another build and with the draft", { timeout: 180_000 }, async t => {
@@ -167,6 +209,10 @@ test("S-studio-sandbox-contained: only the person's own page is told what is in 
   assert.equal((await h.f.request(second.preview_url)).status, 404, "another build");
   const third = await look();
   assert.equal((await h.f.request(third.preview_url)).status, 200);
+  // One that is on its way as the build is tried again is of what no longer stands.
+  const late = look(), again = h.next({ shown: "id, lower(title) AS title, amount, note" }), given = await late;
+  await again;
+  if (given.preview_url) assert.equal((await h.f.request(given.preview_url)).status, 404);
   await h.studio("drafts.delete", { build_uuid: h.draft.build_uuid });
   assert.deepEqual([(await h.f.request(third.preview_url)).status, await told()], [404, 404]);
   assert.equal(existsSync(library(h.f.home, h.draft.plugin_uuid)), true);

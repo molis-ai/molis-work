@@ -8,10 +8,12 @@ import type { StudioSandboxProblem } from "./actions.js";
 
 /** What keeps a version from taking the installed one's place (decision 150): what is there would not all be there afterwards, or nobody could tell. */
 export const STUDIO_REHEARSAL_STOPS = ["start-failed", "rows-left", "row-came-back", "restart-changed", "no-room", "not-tried"] as const;
-/** What is different, or could not be told: for the person to look at, and for the team to change where nobody asked for it. */
-export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-unfinished", "nothing-to-compare", "old-table-written", "columns-undone",
-  "row-refused", "reminder-refused", "import-refused", "no-way-back", "installed-unreadable", "files-left-out"] as const;
-export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number];
+/** What is different: for the person to look at, and for the team to change where nobody asked for it. */
+export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-gone", "old-table-written", "columns-undone",
+  "row-refused", "reminder-refused", "import-refused", "no-way-back"] as const;
+/** What the platform could not find out, or not whole. */
+export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "installed-unreadable", "installed-does-not-start", "start-untold", "files-left-out"] as const;
+export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number] | typeof STUDIO_REHEARSAL_UNTOLD[number];
 
 export interface StudioRehearsalFinding {
   readonly code: StudioRehearsalCode;
@@ -39,7 +41,7 @@ export interface StudioRehearsedSpace {
 export interface StudioRehearsal {
   /** Nothing stands in its way in any space. */
   readonly ok: boolean;
-  /** And nothing is other than it was: only then may it take a trial's place with nobody pressing (S-plugin-trial). */
+  /** And all of it was found to be as it was: only then may it take a trial's place with nobody pressing (S-plugin-trial). */
   readonly alike: boolean;
   readonly problems: readonly StudioSandboxProblem[];
   readonly spaces: readonly StudioRehearsedSpace[];
@@ -53,3 +55,6 @@ export interface StudioRehearsalView {
 }
 
 export const stopsReplacement = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_STOPS as readonly string[]).includes(code);
+export const isDifference = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_DIFFERENCES as readonly string[]).includes(code);
+/** What lies with this computer at the moment and not with the versions: another try may find it otherwise. */
+export const worthAnotherTry = ({ spaces }: StudioRehearsal): boolean => spaces.some(({ findings }) => findings.some(({ code }) => code === "no-room" || code === "not-tried"));

@@ -76,6 +76,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
 
   // Beside the rows, what was gone through whole: a start with the same old rows as then asks once and not for each. `first` is there after the first run.
   const all = database.all(`SELECT ${key} AS id FROM ${from} ORDER BY ${key}`).map(row => row.id!);
+  if (new Set(all.map(String)).size < all.length) throw new TypeError(`Two rows of ${move.from} have the same ${move.key}: name a column that tells its rows apart`);
   const runs = operation.replace("moved:", "moved-all:"), these = sha256Json(all.map(String));
   if (database.requests.done(runs, these)) return { moved: 0, failed: [] };
   // Until then, what is in the new table without a record was put there by a version that kept none.

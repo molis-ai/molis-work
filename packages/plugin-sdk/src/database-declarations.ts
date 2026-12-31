@@ -86,9 +86,15 @@ export interface NamedDeclarationProblem<Code extends string = string> extends P
   readonly text_args: Readonly<Record<string, string>>;
 }
 
+/** Whether no two rows of a table can have the same value there. */
+function tellsRowsApart(tables: Parameters<typeof movedSchemaProblems>[1], table: string, column: string): boolean {
+  const { columns, indexes } = Object.entries(tables).find(([name]) => fold(name) === fold(table))![1], keys = columns.filter(({ pk }) => pk);
+  return keys.length === 1 && fold(keys[0]!.name) === fold(column) || indexes.some(index => index.unique && index.where === null && index.columns.length === 1 && fold(index.columns[0]!) === fold(column));
+}
+
 /** What `moved` says that the schema beside it does not bear out. `tables` is that schema as SQLite read it. */
-export function movedSchemaProblems(moved: readonly RowMove[] | undefined, tables: Readonly<Record<string, { readonly columns: readonly { readonly name: string; readonly type: string }[] }>>):
-  NamedDeclarationProblem<`plugin.declaration.moved_${"table_missing" | "column_missing" | "key_type"}`>[] {
+export function movedSchemaProblems(moved: readonly RowMove[] | undefined, tables: Readonly<Record<string, { readonly columns: readonly { readonly name: string; readonly type: string; readonly pk: number }[]; readonly indexes: readonly { readonly unique: boolean; readonly columns: readonly string[]; readonly where: string | null }[] }>>):
+  NamedDeclarationProblem<`plugin.declaration.moved_${"table_missing" | "column_missing" | "key_type" | "key_repeats"}`>[] {
   const declared = new Map(Object.entries(tables).map(([name, { columns }]) => [fold(name), new Map(columns.map(column => [fold(column.name), column.type]))]));
   return (moved ?? []).flatMap(({ from, key, to, to_key }, index) => {
     const path = stepPath(index), problems: ReturnType<typeof movedSchemaProblems> = [];
@@ -99,6 +105,9 @@ export function movedSchemaProblems(moved: readonly RowMove[] | undefined, table
       return type;
     };
     const old = typeOf(from, key), now = typeOf(to, to_key);
+    for (const [table, column, type] of [[from, key, old], [to, to_key, now]] as const) if (type !== undefined && !tellsRowsApart(tables, table, column)) {
+      problems.push({ path, code: "plugin.declaration.moved_key_repeats", reason: `${path}: two rows of ${table} may have the same ${column}, and only one of them would arrive. Name a column that is the primary key by itself, or alone in a UNIQUE index`, text_key: "common.plugin-declaration.moved-key-repeats", text_args: { path, table, column } });
+    }
     if (old !== undefined && now !== undefined && affinity(old) !== affinity(now)) {
       problems.push({ path, code: "plugin.declaration.moved_key_type", reason: `${path}: ${from}.${key} is ${old || "untyped"} and ${to}.${to_key} is ${now || "untyped"}, so a row would not keep its id`, text_key: "common.plugin-declaration.moved-key-type", text_args: { path, key: `${from}.${key}`, to_key: `${to}.${to_key}` } });
     }

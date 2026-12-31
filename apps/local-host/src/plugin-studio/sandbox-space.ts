@@ -35,6 +35,7 @@ import { registerPluginAgentDefinitions } from "../plugin-instructions.js";
 import { pluginModelFor } from "../plugin-model-service.js";
 import { pluginOwnerFilesFor } from "../plugin-owner-files.js";
 import { invalidationTarget } from "../shell-events.js";
+import { withoutTextProblems } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";
 import { packageWords } from "./package-words.js";
 import type { RoomPlugin } from "./sandbox-room.js";
@@ -151,7 +152,7 @@ export class SandboxSpace {
         if (withdraw) member.releases.push(withdraw);
       }
       Object.assign(member.context, { services: this.#services(member) });
-      const contribution = await outsidePluginAction(() => definition.start(member.context));
+      const contribution = await this.#in(null, () => outsidePluginAction(() => definition.start(member.context)));
       if (!this.#active) throw sandboxStopped();
       // An installed plugin whose code does not deliver what its Manifest declares does not start; neither does this one.
       assertContributionMatchesManifest(manifest, contribution);
@@ -268,7 +269,10 @@ export class SandboxSpace {
 
   #assertActive(): void { if (!this.#active) throw platformRefusal(sandboxStopped()); }
 
-  #in<T>(locale: string | null, run: () => T): T { return isWebLocale(locale) ? runWithLocale(locale, run) : run(); }
+  #in<T>(locale: string | null, run: () => T): T {
+    const said = () => isWebLocale(locale) ? runWithLocale(locale, run) : run();
+    return this.options.copyOf ? withoutTextProblems(said) : said();
+  }
 
   #member(definition: PluginDefinition): Member {
     const { manifest } = definition;
@@ -303,7 +307,7 @@ export class SandboxSpace {
     const lifetime = new AbortController();
     const caller: HostPluginCaller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition,
       declaration: { manifest, ...(definition.prompt_bodies ? { prompt_bodies: definition.prompt_bodies } : {}) }, signal: lifetime.signal, assertActive });
-    const withdraw = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => context.grants.includes(permission) && this.#active);
+    const withdraw = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => context.grants.includes(permission) && this.#active, true);
     member.releases.push(() => { withdraw(); lifetime.abort(); });
     const actions = pluginHostActions(context, manifest, { client: this.#client, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, assertActive, pluginCaller: caller,
       dependencyCheck: reference => this.#actions.registry.descriptor(reference, this.#partition, () => true) ? { available: true }

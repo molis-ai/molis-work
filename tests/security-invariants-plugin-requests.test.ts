@@ -125,6 +125,13 @@ test("moveRows takes a number for a row's id only where it stays that number", a
   }
 });
 
+test("moveRows copies nothing by a column that two rows have the same in", async t => {
+  const s = await library(t, "CREATE TABLE tags (entry TEXT, tag TEXT, PRIMARY KEY (entry, tag)); CREATE TABLE tags_2 (entry TEXT, tag TEXT);");
+  await s.client().transaction(tx => { tx.run("INSERT INTO tags (entry, tag) VALUES ('a', 'red'), ('a', 'blue'), ('b', 'red')"); });
+  await assert.rejects(moveRows(s.client(), { from: "tags", key: "entry", to: "tags_2", to_key: "entry" }, (row, tx) => { tx.run("INSERT INTO tags_2 (entry, tag) VALUES (?, ?)", [row.entry!, row.tag!]); }), /Two rows of tags have the same entry/);
+  assert.deepEqual(s.client().all("SELECT * FROM tags_2"), [], "one of the two would have been lost, and nobody told");
+});
+
 test("moveRows leaves out only the row whose copy fails or does not arrive, and tries it again at the next start", async t => {
   const s = await entries(t, Array.from({ length: 450 }, (_, at) => [`r${String(at).padStart(3, "0")}`, at === 210 ? "" : "1"] as const));
   assert.deepEqual([await s.start(), s.kept().length, s.done("r210", "moved:entries:entries_2")], [{ moved: 449, failed: ["r210"] }, 449, null]);

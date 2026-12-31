@@ -49,10 +49,16 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     listed.push(input);
     return structuredClone(owned);
   });
+  let busy = output.canonical_path;
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: writerActions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return folders([output, notes]) as Output;
+      if (definition.capability_id === agent.readProjectBoard.capability_id) {
+        const query = (args as unknown[])[1] as { directory: string };
+        const conversation = { session_id: "busy", title: "Editing", state: "running", directory: busy, doing: "修改 note.txt", paths: ["note.txt"], updated_at_ms: Date.now() };
+        return { items: [conversation], overlaps: query.directory === busy ? [{ conversation, paths: conversation.paths }] : [] } as Output;
+      }
       if (definition.capability_id === agent.availableRoles.capability_id) return ["reader", "builder"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.createSession.capability_id) { sessions.push(structuredClone((args as unknown[])[1])); return { runtime_id: "prologue", session_id: "sdk" } as Output; }
@@ -94,6 +100,16 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     assert.equal(where(1), tree.canonical_path, "the round runs in the Host's worktree");
     assert.deepEqual(listed, [{ workspace_id: "main" }], "found among the Host's worktrees of the session's folder");
+    const check = (worktree_id?: string) => request("/scope-check", "POST", { task: "改 note.txt", workspace_id: "main", worktree_id });
+    const hits = async (worktree?: string) => {
+      const answer = await check(worktree);
+      assert.equal(answer.status, 200, JSON.stringify(answer.body));
+      return answer.body.overlaps.map((hit: { runtime_session_id: string }) => hit.runtime_session_id);
+    };
+    assert.deepEqual(await hits(tree.worktree_id), [], "work in the original folder is separate");
+    busy = tree.canonical_path;
+    assert.deepEqual(await hits(tree.worktree_id), ["busy"], "same worktree");
+    assert.deepEqual(await hits(), [], "back in the original folder");
     // CODING-WORKTREE-05: what the round wrote there comes back from the worktree's own row (「整合回主工作区」) through the integration
     // dialog: the source is the session's latest round there; whether that round ran there is the Host's to prove
     // from its frozen record (tests/writer-integration-host.test.ts).
@@ -111,6 +127,8 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     // CODING-WORKTREE-03: once the worktree is gone (integrated and removed), or no longer the Host's as it was made, the round is refused, never run in the output instead.
     for (const now of [[], [{ ...tree, problem: "分支被手动切换" }]]) {
       owned = now;
+      const preview = await check(tree.worktree_id);
+      assert.deepEqual([preview.status, preview.body.text_key], [400, "coding.server.worktree-gone"]);
       const refused = await start({ worktree_id: tree.worktree_id });
       assert.equal(refused.status, 400); assert.deepEqual([refused.body.code, refused.body.text_key], ["coding.invalid", "coding.server.worktree-gone"]);
     }

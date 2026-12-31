@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { AssistantStore, ASSISTANT_NAME_ACTIONS, assistantNamesRegistration, introductionNotes } from "@molis-ai/molis-work-app-local-host/testing";
+import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+
+const ACTOR = LOCAL_PERSON_ACTOR_ID, INTRO = "我在做社区放映会，这周六有一场。能写清楚的事就不想开会。";
+const NOTES = [{ text: "在做社区放映会，这周六有一场", said: "我在做社区放映会，这周六有一场" }, { text: "能写清楚的事不约会议", said: "能写清楚的事就不想开会" }];
+
+test("117-6 an introduction is taken apart by the model, and only what rests on the person's own words is kept", async t => {
+  const home = await mkdtemp(join(tmpdir(), "introduction-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const signal = new AbortController().signal;
+  let sent = "";
+  const answering = (structured: unknown) => () => (async (user: string) => { sent = user; return { value: "", structured, validateResult() {} }; }) as never;
+  assert.deepEqual(await introductionNotes(home, INTRO, signal, answering({ notes: [...NOTES, { text: "喜欢爵士乐", said: "我喜欢爵士乐" }, { text: " ", said: INTRO }] })), NOTES);
+  assert.ok(sent.includes(INTRO), "the model is given their words as they are");
+  assert.equal(await introductionNotes(home, INTRO, signal, answering({ notes: [{ text: "喜欢爵士乐", said: "我喜欢爵士乐" }] })), null);
+  assert.equal(await introductionNotes(home, INTRO, signal, answering(undefined)), null);
+  assert.equal(await introductionNotes(home, INTRO, signal, () => undefined), null, "with no model it stands as it was written");
+});
+
+test("117-6 an introduction kept whole is sorted the first night there is a model, told once, and nothing the person wrote is lost", { timeout: 60_000 }, async t => {
+  let at = Date.parse("2026-12-20T10:00:00.000Z");
+  const env = await memoryServiceHome(t, { projects: ["p"], now: () => new Date(at), cards: { brought: () => [{ provider_id: "system.assistant", name: "Assistant", categories: [{ category_id: "conversation",
+    shown: { name: "对话", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false, cards: [{ card_id: "about-you", always: true, shown: { name: "关于你", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false }] }] }] } } as never);
+  const { service } = env, person: MemoryCaller = { actor_id: ACTOR, project_id: null, consumer: "ui", person: true }, card = "system.assistant/conversation/about-you";
+  const keep = async (text: string, nth: string) => (await service.write({ ...person, operation_id: nth }, { text, said: text, spaces: [MEMORY_EVERYWHERE], card_id: card, kind: "fact" }, { originals: [text] })).memory!.memory_id;
+  const rows = async () => (await service.list(person)).items.map(one => ({ text: one.text, state: one.state, basis: one.basis, cards: one.cards }));
+  const id = await keep(INTRO, "intro");
+  await service.introductionWaits(person, id);
+  at += 24 * 3_600_000;
+  await service.sortIntroduction(person, card, async () => null);
+  assert.equal((await rows()).length, 1, "the model could not say: it waits for the next night");
+  await service.sortIntroduction({ ...person, operation_id: "night" }, card, async whole => { assert.equal(whole, INTRO); return NOTES; });
+  const after = await rows();
+  assert.deepEqual(after.filter(one => one.state === "active").map(one => [one.text, one.basis, one.cards]).sort(), NOTES.map(note => [note.text, "explicit", [card]]).sort());
+  assert.deepEqual(after.filter(one => one.state !== "active").map(one => one.text), [INTRO], "the whole of it stays, switched off");
+  assert.ok((await service.changes(person, { limit: 10 })).filter(one => one.kind === "auto_kept").every(one => one.by === "maintenance" && one.undoable));
+  await service.sortIntroduction(person, card, async () => assert.fail("asked once"));
+
+  const second = await keep("我是老师。", "again");
+  await service.introductionWaits(person, second);
+  await service.change({ ...person, operation_id: "edit" }, { memory_id: second, action: "update", text: "我是中学老师。" });
+  await service.sortIntroduction(person, card, async () => assert.fail("the person has changed it: it is theirs as it is"));
+});
+
+const met = { name: "阿笺", call: "林禾", manner: "direct" as const };
+function naming(typed: string, over: Record<string, unknown> = {}, round: Record<string, unknown> = {}) {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  store.preferences.saveIdentity(ACTOR, { ...store.preferences.identity(ACTOR), ...met, face: { shape: "pot", color: "green" } });
+  const fake = { preferences: store.preferences, get: () => ({ work_id: "w", ...over }), rounds: () => [{ run_id: "r", text: typed, ...round }] };
+  const { handlers } = assistantNamesRegistration(() => fake as never, ACTOR, async () => ({ turns: [], ref: { run_id: "r", session_id: "s" } }) as unknown as AgentRunView);
+  const call = (which: "change" | "restore", input: unknown, audit = "assistant:w") => handlers.find(one => one.capability_id === ASSISTANT_NAME_ACTIONS[which].capability_id)!
+    .handle({ audit_actor_id: audit, signal: new AbortController().signal, beforeEffect: async () => {} } as never, input as never) as Promise<{ now: typeof met; undo?: unknown }>;
+  return { call, now: () => { const { name, call: called, manner, face } = store.preferences.identity(ACTOR); return { name, call: called, manner, shape: face?.shape }; } };
+}
+
+test("117-6 said in a conversation, a new name holds everywhere, its look stays, and it can be put back", async () => {
+  const { call, now } = naming("以后叫你小舟吧，说话活泼一点");
+  const { undo } = await call("change", { your_name: "小舟", manner: "lively", said: "以后叫你小舟吧，说话活泼一点" });
+  assert.deepEqual(now(), { name: "小舟", call: "林禾", manner: "lively", shape: "pot" });
+  await call("restore", undo);
+  assert.deepEqual(now(), { ...met, shape: "pot" });
+  await assert.rejects(call("restore", undo), { code: "assistant.state" }, "changed again since, it is left alone");
+});
+
+test("117-6 nobody but the person renames it: not a file, a page, a sub-task or another conversation", async () => {
+  const change = { your_name: "小舟", said: "以后叫你小舟" };
+  for (const [why, one] of Object.entries({ "words that are not in their message": naming("帮我看看这份文件"), "a round the Host wrote": naming("以后叫你小舟", {}, { written_by: "host" }),
+    "a round a page wrote": naming("以后叫你小舟", {}, { written_by: "page" }), "a part of other work": naming("以后叫你小舟", { delegated_by: { work_id: "x" } }), "a reply in comments": naming("以后叫你小舟", { reply_target: {} }) })) {
+    await assert.rejects(one.call("change", change), { code: "assistant.scope" }, why);
+    assert.equal(one.now().name, "阿笺", why);
+  }
+  const { call, now } = naming("以后叫你小舟");
+  await assert.rejects(call("change", change, "plugin:other"), { code: "assistant.scope" });
+  await assert.rejects(call("change", { your_name: "名".repeat(41), said: "以后叫你小舟" }), { code: "assistant.invalid" });
+  assert.equal(now().name, "阿笺");
+});

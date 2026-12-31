@@ -156,8 +156,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   const keepIntroduction = () => {
     const chosen = rows().filter((_, index) => !dropped.has(index)), whole = noted === null; asked?.abort(); asked = undefined;
     if (!chosen.length) return;
-    waiting = waiting.then(() => whole ? keepAbout(intro, intro, true)
-      : Promise.all(chosen.map(one => keepAbout(one.text, one.said)))).then(() => { intro = ""; }, failure => { refused = failure; }).then(sayRefused);
+    waiting = waiting.then(async () => { if (whole) await keepAbout(intro, intro, true); else for (const one of chosen) await keepAbout(one.text, one.said); }).then(() => { intro = ""; }, failure => { refused = failure; }).then(sayRefused);
   };
   async function next() {
     if (refused) { await retry(); if (refused) return; }

@@ -1,11 +1,11 @@
 {
-  "revision": "1bc9d06c40df43642b3539cdb48b00d8c49a6696",
-  "generatedAt": "2026-12-31T05:46:12Z",
+  "revision": "471ec647531b95bfe462b0fba7847151d9d49641",
+  "generatedAt": "2026-12-31T05:57:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 6,
     "next": 5,
-    "ready": 2,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -17,8 +17,7 @@
       "115-12",
       "116-4",
       "117-5",
-      "118-6",
-      "122-4"
+      "118-6"
     ],
     "next": [
       "115-7",
@@ -29,7 +28,8 @@
     ],
     "ready": [
       "57",
-      "114-4"
+      "114-4",
+      "122-4"
     ],
     "design": [],
     "check": [],
@@ -7026,8 +7026,8 @@
       "batch": "117",
       "title": "五类主动协助场景",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -7468,19 +7468,17 @@
       "batch": "122",
       "title": "主线整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4717"
       ],
-      "openPrs": [
-        "4717"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4717 lane/122-4-acceptance",
+      "who": "",
+      "note": "走查、修正、评测基线和独立评审做完；剩一骏本人试用签认、桌面版本体。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9122,7 +9120,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1bc9d06c40df43642b3539cdb48b00d8c49a6696/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/471ec647531b95bfe462b0fba7847151d9d49641/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10176,6 +10174,10 @@
     {
       "number": 4775,
       "title": "逐包精简 37 · 统一创作台的数据库访问入口"
+    },
+    {
+      "number": 4780,
+      "title": "发布待办到项目时，联系人邮箱和上次催办时间留在个人空间"
     }
   ]
 }

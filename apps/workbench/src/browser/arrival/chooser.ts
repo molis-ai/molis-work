@@ -346,7 +346,6 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       if (freshTools && currentTools) currentTools.replaceChildren(...[...freshTools.children].map((node) => document.importNode(node, true)));
       shown = rows().find(row => row.hasAttribute("aria-current"))!.dataset.id!;
       settle();
-      assistant?.setProject(target());
       fade();
       void credits.refresh();
     } catch {

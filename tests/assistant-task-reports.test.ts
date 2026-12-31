@@ -577,6 +577,10 @@ test("RRC-02 a person's words stop a round under way only when its stored mark s
   assert.deepEqual(await reportTurn(report, ref, run("running"), () => true), run("stopped"), "a marked report is stopped and the session read again");
   assert.deepEqual(report.calls, ["stop", "read"]);
 
+  // The Host stopped between the runtime taking a look and its own mark for it: the role the runtime froze says what it is.
+  const look = adapter("stopped"), frozen = { latest_run: { ref: { run_id: "r1", session_id: "s" }, phase: "running", frozen: { role_id: "assistant-look" } } } as never;
+  assert.deepEqual(await reportTurn(look, ref, frozen, () => false), run("stopped"), "the person's words never join a look");
+
   const stuck = adapter("running");
   await assert.rejects(reportTurn(stuck, ref, run("running"), () => true), { code: "assistant.state" }, "a report that did not stop keeps the words out");
 });

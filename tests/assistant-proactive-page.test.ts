@@ -122,6 +122,12 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   assert.match(String(((await refused.json()) as { code?: string }).code), /model/u, "no model is set up, and that is what it says");
   assert.equal(gate.suggestion(project.project_id, sound)!.answer, null, "it can be pressed again");
   assert.deepEqual(((await (await f.request(api + "/works")).json()) as { items: unknown[] }).items, []);
+  // The person says something in the conversation of a look under way: from there it is theirs, and it holds up no other.
+  const looked = store.create({ actor_id: person.actor_id, title: "看一遍", scope: project.project_id, project_ref: project.reference, look: { look_id: answer.look.look_id } } as never);
+  gate.runsIn(answer.look.look_id, looked.work_id);
+  assert.equal(gate.underWay().length, 1);
+  await post("/send", { work_id: looked.work_id, text: "接着看", request_id: crypto.randomUUID() });
+  assert.deepEqual([gate.underWay(), store.get(person.actor_id, looked.work_id).look], [[], undefined]);
   const elsewhere = await f.project("别的项目");
   assert.equal((await f.request(`/projects/${elsewhere.project_id}/api/assistant/proactive/change`, { method: "POST", body: { do: "decline", suggestion_id: sound } })).status, 404, "answered only where it was said");
 });

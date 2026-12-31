@@ -7,7 +7,7 @@ import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { connectorRecordActions } from "@molis-ai/molis-work-service-connectors";
 import { AssistantStore, molisWorkHostProjectReference, reportOnlyAuthority } from "@molis-ai/molis-work-app-local-host/testing";
-import type { SendIntent } from "../horizontal/assistant/dist/assistant-inputs.js";
+import type { LookEvent, SendIntent } from "../horizontal/assistant/dist/assistant-inputs.js";
 import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
 import { createProactiveLooks, type ProactiveLooksPorts } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
 import { toldNow } from "./fixtures/told-now.js";
@@ -69,7 +69,7 @@ test("S-task-report-read-only a look reaches no account of the person's and no o
   const all = [view("note.read", "query"), from("plugin", mail), from("system", connectorRecordActions.read), from("mcp", view("server.search", "query", { execution: { cost: "unknown" } })),
     view("digest", "query", { required_actions: [{ capability_id: mail.capability_id, provider_id: "owner" }] })];
   const invoked: string[] = [];
-  const authority = { actions: async () => ({ discover: async () => all, invoke: async (action: { capability_id: string }) => { invoked.push(action.capability_id); } }) };
+  const authority = { actions: async () => ({ discover: async () => all, discoverOne: async (action: { capability_id: string }) => all.find(one => one.capability_id === action.capability_id), invoke: async (action: { capability_id: string }) => { invoked.push(action.capability_id); } }) };
   const actions = await reportOnlyAuthority(authority as never, { inside: true }).actions!("prologue");
   assert.deepEqual((await actions!.discover()).map(one => one.capability_id), ["note.read"], "the last one would have to ask the mailbox");
   for (const { capability_id } of all.slice(1)) await assert.rejects(actions!.invoke({ capability_id, provider_id: "owner" }, { query: "志愿者名单" }), { code: "assistant.action_revoked" }, capability_id);
@@ -141,7 +141,8 @@ test("S-task-report-read-only C-09 what the person switches off while a look is 
   // Taken by the model a moment before: it is over, it hands in nothing, and it counts as one of the day.
   const b = bench(); b.world.state = "idle"; b.world.meanwhile.accepted = () => offs[1]![1](b);
   assert.deepEqual(await b.looks.arrive(project, b.caller, () => undefined), { hold: "paused" });
-  const [look] = b.gate.latest(); assert.ok(look!.ended_at && look!.work_id);
+  assert.ok(b.gate.latest()[0]!.ended_at);
+  assert.deepEqual(b.gate.used(), { looks: 1, projects: 1, tokens: 0 }, "a limit on use is not left waiting for a round there never was");
   await assert.rejects(b.handIn(SOUTH), { code: "assistant.action_revoked" });
   // Switched off and on again within that moment, it is still over.
   const back = bench(); back.world.meanwhile.lately = async () => { await offs[1]![1](back); back.gate.pause(null); };
@@ -167,14 +168,19 @@ test("S-task-report-read-only two hand-ins at once are one, and a refused one ma
   assert.equal(b.gate.suggestions(PROJECT).length, 1);
 });
 
-test("S-task-report-read-only a source that is gone or says something else takes its suggestion along; one that cannot be read just now does not", async () => {
-  const b = bench();
-  await b.arrive(); await b.handIn(SOUTH);
+test("S-task-report-read-only a source that is gone or says something else takes its suggestion along; one that cannot be read just now does not", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-30T01:00:00.000Z") });
+  const b = bench(), EAST = { words: "从东门进", sources: [SOUTH.sources[1]!] };
+  await b.arrive(); await b.handIn(SOUTH, EAST);
   const unread = { discover: async () => [], invoke: async () => { throw new Error("busy"); } } as never;
-  assert.deepEqual((await b.looks.read(project, unread)).map(one => one.sources.map(source => source.quote)), [[undefined, undefined]]);
+  assert.deepEqual((await b.looks.read(project, unread)).map(one => one.sources.map(source => source.quote)), [[undefined, undefined], [undefined]]);
   b.things.set("n1", "入口在东门。17:30 集合。");
-  assert.deepEqual(await b.looks.read(project, b.reads), []);
-  assert.deepEqual(b.gate.suggestions(PROJECT), []);
+  assert.deepEqual((await b.looks.read(project, b.reads)).map(one => one.words), ["从东门进"]);
+  const [stands, ...rest] = b.gate.suggestions(PROJECT); assert.deepEqual(rest, []);
+  // The next look is told of what the person turned down, and of nothing whose source is gone.
+  b.gate.answer(stands!.suggestion_id, "declined"); b.gate.endOpen(); t.mock.timers.setTime(Date.parse("2026-12-30T06:00:00.000Z"));
+  assert.ok("look" in await b.looks.arrive(project, b.caller, () => undefined));
+  assert.deepEqual((b.world.intent!.event as LookEvent).said_before.map(({ words, answer }) => [words, answer]), [["从东门进", "declined"]]);
 });
 
 test("117-5 a look's conversation is in no list and no search, nothing is told of it, and it is the person's once they speak there", async () => {

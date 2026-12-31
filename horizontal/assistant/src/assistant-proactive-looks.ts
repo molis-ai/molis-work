@@ -216,9 +216,10 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
         gate.runsIn(look.look_id, work_id);
         return answer;
       } catch (error) {
-        // Once the model had it, it took place, however it ended.
+        // Once the model had it, it took place, however it ended. One cancelled before it was a round has no use to tell, and is not waited for to tell any.
         const left = ofLook();
-        if (left) { gate.runsIn(look.look_id, left.work_id); gate.end(look.look_id); } else gate.drop(look.look_id);
+        if (left && store.rounds(left.work_id, 1).length) gate.runsIn(look.look_id, left.work_id);
+        if (left) gate.end(look.look_id); else gate.drop(look.look_id);
         const hold = stopped(project_id);
         if (hold) return { hold };
         throw error;

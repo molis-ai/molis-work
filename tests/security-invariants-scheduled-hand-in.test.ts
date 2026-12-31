@@ -7,10 +7,11 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
 import { holdPartition } from "../apps/local-host/dist/partition-platform-services.js";
@@ -245,6 +246,20 @@ test("U-01 C-11 a plugin that calls through the keeper is one it is written for,
   assert.deepEqual(plugins.map(one => one.plugin_id), [BYSTANDER]);
   const { state, reply, without } = await w.over(work_id);
   assert.deepEqual([state, reply, without, w.taken.map(one => one.words)], ["succeeded", "Done.", ["feed:read"], ["Nothing of the mail."]]);
+});
+
+test("S-memory-spaces U-01 C-11 what a plugin had written for another is given none of the person's memories, also as they go on there; what it had written for itself is", { timeout: 120_000 }, async t => {
+  const w = await world(t), memory = bindActionClient(w.host.actionClient(w.project.reference), () => ({ ...w.by, permissions: LOCAL_OWNER_PERMISSIONS })), KEPT = ["CONCLUSIONS_FIRST", "METRIC_UNITS"];
+  await memory.invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: KEPT[0]!, card_id: "system.assistant/conversation/working" });
+  const marked = await memory.invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: KEPT[1]! });
+  await memory.invoke(memoryActions.change, { memory_id: marked.memory!.memory_id, action: "always", always: true });
+  const given = async (at: number) => { const round = JSON.stringify(await until("the round", () => w.seen[at])); return KEPT.filter(word => round.includes(word)); };
+  await w.over(await w.run());
+  assert.deepEqual(await given(0), KEPT);
+  const work_id = await w.run({ request_id: "neighbour", for_plugins: [NEIGHBOUR] });
+  await w.over(work_id);
+  await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id, text: "Shorter, please.", request_id: "the-person-asks" });
+  assert.deepEqual([await given(1), await given(2)], [[], []]);
 });
 
 test("S-task-grant-subjects C-09 what it is written for another by, taken back from that one during the round, ends the hand-in as well", { timeout: 120_000 }, async t => {

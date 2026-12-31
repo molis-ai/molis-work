@@ -135,6 +135,8 @@ export class AssistantMemoryBridge {
    * Settled once as the round is prepared, so its materials can say what is off; the Agent Host asks for the same while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
    */
   async memoryForRound(work: StoredWork, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
+    // What is written for other plugins as well is given none of the person's memories (decision 137), whoever speaks there later.
+    if (work.opened_with?.plugins?.length) return null;
     const prepared = this.chosenMemory.get(work.work_id);
     if (prepared !== undefined) return prepared ? structuredClone(prepared) : null;
     const memory = this.ports.memory?.();

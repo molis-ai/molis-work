@@ -988,17 +988,17 @@ test("external sessions and terminals look programs up on the login shell's PATH
     const loginBin = join(root, "login-bin");
     mkdirSync(loginBin);
     writeFileSync(join(root, ".zprofile"), `export PATH=${JSON.stringify(loginBin)}:"$PATH"\n`);
-    writeFileSync(join(loginBin, "qwen"), [
+    writeFileSync(join(loginBin, "droid"), [
       `#!${process.execPath}`,
-      `if (process.argv.includes("--version")) { console.log("qwen-code 0.14.0"); process.exit(0); }`,
+      `if (process.argv.includes("--version")) { console.log("droid 0.14.0"); process.exit(0); }`,
       `console.log(JSON.stringify({ path: process.env.PATH }));`,
     ].join("\n"));
-    chmodSync(join(loginBin, "qwen"), 0o755);
+    chmodSync(join(loginBin, "droid"), 0o755);
     const child = [
       `const { localSearchPath, buildPtyEnvironment } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-service-runtime-host"))});`,
       `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host/testing"))});`,
       `const ports = createHostSessionsPorts(${JSON.stringify(join(root, "molis-home"))}, () => undefined, () => {}, { homeRoot: ${JSON.stringify(root)} });`,
-      `const session = await ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([]));`,
+      `const session = await ports.commands.run("droid", ["search", "--json"], AbortSignal.any([]));`,
       `const searchPath = await localSearchPath();`,
       `console.log(JSON.stringify({ session, searchPath, terminalPath: buildPtyEnvironment().PATH }));`,
     ].join("\n");

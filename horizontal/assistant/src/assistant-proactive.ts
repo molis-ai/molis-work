@@ -153,10 +153,13 @@ export class ProactiveGate {
       });
     });
   }
+  private standsSince(): string { return new Date(this.now().getTime() - STANDS_MS).toISOString(); }
+  /** Nobody answered it in its time: it is gone from the list, and may be said again. */
+  lapsed({ answer, said_at }: Pick<StoredSuggestion, "answer" | "said_at">): boolean { return answer === null && said_at <= this.standsSince(); }
   /** What was said in a project, the oldest first; `open`: only what still stands there for the person to answer. */
   suggestions<Body>(project: string, open = true): StoredSuggestion<Body>[] {
     return this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? AND (? OR answer IS NULL AND said_at > ?) ORDER BY said_at, rowid`)
-      .all(this.actorId, project, open ? 0 : 1, new Date(this.now().getTime() - STANDS_MS).toISOString()).map(row => stored<Body>(row));
+      .all(this.actorId, project, open ? 0 : 1, this.standsSince()).map(row => stored<Body>(row));
   }
   /** One of them, answered or not; none when it was not said in this project. */
   suggestion<Body>(project: string, id: string): StoredSuggestion<Body> | undefined {

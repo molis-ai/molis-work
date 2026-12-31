@@ -11,7 +11,7 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { escapeHtml, frameUiLanguage, NO_FAVICON_LINK, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderStudioSandboxPreviewSrcdoc, type StudioSandboxCall, studioSandboxPreviewSources } from "@molis-ai/molis-work-plugin-studio";
 import { checkedReference } from "../plugin-action-query.js";
-import { resolveOpenView } from "../plugin-page-authority.js";
+import { pageReadActions, resolveOpenView } from "../plugin-page-authority.js";
 import { previewContribution, type SandboxPageFile, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
 import { STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { codeClientRequest, codeStyleRequest } from "../project-plugin-http.js";
@@ -92,7 +92,7 @@ function previewPage(meta: StudioSandboxPreviewMeta, query: URLSearchParams, ori
       placeKey: STUDIO_SANDBOX_PARTITION, itemTab: null, surface: pluginId, pluginId, bundle: pluginId, module: new URL(meta.client_url!, origin).href,
       text: { language: frameUiLanguage(webLanguage(locale)!), owner: pluginId, packs: [...projectTextPacks(workbenchPlatformText, locale, true, true),
         ...(words ? projectTextPacks(words, locale, manifest.ui.locales?.available.includes(locale) === true) : [])] },
-      nativeFiles: false, subjectSurfaces: {}, pluginTitles: {}, stage: { title: JSON.stringify(meta.title), description: '""' }, shortcuts: [], bar: false,
+      readActions: pageReadActions(manifest), nativeFiles: false, subjectSurfaces: {}, pluginTitles: {}, stage: { title: JSON.stringify(meta.title), description: '""' }, shortcuts: [], bar: false,
       origin, projectId: STUDIO_SANDBOX_PARTITION, projectTitle: meta.title, routePrefix: "", side: false, page: null, storage: { localStorage: {}, sessionStorage: {} },
     },
   };

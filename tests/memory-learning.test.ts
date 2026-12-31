@@ -16,6 +16,7 @@ import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFor
 import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
 import { formationSourceBinding, learnFromQueuedWork, learnFromWork } from "../apps/local-host/dist/memory/memory-learning.js";
 import { memoryLearningSources } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { onAssistantWorkHoldChange } from "../horizontal/assistant/dist/assistant-store.js";
 import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
 import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -1044,21 +1045,32 @@ test("assistantMemorySourcePort messageTaken wakes on store continuation_hold up
   const store = new AssistantStore(db);
   t.after(() => store.close());
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, scope: "project-q4", project_ref: { project_id: "project-q4" }, origin: null, title: "Hold test" } as never);
-  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "sess-1", continuation_hold: "input" }, false);
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "sess-1" }, false);
   const port = assistantMemorySourcePort(home);
-  let settled = false;
-  const waiting = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false).then(() => { settled = true; });
-  await new Promise(resolve => setTimeout(resolve, 25));
-  assert.equal(settled, false, "stays parked while continuation_hold is input");
-  const releasedAt = Date.now();
-  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: undefined }, false);
-  await waiting;
-  assert.ok(Date.now() - releasedAt < 250, "wakes via event notification rather than 500ms fallback");
+  const file = db.location();
+  assert.ok(file);
+  // Start timing at the real store notification, after the synchronous SQLite write.
+  let notifiedAt = 0;
+  t.after(onAssistantWorkHoldChange(file, () => { notifiedAt = performance.now(); }));
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
 
-  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: "input" }, false);
-  const archivedAt = Date.now();
-  const archived = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false);
-  setTimeout(() => store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true }, false), 15);
-  await archived;
-  assert.ok(Date.now() - archivedAt < 250, "wakes immediately when work is archived");
+  for (const [reason, patch] of [["release", { continuation_hold: undefined }], ["archive", { archived: true }]] as const) {
+    store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: "input" }, false);
+    notifiedAt = 0;
+    let settled = false;
+    const waiting = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false).then(() => {
+      settled = true;
+      return performance.now();
+    });
+    t.mock.timers.tick(500);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(settled, false, "stays parked while continuation_hold is input");
+
+    store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, patch, false);
+    assert.ok(notifiedAt > 0, `${reason} notified listeners`);
+    // Give promises a turn without advancing either the poll or the deadline.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(settled, true, `${reason} wakes without polling`);
+    assert.ok((await waiting) - notifiedAt < 250, `${reason} wakes immediately on notification`);
+  }
 });

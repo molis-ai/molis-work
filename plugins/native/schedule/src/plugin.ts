@@ -68,12 +68,12 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     return runtime.assistant(assistantScheduledActions.arrange, { line, text: task.instructions, hand_to }, authority);
   }
   /**
-   * An Agent's call asks the person at once whether work may go to the plugin just chosen; the page does by itself (`schedule.tasks.let`), as nothing is to be kept
+   * An Agent's call asks the person at once whether work may go to the plugin just chosen, and out from there; nothing is asked that they answered before; the page does by itself (`schedule.tasks.let`), as nothing is to be kept
    * waiting there. Asked last, like a follow-up (S-agent-handover): the task and its plugin are written by then, and stand whatever comes of the card, a stop
    * included. Until they let it, its times only look.
    */
   async function askToLet(chosen: { lets?: boolean }, id: string, caller: ActionExecutionContext): Promise<{ lets?: boolean }> {
-    if (chosen.lets !== false || caller.audience !== "agent") return chosen;
+    if (chosen.lets === undefined || caller.audience !== "agent") return chosen;
     return runtime.assistant(assistantScheduledActions.let, { line: id, title: mustTask(runtime.db, id).title }, authorityOf(caller)).catch(() => { caller.signal?.throwIfAborted(); return chosen; });
   }
   const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });

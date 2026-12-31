@@ -129,6 +129,12 @@ export interface PluginReviewRequest {
    * (an AI, another plugin, a tool), the same request waits for the person like any review.
    */
   readonly local_press?: true;
+  /**
+   * The configured remote the operation pushes to, by name. The platform reads by itself which repository that is, when the review is asked and
+   * again before it runs. Asked by an AI, the card then offers to let that AI push to this one repository for good (decision 143 ⑤), and an
+   * answer the person gave is used. A remote with several addresses, or one that names no repository, is asked about every time.
+   */
+  readonly pushes_to?: string;
 }
 
 /**

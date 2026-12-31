@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard } from "@molis-ai/molis-work-contracts/services/memory";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -135,4 +138,41 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   await home.ended(next);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await page.wait(`![...document.querySelectorAll(${JSON.stringify(`${SLOT} ${LINE}`)})].some(one => one.checkVisibility())`, { timeoutMs: 30_000 });
+});
+
+test("what the night added is said once, under the first answer after it, in Coding or by the Assistant", { timeout: 180_000 }, async t => {
+  const at = await openConversation(t, () => cogniaModelResponse("好的。")), { home, page } = at, project = home.project.project_id, SLOT = "[data-host-memory-slot]", take = () => page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
+  const NIGHT = `[data-reading-key="noted-night"]`, line = (within: string) => `(document.querySelector(${JSON.stringify(`${within} ${NIGHT} summary`)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
+  const write = (text: string) => home.web.post("/api/memory/items", { text, kind: "convention", spaces: [project] });
+  const night = async (text: string) => { await memoryHostFor(home.host)!.service.upkeep({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true, operation_id: randomUUID() }, { patterns: async data =>
+    ({ file: [], new_cards: [], patterns: [{ kind: "convention", text, rests_on: data.memories.map(one => one.id) }] }) }); };
+  await write("提交说明第一行写改了什么"); await write("回复第一行写结论");
+  await night("第一行就写结果，经过放后面。");
+  const run = await at.start("看一下当前目录", "discuss", { original_input: { input_id: randomUUID(), text: "看一下当前目录" } });
+  await home.ended(run);
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await page.wait(`${line(SLOT)} === "夜里整理时记录了「第一行就写结果，经过放后面。」"`, { timeoutMs: 60_000 });
+  await page.click(`${SLOT} ${NIGHT} summary`);
+  await page.wait(`document.querySelector(${JSON.stringify(`${SLOT} ${NIGHT} [data-memory-noted="undo"]`)})?.checkVisibility()`, { timeoutMs: 15_000 });
+  await shot(take, "coding-noted-night");
+
+  const send = async (text: string, work_id?: string) => (await home.call<AssistantSendResult & { run_id: string }>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text, ...(work_id ? { work_id } : {}) })).body;
+  const first = await send("核对放映时长");
+  await page.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(first.work.work_id)} } }))`);
+  const round = (id: string) => `[data-round="${id}"]`, answered = (id: string) => page.wait(`document.querySelector(${JSON.stringify(`${round(id)} .assistant-msg--assistant`)})?.checkVisibility()`, { timeoutMs: 60_000 });
+  await answered(first.run_id);
+  assert.equal(await page.evaluate(line(round(first.run_id))), null, "said in Coding already");
+  await write("邮件第一行写要对方做什么");
+  await night("写给别人的，第一行先写最要紧的。");
+  const second = await send("再核对一遍", first.work.work_id);
+  await answered(second.run_id);
+  await page.wait(`${line(round(second.run_id))} === "夜里整理时记录了「写给别人的，第一行先写最要紧的。」"`, { timeoutMs: 30_000 });
+  await page.click(`${round(second.run_id)} ${NIGHT} summary`);
+  await page.wait(`document.querySelector(${JSON.stringify(`${round(second.run_id)} [data-memory-noted="undo"]`)})?.checkVisibility()`, { timeoutMs: 15_000 });
+  await shot(take, "assistant-noted-night");
+  await page.click(`${round(second.run_id)} [data-memory-noted="undo"]`);
+  await page.wait(`${line(round(second.run_id))} === "已撤销，没有记录"`, { timeoutMs: 15_000 });
+  const third = await send("好", first.work.work_id);
+  await answered(third.run_id);
+  await page.wait(`![...document.querySelectorAll('[data-round] ${NIGHT}')].some(one => one.checkVisibility())`, { timeoutMs: 15_000 });
 });

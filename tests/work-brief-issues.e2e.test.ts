@@ -68,7 +68,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     assert.deepEqual((await view()).rhythms.map(one => [one.enabled, one.timing.time]), [[false, "12:00"]]);
     await frame.click("[data-wb-act=switch-on]");
     await frame.waitFor("!document.querySelector('.wi-ask')");
-    assert.equal((await view()).rhythms[0]!.enabled, true);
+    await until("the rhythm to be on", async () => (await view()).rhythms[0]!.enabled);
 
     // Said in the issue too, and it leads to where that is chosen.
     assert.match(await read(".wi-gap"), /Not read for this one: feeds and mail/iu);
@@ -80,7 +80,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await off();
     // Taken back in the workbench's own note, the switch stands as it is: it never says that something is left alone which is read.
     const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
-    await page.waitFor(`${toast}?.innerText.includes('will be read') && ${toast}.querySelector('[data-toast-action]')`);
+    await page.wait(`${toast}?.innerText.includes('will be read') && ${toast}.querySelector('[data-toast-action]')`);
     await page.click("[data-toast-action]"); await off("feed:read"); await frame.waitFor(`${mail}.checked === false && !${mail}.disabled`);
     await frame.click(".wi-fold[data-open] [data-wi-read='feed:read']"); await off(); await frame.waitFor(`${mail}.checked && !${mail}.disabled`);
     // Nor when it could not be kept.

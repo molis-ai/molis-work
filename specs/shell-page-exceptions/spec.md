@@ -18,7 +18,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（M15）：纯平台内置表面——`system.shelf`（`modules/shelf`）、`horizontal/plugin-studio`（创作台，`#2239`）、`system.artifacts`、`system.characters`（`/api/platform/characters`）、`system.sessions`——在 `44B` 统一经 `HostSurfaceRegistration` 登记与渲染，不再各自硬编码路由或以插件壳形态存在于 `plugins/native/`。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（M15）：纯平台内置表面——`system.shelf`（`modules/shelf`）、`horizontal/plugin-studio`（创作台，`#2239`）、`system.artifacts`、`system.characters`（`/api/platform/characters`）、`system.sessions`——在 `44B` 统一经 `HostSurfaceRegistration` 登记与渲染，不再各自硬编码路由或以插件壳形态存在于 `plugins/native/`。
 
 ## 变更规则
 

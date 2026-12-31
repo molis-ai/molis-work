@@ -1,5 +1,8 @@
 # Onboarding 全程：可点的定样（路线书第 04 批）
 
+> [!NOTE]
+> 本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，仅保留本说明供设计追溯。
+
 状态：用户已批准版面（2026-11-04，按「让版面说话」重做后的第二版）；同日按组件板实件重做，用户已确认。用户否掉了先前的三版（独立引导页、对话加方案草稿、在工作台里就地准备），定下全程都用打开软件时那套沉浸式全屏框架；这一版按它重做。产品代码还没写。
 
 这是参考原型，不是产品界面。需求来源是[场景搭建与渐进式 Onboarding](../../../specs/onboarding-coverage/spec.md)（§3.1～3.15、ONB-01～49）和[视觉体验 · 文案与按需帮助](../../../specs/visual-ui-experience/spec.md#copy-guidance)（VUX-51～59），排期见[第 04 批](../../../specs/post-anticorruption-roadmap/reference/batches/04.md)。框架、控件、图标、token 和动效都是产品自己的：页面加载 [`../kit/`](../kit/README.md) 生成的产品样式表（`arrival.css`）、图标 sprite 和到达动效脚本，部件用组件板的 `mw-*` 标记。组件板上还没有的已选定部件标「组件板新增」，交 D 轨补标本。本目录只剩版面编排（`proto.css`）、示例数据（`data.js`）和交互（`app.js`）。定下的细节写进原需求 §10 的决策记录。

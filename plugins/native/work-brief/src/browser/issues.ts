@@ -1,13 +1,13 @@
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { afterPress, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IssuesView, RhythmView, RunLine } from "../issue-actions.js";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, type PrivateRead, type RhythmUndo } from "../model.js";
 import type { BriefView } from "../store.js";
 import type { BriefPage } from "./brief.js";
-import { PATTERNS, entriesOf, issuesState, newestOf, readName, renderIssues, type IssuesState, type RhythmDraft } from "./issues-view.js";
+import { PATTERNS, entriesOf, issuesState, newestOf, readName, renderIssues, type Entry, type IssuesState, type RhythmDraft } from "./issues-view.js";
 
 const uiText = globalThis.t;
 /** While one is being written the page looks again this often, to say what it reads. Nothing else is asked for by the clock. */
@@ -40,14 +40,29 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   const settled = afterPress(target => body.contains(target), scope.signal), still = () => page.render();
   /** Those that were not written, as of the last look. */
   let told: ReadonlySet<string> | undefined;
+  /** What else came while one still waits to be looked at. */
+  const later: string[] = [];
+  /** A switch that was pressed and is not kept yet, over whatever is read meanwhile. */
+  let pressedView: ((view: IssuesView) => IssuesView) | undefined;
   let reads = 0, timer: ReturnType<typeof setTimeout> | undefined, known: string | null | undefined, pressed: string | null = null, claim: { was: string } | null = null;
   let editor: { id: string; box: HTMLElement; life: AbortController; value: RecurrenceDraft } | null = null;
   const entries = () => state.view ? entriesOf(state.view, state.more, state.cursor) : [];
   const toast = (message: string, undo?: () => Promise<unknown>) => host.showToast(message, { tone: "success", ...(undo ? { undo: () => page.run(async () => { await undo(); await load(); }) } : {}) });
   const focus = (key: string) => body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   const held = () => document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
-  /** Once an answer came: to where the press leads, unless the person has gone on to something else since. `from`: where they were as they pressed. */
-  const lead = (key: string, from: HTMLElement | null) => { const at = held(); if (!at || at === from) focus(key); };
+  /** The control the person was at last: one that is held still while a change is on its way loses them. */
+  let went: HTMLElement | null = null;
+  scope.listen(body, "focusin", event => { went = event.target as HTMLElement; });
+  /**
+   * Once an answer came: to where the press leads (`key`), unless the person has gone on to something else since; then back to that, should it have
+   * lost them. `from`: where they were as they pressed. While they are outside this page nothing is taken from there.
+   */
+  const lead = (key: string | undefined, from: HTMLElement | null) => {
+    const at = held();
+    if (at && at !== from || !document.hasFocus()) return;
+    if (!at && went && went !== from && went.isConnected) went.focus({ preventScroll: true });
+    else if (key) focus(key);
+  };
   /** Something is being typed: neither the focus nor the page moves away under it. */
   const typing = () => held()?.matches("textarea,[contenteditable],input:not([type=checkbox])") === true;
   /** Changes are taken back as they were made, whoever they were made for, and not where something else came after. */
@@ -60,13 +75,20 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     if (!calm()) [...body.querySelectorAll<HTMLElement>(".wi-issue > *")].forEach((line, index) => line.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: index * 45, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
   };
 
+  /** Says that one came. An issue takes the place of an earlier one; one that was not written is never passed over. */
+  function offer(id: string, all: readonly Entry[]): void {
+    const issue = (one: string) => all.find(entry => entry.id === one)?.is === "issue";
+    if (!state.ready || issue(id) && issue(state.ready)) state.ready = id;
+    else if (id !== state.ready && !later.includes(id)) later.push(id);
+  }
+
   async function load({ signal = scope.signal, show }: { signal?: AbortSignal; show?: string } = {}): Promise<boolean> {
     const turn = ++reads, current = () => turn === reads && !signal.aborted && !scope.signal.aborted;
     clearTimeout(timer);
     try {
       const view = await page.call<IssuesView>("work-brief.issues.list", {});
       if (!current()) return false;
-      Object.assign(state, { view, error: null });
+      Object.assign(state, { view: pressedView?.(view) ?? view, error: null });
       if (!state.more.length) state.cursor = view.issues.next_cursor;
       if (!view.rhythms.length && !state.draft) state.draft = firstDraft();
       const rhythm = show && view.rhythms.some(one => one.rhythm_id === show) ? show : undefined;
@@ -75,11 +97,12 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       // One the person pressed for is turned to as it comes. One that came by itself, or while they type, waits: also one that was not written says so there.
       const came = known !== undefined && newest !== known && newest !== null, busy = typing();
       if (came && (known === null || !busy && (state.asked || pressed === newest))) { state.shown = null; pressed = null; }
-      else if (came && !show) { state.shown ??= known ?? null; state.ready = newest; }
-      const lost = all.flatMap(one => one.is === "failed" ? [one.id] : []), fell = told && lost.find(id => !told!.has(id));
+      else if (came && !show) { state.shown ??= known ?? null; offer(newest, all); }
+      // Of two that were written at once, one can come to nothing behind the other. All there are count, not only those as far back as the page goes.
+      const lost = view.runs.flatMap(run => run.state === "failed" ? [run.run_id] : []);
+      if (told && !show) for (const id of lost) if (!told.has(id) && id !== newest && all.some(one => one.id === id)) offer(id, all);
       told = new Set(lost);
-      // Of two that were written at once, one can come to nothing behind the other.
-      if (fell && fell !== newest && !show) state.ready ??= fell;
+      if (state.ready && !all.some(one => one.id === state.ready)) state.ready = later.shift() ?? null;
       const turned = came && state.shown === null;
       known = newest;
       let front = all.find(one => one.id !== null && one.id === state.shown);
@@ -98,7 +121,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
         state.brief = brief;
       }
       page.render();
-      if (turned && !busy) arrive();
+      if (turned && !busy && !typing() && document.hasFocus()) arrive();
       return true;
     } catch (error) {
       if (!current() || isAbort(error)) return false;
@@ -120,29 +143,31 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   /** A change that is on its way holds the controls still; what it answers is read again whole. */
   async function change<O>(capability: string, input: unknown): Promise<O> {
     state.busy = true; state.menu = "";
-    settled(still);
+    // A field tells of its change before the focus has gone on: what it goes to is held still only once it is there.
+    setTimeout(() => { if (state.busy) settled(still); });
     try { return await page.call<O>(capability, input); } finally { state.busy = false; }
   }
   /** A switch stands as it was put while that is on its way, and as it is kept when it did not come through. */
-  async function put<O>(view: Partial<IssuesView>, capability: string, input: unknown): Promise<O> {
-    const before = state.view!;
-    state.view = { ...before, ...view };
+  async function put<O>(set: (view: IssuesView, on: boolean) => IssuesView, on: boolean, capability: string, input: unknown): Promise<O> {
+    pressedView = view => set(view, on);
+    state.view = pressedView(state.view!);
     try { return await change<O>(capability, input); }
-    catch (error) { state.view = { ...state.view, ...Object.fromEntries(Object.keys(view).map(key => [key, before[key as keyof IssuesView]])) } as IssuesView; throw error; }
+    catch (error) { state.view = set(state.view!, !on); throw error; }
+    finally { pressedView = undefined; }
   }
   const rhythmOf = (id: string) => state.view?.rhythms.find(one => one.rhythm_id === id);
   /** What is changed in an open rhythm is kept at once, from the next issue on, and can be taken back. `back`: the control that gave way to its answer. */
-  async function keep(id: string, more: Partial<RhythmDraft>, back?: string): Promise<void> {
+  async function keep(id: string, more: Partial<RhythmDraft>, back?: string, from = held()): Promise<void> {
     if (id === "+") { Object.assign(state.draft!, more); state.menu = ""; page.render(); if (back) focus(back); return; }
     if (!rhythmOf(id)) return;
-    const from = held(), { undo } = await change<{ undo?: RhythmUndo }>("work-brief.rhythms.save", { rhythm_id: id, ...more });
+    const { undo } = await change<{ undo?: RhythmUndo }>("work-brief.rhythms.save", { rhythm_id: id, ...more });
     await load();
-    if (back) lead(back, from);
-    toast(uiText.text("work-brief.issues.toast-changed"), takeBack(undo));
+    lead(back, from);
+    if (undo) toast(uiText.text("work-brief.issues.toast-changed"), takeBack(undo));
   }
   async function turn(id: string, enabled: boolean): Promise<void> {
     const from = held(), mid = state.view?.runs.some(run => run.rhythm_id === id && run.state === "writing");
-    const { undo } = await put<{ undo?: RhythmUndo }>({ rhythms: state.view!.rhythms.map(one => one.rhythm_id === id ? { ...one, enabled } : one) }, "work-brief.rhythms.enabled", { rhythm_id: id, enabled });
+    const { undo } = await put<{ undo?: RhythmUndo }>((view, on) => ({ ...view, rhythms: view.rhythms.map(one => one.rhythm_id === id ? { ...one, enabled: on } : one) }), enabled, "work-brief.rhythms.enabled", { rhythm_id: id, enabled });
     await load();
     lead(state.fold === id ? `switch:${id}` : `fold:${id}`, from);
     toast(uiText.text(enabled ? "work-brief.issues.toast-on" : mid ? "work-brief.issues.toast-off-writing" : "work-brief.issues.toast-off"), takeBack(undo));
@@ -150,7 +175,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   /** One kind of the person's own content, for every issue from now on. What is being written has read it already, so that one goes. */
   async function readFrom(permission: PrivateRead, on: boolean): Promise<void> {
     const from = held(), mid = !on && state.view?.runs.some(run => run.state === "writing"), name = readName(permission);
-    await put({ reads: state.view!.reads.map(one => one.permission === permission ? { ...one, on } : one) }, "work-brief.reads.save", { permission, on });
+    await put((view, now) => ({ ...view, reads: view.reads.map(one => one.permission === permission ? { ...one, on: now } : one) }), on, "work-brief.reads.save", { permission, on });
     await load();
     lead(`read:${permission}`, from);
     toast(uiText.text(on ? "work-brief.issues.toast-read-on" : mid ? "work-brief.issues.toast-read-off-writing" : "work-brief.issues.toast-read-off", { name }), () => page.call("work-brief.reads.save", { permission, on: !on }));
@@ -197,13 +222,15 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (state.turning !== turn || scope.signal.aborted) return;
       if (brief) state.brief = brief;
       state.shown = id;
-      if (id === null || id === state.ready) state.ready = null;
+      if (id === null || id === state.ready) state.ready = later.shift() ?? null;
     } finally { if (state.turning === turn) state.turning = ""; }
     page.render();
     arrive();
   }
   const openBeside = (kind: string, id: string, title: string) => { const surface = host.surfaceFor(kind); if (surface) host.openBeside(surface, id, title); };
 
+  /** The choices that stood open as a press began: the press itself may have closed them by the time it is a click. */
+  let under = "";
   /** The time typed into its own field, once the person is through with it: each part of it is a change of the field, and half a time is none. */
   async function timed(): Promise<void> {
     const field = body.querySelector<HTMLInputElement>("[data-wi-time]"), id = field?.dataset.wiTime, now = id === "+" ? state.draft?.repeat : id && rhythmOf(id)?.timing;
@@ -213,7 +240,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   async function act(action: string, value: string): Promise<void> {
     const from = held();
     switch (action) {
-      case "menu": state.menu = state.menu === value ? "" : value; page.render(); if (state.menu) (body.querySelector<HTMLElement>('.wi-menu [aria-checked="true"]') ?? body.querySelector<HTMLElement>('.wi-menu [role^="menuitem"]'))?.focus({ preventScroll: true }); return;
+      case "menu": state.menu = (under || state.menu) === value ? "" : value; under = ""; page.render(); if (state.menu) (body.querySelector<HTMLElement>('.wi-menu [aria-checked="true"]') ?? body.querySelector<HTMLElement>('.wi-menu [role^="menuitem"]'))?.focus({ preventScroll: true }); return;
       case "choose": {
         const [id = "", part, picked = ""] = value.split("|"), from = id === "+" ? state.draft! : { repeat: rhythmOf(id)!.timing };
         await keep(id, part === "rule" ? { repeat: { ...from.repeat, rule: PATTERNS[Number(picked)]! } } : part === "time" ? { repeat: { ...from.repeat, time: picked } } : { length: picked as RhythmDraft["length"] }, `menu:${id}:${part}`);
@@ -292,8 +319,6 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   }
 
   // ---- What the person changes in place ----------------------------------------------------------------------------------------
-  const ime = createImeGuard();
-  ime.bind(body, scope.signal);
   const editing = () => claim !== null;
   const word = (event: Event) => (event.target as HTMLElement).closest?.<HTMLElement>("[data-wi-claim]") ?? null;
   /** As it is kept, not as it stands: what could not be saved may stand there. */
@@ -316,8 +341,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   });
   scope.listen(body, "keydown", raw => {
     const event = raw as KeyboardEvent, at = word(event);
+    under = "";
     // The key that ends a composition is the input method's: WebKit reports it after the composition is over.
-    if (ime.isActive(event)) return;
+    if (composing(event)) return;
     if (at && (event.key === "Enter" || event.key === "Escape")) {
       event.preventDefault(); event.stopPropagation();
       if (event.key === "Escape" && claim) at.textContent = claim.was;
@@ -339,19 +365,29 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       focus(back);
     }
   });
-  /** The open choices give way, and a time that was typed there is kept. */
-  const shut = (back?: string) => { const kept = timed(); state.menu = ""; page.render(); if (back) focus(back); page.run(() => kept); };
-  scope.listen(document, "pointerdown", event => { if (state.menu && !(event.target as Element).closest?.(".wi-at")) shut(); });
+  /** The open choices give way, and a time that was typed there is kept. What is being pressed gets its click first. */
+  const shut = (back?: string) => { const kept = timed(); state.menu = ""; settled(still); if (back) focus(back); page.run(() => kept); };
+  let pressing = false;
+  scope.listen(document, "pointerdown", event => {
+    const target = event.target as Element;
+    pressing = true; under = state.menu;
+    if (!state.menu || target.closest?.(".wi-menu")) return;
+    // A word of the sentence opens or closes its choices with the click that follows.
+    if (target.closest?.(".wi-at")) page.run(timed); else shut();
+  });
+  for (const over of ["pointerup", "pointercancel"]) scope.listen(document, over, () => { pressing = false; });
   scope.listen(body, "focusout", event => {
     const { target, relatedTarget } = event as FocusEvent;
-    // Among its own choices nothing is settled yet; a field that was taken off the page has been dealt with.
-    if ((target as HTMLElement).dataset?.wiTime && (target as HTMLElement).isConnected && relatedTarget && !(relatedTarget as Element).closest?.(".wi-menu")) shut();
+    // By a key: among its own choices nothing is settled yet, and a field that was taken off the page has been dealt with.
+    if (!pressing && (target as HTMLElement).dataset?.wiTime && (target as HTMLElement).isConnected && relatedTarget && !(relatedTarget as Element).closest?.(".wi-menu")) shut();
   });
+  // To another part of the window.
+  scope.listen(window, "blur", () => { if (body.querySelector("[data-wi-time]")) shut(); });
   scope.listen(body, "change", event => {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement, { wiSwitch, wiRead, wiFocus } = target.dataset;
     if (wiRead) page.run(() => readFrom(wiRead as PrivateRead, (target as HTMLInputElement).checked));
     else if (wiSwitch) page.run(() => turn(wiSwitch, (target as HTMLInputElement).checked));
-    else if (wiFocus && wiFocus !== "+") page.run(() => keep(wiFocus, { focus: target.value }));
+    else if (wiFocus && wiFocus !== "+") page.run(() => keep(wiFocus, { focus: target.value }, undefined, target));
   });
   scope.listen(body, "input", event => { const { wiFocus } = (event.target as HTMLElement).dataset; if (wiFocus === "+" && state.draft) state.draft.focus = (event.target as HTMLTextAreaElement).value; });
 

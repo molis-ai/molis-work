@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import "./fixtures/studio-page-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { headView } from "../horizontal/plugin-studio/src/browser/views.js";
+import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
+import { headView, panelView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
@@ -150,6 +151,7 @@ test("the first screen distinguishes untested, needs a person and passed, and on
   const check = render(["unverifiable"]);
   assert.ok(check.includes(ask) && check.includes("Check row 0") && !check.includes(button));
   assert.ok(render(["failed", "unverifiable", null]).includes(ask));
+  assert.ok(render(["failed", "unverifiable", null]).includes('data-act="try"'), "what a check says never keeps them from trying it");
   assert.ok(render([null]).includes("[plugin-builder.page.ready.unseen]"));
   assert.ok(render(["passed"], null, null, true).includes("[plugin-builder.page.ready.previous]"));
   const trial = { trial: true, current: true, content: "second", version: "B", renewal: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] };
@@ -159,4 +161,50 @@ test("the first screen distinguishes untested, needs a person and passed, and on
   assert.equal(canAnswer(trial, null), false);
   assert.equal(canAnswer(trial, "first"), false);
   assert.equal(canAnswer(trial, "second"), true);
+});
+
+test("why a turn is over is said by its kind: only the person's own stop is theirs, and each way a model fails says what helps", () => {
+  const why = (phase: string, more: object = {}) => stoppedWhy(facts({ session: session(round(phase, more)) }));
+  assert.equal(why("completed"), null);
+  assert.equal(why("stopped"), "[plugin-builder.page.stopped.by-you]");
+  assert.equal(why("stopped", { stop_reason_code: "person" }), "[plugin-builder.page.stopped.by-you]");
+  // The platform ended it: the model gave no sign of life, or a guard stepped in.
+  assert.equal(why("stopped", { stop_reason_code: "host" }), "[plugin-builder.page.stopped.failed]");
+  assert.equal(why("cancelled"), "[plugin-builder.page.stopped.failed]");
+  assert.equal(why("failed"), "[plugin-builder.page.stopped.failed]");
+  const words = Object.fromEntries(Object.keys(MODEL_PROVIDER_REASONS).map(reason => [reason, why("failed", { model_failure: reason })?.slice("[plugin-builder.page.stopped.".length, -1)]));
+  assert.deepEqual(words, { key_rejected: "model", permission_denied: "model", request_refused: "model", keyless_remote: "model", check_failed: "model", quota_exhausted: "model-limit", rate_limited: "model-limit",
+    provider_failed: "model-away", unreachable: "model-away", timed_out: "model-away", response_invalid: "model-away", context_overflow: "model-room", content_refused: "model-refused", output_truncated: "model-cut" });
+});
+
+const shown = { onTrial: "one", working: false, busy: null, stopped: null, now: "", drawing: false, picking: { later: new Set<string>(), rules: {} } };
+test("what they found wrong in what they try stays in sight with the way to have it changed, until another version is there", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const head = (version: string, more: object = {}) => {
+    const f = facts({ builds: [build(version)], installed: { trial: true, current: true, content: "one", version, renewal: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] },
+      qa: { requirements: [requirement({ result: "unverifiable", statement: "The total is right", person: { version: "A", result: "wrong" } })], version, drawn: [], look: null } });
+    return headView(f, { ...shown, stage: "trial", ...more });
+  };
+  const fix = 'data-act="fix"', fine = "[plugin-builder.page.trial.title]", wrong = "[plugin-builder.page.trial.wrong]";
+  assert.ok(head("A").includes(fix) && head("A").includes("The total is right") && head("A").includes(wrong) && !head("A").includes(fine));
+  // It is being changed; and then there is another one to look at.
+  assert.ok(!head("A", { working: true }).includes(fix) && !head("A", { working: true }).includes(wrong));
+  assert.ok(!head("B").includes(fix) && head("B").includes(fine) && head("B").includes("[plugin-builder.page.look.right]"));
+});
+
+test("the last build that worked is there to go back to while the source does not work, and is no earlier one otherwise", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const back = (previous: boolean) => {
+    const f = facts({ builds: [{ ...build("B"), kept_id: 2 }, build("A")], qa: { requirements: [], version: "B", drawn: [], look: null, previous } });
+    return [...panelView(f, { ...shown, stage: "ready" }).matchAll(/data-act="back-to" data-value="([AB])"/gu)].map(([, version]) => version);
+  };
+  assert.deepEqual([back(false), back(true)], [["A"], ["B", "A"]]);
+});
+
+test("what cannot be used now says whether the tool starts without it", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const says = (more: object) => usesView({ from: "package", uses: [{ kind: "action", id: "signin.list", title: "Who came", asked: false, state: "written", available: false, ...more }] });
+  assert.ok(says({}).includes("[plugin-builder.page.uses.missing]"));
+  assert.ok(says({ without: "You type them in" }).includes("You type them in"));
+  assert.ok(says({ needed: true, without: "You type them in" }).includes("[plugin-builder.page.uses.missing-needed]"));
 });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -206,4 +206,24 @@ test("S-plugin-trial only work the person themselves asked for says at its end t
   await world.send(build_uuid, "Again");
   await world.until(() => ended.length > 1);
   assert.deepEqual(ended, ["Make it", "Again"]);
+});
+
+test("S-plugin-trial a word the person puts in while an outside tool's work is on does not make that work theirs, nor what is built for it", { timeout: 60_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  let id = "";
+  const world = await studioWorld(t, { lead: [async () => { entered.resolve(); await held.promise; return act("plugin_builder.build", { build_uuid: id }); }, () => "Changed.", () => act("plugin_builder.build", { build_uuid: id }), () => "Blue."] }), ended: string[] = [];
+  t.after(() => held.resolve());
+  const { build_uuid } = await world.draft("Counter"), send = world.rounds.send.bind(world.rounds), words = () => world.drafts.builds(build_uuid).map(({ words }) => words);
+  id = build_uuid;
+  t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, ...(round.finished ? { finished: () => { ended.push(round.task); } } : {}) }));
+  const theirs = await world.send(build_uuid, "Change it", { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") });
+  await entered.promise;
+  assert.equal((await world.send(build_uuid, "How is it going?")).run_id, theirs.run_id, "it goes to the round that is on, and stops nothing");
+  held.resolve();
+  await world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at && latest_run.turns.some(({ text }) => text === "Changed."); });
+  assert.deepEqual(words(), [null]);
+  writeFileSync(join(world.drafts.folders(build_uuid).draft, "src/index.ts"), STUDIO_SERVER);
+  await world.send(build_uuid, "Make it blue");
+  await world.until(() => ended.length);
+  assert.deepEqual([ended, words()], [["Make it blue"], ["Make it blue", null]]);
 });

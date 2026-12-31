@@ -526,7 +526,7 @@ export function mountHome(host: HomeHost) {
     // Leaving releases the view, not the changes it already accepted. Losing access cancels those too.
     if (!leaving) accessTurn++;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
-    layoutTurn++; pendingRowSync = false; removedOnUndo = undefined;
+    layoutTurn++; pendingRowSync = false; justAdded = [];
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
@@ -632,7 +632,7 @@ export function mountHome(host: HomeHost) {
   }
   let layoutMoved = false, layoutTurn = 0, pendingRowSync = false;
   // A redraw can replace the field while its content is being taken back.
-  let removedOnUndo: string[] | undefined;
+  let justAdded: string[] = [];
   const paused = new Map<string | null, Promise<boolean>>();
   function pauseTarget(target: string | null) {
     const cell = target ? groups.querySelector<HTMLElement>(target) : groups;
@@ -732,8 +732,7 @@ export function mountHome(host: HomeHost) {
     const apply = (base?: HomeLayout | null) => editLayout(homeBlocks(base, owners), change, rowOverridesOf(base));
     const shown = apply(before.layout?.layout);
     if (!shown) { stands?.(true); return; }
-    removedOnUndo = change.kind === "add" ? change.blocks.map(block => `[data-home-cell="${CSS.escape(block.id)}"]`)
-      : change.kind === "piece" && added[0]?.content.kind === "picture" ? [`[data-home-cell-caption="${CSS.escape(change.id)}"]`] : [];
+    justAdded = change.kind === "add" ? change.blocks.map(block => `[data-home-cell="${CSS.escape(block.id)}"]`) : [];
     undone = false;
     const turn = ++layoutTurn;
     const nextDisplay = withEdit(before, { layout: shown, pieces: added });
@@ -1030,8 +1029,8 @@ export function mountHome(host: HomeHost) {
       });
       if (saving && key !== "layout:save-again") {
         const until = saving;
-        // After reopening, only the Host knows which picture will come back.
-        for (const target of key === "layout:reset" ? [null] : removedOnUndo ?? ["[data-home-cell-caption]"]) {
+        // Another window may have changed the picture. Its caption belongs to that picture alone.
+        for (const target of key === "layout:reset" ? [null] : [...justAdded, "[data-home-cell-caption]"]) {
           paused.set(target, until); pauseTarget(target);
           void until.then(() => {
             if (paused.get(target) === until) { paused.delete(target); pauseTarget(target); }

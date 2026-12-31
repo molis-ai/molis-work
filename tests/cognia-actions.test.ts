@@ -72,6 +72,12 @@ test("D6 Cognia merges what was saved since the writer read it, and keeps both s
   const both = await update({ id: material.id, title: "Mine", body: "one again\ntwo\n", domain_id: null, read });
   assert.equal(both.material.title, "Mine");
   assert.equal(both.material.body, "one again\none mine\ntwo\nfrom elsewhere\n");
+  // A later rename survives undo. Restoring only that superseded title must not add an empty revision.
+  const { id, body, title, domain_id } = both.material;
+  const latest = await update({ id, title: "Plan C", body: body.replaceAll("\n", "\r\n"), domain_id });
+  const undo = await update({ id, title: both.previous.title, body, domain_id, read: { title, body, domain_id, undo_merge: true } });
+  assert.deepEqual(undo.material, latest.material);
+  assert.deepEqual((await f.bound.invoke(actions.read, { id })).material, latest.material);
 });
 
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {

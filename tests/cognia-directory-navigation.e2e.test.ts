@@ -351,6 +351,41 @@ test("Cognia keeps the reader opened from its list when the settings cover close
   await frame.waitFor(`!${current} && !${visible(back)} && ${visible(row(material))}`);
 });
 
+test("D6 Cognia offers undo only for competing edits and undoes title and text together", { timeout: 90_000 }, async t => {
+  const { browser, library, enter } = await libraryPage(t);
+  const { material } = await browser.web.post<{ material: Material }>(library + "/materials", { title: "Trip", body: "\r\nTrain\r\nFriday" });
+  const url = library + "/materials/" + material.id, frame = await enter();
+  await frame.waitFor(visible(row(material)));
+  await frame.click(row(material));
+  const save = async (title: string, peer: { title: string; body: string }, revision: number, text?: string) => {
+    await frame.waitFor(visible(edit));
+    await frame.click(edit);
+    await frame.waitFor(visible(body));
+    await frame.evaluate(`(() => {
+      for (const [name, value] of Object.entries(${JSON.stringify({ title, body: text })})) {
+        const field = document.querySelector('[data-cognia-editor] textarea[name=' + name + ']');
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`);
+    await browser.web.post(url + "/update", peer);
+    await frame.click("[data-cognia-save]");
+    await frame.waitFor(shown({ ...material, revision }));
+    await frame.waitFor("document.querySelector('[data-cognia=workbench]').getAttribute('aria-busy') === 'false'");
+  };
+  const peerBody = "\r\nTrain\r\nSaturday";
+  await save("Outing", { title: "Trip", body: peerBody }, 3);
+  assert.equal((await browser.web.get<{ material: Material }>(url)).material.body, peerBody);
+  assert.equal(await browser.evaluate("!!document.querySelector('[data-toast-action]')"), false);
+  const mine = "\nBus\nSaturday";
+  await save("Ride", { title: "Hike", body: "\nTrain\nSunday" }, 5, mine);
+  await browser.waitFor(visible("[data-toast-action]"));
+  await browser.click("[data-toast-action]");
+  await frame.waitFor(shown({ ...material, revision: 6 }));
+  const { material: after } = await browser.web.get<{ material: Material }>(url);
+  assert.deepEqual([after.title, after.body], ["Hike", mine]);
+});
+
 test("Cognia finishes a real save without overriding a newer directory choice or Back while the list refreshes", { timeout: 90_000 }, async t => {
   const { browser, library, create, enter } = await libraryPage(t);
   const first = await create("Meadow"), other = await create("Forest");

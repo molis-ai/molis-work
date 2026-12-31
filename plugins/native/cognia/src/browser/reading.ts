@@ -266,7 +266,12 @@ const editorForm = (page: CogniaPage) => q<HTMLFormElement>(page, "[data-cognia-
 /** What is on the sheet now. An attachment has no text to write, so its body is never sent back changed. */
 function written(page: CogniaPage): Words {
   const data = new FormData(editorForm(page)), base = page.editing!.base;
-  return { title: String(data.get("title") ?? ""), body: String(data.get("body") ?? base.body), domain: String(data.get("domain_id") ?? "") };
+  // Textareas use LF even when the material came from a file with different line endings.
+  const value = (name: "title" | "body") => {
+    const field = data.get(name);
+    return field === null || field === base[name].replace(/\r\n?/gu, "\n") ? base[name] : String(field);
+  };
+  return { title: value("title"), body: value("body"), domain: String(data.get("domain_id") ?? base.domain) };
 }
 const changed = (now: Words, base: Words): boolean => now.title !== base.title || now.body !== base.body || now.domain !== base.domain;
 export const unsaved = (page: CogniaPage): boolean => Boolean(page.editing) && changed(written(page), page.editing!.base);
@@ -319,14 +324,17 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
   if (!material) { page.cur = null; page.draft = null; page.trail = []; }
   const sheet = editorForm(page), top = material ? position(page).top : 0;
-  sheet.innerHTML = `<div class="cognia-page"><textarea class="mw-textarea cognia-title" name="title" rows="1" data-fit spellcheck="false" aria-label="${uiText("cognia.field.title")}" placeholder="${uiText("cognia.field.title")}">${esc(base.title)}</textarea>`
+  sheet.innerHTML = `<div class="cognia-page"><textarea class="mw-textarea cognia-title" name="title" rows="1" data-fit spellcheck="false" aria-label="${uiText("cognia.field.title")}" placeholder="${uiText("cognia.field.title")}"></textarea>`
     + `<div class="cognia-meta"><label>${uiText("cognia.edit.put-in")}<select class="mw-select" name="domain_id">${domainOptions(page.state.domains)}</select></label>${
       material && text && !ownSource(material.source_id) ? `<span>${uiText("cognia.edit.keeps-yours")}</span>` : ""}</div><p class="cognia-low" data-cognia-kept role="status" hidden></p>`
     + (text ? `<div class="cognia-modes" data-view-switch role="group" aria-label="${uiText("cognia.reading.heading")}">
         <button type="button" aria-pressed="true" data-mode="write">${uiText("cognia.edit.title")}</button>
         <button type="button" aria-pressed="false" data-mode="preview">${uiText("cognia.edit.preview")}</button>
         ${material ? `<button type="button" aria-pressed="false" data-mode="saved">${uiText("cognia.edit.saved")}</button>` : ""}
-      </div><div class="cognia-body" hidden></div><textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}">${esc(base.body)}</textarea>` : "") + "</div>";
+      </div><div class="cognia-body" hidden></div><textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}"></textarea>` : "") + "</div>";
+  // The HTML parser would swallow an initial newline in a textarea.
+  part<HTMLTextAreaElement>(sheet, "[name=title]").value = base.title;
+  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = base.body;
   part<HTMLSelectElement>(sheet, "[name=domain_id]").value = base.domain;
   const kept = keepWords(page, material?.id ?? null, sheet);
   page.editing = { id: material?.id ?? null, revision: material?.revision, kept, base, saving: false, follow: () => follow(page) };
@@ -413,14 +421,23 @@ function sheetOf(words: Words): HTMLElement {
 
 /** A save met a version written elsewhere since the sheet was opened: say what became of it, with one press to have it the other way. */
 function sayMerged(page: CogniaPage, sent: Words, base: Words, previous: Material, material: Material): void {
-  const merged = material.body !== sent.body, theirs = previous.title !== base.title && previous.title !== material.title;
+  const merged = sent.body !== base.body && material.body !== sent.body, theirs = previous.title !== base.title && previous.title !== material.title;
   if (!merged && !theirs) return;
   const said = [...(merged ? [uiText.text("cognia.edit.merged")] : []), ...(theirs ? [uiText.text("cognia.edit.title-kept", { title: previous.title })] : [])];
+  // Keep undo available when quoting the entire title would exceed the frame message limit.
+  if (said.join(" ").length > 4_000) said[said.length - 1] = uiText.text("cognia.edit.title-kept-short");
+  const refresh = async (): Promise<void> => {
+    if (!page.editing && !page.opening && page.fixedRevision === undefined && page.cur?.material.id === material.id) {
+      try { await openMaterial(page, material.id, undefined, { refresh: page.host.scope.signal }); }
+      catch (error) { noticeFailure(page, error, { retry: () => void refresh() }); }
+    }
+    await reload(page);
+  };
   const undo = async (): Promise<void> => {
     const read = { title: material.title, body: material.body, domain_id: material.domain_id };
-    await page.api(`/materials/${encodeURIComponent(material.id)}/update`, { ...read, ...(merged ? { body: sent.body } : { title: previous.title }), read });
-    if (!page.editing && page.cur?.material.id === material.id) await openMaterial(page, material.id);
-    await reload(page);
+    await page.api(`/materials/${encodeURIComponent(material.id)}/update`, { ...read, ...(merged && { body: sent.body }),
+      ...(theirs && { title: previous.title }), read: { ...read, undo_merge: true } });
+    await refresh();
   };
   page.host.showToast(said.join(" "), { duration: "long", undo: () => void undo().catch((error: unknown) => noticeFailure(page, error)) });
 }
@@ -432,7 +449,6 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   const { base } = editing;
   const { material, previous } = await page.api<{ material: Material; previous?: Material }>(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null,
     ...(editing.id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) });
-  if (previous) sayMerged(page, sent, base, previous, material);
   const here = () => page.editing === editing;
   // The version just written is read before the sheet turns back: editing it again must never start from the old text.
   const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
@@ -455,6 +471,7 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
       if (read?.detail) { showMaterial(page, read.detail); restore(page, { top }); } else fold(page);
     }
   }
+  if (previous) sayMerged(page, sent, base, previous, material);
   await reload(page);
   if (read?.error && !here()) noticeFailure(page, read.error, { retry: () => void openMaterial(page, material.id).catch((next: unknown) => noticeFailure(page, next)) });
 }

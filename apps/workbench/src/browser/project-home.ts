@@ -381,7 +381,7 @@ async function arrangeHomeLayout(
   },
 ): Promise<void> {
   const before = shared[0];
-  if ((!before && change.change === "read") || shared[3]) return;
+  if ((!before && !page.saved) || shared[3]) return;
   const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay | null) => JSON.stringify(rowOverridesOf(display?.layout?.layout));
   const priorRows = page.beforeRows ?? rows(before);
   const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
@@ -392,8 +392,8 @@ async function arrangeHomeLayout(
   try {
     const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal, change.change === "read");
     if (request.signal.aborted) return;
-    // Reading says nothing about a change that did not reach the Host: only another change of the person's settles that.
-    if (change.change !== "read") { page.unsaved(null); page.saved?.(); }
+    // Only an explicit action settles an edit. Taking back an unconfirmed one reads what actually stood.
+    if (page.saved) { page.unsaved(null); page.saved(); }
     const moved = JSON.stringify(before?.layout) !== JSON.stringify(state);
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
@@ -635,7 +635,7 @@ export function mountHome(host: HomeHost) {
     const at = new Date().toISOString();
     return { ...next, pieces: { ...read.pieces, ...Object.fromEntries(pieces.map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
   }
-  const arrange = async (change: LayoutChange, saved?: () => void, edit?: { focus?: string; beforeRows: string; turn: number }) => {
+  const arrange = async (change: LayoutChange, saved?: () => void, edit?: { focus?: string; beforeRows?: string; turn: number }) => {
     if (change.change === "save") undone = false;
     const startTurn = edit?.turn ?? layoutTurn;
     const superseded = () => layoutTurn !== startTurn;
@@ -983,11 +983,15 @@ export function mountHome(host: HomeHost) {
   async function act(key: string, focus: HTMLElement) {
     if (!visible() || (clicking && !clicking.signal.aborted)) return;
     if (key === "adjust" || key === "layout:done") return customize(key === "adjust");
-    if (key === "layout:undo" || key === "layout:reset") { own.flush(); 
-      // What could not be saved is the last change: taking it back is leaving it, and what the Host has stands.
-      if (key === "layout:undo" && unsaved) return inTurn(async () => { unsaved = null; await arrange({ change: "read" }); redraw(); });
-      return writeInTurn(saved => arrange({ change: key === "layout:undo" ? "undo" : "reset" }, saved)); }
-    if (key === "layout:save-again") return writeInTurn(saved => unsaved ? arrange({ change: "save", ...unsaved }, saved) : saved());
+    if (key === "layout:undo" || key === "layout:reset" || key === "layout:save-again") {
+      if (key !== "layout:save-again") own.flush();
+      const turn = layoutTurn;
+      return writeInTurn(saved => {
+        if (key === "layout:save-again") return unsaved ? arrange({ change: "save", ...unsaved }, saved, { turn }) : saved();
+        // A save ahead of us may still succeed or fail. Never undo an earlier change in its place.
+        return arrange({ change: key === "layout:reset" ? "reset" : unsaved ? "read" : "undo" }, saved, { turn });
+      });
+    }
     if (own.act(key)) return;
     if (key.startsWith("ask:")) return askFor(key);
     if (key === "add:read-again") { const reading = readOffers(); redraw(); return reading; }
@@ -1070,11 +1074,17 @@ export function mountHome(host: HomeHost) {
     sync,
     show(block: string) { sought = block; reveal(); },
     dispose() {
+      if (life.signal.aborted) return;
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
       disposeSlices(); life.abort(); arranging.dispose(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); askedWatch?.stop.abort(); for (const release of releases) release();
       unwatch(); primary.stop(); shown = false; cancel();
       // A closed pane may still have an edit queued behind a read.
-      if (saving) void saving.then(releasePage); else releasePage?.();
+      if (!saving) return releasePage?.();
+      const closing = accessTurn;
+      void saving.then(confirmed => {
+        releasePage?.();
+        if (!confirmed && host.root && closing === accessTurn) host.receipt(homeWord("workbench.home.edit.unconfirmed"));
+      });
     },
   };
 }

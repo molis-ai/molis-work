@@ -862,10 +862,12 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     display: { owners: {}, rows: [] },
   };
   const savedPayloads: HomeLayout[] = [];
-  const pendingSaves: Array<{ layout: HomeLayout; resolve(value: unknown): void }> = [];
+  const pendingSaves: PromiseWithResolvers<unknown>[] = [];
+  let confirmed: HomeLayout = homeDisplay.layout.layout;
+  const steps: string[] = [];
   const saved = async () => {
-    const pending = pendingSaves.shift()!;
-    pending.resolve({ layout: pending.layout, can_undo: true });
+    confirmed = savedPayloads.at(-1)!;
+    pendingSaves.shift()!.resolve({ layout: confirmed, can_undo: true });
     await new Promise(resolve => setImmediate(resolve));
   };
   const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
@@ -880,14 +882,17 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     shown: () => shown,
     root,
     read: async (_suffix: string, body: { recent_reader?: string; layout?: { change: string; layout?: HomeLayout } }, _signal: AbortSignal, readOnly?: boolean) => {
+      if (body.layout) steps.push(body.layout.change);
+      const layout = { layout: confirmed, can_undo: confirmed !== homeDisplay.layout.layout };
+      if (body.layout?.change === "read") return layout;
       if (body.layout?.change === "save" && body.layout.layout) {
         savedPayloads.push(body.layout.layout);
         const deferred = Promise.withResolvers<unknown>();
-        pendingSaves.push({ layout: body.layout.layout, resolve: deferred.resolve });
+        pendingSaves.push(deferred);
         return deferred.promise;
       }
       if (body.recent_reader && delayed) { refreshReadOnly = readOnly; await delayed; }
-      return homeDisplay;
+      return { ...homeDisplay, layout };
     },
     navigationFrom: () => () => false,
     market() {}, picker() {}, write() {},
@@ -964,6 +969,21 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
   await saved();
   await leaving;
   assert.equal(savedPayloads.length, 5, "flushing never resubmits either move");
+
+  // Undo was pressed before the next move failed. The last saved move is not the one to take back.
+  shown = true;
+  doc.dispatchEvent(new Event("molis-work:place-changed"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(domOrder().slice(0, 3), ["a", "c", "b"]);
+  keyMove("c", "ArrowUp");
+  const undo = Object.assign(new Event("keydown"), { key: "z", ctrlKey: true, shiftKey: false });
+  Object.defineProperty(undo, "target", { value: grip("c") });
+  root.dispatchEvent(undo);
+  shown = false;
+  doc.dispatchEvent(new Event("molis-work:place-changed"));
+  pendingSaves.shift()!.reject({ status: 500 });
+  await homeView.flushTypedDrafts(doc);
+  assert.deepEqual(steps.slice(-2), ["save", "read"]);
 
   // Also test arrange.ts commit() fallback when a caller defers `drawn`: pointer drag commits DOM order & clears style.order immediately on drop.
   const isolatedGroups = new CellEl("div", doc);

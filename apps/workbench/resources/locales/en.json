@@ -8595,6 +8595,7 @@
     "workbench.home.cell.later": "This version can’t display this content yet.",
     "workbench.home.edit.how": "Drag to move or resize, select a name to change its look. Saved for you only.",
     "workbench.home.edit.moved": "Home rearranged",
+    "workbench.home.edit.unconfirmed": "Couldn’t confirm whether your changes were saved. Reopen the project home to check.",
     "workbench.home.edit.unsaved": "Couldn’t save your changes. They’re still on this page.",
     "workbench.home.edit.save-again": "Save again",
     "workbench.home.add.title": "Add to home",

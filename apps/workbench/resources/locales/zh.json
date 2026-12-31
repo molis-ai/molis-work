@@ -7914,6 +7914,7 @@
     "workbench.home.cell.later": "当前版本暂不支持显示此内容",
     "workbench.home.edit.how": "拖动调整位置和宽度，点名称改样式。自动保存，只影响你自己。",
     "workbench.home.edit.moved": "已调整首页",
+    "workbench.home.edit.unconfirmed": "未能确认首页调整是否已保存。请重新打开首页核对。",
     "workbench.home.edit.unsaved": "保存失败。当前页面仍保留你的修改。",
     "workbench.home.edit.save-again": "重新保存",
     "workbench.home.add.title": "加到首页",

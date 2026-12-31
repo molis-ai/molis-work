@@ -448,7 +448,12 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
       if (closed) { if (refused.size) answer = { ...answer, edited: true }; refused.clear(); port.postMessage({ type: "draft-flushed", id, ...answer } satisfies FrameUp); return; }
-      if (!preparing) { handed = flushTypedDrafts(document, event.data.quitting).then(() => false, () => true); wasInert = document.body.inert; restart(); }
+      if (!preparing) {
+        wasInert = document.body.inert;
+        restart();
+        const round = rounds;
+        handed = flushTypedDrafts(document, event.data.quitting ? () => scope.alive && round === rounds : undefined).then(() => false, () => true);
+      }
       preparing = true; document.body.inert = true;
       waiting.add(id); void drain();
       return;

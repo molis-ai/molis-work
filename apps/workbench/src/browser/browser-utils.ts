@@ -145,16 +145,19 @@ export function unsettledSurfaceActions(namespace: string) {
 }
 
 /** Asks the inputs of `target` to write their drafts now (`molis-work:draft-flush`); settles when every write they handed back has. */
-export async function flushTypedDrafts(target: Document, quitting = false): Promise<void> {
+export async function flushTypedDrafts(target: Document, stillQuitting?: () => boolean): Promise<void> {
   // A draft listener may use the same save action. Let it observe the original result before asking it to flush.
-  if (quitting) await globalThis.molisWorkRequest?.waitForWrites();
+  if (stillQuitting) {
+    await globalThis.molisWorkRequest?.waitForWrites();
+    if (!stillQuitting()) return;
+  }
   const writes: Promise<unknown>[] = [];
   let open = true;
-  const detail: UiDraftFlushDetail = Object.freeze({ quitting, waitUntil: (promise: Promise<unknown>) => { if (open) writes.push(promise); } });
+  const detail: UiDraftFlushDetail = Object.freeze({ quitting: !!stillQuitting, waitUntil: (promise: Promise<unknown>) => { if (open) writes.push(promise); } });
   target.dispatchEvent(new CustomEvent<UiDraftFlushDetail>("molis-work:draft-flush", { detail }));
   open = false;
   // Some controls report a refusal inline and resolve their own promise. Also observe the writes the event just started.
-  if (quitting) await Promise.all([...writes, globalThis.molisWorkRequest?.waitForWrites()]);
+  if (stillQuitting) await Promise.all([...writes, globalThis.molisWorkRequest?.waitForWrites()]);
   else await Promise.allSettled(writes);
 }
 

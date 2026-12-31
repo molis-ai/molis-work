@@ -997,11 +997,11 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
   // A button selection has no typed field. An immediate quit must notice if the delayed draft write fails.
   const { flushTypedDrafts } = browserModule("browser-utils", { CustomEvent, molisWorkRequest: request });
   changed();
-  await assert.rejects(flushTypedDrafts(doc, true));
+  await assert.rejects(flushTypedDrafts(doc, () => true), /Write did not complete/);
   assert.deepEqual(saves, [{ minutes: 45 }]);
   assert.equal(note.dataset.tone, "error");
   changed();
-  await flushTypedDrafts(doc, true);
+  await flushTypedDrafts(doc, () => true);
   assert.deepEqual(saves, [{ minutes: 45 }, { minutes: 45 }]);
   await submitHandler();
   assert.equal(adopted.length, 1);

@@ -46,6 +46,7 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await page.viewport(1440, 900);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, SCHEDULE_PLUGIN_ID);
+    await page.command("Page.addScriptToEvaluateOnNewDocument", { source: "if (window === window.top) globalThis.molisWorkNativeDesktop = true" });
     await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`) });
     await frame.waitFor(`document.querySelector('${act("new")}')?.checkVisibility()`, 90_000);
     await frame.click(act("new"));
@@ -67,6 +68,15 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await shot("card");
     await page.viewport(390, 844);
     await shot("card-narrow");
+    // The outstanding save needs the person's answer. Cancel quitting and answer the original card.
+    assert.equal(await page.evaluate('globalThis.molisWorkQuit("start", true)'), "waiting");
+    await page.wait('globalThis.molisWorkQuit("status", true) === "ask"', { timeoutMs: 20_000 });
+    await shot("quit-narrow");
+    await page.click('[data-page-dialog=confirm][open] footer button[type=button]:first-child');
+    await page.wait('globalThis.molisWorkQuit("status", true) === "stay"');
+    await page.evaluate('globalThis.molisWorkQuit("resume", true)');
+    await frame.waitFor("!document.body.inert");
+    assert.equal(await frame.evaluate(hand), say("schedule.hand.asking"));
     await page.viewport(1440, 900);
     await page.click(always);
     // A lasting yes reaches past the card it stands on, so the Host asks once more in its own box. Nothing is allowed before that.

@@ -67,7 +67,7 @@ test("quitting waits for the pending write, keeps a refused save visible and doe
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(ended, false);
   answer.resolve(json(503, { error: "Not stored" }));
-  await Promise.all([assert.rejects(saving), assert.rejects(closed)]);
+  await Promise.all([assert.rejects(saving, { status: 503 }), assert.rejects(closed, /Write did not complete/)]);
   await request.waitForWrites();
   assert.deepEqual(seen.map(row => row.init.method), ["GET", "POST"]);
   read.resolve(json(200, {}));
@@ -88,7 +88,7 @@ test("quitting waits through a queued edit and ignores a query carried by POST",
   first.resolve(json(200, {}));
   await new Promise<void>(resolve => setImmediate(resolve));
   second.resolve(json(409, {}));
-  await Promise.all([assert.rejects(edits), assert.rejects(leaving)]);
+  await Promise.all([assert.rejects(edits, { status: 409 }), assert.rejects(leaving, /Write did not complete/)]);
   assert.deepEqual(seen.map(row => new URL(row.input).pathname), ["/read", "/stream/read", "/frame/read", "/one", "/two"]);
 });
 
@@ -98,7 +98,7 @@ test("quitting waits for an event form that reads its own conflict response", as
   const saving = request<Response>("/events", { body: {}, as: "response" });
   const leaving = request.waitForWrites();
   answer.resolve(json(409, { field: "date" }));
-  await assert.rejects(leaving);
+  await assert.rejects(leaving, /Write did not complete/);
   const response = await saving;
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { field: "date" });

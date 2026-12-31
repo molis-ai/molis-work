@@ -5,6 +5,8 @@ import type { AccountTransition, TransitionPurpose } from "./account-transition.
 import { outerWindow } from "./outer-window.js";
 
 export interface PageDialogHooks {
+  /** A pending save can continue while this dialog is open. Waiting returns false, cancelling returns null. */
+  waitLabel?: string;
   /** A text field's starting value; given only for a prompt. */
   initial?: string;
   /** What is edited may hold line breaks: a text area instead of one line, which would drop them. */
@@ -115,7 +117,16 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
         finish(inputEl ? inputEl.value : true);
       }
     });
-    footer.append(cancel, accept);
+    footer.append(cancel);
+    if (hooks.waitLabel) {
+      const wait = page.createElement("button");
+      wait.type = "button";
+      wait.className = "mw-btn mw-btn--secondary";
+      wait.textContent = hooks.waitLabel;
+      wait.addEventListener("click", () => finish(false));
+      footer.append(wait);
+    }
+    footer.append(accept);
     form.append(header, body, footer);
     page.body.append(dialog);
     dialog.showModal();
@@ -243,7 +254,7 @@ export async function byDeadline<T>(work: Promise<T>): Promise<T | "late"> {
 }
 
 /** Desktop polls only while a quit is pending. Each attempt owns one flush and can be resumed by a cancelled native prompt. */
-export function desktopQuit(confirm = pageConfirm) {
+export function desktopQuit(confirm = openPageDialog) {
   type State = "waiting" | "ask" | "stay" | "ready" | "confirmed";
   let active: { state: State; finish(): void } | undefined;
   return (action: "start" | "status" | "resume", ownsHost: boolean): State => {
@@ -272,9 +283,9 @@ export function desktopQuit(confirm = pageConfirm) {
         title: slow ? uiText.text("workbench.quit.waiting") : uiText.text("workbench.quit.unsaved"),
         ...(ownsHost ? { body: uiText.text("workbench.quit.also-stop") } : {}),
         confirmLabel: uiText.text("workbench.quit.anyway"),
-        cancelLabel: slow ? uiText.text("workbench.quit.wait") : uiText.text("workbench.native-tray.quit-confirm-cancel"),
+        cancelLabel: uiText.text("workbench.native-tray.quit-confirm-cancel"),
         tone: "danger",
-      }, signal);
+      }, { signal, ...(slow ? { waitLabel: uiText.text("workbench.quit.wait") } : {}) });
     };
     // The native window can also show a standalone page without an account transition.
     const saving = (async () => {
@@ -296,6 +307,7 @@ export function desktopQuit(confirm = pageConfirm) {
         try {
           const choice = await Promise.race([saving, ask(true, dialog.signal)]);
           if (choice === true) return "confirmed";
+          if (choice === null) return "stay";
           if (choice === false) attempt.state = "waiting";
         } finally {
           controller.signal.removeEventListener("abort", close);

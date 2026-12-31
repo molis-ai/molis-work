@@ -165,7 +165,7 @@ test("quit keeps waiting on one save, dismisses the question when it finishes, a
   const { mod, ctx } = loadUnsavedLeaveModule();
   runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()), ctx);
   let deadline!: () => void, attempts = 0, resumed = 0;
-  let save = Promise.withResolvers<boolean>(), choice = Promise.withResolvers<boolean>();
+  let save = Promise.withResolvers<boolean>(), choice = Promise.withResolvers<boolean | null>();
   const transition = {
     quitting: false,
     prepare(purpose: string) {
@@ -181,9 +181,10 @@ test("quit keeps waiting on one save, dismisses the question when it finishes, a
     setTimeout(fn: () => void) { deadline = fn; }, clearTimeout() {},
   });
   let question: AbortSignal | undefined;
-  const quit = mod.desktopQuit(async (options, signal) => {
+  const quit = mod.desktopQuit(async (options, hooks) => {
     assert.ok(options.body && options.cancelLabel && options.confirmLabel);
-    question = signal;
+    assert.ok(hooks?.waitLabel);
+    question = hooks.signal;
     return choice.promise;
   });
   const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -202,6 +203,16 @@ test("quit keeps waiting on one save, dismisses the question when it finishes, a
   assert.equal(attempts, 1);
   quit("resume", true); // The person cancelled the native prompt about active tasks.
   assert.equal(resumed, 1);
+  // A save can be waiting for the person to answer in the locked page.
+  const pending = save = Promise.withResolvers<boolean>();
+  quit("start", true);
+  deadline(); await tick();
+  choice.resolve(null); await tick();
+  assert.equal(quit("status", true), "stay");
+  quit("resume", true);
+  assert.equal(transition.quitting, false);
+  pending.resolve(false);
+  choice = Promise.withResolvers();
   const slow = save = Promise.withResolvers<boolean>();
   quit("start", true);
   deadline(); await tick();
@@ -218,15 +229,18 @@ test("quit keeps waiting on one save, dismisses the question when it finishes, a
   assert.equal(transition.quitting, false);
 });
 
-test("a frame cancelled during a save ignores its late result and can quit again", async () => {
+for (const phase of ["request", "draft"]) test(`cancelled during a ${phase}, the frame leaves new edits alone and can quit again`, async () => {
   const save = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
   const document = Object.assign(new EventTarget(), { body: { inert: false }, querySelectorAll: () => [] });
+  const locked: boolean[] = [];
   document.addEventListener("molis-work:draft-flush", event => {
+    locked.push(document.body.inert);
     (event as CustomEvent).detail.waitUntil(save.promise);
     entered.resolve();
   });
-  const { childDrafts } = browserModule("plugin-frame/frame-io", { document, CustomEvent, MessageChannel });
+  const molisWorkRequest = phase === "request" ? { waitForWrites() { entered.resolve(); return save.promise; } } : undefined;
+  const { childDrafts } = browserModule("plugin-frame/frame-io", { document, CustomEvent, MessageChannel, molisWorkRequest });
   const { port1, port2 } = new MessageChannel();
   try {
     childDrafts(port1, { alive: true, own() {} });
@@ -244,6 +258,7 @@ test("a frame cancelled during a save ignores its late result and can quit again
     await new Promise<void>(resolve => setImmediate(resolve));
     flush(2);
     assert.deepEqual(await reply, { type: "draft-flushed", id: 2 });
+    assert.deepEqual(locked, phase === "request" ? [true] : [true, true]);
   } finally { port1.close(); port2.close(); }
 });
 
@@ -263,11 +278,11 @@ test("moving a view and changing accounts cannot reuse or replace an exit save",
     return purpose === "reload" ? move.promise : save.promise;
   }, () => {}, () => { resumed++; });
   const moving = transition.saveBeforeMove(root);
-  await assert.rejects(transition.prepare("quit"));
+  await assert.rejects(transition.prepare("quit"), /Page already leaving/);
   move.resolve();
   assert.equal(await moving, true);
   const quitting = transition.prepare("quit");
-  await assert.rejects(transition.prepare("switch"));
+  await assert.rejects(transition.prepare("switch"), /Page already leaving/);
   assert.equal(transition.quitting, true);
   assert.equal(resumed, 1);
   save.resolve();

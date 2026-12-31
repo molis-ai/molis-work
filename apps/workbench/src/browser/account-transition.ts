@@ -318,7 +318,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const scope = options && "scope" in options ? options.scope ?? null : pageSessionScope(pageSession);
   const accountCache = accountCacheOwner(scope, owner => installAccountCache(owner, options && "scope" in options ? owner : pageDraftScope(pageSession) ?? owner));
   // `agreed`: the person was asked about what is not sent yet and chose to leave it.
-  let moving = 0;
+  let moving = 0, quitRound = 0;
   let activePurpose: TransitionPurpose | null = null, agreed = false, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
   const lock = (purpose: TransitionPurpose = "switch") => {
@@ -363,7 +363,8 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
       if (activePurpose === "quit" || (purpose === "quit" && (activePurpose || moving))) throw new Error("Page already leaving");
-      const handed = flushTypedDrafts(document, purpose === "quit");
+      const round = ++quitRound;
+      const handed = flushTypedDrafts(document, purpose === "quit" ? () => activePurpose === "quit" && round === quitRound : undefined);
       agreed = false;
       lock(purpose);
       const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])

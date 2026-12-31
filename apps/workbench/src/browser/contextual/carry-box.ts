@@ -235,7 +235,7 @@ async function referenceTo({ kind, id, title }: SurfaceFocus["object"], pageId: 
   const subject: ActionSubject = { kind, id }, file = kind === "workspace_file" || kind === "workspace_folder";
   const reference = file ? { capability_id: "materials.read", provider_id: "system.materials" } : { capability_id: "knowledge.outline", provider_id: "system.knowledge" };
   const read = await molisWorkRequest<{ title?: string; read_revision?: string; revision?: string }>((document.body.dataset.routePrefix || "") + "/api/host/plugin-page-actions", {
-    body: { reference, input: file ? { ref: { subject, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" } : { subject } },
+    body: { reference, input: file ? { ref: { subject, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" } : { subject } }, readOnly: true,
     headers: { "x-molis-plugin-page": pageId },
   });
   return { kind: "material", title: read.title || title || id, ref: { subject, pin: { mode: "current", read_revision: (file ? read.read_revision : read.revision)! } }, source: reference };

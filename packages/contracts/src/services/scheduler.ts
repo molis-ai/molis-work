@@ -31,8 +31,8 @@ export interface DueEntryRecord extends DueEntryOwner {
    */
   readonly change?: PluginDueChange & { readonly of: string; readonly upto: number; readonly behind: readonly PieceOfWork[] };
 }
-/** `PluginDueWatch` with every part said. */
-export interface DueWatch extends Required<PluginDueWatch> {}
+/** `PluginDueWatch` with its times said. */
+export interface DueWatch extends Required<Omit<PluginDueWatch, "under_way">>, Pick<PluginDueWatch, "under_way"> {}
 /** A time reached past the missed grace (`RUN_MISSED_GRACE_MS`): kept, never run. */
 export interface DueExpiredRecord extends DueEntryRecord {
   readonly expired_at: string;

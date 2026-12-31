@@ -281,6 +281,9 @@ export function resolveOpenView(manifest: PluginManifest, selected: PageSelectio
   return view ? { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } : undefined;
 }
 
+/** The plugin's own actions that only read, for the page's requests. Presentation only: the action handler still resolves and checks the actual provider. */
+export const pageReadActions = (manifest: PluginManifest): string[] => (manifest.actions ?? []).filter(item => item.action.effect === "read").map(item => item.capability_id);
+
 function pageTextSources(id: string, page: Page): PageTextSource[] {
   return [{
     id, manifest: page.activation.manifest, reader: page.activation.instance ? pluginTextReader(page.activation.instance) : null,
@@ -401,9 +404,7 @@ export class PluginPageAuthority {
     if (!owner) throw new ActionError("actions.unavailable", "Plugin page limit reached", { text_key: "workbench.plugin-page.error.too-many" });
     const refreshOwner = this.owners.get(activation)!;
     this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    // Presentation only. The action handler still resolves and checks the actual provider.
-    const read_actions = (manifest.actions ?? []).filter(item => item.action.effect === "read").map(item => item.capability_id);
-    return { page_id: id, read_actions, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? { realtime: true as const } : {}), ...(this.teamDrafts ? { team_drafts: true as const } : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
+    return { page_id: id, read_actions: pageReadActions(manifest), ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? { realtime: true as const } : {}), ...(this.teamDrafts ? { team_drafts: true as const } : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
       ...(view ? { view } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 

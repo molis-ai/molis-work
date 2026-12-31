@@ -2,8 +2,10 @@
 import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { datasetActions, DATASET_ACTION_PERMISSIONS, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createPptCharts } from "../plugins/native/ppt/dist/charts.js";
+import { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_ARTIFACT_TYPE_ID, type PptChart, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { buildPptx, chartMarks, pptActions, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, PptStore, slideBoxes } from "@molis-ai/molis-work-plugin-ppt";
@@ -235,6 +237,32 @@ async function project(t: TestContext) {
   return { client, as, deck, slide_id, table };
 }
 const states = async (client: Awaited<ReturnType<typeof project>>["client"], id: string) => (await client.invoke(pptActions.checkCharts, { id })).charts.map(({ state }) => state);
+
+test("a chart takes totals and bars together, including when groups span pages", async () => {
+  const caller: ActionCallContext = { actor_id: "me", project_id: "p", principal: { kind: "human", entry: "workbench" }, audience: "workflow", permissions: DATASET_ACTION_PERMISSIONS };
+  const later = { rows: 2, sum: "3" };
+  const { actions, boundActions } = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{
+    id: DATASET_PLUGIN_ID, actions: [datasetContentActions.list, datasetContentActions.summary!].map(action => ({
+      ...action, provider: { provider_id: DATASET_PLUGIN_ID, kind: "plugin", title: "Tables" }, availability: { available: true } })),
+    invoke: (_ref, input) => {
+      const { by, cursor } = input as { by?: string; cursor?: string };
+      // One person before the grouping request, two when it arrives.
+      const sums = (sum: string) => [{ key: "seats", sum }];
+      const item = { value: cursor ? "晚场" : "午场", row_count: 1, sums: sums(cursor ? "2" : "1") };
+      return { title: "报名", columns: [{ key: "slot", title: "场次", numeric: false }, { key: "seats", title: "人数", numeric: true }],
+        row_count: !by ? 1 : cursor ? later.rows : 2, sums: sums(cursor ? later.sum : "3"),
+        groups: by ? { items: [item], next_cursor: cursor ? null : "next" } : null };
+    },
+  }] });
+  const charts = createPptCharts({ ...boundActions, check: async () => {}, invoke: <Output>(ref: ActionReference, input: unknown) => actions.invoke(caller, ref, input) as Promise<Output> });
+  const choice = { provider_id: DATASET_PLUGIN_ID, item_id: "signups", group_by: "slot" };
+  const { chart } = await charts.read(choice);
+  assert.deepEqual([chart!.total, chart!.points], ["2", [{ label: "午场", value: "1" }, { label: "晚场", value: "1" }]]);
+  later.sum = "4";
+  await assert.rejects(charts.read({ ...choice, value: "seats" }), { code: "actions.output_invalid" });
+  later.rows = 3;
+  await assert.rejects(charts.read(choice), { code: "actions.output_invalid" });
+});
 
 test("a chart adds up its table in code, keeps its figures while the table changes, and takes new ones only when refreshed", async t => {
   const { client, deck, slide_id, table } = await project(t);

@@ -1,6 +1,6 @@
 import type { WorkflowSummary, WorkflowSummaryColumn } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorKind, actionReferenceOf, decimalSum, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionErrorKind, actionReferenceOf, decimalSum, isActionError, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import type { PptChart, PptChartPoint, PptChartState } from "./contract.js";
 import { contentStations, type ContentStation } from "./stations.js";
 import { pptErrors } from "./store.js";
@@ -38,24 +38,35 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
   };
   const read = async (choice: ChartChoice, signal?: AbortSignal): Promise<ChartReading> => {
     const station = await stationFor(choice.provider_id), taken_at = new Date().toISOString();
-    const ask = async (more: { by?: string; cursor?: string; page_size?: number }) => {
+    const ask = async (more: { by?: string; cursor?: string | null; page_size?: number }) => {
       signal?.throwIfAborted();
       try { return await directory.invoke<WorkflowSummary>(actionReferenceOf(station.asked), { item_id: choice.item_id, ...more }); }
       catch (error) { throw actionErrorKind(error) === "not_found" ? gone() : error; }
     };
-    const { title, columns, ...whole } = await ask({}), group = columns.find(({ key }) => key === choice.group_by);
-    if (choice.group_by === undefined) return { title, columns, chart: null };
+    if (choice.group_by === undefined) {
+      const { title, columns } = await ask({});
+      return { title, columns, chart: null };
+    }
+    const grouped = { by: choice.group_by, page_size: GROUPS_AT_ONCE };
+    const first = await ask(grouped).catch(async (error: unknown) => {
+      // A removed column can make the provider reject the grouping before returning any columns.
+      if (actionErrorKind(error) === "invalid" && !(await ask({})).columns.some(c => c.key === grouped.by)) throw noColumn();
+      throw error;
+    });
+    const { title, columns } = first, group = columns.find(({ key }) => key === grouped.by);
     const value = choice.value == null ? null : columns.find(({ key, numeric }) => key === choice.value && numeric);
     if (!group || value === undefined) throw noColumn();
     const figure = (of: Pick<WorkflowSummary, "row_count" | "sums">) => value ? of.sums.find(({ key }) => key === value.key)?.sum ?? null : String(of.row_count);
-    const points: PptChartPoint[] = [];
-    let cursor: string | null | undefined;
-    do {
-      const { groups } = await ask({ by: group.key, page_size: GROUPS_AT_ONCE, ...(cursor ? { cursor } : {}) });
-      points.push(...(groups?.items ?? []).map(item => ({ label: item.value, value: figure(item) })));
-      cursor = groups?.next_cursor;
-    } while (cursor);
-    return { title, columns, chart: { points: drawn(points), total: figure(whole), taken_at,
+    const points: PptChartPoint[] = [], total = figure(first);
+    for await (const page of readPages(async ({ cursor }) => {
+      const part = cursor == null ? first : await ask({ ...grouped, cursor });
+      if (!part.groups || part.row_count !== first.row_count || figure(part) !== total)
+        throw new ActionError("actions.output_invalid", "Inconsistent chart summary", { text_key: "ppt.chart.tables-unreadable" });
+      return part.groups;
+    }, signal ?? new AbortController().signal)) {
+      for (const item of page.items) points.push({ label: item.value, value: figure(item) });
+    }
+    return { title, columns, chart: { points: drawn(points), total, taken_at,
       source: { table: { provider_id: choice.provider_id, item_id: choice.item_id, title }, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
   };
   return {

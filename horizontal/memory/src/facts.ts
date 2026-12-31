@@ -16,7 +16,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completeRevisionSnapshot, memoryGateRuleText } from "./policy.js";
 import { consumerLabel } from "./preferences.js";
 import { sameSpaces, spaceOf } from "./spaces.js";
-import { memoryErrors, type MemoryCaller } from "./support.js";
+import { memoryErrors, type MemoryBackendCandidate, type MemoryCaller } from "./support.js";
 import { pendingUpkeepSteps } from "./tasks.js";
 
 /** The Molis memory package envelope version; the SDK export payload is versioned separately. */
@@ -369,3 +369,12 @@ export const pairKey = (a: string, b: string, kind: string): string => [kind, ..
 
 /** A name that went by a habit is told of for ninety days. */
 export const memoryNamesSince = (now: Date): string => new Date(now.getTime() - 90 * 86_400_000).toISOString();
+
+/** What a memory rests on, six pieces at most. What came last is first: it is what the memory says now, and what the person is shown; what was said before may say the opposite. */
+export const withEvidence = <T>(added: readonly T[], before: readonly T[]): T[] => [...new Map([...added, ...before].map(item => [JSON.stringify(item), item])).values()].slice(0, 6);
+/** What the person said, as the memory keeps it: the words quoted, and the message each is from. */
+export const quotedEvidence = ({ meta, sources = [] }: MemoryBackendCandidate): MemoryEvidenceInput[] => (meta.evidence ?? []).flatMap(one => {
+  const source = one.kind === "source-quote" && one.text ? sources[Number(one.ref?.slice("source:".length))] : undefined;
+  return source ? [{ kind: "said" as const, text: one.text!, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() }] : [];
+});
+

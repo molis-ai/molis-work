@@ -8,7 +8,7 @@ import type {
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemorySource, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
-import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta, quotedEvidence, withEvidence } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { matterStands, toldElsewhere } from "./matters.js";
@@ -321,13 +321,13 @@ export function createMemoryCandidates(ports: {
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
       const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
-        evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
+        evidence: [...candidate ? quotedEvidence(candidate).slice(0, 5) : [], { kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
         applies: limits?.applies ?? record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,
         spaces: target?.meta.spaces ?? (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces), character_id: target ? target.meta.character_id : record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
       let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
-          evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
+          evidence: withEvidence(facts.evidence, target.meta.evidence), updated_at: at };
         const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, record.supersedes ? input.expected_target_version : candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),

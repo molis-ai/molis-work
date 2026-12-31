@@ -11,7 +11,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { saidReason } from "./change-content.js";
 import { carriesVendorKey, createMemoryChanges, type MemoryWritesPorts } from "./changes.js";
-import { candidateView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, saidInWork, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, saidInWork, toEntryMeta, withEvidence } from "./facts.js";
 import { createMemoryDuplicates } from "./mutations.js";
 import type { MemoryOperations } from "./operations.js";
 import { assertFormationFacts, autoOffText, drawnMeta, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
@@ -102,8 +102,7 @@ async function replaceApproved(
   if (caller.person) ports.bindEditTargets?.([target.entry.memory_id]);
   const replacement = ports.operations.formal(caller, target, "replace", prepared.restatedVersion), before = replacement.expected_version;
   const meta: MemoryMetaRecord = { ...target.meta, kind: input.kind, applies: input.applies, source: input.source, basis: input.basis, approved_by: input.approved_by,
-    // What these words rest on comes first, and is what the person is shown: what was said before may say the opposite by now.
-    evidence: [...new Map([...input.evidence, ...target.meta.evidence].map(item => [JSON.stringify(item), item])).values()].slice(0, 6), expires_at: input.expires_at ?? target.meta.expires_at, updated_at: at };
+    evidence: withEvidence(input.evidence, target.meta.evidence), expires_at: input.expires_at ?? target.meta.expires_at, updated_at: at };
   const settled = requiresPromotion ? await settleByPolicy(ports, caller, { ...input, policy }, target.entry, text, meta) : undefined;
   const updated = settled?.entry ?? await ports.backend.withCaller(caller).update({ memory_id: target.entry.memory_id,
     ...replacement, change: { text, meta: toEntryMeta(meta, target.entry.meta) } });

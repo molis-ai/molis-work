@@ -53,6 +53,14 @@ test("116-5: summed up in a language the memories are not in, it is not kept; wo
   assert.ok((await list()).some(one => one.text === mixed));
 });
 
+test("116-5: commands and names in the memories do not make them English: what sums them up in their own language is kept", { timeout: 60_000 }, async t => {
+  const { card, write, tell, night, list } = await nights(t), RUNS = ["提交前跑 pnpm typecheck", "发版前跑 pnpm run build"], SUMMED = "动手交出去之前先把检查跑一遍。";
+  for (const text of RUNS) await write(text, card);
+  tell(data => ({ ...nothing, patterns: [{ kind: "preference", text: SUMMED, rests_on: RUNS.map(text => idOf(data, text)) }] }));
+  assert.equal((await night()).patterns, 1);
+  assert.ok((await list()).some(one => one.text === SUMMED));
+});
+
 test("116-4: several memories are summed up on their card, marked as the AI's own, and nothing is asked again until something changes", { timeout: 60_000 }, async t => {
   const { service, card, asked, write, tell, night, list } = await nights(t);
   await write(TIME, card);

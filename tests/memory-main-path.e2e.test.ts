@@ -57,7 +57,8 @@ test("what was said once is kept, used, put right, let in and out of a space, su
   /** One night, whose model sums up what it is told to where those stand together, and puts what is on no card on a new one. */
   const night = (sum: { text: string; from: readonly string[] }, card: { name: string; keeps: string; open_when: string }) => memoryHostFor(home.host)!.service.upkeep(
     { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true, operation_id: randomUUID() }, { patterns: async data => {
-      const id = (text: string) => data.memories.find(item => item.text === text)?.id, from = sum.from.flatMap(text => id(text) ?? []), loose = data.memories.filter(item => !item.card);
+      const id = (text: string) => data.memories.find(item => item.text === text)?.id, from = sum.from.flatMap(text => id(text) ?? []), righted = data.memories.find(item => item.text === RIGHTED), loose = data.memories.filter(item => !item.card);
+      if (righted) assert.deepEqual(righted.said, [RIGHTED], "the night is not shown the words they took back");
       return { patterns: from.length === sum.from.length ? [{ kind: "convention" as const, text: sum.text, rests_on: from }] : [],
         new_cards: loose.length ? [{ id: "new-1", category: data.categories[0]!.id, ...card }] : [], file: loose.map(item => ({ memory: item.id, card: "new-1" })) };
     } });

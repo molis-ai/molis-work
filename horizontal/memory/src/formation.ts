@@ -14,7 +14,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameSuggestion } from "./candidates.js";
 import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
-import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
+import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords, quotedEvidence } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, isPattern, newMemoryClassification, quotesOf } from "./policy.js";
 import { lookedId, matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
 import type { MemoryNightlyApi } from "./nightly.js";
@@ -183,12 +183,6 @@ interface LearningPorts {
 const twinWaitingText = () => tryUiText("workbench.memory.learning.twin-waiting") ?? "A matching suggestion is already waiting for your approval";
 const contextChangedText = () => tryUiText("workbench.memory.learning.context-changed") ?? "Memories or suggestions here changed during extraction; please review before approving";
 const changedMeanwhileText = () => tryUiText("workbench.memory.learning.changed-meanwhile") ?? "This suggestion changed before it was recorded; the current version stands";
-
-/** What the person said, as the memory keeps it: the words quoted, and the message each is from. */
-const quotedEvidence = ({ meta, sources = [] }: MemoryBackendCandidate): MemoryEvidenceInput[] => (meta.evidence ?? []).flatMap(one => {
-  const source = one.kind === "source-quote" && one.text ? sources[Number(one.ref?.slice("source:".length))] : undefined;
-  return source ? [{ kind: "said" as const, text: one.text!, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() }] : [];
-});
 
 /** The model gave its answer, whatever was taken of it. A call that never came back counts as one asked and says nothing. */
 export const answered = ({ outcome, items }: AgentMemoryFormationResult): boolean => outcome === "completed" || items.length > 0;

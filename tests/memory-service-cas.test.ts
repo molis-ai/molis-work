@@ -690,10 +690,10 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
       const applied = (await env.raw.list())[0]!;
       assert.equal(applied.version, original.version + 1); assert.equal(applied.meta.source, "said");
       assert.equal(applied.meta.evidence!.length, 6);
-      assert.deepEqual(applied.meta.evidence!.slice(0, 4), oldEvidence.slice(2));
-      assert.deepEqual(applied.meta.evidence!.slice(-2).map(item => item.kind), ["said", "object"]);
-      assert.equal(applied.meta.evidence!.at(-2)!.text, text);
-      const ref = applied.meta.evidence!.at(-1)!.ref!;
+      assert.deepEqual(applied.meta.evidence!.slice(2), oldEvidence.slice(0, 4), "what came last is first, and what is past six goes from the end");
+      assert.deepEqual(applied.meta.evidence!.slice(0, 2).map(item => item.kind), ["said", "object"]);
+      assert.equal(applied.meta.evidence![0]!.text, text);
+      const ref = applied.meta.evidence![1]!.ref!;
       assert.equal(ref.length, 200);
       assert.deepEqual(JSON.parse(ref), { ...input.rests_on, project_id: null });
       assert.deepEqual(applied.disabled, original.disabled);

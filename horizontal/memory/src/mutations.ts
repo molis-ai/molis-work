@@ -8,7 +8,7 @@ import {
   type MemorySource, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/services/memory-erase";
-import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
+import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta, withEvidence } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
 import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways, isMatter } from "./policy.js";
@@ -369,7 +369,7 @@ export function createMemoryDuplicates(ports: {
     const additions = toEntryMeta({ ...same.meta, evidence: input.evidence }, same.entry.meta).evidence ?? [];
     if (same.entry.version === expectedVersion + 1
       && (same.meta.source !== input.source || !isDeepStrictEqual(same.meta.basis, input.basis) || !isDeepStrictEqual(same.meta.approved_by, input.approved_by)
-        || additions.length > 0 && !isDeepStrictEqual(same.entry.meta.evidence?.slice(-additions.length), additions)))
+        || additions.length > 0 && !isDeepStrictEqual(same.entry.meta.evidence?.slice(0, additions.length), additions)))
       throw memoryErrors.conflict("Adoption facts or added evidence changed", { key: "workbench.memory.error.check-result" });
   };
   const duplicateResult = (caller: MemoryCaller, one: Located, appliesText: string): MemoryWriteResult => {
@@ -413,7 +413,7 @@ export function createMemoryDuplicates(ports: {
       const before = same.meta, applied = same.entry.version === mark.expected_version! + 1;
       operations.formal(caller, same, "facts", mark.expected_version);
       const entry = await ports.saveFacts(caller, same, { ...before, source: input.source, basis: input.basis,
-        approved_by: input.approved_by, evidence: applied ? before.evidence : [...before.evidence, ...input.evidence].slice(-6), updated_at: mark.at }, before);
+        approved_by: input.approved_by, evidence: applied ? before.evidence : withEvidence(input.evidence, before.evidence), updated_at: mark.at }, before);
       if (entry.version !== mark.expected_version! + 1) throw memoryErrors.conflict("Cannot verify the original adoption result", { key: "workbench.memory.error.check-result" });
     }
     const current = await ports.scopes.find(caller, same.entry.memory_id, { anywhere: true });

@@ -1,6 +1,6 @@
 {
-  "revision": "d8a4d0aaf8dca9868a265dc5ea6bc4dcbf101c58",
-  "generatedAt": "2026-12-31T10:19:03Z",
+  "revision": "4fd99198a21b5500a1607af4db9d92e225f9eb7b",
+  "generatedAt": "2026-12-31T10:48:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6741,12 +6741,10 @@
         "4714",
         "4779"
       ],
-      "openPrs": [
-        "4779"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "Coding 自己验收界面（决定 138）：一个对话一个浏览器页面、统一等待与交还、电脑排队、两种宽度、本机网页不逐次问、检查改过的页面技能与改前改后画面；剩本人试用与桌面版 另有对应的开放 PR。",
+      "note": "Coding 自己验收界面（决定 138）：一个对话一个浏览器页面、统一等待与交还、电脑排队、两种宽度、本机网页不逐次问、检查改过的页面技能与改前改后画面；剩本人试用与桌面版；#4779 合入后复审查出的 6 处修好；对话里补上「交还」和打开开关的按钮。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9136,7 +9134,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d8a4d0aaf8dca9868a265dc5ea6bc4dcbf101c58/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4fd99198a21b5500a1607af4db9d92e225f9eb7b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10150,10 +10148,6 @@
       "title": "汇总本轮审查修复，在同一分支继续验证和交接"
     },
     {
-      "number": 4691,
-      "title": "定时任务断线后找回原任务，保留改期内容，未设完时先暂停"
-    },
-    {
       "number": 4734,
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
     },
@@ -10222,10 +10216,6 @@
       "title": "独立修复 · 首页隐藏时归位输入框，听写时收起起步选项"
     },
     {
-      "number": 4811,
-      "title": "定时唤起失败后等够重试间隔，避免慢请求接连执行"
-    },
-    {
       "number": 4812,
       "title": "合并简报时只重选有新修改的句子，保留其余选择"
     },
@@ -10280,6 +10270,22 @@
     {
       "number": 4826,
       "title": "外部会话审批卡按到达顺序排列，补读历史时不顶走屏幕上的卡片"
+    },
+    {
+      "number": 4827,
+      "title": "查找已有记录时，断线后可以直接重试"
+    },
+    {
+      "number": 4828,
+      "title": "空项目发送首句时，保留之后才添加的材料给下一条"
+    },
+    {
+      "number": 4829,
+      "title": "对话完成条件只用最后一次编辑，自动复查尊重暂停和新消息"
+    },
+    {
+      "number": 4831,
+      "title": "逐包精简 48 · 主轮次、新子任务和续跑共用运行状态与停止操作"
     }
   ]
 }

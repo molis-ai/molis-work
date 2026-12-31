@@ -191,7 +191,10 @@ function bindScheduleEvents(
         } finally { starting.delete(item.id); }
       });
     },
-    on: button => work.press(button, () => change("schedule.tasks.enabled", { id: state.detail!.id, enabled: true })),
+    on: button => work.press(button, () => {
+      const item = state.detail!;
+      return change("schedule.tasks.enabled", { id: item.id, enabled: true, ...(item.needs_review ? { reviewed_at: item.updated_at } : {}) });
+    }),
     off: async () => {
       const item = state.detail!;
       if (await ask(uiText.text("schedule.stop.title", { title: item.title }), uiText.text("schedule.stop.own"), uiText.text("schedule.action.turn-off")) && state.open === item.id)
@@ -363,7 +366,7 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const askToLet = (item: ScheduleItem) => run(async () => {
-    if (!item.hand_to || state.asking) return;
+    if (!item.hand_to || item.needs_review || state.asking) return;
     const before = approvalsAsked;
     await readTakers();
     paintPanel();
@@ -418,9 +421,12 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const change = (capability: ScheduleAction, input: unknown, done?: string) => onOpen(async () => {
-    const id = state.open, { item } = await call<{ item?: ScheduleItem }>(capability, input);
+    const id = state.open, { item, reviewed } = await call<{ item?: ScheduleItem; reviewed?: true }>(capability, input);
     if (item) recordLatest(item.id, item);
-    if (state.open === id) { if (item) state.detail = item; else Object.assign(state, { open: null, detail: null }); }
+    if (state.open === id) {
+      if (item) state.detail = item; else Object.assign(state, { open: null, detail: null });
+      if (reviewed && item?.state === "on") askToLet(item);
+    }
     if (done) host.showToast(done);
     paint();
     await load();

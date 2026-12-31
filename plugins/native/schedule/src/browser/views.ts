@@ -64,12 +64,12 @@ export const rowKey = (row: AutomaticRow): string => `${row.source.provider_id}:
 const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => !state.modelReady && item.state === "on";
 function ownLine(item: ScheduleItem, state: ScheduleState): Line {
   const [last] = item.runs, asks = last?.state === "waiting", stuck = needsModel(item, state), off = item.state !== "on";
-  const inactive = off ? uiText.text(item.state === "ended" ? "schedule.state.ended" : "schedule.state.paused") : "";
+  const inactive = item.needs_review ? uiText.text("schedule.setup.paused") : off ? uiText.text(item.state === "ended" ? "schedule.state.ended" : "schedule.state.paused") : "";
   const status = asks ? brief(last) : off ? inactive
     : stuck ? uiText.text("schedule.last.no-model") : last ? brief(last) : uiText.text("schedule.last.none");
   return { key: item.id, title: item.title, other: false, paused: item.state === "paused", group: asks ? "ask" : off ? "off" : "scheduled", sort: item.next_at ?? item.updated_at,
     when: item.next_at ? whenLabel(item.next_at) : asks ? inactive : "", note: item.repeat ? timingLabel(item) : uiText.text("schedule.form.once"),
-    status, symbol: asks ? mark(last) : off ? icon("pause") : stuck ? icon("circle-alert") : last ? mark(last) : "", warn: asks || stuck };
+    status, symbol: asks ? mark(last) : off ? icon("pause") : stuck ? icon("circle-alert") : last ? mark(last) : "", warn: asks || stuck || item.needs_review };
 }
 export const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed" } as const;
 function otherLine(row: AutomaticRow): Line {
@@ -185,7 +185,9 @@ export function renderForm(draft: Draft, state: ScheduleState): string {
       <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
       <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
-  return `${draft.recovered ? `<p role="status" class="sch-muted">${uiText("schedule.new.review", { when: draft.recovered })}</p>` : ""}<form class="sch-form" data-schedule-form novalidate>
+  const review = state.detail?.needs_review && state.detail.id === draft.id ? uiText("schedule.setup.review") : "";
+  const notice = draft.recovered ? uiText("schedule.new.review", { when: draft.recovered }) : "";
+  return `${notice || review ? `<p role="status" class="sch-muted">${notice} ${review}</p>` : ""}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, attrs: { name: "title", autocomplete: "off" } })}</label>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea></label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>

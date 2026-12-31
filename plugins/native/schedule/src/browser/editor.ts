@@ -209,7 +209,7 @@ export function createScheduleEditor(
     const edit = draftOf(item);
     if (sent.title !== draft.title) edit.title = draft.title;
     if (sent.instructions !== draft.instructions) edit.instructions = draft.instructions;
-    if (sent.hand !== handOf(draft.hand)) edit.hand = draft.hand;
+    if (sent.hand !== handOf(draft.hand) || item.needs_review && !item.hand_to) edit.hand = draft.hand;
     if (sent.timing !== timingOf(draft)) {
       Object.assign(edit, { mode: draft.mode, date: draft.date, time: draft.time, repeat: draft.repeat });
     }
@@ -234,7 +234,7 @@ export function createScheduleEditor(
     state.history = false;
     state.expanded = null;
     showSaved(item, draft);
-    if (draft) return;
+    if (draft || item.needs_review) return;
     if (replayed) host.showToast(uiText.text("schedule.new.recovered"));
     else host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
       await call("schedule.tasks.delete", { id: item.id });

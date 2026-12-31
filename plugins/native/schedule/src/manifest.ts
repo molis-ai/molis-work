@@ -21,6 +21,8 @@ export interface ScheduleItem extends ScheduleTiming {
   id: string; title: string; next_at: string | null;
   /** `ended`: no time is left. */
   state: "on" | "paused" | "ended"; updated_at: string;
+  /** Paused after a stop during setup. Only the person can turn it on after reviewing it. */
+  needs_review: boolean;
   instructions: string; subject: { kind: string; id: string } | null;
   /** The plugin that set the task for the person; null when the person or an AI did. */
   set_by: string | null;
@@ -37,7 +39,7 @@ const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { typ
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "missed", "gone"] }, work_id: nullable(text), problem, reply: nullable(text) });
 const item = object({ id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
-  instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
+  needs_review: { type: "boolean", description: "Setup was interrupted. Leave it paused for the person to review and turn on." }, instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
 const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
@@ -70,11 +72,11 @@ export const scheduleActions = {
     assistantScheduledActions.takers.action.output_schema!, { audiences: ["user", "agent"], result_subject: false }),
   create: define<ScheduleWritten & { replayed?: boolean }>()("tasks.create", "新建定时",
     "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads: when the person wants something changed at that time, name in hand_to the plugin that makes the changes. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ ...written.properties, replayed: { type: "boolean" } }, ["item"]), upcoming),
-  update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, written, { ...upcoming, input_subject: { id: "task_id" } }),
+  update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on, except when needs_review is true.", "local_write", updateTaskInput, written, { ...upcoming, input_subject: { id: "task_id" } }),
   let: define<ScheduleWritten>()("tasks.let", "允许到点动手改", "Ask the person to let the Assistant's work go to the plugin chosen for this task, for the Schedule page. Waits for their answer.", "local_write", object({ id }), written, { ...PAGE_ONLY, ...ran }),
-  setEnabled: define<{ item: ScheduleItem }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first.", "local_write",
-    object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
-  run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
+  setEnabled: define<{ item: ScheduleItem; reviewed?: true }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first. Only the person can enable a task with unfinished setup after reviewing it.", "local_write",
+    object({ id, enabled: { type: "boolean" }, reviewed_at: { ...id, description: "The updated_at the person reviewed, required to turn on a task with unfinished setup." } }, ["id", "enabled"]), object({ item, reviewed: { const: true, description: "This call completed the interrupted setup." } }, ["item"]), upcoming),
+  run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is. A task with unfinished setup cannot run.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时", "Permanently delete a scheduled task and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
     object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
   entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
@@ -95,6 +97,7 @@ const SCHEDULE_SCHEMA = `
   CREATE TABLE schedule_tasks (
     task_id TEXT PRIMARY KEY, title TEXT NOT NULL, instructions TEXT NOT NULL, run_at TEXT, repeat TEXT,
     subject_kind TEXT, subject_id TEXT, set_by TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review = 0 OR (needs_review = 1 AND enabled = 0)),
     CHECK ((run_at IS NULL) <> (repeat IS NULL))
   );
   CREATE INDEX schedule_tasks_subject ON schedule_tasks (subject_kind, subject_id);

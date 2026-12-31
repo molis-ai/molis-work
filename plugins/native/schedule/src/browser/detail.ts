@@ -59,7 +59,7 @@ function results(state: ScheduleState, runs: ScheduleRunView[], promoted: boolea
 }
 
 /** Who makes the changes, and what stands in the way of that; nothing for a task whose times only read. */
-function renderHand({ id, hand_to }: ScheduleItem, state: Pick<ScheduleState, "takers" | "takersUnread" | "asking">): string {
+function renderHand({ id, hand_to, needs_review }: ScheduleItem, state: Pick<ScheduleState, "takers" | "takersUnread" | "asking">): string {
   if (!hand_to || !state.takers && !state.takersUnread) return "";
   if (!state.takers) return `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>`;
   const to = takerOf(state, hand_to.plugin_id), plugin = to?.title ?? "", folder = to?.folders.find(one => one.workspace_id === hand_to.folder);
@@ -68,7 +68,7 @@ function renderHand({ id, hand_to }: ScheduleItem, state: Pick<ScheduleState, "t
   if (to.problem) return warn(`${uiText("schedule.hand.stuck", { plugin })} ${esc(to.problem)}`);
   if (hand_to.folder ? !folder : to.folders.length > 1) return warn(uiText("schedule.hand.no-folder", { plugin }));
   if (state.asking === id) return `<p class="sch-hand" role="status">${uiText("schedule.hand.asking")}</p>`;
-  if (!to.lets) return warn(`${uiText("schedule.hand.not-let", { plugin })} ${act("let", uiText.text("schedule.hand.let"))}`);
+  if (!to.lets) return warn(`${uiText("schedule.hand.not-let", { plugin })} ${needs_review ? "" : act("let", uiText.text("schedule.hand.let"))}`);
   return `<p class="sch-hand">${folder && to.folders.length > 1 ? uiText("schedule.hand.to-folder", { plugin, folder: folder.name }) : uiText("schedule.hand.to", { plugin })}</p>`;
 }
 
@@ -78,7 +78,7 @@ function own(state: ScheduleState, item: ScheduleItem): string {
   const choose = !state.modelReady && !paused && !waiting;
   const primary = paused ? act("on", uiText.text("schedule.action.turn-on"), "primary", "play")
     : waiting ? work(last, true) : choose ? act("model", uiText.text("schedule.no-model.choose"), "primary") : act("run", run, "primary", "play");
-  const menu = option("edit", edit, "edit") + (state.modelReady && (paused || waiting) ? option("run", run, "play") : "") +
+  const menu = option("edit", edit, "edit") + (state.modelReady && !item.needs_review && (paused || waiting) ? option("run", run, "play") : "") +
     (item.state === "on" ? option("off", uiText.text("schedule.action.turn-off"), "pause") : "") +
     option("delete", uiText.text("schedule.action.delete"), "trash");
   // The next occurrence is in local time. Keep a rule's clock when its explicit zone can differ.
@@ -88,6 +88,7 @@ function own(state: ScheduleState, item: ScheduleItem): string {
   return `${toolbar(state, act("edit", edit, "ghost", "edit") + primary, menu)}
     ${renderHeld(state)}<h1>${esc(item.title)}</h1>
     <div class="sch-meta">${plan}${item.hand_to ? "" : fact("sparkles", uiText.text("schedule.detail.read-only"))}</div>${renderHand(item, state)}
+    ${item.needs_review ? `<p class="sch-hand" data-warn role="status">${uiText("schedule.setup.review")}</p>` : ""}
     ${choose ? `<p class="sch-muted">${uiText("schedule.no-model.before-run")}</p>` : ""}
     <p class="sch-said">${esc(item.instructions)}</p>${problemSlot}${results(state, item.runs, waiting)}`;
 }

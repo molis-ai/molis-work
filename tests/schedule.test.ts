@@ -282,6 +282,7 @@ test("117-2 whom the person chose for a task's changes goes to the Assistant wit
   world.chosen = () => { choosing.resolve(); return finish.promise; };
   const adding = add({ request_id, hand_to });
   await choosing.promise;
+  assert.deepEqual(bench.entries(), [], "the first time waits for the plugin choice");
   const checking = bench.call<{ item: ScheduleItem | null }>(scheduleActions.created, { request_id });
   finish.resolve();
   const task = await adding;
@@ -301,6 +302,44 @@ test("117-2 whom the person chose for a task's changes goes to the Assistant wit
   await assert.rejects(add({ hand_to, request_id: "refused" }), { code: "actions.forbidden" });
   await assert.rejects(bench.call(scheduleActions.created, { request_id: "refused" }), { code: "schedule.not_found" });
   assert.equal((await bench.list()).items.length, kept);
+});
+
+for (const stopAt of ["choosing", "chosen", "card"] as const) test(`a stop while creating a task leaves only the agreed schedule running: ${stopAt}`, async t => {
+  const bench = await scheduleBench(t), { world } = bench, stop = new AbortController();
+  const input = { request_id: "fixes", title: "每晚检查", instructions: "修好失败的测试", repeat: daily(), hand_to: { plugin_id: "coder" } };
+  let choices = 0, cards = 0;
+  const cancel = () => { stop.abort(); stop.signal.throwIfAborted(); };
+  world.takers = [CODER];
+  world.chosen = () => { choices++; if (stopAt === "choosing") cancel(); };
+  world.letIt = async () => { cards++; cancel(); return false; };
+  const caller = stopAt === "choosing" ? {} : AGENT;
+  await assert.rejects(bench.call(scheduleActions.create, input, { ...caller, signal: stop.signal, beforeEffect: async () => {
+    if (stopAt === "chosen" && world.hands.size) cancel();
+    stop.signal.throwIfAborted();
+  } }), { name: "AbortError" });
+  await bench.start();
+  const task = (await bench.call<ScheduleWritten>(scheduleActions.create, input, caller)).item;
+  const ready = stopAt === "card", { id } = task;
+  assert.deepEqual((await bench.list()).items, [task]);
+  assert.deepEqual((await bench.call<ScheduleWritten>(scheduleActions.created, { request_id: input.request_id })).item, task);
+  assert.deepEqual(task.hand_to, stopAt === "choosing" ? null : input.hand_to);
+  await bench.at("2026-12-14T15:00:00.000Z");
+  assert.deepEqual([bench.works.size, choices, cards], ready ? [1, 1, 1] : [0, 1, 0]);
+  assert.deepEqual([task.state, task.needs_review], ready ? ["on", false] : ["paused", true]);
+  if (ready) return;
+  assert.deepEqual(bench.entries(), []);
+  await assert.rejects(bench.call(scheduleActions.run, { id }), { code: "schedule.invalid" });
+  const { item } = await bench.call<ScheduleWritten>(scheduleActions.update, { task_id: id, repeat: daily("23:30") });
+  assert.deepEqual([item.state, item.next_at, bench.entries()], ["paused", null, []]);
+  const enable = async (reviewed_at: string, who = {}) => (await bench.call<{ reviewed?: true }>(scheduleActions.setEnabled, { id, enabled: true, reviewed_at }, who)).reviewed;
+  await assert.rejects(enable(task.updated_at), { code: "schedule.invalid" });
+  await assert.rejects(enable(item.updated_at, AGENT), { code: "schedule.invalid" });
+  assert.equal(await enable(item.updated_at), true);
+  await bench.at("2026-12-14T15:30:00.000Z");
+  assert.deepEqual([bench.works.size, (await bench.item(id)).needs_review, choices, cards], [1, false, 1, 0]);
+  await bench.call(scheduleActions.setEnabled, { id, enabled: false });
+  assert.equal(await enable(item.updated_at), undefined, "a replay must not ask for approval again");
+  assert.equal((await bench.item(id)).state, "paused", "retrying a review cannot undo a later pause");
 });
 
 test("117-2 a task whose words are changed keeps its plugin where whoever changes them may choose one, and only looks from then on where they may not", async t => {

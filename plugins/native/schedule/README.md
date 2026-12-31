@@ -14,6 +14,10 @@ The first save of a new task and retries from that same editor, including a sent
 
 If a reply was lost and the person has since made changes, open the task already created. Keep the new edits for review alongside its saved schedule. Only a further explicit save changes its timing, words or choice of plugin. If the task was removed, including after a refused hand-off, keep the draft and require a new press to create it again. Never run the model again to recover an answer or offer a new undo for a recovered task. Verify with the Schedule bench and the isolated page's lost-response scenario.
 
+When creating a task with a chosen plugin, save the task paused until the Assistant has recorded that choice. A power cut or forced stop before activation leaves **one unfinished, paused task**, even if the Assistant already kept the choice. On restart and on a retry show the actual choice, if any. Keep unsaved choices in the open editor for review. Never retry the hand-off, ask for permission or run the unfinished task on its own. The person checks the words, time and plugin on the task page and turns it on explicitly. Editing its time alone leaves it paused. An ordinary pause still works as before. The local marker belongs to Schedule, and the choice and authorization still belong only to the Assistant.
+
+An outright refusal before the choice is made still removes the new task. Once the task and plugin are both ready, ask for authorization as usual. Stopping at that card leaves the completed setup in place. Check both stoppages by restarting the Schedule bench, replaying the original request and advancing the clock.
+
 The rows of others (workflows, sources that are fetched, turns agreed in conversations) come from the platform's `automatic.read`, which `schedule.others.read` asks for as the person (`actions:delegate`). Schedule names none of them: a row can be stopped (`schedule.others.stop`, the platform's `automatic.stop`) when its owner offers that, and is changed at its owner's own place. “Pause until” is `schedule.others.hold`, the platform's `automatic.hold`.
 
 ## Where to read the code

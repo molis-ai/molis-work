@@ -213,19 +213,15 @@ function searchCards(index: DatabaseSync, projectId: string, query: string, limi
   const plan = searchQueryPlan(query);
   if (!plan || limit < 1) return [];
   const found: KnowledgeCardMatch[] = [];
-  for (let offset = 0; ; offset += 200) {
-    const rows = prepareFtsStatement(index, `SELECT c.kind, c.object_id, c.title, c.text, bm25(knowledge_card_fts, 4.0, 1.0) AS rank FROM knowledge_card_fts
-      JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY rank, c.card_id LIMIT 200 OFFSET ?`)
-      .all(plan.expression, projectId, offset) as Row[];
-    for (const row of rows) {
-      const subject = { kind: String(row.kind), id: String(row.object_id) };
-      if (only && !only(subject)) continue;
-      const title = normalizeSearchText(String(row.title)).text, rest = normalizeSearchText(String(row.text)).text;
-      if (!plan.runs.every(run => title.includes(run) || rest.includes(run))) continue;
-      found.push({ subject, field: plan.runs.every(run => title.includes(run)) ? "title" : "card" });
-      if (found.length >= limit) return found;
-    }
-    if (rows.length < 200) break;
+  // One pass over the ranking: `only` can pass over most of it, and a page at a time would match and rank it all again for each page.
+  for (const row of prepareFtsStatement(index, `SELECT c.kind, c.object_id, c.title, c.text, bm25(knowledge_card_fts, 4.0, 1.0) AS rank FROM knowledge_card_fts
+    JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY rank, c.card_id`)
+    .iterate(plan.expression, projectId) as Iterable<Row>) {
+    const subject = { kind: String(row.kind), id: String(row.object_id) };
+    if (only && !only(subject)) continue;
+    const title = normalizeSearchText(String(row.title)).text, rest = normalizeSearchText(String(row.text)).text;
+    if (!plan.runs.every(run => title.includes(run) || rest.includes(run))) continue;
+    if (found.push({ subject, field: plan.runs.every(run => title.includes(run)) ? "title" : "card" }) === limit) break;
   }
   return found;
 }

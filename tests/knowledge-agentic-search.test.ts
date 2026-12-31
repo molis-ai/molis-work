@@ -255,6 +255,17 @@ for (const by of ["source", "kept"] as const) {
   });
 }
 
+test("PMAT-34 a piece on two pages of the system search, because it changed in between, is one card", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  const whole = await f.search.query(f.access(agent()), { query: "试用", scope: "project", limit: 30 });
+  const [first, second] = whole.hits as [typeof whole.hits[number], typeof whole.hits[number]];
+  const knowledge = new KnowledgeService({ cards: f.cards, search: async (_access, input) => input.cursor
+    ? { ...whole, hits: [{ ...first, revision: "later" }, second], next_cursor: null } : { ...whole, hits: [first], next_cursor: "next" } });
+  const found = await knowledge.search(f.access(agent()), { query: "试用", limit: 2 });
+  assert.deepEqual(found.cards.map(card => card.subject), [first.subject, second.subject]);
+});
+
 test("PMAT-38 locate shows the model section trees without text and returns only sections that are there, with the line to read from", async t => {
   const f = await fixture(t);
   // Long enough to be organized with section notes; p2 is short, so it has none.

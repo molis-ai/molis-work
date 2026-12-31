@@ -106,6 +106,8 @@ export interface KnowledgeServiceOptions {
 }
 
 const DEFAULT_CARDS = 10;
+/** How many hits a search asks for at once to fill the places of pieces kept from AI. */
+const REFILL_HITS = 100;
 const HINT_CHARS = 160;
 const DEFAULT_GREP_LIMIT = 30;
 const DEFAULT_LIST = 30;
@@ -163,10 +165,10 @@ export class KnowledgeService {
 
   async search(access: KnowledgeAccess, input: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse> {
     const project = projectOf(access), limit = Math.max(1, input.limit ?? DEFAULT_CARDS);
-    const cards: KnowledgeCard[] = [];
+    const cards: KnowledgeCard[] = [], seen = new Set<string>();
     let status: KnowledgeSearchResponse["status"] | undefined;
     const pages = readPages(async ({ cursor }) => {
-      const found = await this.options.search(access, { query: input.query, scope: "project", limit, cursor,
+      const found = await this.options.search(access, { query: input.query, scope: "project", limit: cursor ? Math.max(limit, REFILL_HITS) : limit, cursor,
         ...(input.kinds?.length ? { kinds: input.kinds } : {}), ...(input.plugins?.length ? { plugins: input.plugins } : {}) });
       status ??= found.status;
       return { items: found.hits, next_cursor: found.next_cursor };
@@ -175,9 +177,12 @@ export class KnowledgeService {
     for await (const page of pages) {
       for (const hit of page.items) {
         if (cards.length === limit) break;
-        if (hit.project_id !== project) continue;
+        const key = subjectKey(hit.subject);
+        // A piece that changed between two pages can be on both.
+        if (hit.project_id !== project || seen.has(key)) continue;
         const stored = storedCard(this.options, project, hit.subject, hit.plugin_id);
         if (stored?.excluded) continue;
+        seen.add(key);
         cards.push({ subject: hit.subject, ref: knowledgeRef(hit.subject), revision: hit.revision, title: stored?.title || hit.title, plugin_id: hit.plugin_id, plugin_title: hit.plugin_title,
           updated_at: hit.updated_at, matched: hit.locator.field, hint: cutHead(hit.snippet, HINT_CHARS), brief: stored?.brief || null, keywords: stored?.keywords ?? [], open: hit.open });
       }
@@ -185,7 +190,6 @@ export class KnowledgeService {
     }
     if (cards.length === limit) return { status: status!, cards: await this.activeResults(access, cards) };
     // What only a card's own words match (its brief, keywords, section notes), for a caller who may see the piece.
-    const seen = new Set(cards.map(item => subjectKey(item.subject)));
     const views = await discoverViewsFor(this.options, access);
     const shown = new Map(this.listed(project, this.shownTo(knowledgeReader(access), views, project))
       .filter(card => !seen.has(subjectKey(card.subject)) && matchesFilter(card, input)).map(card => [subjectKey(card.subject), card]));

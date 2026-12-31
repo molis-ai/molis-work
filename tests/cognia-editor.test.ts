@@ -268,13 +268,14 @@ for (const create of [true, false]) {
   });
 }
 
-for (const leave of [true, false]) {
-  test("Cognia new material keeps later typing on the saved material " + (leave ? "after leaving" : "in place"), async t => {
+for (const view of ["after leaving", "in place", "after starting a second entry"]) {
+  test("Cognia new material keeps later typing on the saved material " + view, async t => {
     const p = mount(t), next = p.store.createDomain("Reports");
     await startFirstSave(p);
     p.write("domain_id", next.id);
     p.write("body", "Sent\ncontinued");
-    if (leave) p.leave();
+    if (view !== "in place") p.leave();
+    if (view === "after starting a second entry") await p.open();
     await p.release();
     assert.equal(p.store.materials().length, 1);
     p.reload();

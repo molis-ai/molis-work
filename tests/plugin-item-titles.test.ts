@@ -35,16 +35,27 @@ function pageGlobals(ctx: TestContext, plugin: string, globals: Record<string, u
 async function schedule(ctx: TestContext, host: object = {}) {
   class Box extends EventTarget {
     dataset = {};
-    innerHTML = "";
-    querySelector(selector: string): Box | MiniElement | null { return selector === "[data-schedule-error]" ? error : parts.get(selector) ?? null; }
+    readonly content = new MiniElement("div");
+    get innerHTML() { return this.content.innerHTML; }
+    set innerHTML(html: string) {
+      this.content.innerHTML = html;
+      for (const field of this.content.querySelectorAll("textarea")) field.value = field.textContent.replace(/^\n/u, "");
+    }
+    field(name: string) { return this.content.querySelector(`[name="${name}"]`); }
+    querySelector(selector: string): Box | MiniElement | null {
+      if (selector === "form") {
+        const form = this.content.querySelector("form");
+        return form && Object.assign(form, { elements: { namedItem: (name: string) => this.field(name) } });
+      }
+      return selector === "[data-schedule-error]" ? error : parts.get(selector) ?? null;
+    }
     querySelectorAll() { return []; }
     inert = false;
     open = false;
     showModal() { this.open = true; }
     close() { this.open = false; }
     fill(fields: Record<string, string>) {
-      const elements = { namedItem: (name: string) => name in fields ? { value: fields[name] } : null };
-      parts.set("form", Object.assign(new Box(), { elements }));
+      for (const [name, value] of Object.entries(fields)) this.field(name)!.value = value;
     }
     async submit(fields: Record<string, string>) {
       this.fill(fields);
@@ -243,7 +254,7 @@ async function interruptedEdit(ctx: TestContext, bench: Awaited<ReturnType<typeo
 for (const restore of [true, false]) test(`Schedule checks a lost edit before saving the ${restore ? "original title" : "same time"}`, async ctx => {
   const bench = await scheduleBench(ctx);
   const { id, title } = await bench.create({ at: "2027-05-01T02:00:00Z" });
-  const { panel, selected, updates } = await interruptedEdit(ctx, bench, id);
+  const { page, panel, selected, updates } = await interruptedEdit(ctx, bench, id);
   const changed = { title: "月报", ...(restore ? {} : { date: "2027-05-02", time: "09:15" }) };
   await panel.submit(changed);
   assert.equal((await bench.item(id)).title, changed.title);
@@ -251,8 +262,8 @@ for (const restore of [true, false]) test(`Schedule checks a lost edit before sa
   await bench.call(scheduleActions.setEnabled, { id, enabled: false });
   const final = restore ? { ...changed, title } : changed;
   await panel.submit(final);
-  assert.ok(!panel.inert && panel.innerHTML.includes("data-schedule-form") && panel.innerHTML.includes(final.title));
-  await panel.submit(final);
+  assert.ok(!panel.inert && panel.innerHTML.includes("data-schedule-form") && panel.field("title")?.value === final.title);
+  await page.click({ scheduleAct: "save" });
   const item = await bench.item(id);
   assert.deepEqual([item.title, item.instructions, item.state], [final.title, instructions, "paused"]);
   assert.deepEqual(selected.at(-1), [id, final.title]);
@@ -266,7 +277,7 @@ for (const retimed of [true, false]) test("Schedule checks before retrying over 
   const { id } = await bench.create({ at });
   const pause = () => bench.call(scheduleActions.setEnabled, { id, enabled: false });
   await pause();
-  const { panel, updates } = await interruptedEdit(ctx, bench, id, { async confirm(options: UiConfirmOptions) {
+  const { page, panel, updates } = await interruptedEdit(ctx, bench, id, { async confirm(options: UiConfirmOptions) {
     prompts.push(options);
     if (prompts.length === 1) return false;
     await bench.call(scheduleActions.update, { task_id: id, instructions: "只列出尚未确认的事项" });
@@ -277,19 +288,19 @@ for (const retimed of [true, false]) test("Schedule checks before retrying over 
   const current = "按项目列出负责人";
   await bench.call(scheduleActions.update, { task_id: id, at, instructions: current });
   await pause();
-  await panel.submit(mine); // first read is offline
-  await panel.submit(mine);
+  await page.click({ scheduleAct: "save" }); // first read is offline
+  await page.click({ scheduleAct: "save" });
   const saved = await bench.item(id);
   assert.deepEqual([saved.run_at, saved.state, saved.instructions, updates.length], [at, "paused", current, 1]);
   assert.equal(bench.entries().length, 0);
-  assert.ok(panel.innerHTML.includes(retimed ? "2027-05-04" : instructions));
+  assert.equal(panel.field(retimed ? "date" : "instructions")?.value, retimed ? "2027-05-04" : instructions);
   assert.equal(prompts.length, 1);
   if (!retimed) {
     assert.ok(prompts[0]!.body?.includes(current) && prompts[0]!.body.includes(instructions));
-    await panel.submit(mine);
+    await page.click({ scheduleAct: "save" });
     assert.equal(prompts.length, 2);
     assert.equal((await bench.item(id)).instructions, "只列出尚未确认的事项");
-    assert.ok(panel.innerHTML.includes(instructions));
+    assert.equal(panel.field("instructions")?.value, instructions);
   }
 });
 
@@ -323,7 +334,7 @@ test("Schedule keeps a newer time and pause until the person reviews and confirm
     const item = await bench.item(id);
     assert.deepEqual([item.run_at, item.state], [when, state]);
     assert.equal(bench.entries().length, state === "paused" ? 0 : 1);
-    assert.ok(!panel.inert && panel.innerHTML.includes("2027-05-04"));
+    assert.deepEqual([panel.inert, panel.field("date")?.value, panel.field("time")?.value], [false, "2027-05-04", "09:15"]);
     if (when === wednesday) {
       assert.ok(error.hidden);
       await page.click({ scheduleAct: "save" });

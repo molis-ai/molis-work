@@ -476,8 +476,7 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   if (editing.reopenedNew && here()) {
     // This sheet now belongs to the next entry. It must never be rebound to the previous material.
     putAway(page);
-    keepDomain(page, null);
-    await Promise.all([editing.kept.clear(), openEditor(page, null)]);
+    await Promise.all([keepAfterSave(page, editing, material, sent), openEditor(page, null)]);
     return reload(page);
   }
   const kept = keepAfterSave(page, editing, material, sent);

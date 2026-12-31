@@ -469,7 +469,10 @@ test("RISK-07 a risk's one-off Schedule task is deleted on cancellation and paus
   const cancelled = await as(riskReviewActions.cancel, { risk_id: risk.risk_id }) as never;
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
   await as(riskReviewActions.revert, undoInput(riskReviewActions.cancel, riskReviewActions.revert, cancelled));
-  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), before);
+  const { item: restored } = await as<{ item: ScheduleItem }>(scheduleActions.get, { id: review.task_id });
+  assert.notEqual(restored.revision, before.review.revision);
+  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: { ...before.review, revision: restored.revision } });
+  assert.equal(await code(as(riskReviewActions.cancel, { risk_id: risk.risk_id, expected: { task_id: review.task_id, revision: before.review.revision } })), "actions.conflict");
   const paused = await as(riskReviewActions.enabled, { risk_id: risk.risk_id, enabled: false }) as never;
   await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
   assert.equal(await code(as(riskReviewActions.revert, undoInput(riskReviewActions.enabled, riskReviewActions.revert, paused))), "schedule.conflict");

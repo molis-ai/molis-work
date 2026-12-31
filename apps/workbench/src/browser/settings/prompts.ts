@@ -1,7 +1,7 @@
 import type { AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { AgentDisplayModel } from "../../settings-view.js";
-import { addReadingStyles, changeReading, prepareReading, rememberScroll, pager, pageSize, readingKeys } from "../kit/reading.js";
+import { addReadingStyles, changeReading, overviewButton, prepareReading, rememberScroll, pager, pageSize, readingKeys } from "../kit/reading.js";
 import { markdownToggle } from "./markdown.js";
 import { element as el } from "./elements.js";
 
@@ -215,11 +215,15 @@ function promptReading(ctx: PromptCtx, shown: PromptView[], prompt: PromptView, 
   let reader = ctx.body.querySelector<HTMLElement>(".kit-reader");
   if (!reader) {
     reader = el("div", "kit-reader");
+    const index = el("div", "kit-index");
+    index.innerHTML = overviewButton(globalThis.t.text("workbench.kit.overview-prompts"));
+    index.querySelector("button")!.addEventListener("click", () => selectPrompt(ctx, null));
     const rail = el("nav", "kit-rail");
     rail.dataset.overflowFade = "block";
     rail.setAttribute("aria-label", globalThis.t.text("workbench.settings-prompts.prompts"));
     for (const row of shown) rail.append(promptChoice(ctx, row));
-    reader.append(rail);
+    index.append(rail);
+    reader.append(index);
     ctx.body.replaceChildren(reader);
     if (role) ctx.body.prepend(buildRoleFocusBanner(ctx, role));
   } else {

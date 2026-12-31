@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { type ActionCallContext, type ActionSubject, answersModel } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ObservationHandiwork } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ObjectTouch, ObjectTouches, ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
 import { assertPersonCaller, authorizeObservationScope, authorizeObservationUse, coverageScopeFilter, readingPlugins, recordsScopeFilter } from "./access.js";
 import { readStoredSettings } from "./management-state.js";
@@ -57,6 +58,32 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
       AND owner IN ('service:gateway', 'service:agent', 'observation') AND (state IN ('lost', 'expired') OR reason = 'recording_paused') ${each}`).all(...gaps.params, since) as { state: string; started_at: string; ended_at: string }[];
     return { touches, missing: [...(stored.paused ? [{ code: "paused" as const, ...(stored.paused_at ? { from: stored.paused_at } : {}) }] : []),
       ...lost.map(gap => ({ code: gap.state === "expired" ? "expired" as const : gap.state === "lost" ? "lost" as const : "paused" as const, from: gap.started_at, to: gap.ended_at }))] };
+  });
+}
+
+/** What came through these was done by the person's own hands; the other entries acted for them. */
+const BY_HAND = ["workbench", "desktop"] as const;
+/** So few actions, each with so few of its records: enough to name, never the records themselves. */
+const HANDIWORK_SHOWN = 12, HANDIWORK_RECORDS = 10;
+
+/**
+ * What the person themselves did at least `times` times in the caller's project since a moment, the most often done first (117-5): the changes they made by
+ * hand in the workbench, by the action it was. Read under the same rules and the same switch as `readObjectTouches`; off, there is nothing.
+ */
+export async function readHandiwork({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string, times: number, dayOf: (at: string) => string): Promise<ObservationHandiwork[]> {
+  if (readingPlugins(caller).length) throw observationErrors.forbidden("What the person does by hand is not given to plugins", { key: "common.error.forbidden" });
+  if (!writer.withDatabaseForAction(db => letsUse(db, caller))) return [];
+  const records = recordsScopeFilter(await authorizeObservationScope(env, caller, { use: "assistant" }));
+  return writer.withDatabaseForAction((db): ObservationHandiwork[] => {
+    if (!letsUse(db, caller)) return [];
+    const rows = db.prepare(`SELECT record_id, provider_id, occurred_at, json_extract(detail, '$.action') AS action FROM records
+      WHERE ${records.sql} AND fact = 'action.call' AND occurred_at >= ? AND outcome = 'succeeded' AND principal_kind = 'human' AND entry IN (${sqlPlaceholders(BY_HAND.length)})
+        AND source_class NOT IN (${sqlPlaceholders(SIMULATED_SOURCE_CLASSES.length)}) AND json_extract(detail, '$.operation') = 'command' ORDER BY occurred_at DESC, seq DESC`)
+      .all(...records.params, since, ...BY_HAND, ...SIMULATED_SOURCE_CLASSES) as { record_id: string; provider_id: string | null; occurred_at: string; action: string | null }[];
+    const kinds = new Map<string, typeof rows>();
+    for (const row of rows) if (row.action !== null) { const key = JSON.stringify([row.provider_id, row.action]), all = kinds.get(key); if (all) all.push(row); else kinds.set(key, [row]); }
+    return [...kinds.values()].filter(all => all.length >= times).sort((a, b) => b.length - a.length).slice(0, HANDIWORK_SHOWN)
+      .map(all => ({ action: all[0]!.action!, provider_id: all[0]!.provider_id, times: all.length, days: [...new Set(all.map(row => dayOf(row.occurred_at)))].sort(), record_ids: all.slice(0, HANDIWORK_RECORDS).map(row => row.record_id) }));
   });
 }
 

@@ -203,7 +203,7 @@ export interface UiPageView<Element = unknown> {
 /** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
 export interface UiPageActions {
   /**
-   * An own action declared a query that only reads is sent as a read: with no answer the person is told that it can be tried again. Any
+   * An own action whose declared effect is `read` is sent as a read: with no answer the person is told that it can be tried again. Any
    * other call may have done something, so its lost answer is an unknown outcome. The page does not hold another provider's declaration:
    * say `readOnly` when what is called there only reads. It changes what a lost answer means, never what is allowed.
    */
@@ -929,6 +929,8 @@ export interface UiRequestInit {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A query carried by POST has no business effect. A lost reply is a read failure. HTTP credentials still follow the verb. */
   readonly readOnly?: boolean;
+  /** Set false for a relay whose caller tracks the save or a background task with its own exit policy. */
+  readonly waitOnQuit?: boolean;
   /** Sent as JSON. A `GET` carries none. */
   readonly body?: unknown;
   /**
@@ -981,6 +983,8 @@ export interface UiRequestFailure extends Error {
 
 /** The request half: what `createUiRequest` returns. */
 export interface UiRequestCall {
+  /** Wait for this page's current writes without resubmitting them. Reject on the first failure. */
+  waitForWrites(): Promise<void>;
   <T = unknown>(url: string, init?: UiRequestInit): Promise<T>;
   /** Uses the same origin/control headers and refuses an incomplete or malformed stream. */
   stream<T = unknown>(url: string, init?: UiStreamRequestInit): Promise<T>;

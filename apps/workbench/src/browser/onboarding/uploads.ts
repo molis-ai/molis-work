@@ -280,6 +280,7 @@ const sameUpload = async (a: File, b: File) => {
 
 interface UploadScanState {
   s: Source;
+  replacing: boolean;
   list: UploadFile[];
   total: number;
   chosen: UploadFile[];
@@ -317,6 +318,7 @@ function initUploadScan(selection: Selection, sourceKind: string, list: UploadFi
   }
   return {
     s,
+    replacing: !prevMeta && !resumeFrom,
     list,
     total: list.length,
     chosen,
@@ -349,7 +351,7 @@ function applyUploadMeta(selection: Selection, st: UploadScanState, partial: boo
     ...(skippedCount ? { skipped_reasons: { ...reasons } } : {}),
     ...(ruleSet.size ? { ignored_rules: [...ruleSet] } : {}),
   };
-  s.excluded = [];
+  if (st.replacing) s.excluded = [];
   s.selected = chosen.length > 0 || total === 0;
 }
 

@@ -61,6 +61,7 @@ export class SessionBoardPins {
 
   async set(input: ExternalSessionBoardSetInput, caller: SessionsCaller): Promise<ExternalSessionBoardView> {
     const { session, tool } = await this.control.checked(input.session_key, caller), board = await this.reach(), ref = refOf(session);
+    if (input.shown && await board.handedBy(ref)) throw errors.board_unavailable("The session is a task on a board already", { key: "workbench.sessions.error.board-unavailable" });
     const on = await board.find(ref), to = input.shown && !on ? await this.offered(session, board) : null;
     if (input.shown && !on && !to) throw errors.board_unavailable("No conversation in the session's project can show it", { key: "workbench.sessions.error.board-unavailable" });
     await caller.beforeEffect?.();
@@ -113,7 +114,8 @@ export class SessionBoardPins {
 
   private async view(session: StoredExternalSessionRow, board: AgentFollowedSessionsCapability): Promise<ExternalSessionBoardView> {
     const on = await board.find(refOf(session)) ?? null, titled = (one: AgentFollowingConversation | null) => one && { title: one.title };
-    return { session_key: session.session_key, on: titled(on), offered: titled(on ? null : await this.offered(session, board)) };
+    const handed_by = await board.handedBy(refOf(session)) ?? null;
+    return { session_key: session.session_key, on: titled(on), offered: titled(on || handed_by ? null : await this.offered(session, board)), handed_by: titled(handed_by) };
   }
 
   private async offered(session: StoredExternalSessionRow, board: AgentFollowedSessionsCapability): Promise<AgentFollowingConversation | null> {

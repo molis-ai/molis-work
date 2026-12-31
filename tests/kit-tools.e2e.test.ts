@@ -43,7 +43,8 @@ test("the same kit tool opens by id and local title in each language and shows t
     assert.ok(description.trim());
     descriptions.add(description);
     assert.equal(await page.evaluate("document.querySelector('.kit-rows')"), null);
-    await page.click("[data-kit-act=up]");
+    assert.ok(await page.evaluate("document.querySelector('.kit-overview').getAttribute('aria-label') === t.text('workbench.kit.overview-tools')"));
+    await page.click(".kit-overview");
     assert.equal(await page.evaluate("document.querySelector('[data-kit-search]').value"), title);
     assert.equal(await page.evaluate("document.activeElement.querySelector('code')?.textContent"), "change-capability");
     await page.click(cell);

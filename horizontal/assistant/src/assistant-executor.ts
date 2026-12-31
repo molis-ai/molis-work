@@ -10,7 +10,8 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /** The person's own action client in a project, as far as the Assistant's reads of other plugins need it. */
 export interface PersonActions {
-  discover(): Promise<readonly ActionView[]>;
+  /** With `select`, only the actions it keeps are checked and listed. */
+  discover(select?: (definition: Pick<ActionView, "action">) => boolean): Promise<readonly ActionView[]>;
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
   /** `for_model`: what it answers goes to a model, so a piece the person keeps from AI is refused (`answersModel`); `audit_actor_id` says whose reading it was. */
   invoke(reference: ExactActionReference, input: unknown, as?: Pick<ActionCallContext, "for_model" | "audit_actor_id">): Promise<unknown>;

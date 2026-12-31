@@ -159,9 +159,9 @@ export function dialogsClient(host: DialogsHost) {
     });
   };
   /** The create form as the page drew it, for the next Goal. */
-  const emptyCreate = (discard = false) => {
+  const emptyCreate = () => {
     if (!form) return;
-    forgetWritten(form, drafts, discard);
+    forgetWritten(form, drafts);
     delete form.dataset.idempotencyKey;
     form.reset();
     updateRelationPreviews();
@@ -178,7 +178,7 @@ export function dialogsClient(host: DialogsHost) {
       return true;
     }
     if (target.closest("[data-create-form] [data-form-draft-clear]")) {
-      emptyCreate(true);
+      emptyCreate();
       titleField()?.focus();
       return true;
     }

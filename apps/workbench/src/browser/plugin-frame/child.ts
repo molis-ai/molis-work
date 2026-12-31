@@ -315,8 +315,9 @@ function createChildHost(ctx: {
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
-    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"),
-      { body: { reference, input }, readOnly: options?.readOnly ?? config.reads?.includes(reference.capability_id), scope }),
+    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"), {
+      body: { reference, input }, scope, readOnly: options?.readOnly ?? (!reference.provider_id && config.readActions?.includes(reference.capability_id)),
+    }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, readOnly: true, scope }),
     surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),
     pluginTitle: (surface: string) => config.pluginTitles?.[surface], pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
@@ -417,7 +418,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   scope.own(() => { ownUrlListeners.clear(); });
   const host = createChildHost({
     port, config, root, scope, ui, call, fetchThroughPort, route, takeCredential: wallet.take, copyText, terminal, refresh, records,
-    toolbarActions, frameAssetsConsumer, projectReview, getPlaceKey: () => placeKey,
+    toolbarActions, frameAssetsConsumer, getPlaceKey: () => placeKey,
+    projectReview: {
+      request: (...args) => call.trackWrite(projectReview.request(...args)),
+      decide: (...args) => call.trackWrite(projectReview.decide(...args)),
+    },
     getOwnUrl: () => ({ pathname: ownPathname, hash: ownHash }), setOwnUrl: (p, h) => { ownPathname = p; ownHash = h; }, ownUrlListeners,
     intent: (name, args) => { const credential = name === "openPlugin" ? wallet.take() : undefined; send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) }); },
     toastArgument, send,

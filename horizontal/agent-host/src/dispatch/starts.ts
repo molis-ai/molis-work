@@ -111,7 +111,7 @@ export class DispatchStarts {
    */
   keepAlone(boards: AgentConversationBoardPort, board: string, { part_id, node_id, alone_in }: Pick<AgentHandout, "part_id" | "node_id" | "alone_in">, there = false): void {
     if (alone_in === undefined) return;
-    this.slots.alone(part_id, alone_in, there);
+    this.slots.alone(part_id, alone_in, { there });
     if (this.#kept.has(part_id)) return;
     const over = () => { off(); this.#kept.delete(part_id); this.slots.leave(part_id); };
     const look = (nodes: readonly AgentBoardCell[]) => { if (this.#kept.has(part_id) && !openSteps(partSteps(nodes, node_id)).some(step => !personsOwn(step))) over(); };

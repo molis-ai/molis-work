@@ -52,12 +52,11 @@ test("ASR-07 page storage scopes isolate identical installations and projects by
 });
 
 test("a page is told which of its plugin's own actions only read, so a lost answer to one is not taken for an unknown write", t => {
-  const home = mkdtempSync(join(tmpdir(), "page-reads-")), action = (capability_id: string, operation: string, effect: string, execution?: object) => ({ capability_id, operation, action: { effect, ...(execution ? { execution } : {}) } });
-  const manifest = { plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, routes: [], actions: [action("probe.list", "query", "read"), action("probe.save", "command", "local_write"),
-    action("probe.ask", "query", "read", { cost: "metered" })] } as unknown as PluginManifest;
+  const home = mkdtempSync(join(tmpdir(), "page-reads-")), action = (capability_id: string, operation: string, effect: string) => ({ capability_id, operation, action: { effect } });
+  const manifest = { plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, routes: [], actions: [action("probe.list", "query", "read"), action("probe.save", "command", "local_write")] } as unknown as PluginManifest;
   const pages = pluginPagesFor(home), detach = pages.connect({ manifest, install_id: "one", project_id: "project", actor_id: "web-user", assertCurrent() {} });
   t.after(() => { detach(); rmSync(home, { recursive: true, force: true }); });
-  assert.deepEqual(pages.open(manifest.plugin_uuid, "project", "web-user").reads, ["probe.list"], "one that costs money is not simply asked again");
+  assert.deepEqual(pages.open(manifest.plugin_uuid, "project", "web-user").read_actions, ["probe.list"]);
 });
 
 test("A5 C-10 a page cannot choose between two installations claiming one plugin UUID", t => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler, freezeActionDeclaration } from "../packages/kernel/dist/action-schema.js";
-import { ActionService, checkCatalogActionSchemas, freezeCatalogActions } from "@molis-ai/molis-work-kernel";
+import { ActionService, checkCatalogActionSchemas, checkedSchemaDigests, freezeCatalogActions, trustCheckedSchemas } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 const rootId = "https://schema.test/record";
@@ -76,6 +76,19 @@ test("a catalog check covers only its exact schemas and still validates values o
   freezeCatalogActions(changed, digest);
   assert.throws(() => compile(changed[0]!.action.output_schema), invalidSchema);
   assert.throws(() => checkCatalogActionSchemas(changed), invalidSchema);
+});
+
+test("what the build checked of the Host's own contracts is not compiled again at registration; the same contract with any other text is", () => {
+  const checked = { type: "object", properties: { build_checked: { type: "integer", minimum: 2 } }, required: ["build_checked"] }, broken = { $ref: "https://schema.test/never-there" };
+  const digests = checkedSchemaDigests([{ action: { input_schema: checked, output_schema: { type: "string" } } }]);
+  assert.equal(digests.length, 2);
+  assert.throws(() => checkedSchemaDigests([{ action: { input_schema: broken } }]), invalidSchema);
+  // A digest is of the exact text, dialect included: naming one says nothing of another schema.
+  trustCheckedSchemas(digests);
+  const validate = createActionSchemaCompiler()(structuredClone(checked));
+  assert.deepEqual([validate({ build_checked: 2 }), validate({ build_checked: 1 })], [true, false], "it still validates on first use");
+  assert.throws(() => createActionSchemaCompiler()(broken), invalidSchema);
+  assert.throws(() => createActionSchemaCompiler()({ ...checked, properties: { build_checked: broken } }), invalidSchema);
 });
 
 for (const dialect of dialects) {

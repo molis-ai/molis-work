@@ -143,7 +143,7 @@ test("assertStands stops a plugin reader on card downgrade full->usual and bridg
     category_id: "conversation", suggests_everywhere: false, shown: { name: "会话", keeps: "会话", open_when: "会话" }, model: { keeps: "k", open_when: "o" },
     cards: [{ card_id: "notices", suggests_everywhere: false, shown: { name: "通知", keeps: "通知", open_when: "通知" }, model: { keeps: "k", open_when: "o" } }],
   }] }];
-  const cards: MemoryCardsPort = { brought: () => brought, opens: (at, reader) => opens.get(`${at.card_id} ${reader.plugin_id ?? reader.consumer}`) ?? "usual" };
+  const cards: MemoryCardsPort = { brought: () => brought, opens: (at, reader) => opens.get(`${at.card_id} ${reader.plugin_id ?? reader.consumer}`) ?? "usual", closed: at => [...opens].some(([key, open]) => key.startsWith(`${at.card_id} `) && open === "none") };
   const originals = originalMemorySources(["here"]), extraction = scriptedMemoryExtraction();
   const env = await memoryServiceHome(t, {
     projects: ["here", PERSONAL], cards, sources: originals.port, generate: extraction.generate,

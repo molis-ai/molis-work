@@ -7,7 +7,7 @@ import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, 
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPresentationValuesAction, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { isPresentationValuesAction, PRESENTATION_SUBJECTS_AT_ONCE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
@@ -643,6 +643,9 @@ export function taskBelongsToItem(task: { subject: ActionSubject; serves: readon
   return subjects.has(subjectKey(task.subject)) || task.serves.some(served => subjects.has(subjectKey(served)));
 }
 
+/** In as many reads of an owner's values as it takes, since one may refuse more at once than the platform asks for. */
+export const inReads = <T>(all: readonly T[]): T[][] => Array.from({ length: Math.ceil(all.length / PRESENTATION_SUBJECTS_AT_ONCE) }, (_, at) => all.slice(at * PRESENTATION_SUBJECTS_AT_ONCE, (at + 1) * PRESENTATION_SUBJECTS_AT_ONCE));
+
 /** A plugin that takes longer holds nothing else up: the page draws its cards with the same patience. */
 const SAYS_WITHIN_MS = 3_000;
 /**
@@ -653,18 +656,19 @@ export async function calledDone(caller: ActionCallContext, client: ActionClient
   const bound = items.flatMap(({ item_id, source }) => source ? [{ item_id, source }] : []), done = new Set<string>(), unread = new Set<string>();
   if (!bound.length) return { done, unread };
   const [declarations, views] = await Promise.all([ports.declarations(caller), directory ?? client.discover(caller)]), limit = AbortSignal.any([AbortSignal.timeout(SAYS_WITHIN_MS), ...(caller.signal ? [caller.signal] : [])]);
-  await Promise.all([...new Set(bound.map(({ source }) => source.kind))].map(async kind => {
+  const reads = [...new Set(bound.map(({ source }) => source.kind))].flatMap(kind => {
     const declared = declarations.find(object => object.kind === kind), status = declared?.status;
     const view = status && views.find(one => one.availability.available && one.provider.provider_id === declared.provider_id && isPresentationValuesAction(one.action) && one.action.subject_kinds.includes(kind));
-    if (!status || !view) return;
-    const subjects = bound.flatMap(({ source }) => source.kind === kind ? [source] : []);
+    return status && view ? inReads(bound.filter(({ source }) => source.kind === kind)).map(those => ({ view, status, those })) : [];
+  });
+  await Promise.all(reads.map(async ({ view, status, those }) => {
     try {
-      const { items: read } = await untilCancelled(limit, signal => client.invoke({ ...caller, query_only: true, signal }, referenceOf(view), { subjects, fields: [status.field] })) as PresentationValues;
+      const { items: read } = await untilCancelled(limit, signal => client.invoke({ ...caller, query_only: true, signal }, referenceOf(view), { subjects: those.map(({ source }) => source), fields: [status.field] })) as PresentationValues;
       for (const { subject, state, values } of read) {
         const raw = values?.[status.field], ring = state === "ok" && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]!.ring : undefined;
-        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) for (const one of bound) if (subjectKey(one.source) === subjectKey(subject)) done.add(one.item_id);
+        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) for (const one of those) if (subjectKey(one.source) === subjectKey(subject)) done.add(one.item_id);
       }
-    } catch { caller.signal?.throwIfAborted(); for (const one of bound) if (one.source.kind === kind) unread.add(one.item_id); }
+    } catch { caller.signal?.throwIfAborted(); for (const one of those) unread.add(one.item_id); }
   }));
   return { done, unread };
 }
@@ -681,16 +685,16 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
     const holds = request.counts ? new Map(read.items.map(item => [item.item_id, store.held(item.item_id)])) : new Map<string, ActionSubject[]>();
     return [read, holds] as const;
   });
-  // Only who puts the line in order needs it: a read for a revision or a name waits for no plugin.
-  const said = request.counts ? await calledDone(caller, client, ports, stored.items, directory) : undefined;
+  const open = new Set(stored.groups.flatMap(group => group.items.map(item => item.item_id)));
+  // Only who puts the line in order needs it: a read for a revision or a name waits for no plugin. Of what is put away nobody needs to say so.
+  const said = request.counts ? await calledDone(caller, client, ports, stored.items.filter(item => open.has(item.item_id)), directory) : undefined;
   const mainline = said ? { ...stored, orders: ordersAsOf(stored.orders, said) } : stored, sources = await itemSources(caller, client, ports, directory);
   const listed: MainlineItemSource[] = sources.map(source => ({ kind: source.kind, owner: source.owner, create: !!source.parts.create, next: !!source.parts.next,
     complete: !!source.parts.complete, ...(source.date ? { date: source.date } : {}) }));
   if (!said || !taskTable) return { mainline, sources: listed };
   const [{ tasks }, theirs] = await Promise.all([taskTable(directory), belongingTo(caller, client, mainline.items.map(item => item.item_id), directory)]);
   for (const { item_id, subjects } of theirs.groups) held.set(item_id, [...held.get(item_id) ?? [], ...subjects]);
-  const open = new Set(mainline.groups.flatMap(group => group.items.map(item => item.item_id)));
-  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done].filter(id => open.has(id)) } };
+  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done] } };
 }
 
 function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>, tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }>): MainlineCounts {

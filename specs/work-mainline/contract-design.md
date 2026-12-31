@@ -139,6 +139,7 @@ interface PresentationObject {
 - **安放的两种新去处。** `mainline.place@1` 的输入加一个与 `to` 并列的 `item`（评审 M5：「为哪个事件办」和「在哪件事项里」是两个维度）：`{ kind: "item", item_id }` 放进另一件事项——同时解除它在别的事项里的「装进」，所以只出现在一条线上；`{ kind: "none" }` 不归事项，从所有事项里拿出。任务进事项就是 `holds` 关联绑上任务对象，任务为哪个事件办以及授权、预算、数据范围照常。带 `item` 时须有 `mainline:place` 与 `mainline:arrange`；更换归属在主线库一次提交，原有归属在失败时保留。
 
 - **一条线的先后（122-2）。** `workPathOf`（`packages/contracts/src/services/work-line.ts`）把读到的事件、任务和排列排成「办完的 → 现在能做的 → 以后会来找人的 → 还没开始的」。页面在已经读到的内容上跑，服务替助理跑，两边是同一个函数。
+- **本人还要接着办的对话（122-4，[决定 142](../post-anticorruption-roadmap/reference/decisions.md#decision-142)）。** 对话自己记 `goes_on`：起名字的那次调用（`assistant.work-title`）顺带答，只记本人自己发起的，已经有人说过就不改。一轮结束后它在线上带 `left_open: true`，`placement` 仍是 `occurred`，所以不算进「等你处理」、不发通知，底栏的「已完成」也不列它。时段以外的只给本人自己的线，别的读者按时段问就只得到那个时段。`mainline.line.read` 把已经在事项里的去掉这个标记，不管那件事项开着、已完成，还是不止一件：暂停或办完的是事项。剩下的由 `workPathOf` 放进 `resting`。说办完时记下时间（`finished_at`），按那个时间列进「之前发生的」，所以很久以前的、停止和失败的也能放回。在新对话中继续时带过去。收起和放回走 `assistant.conversation.set-finished`，助理自己记用 `assistant.conversation.finish`，它的撤销就是前一个。只认助理报的 `left_open`；插件的对象用它自己的 `item.complete`。助理读的那份副本（`S-49`，`line.resting`）只有这些对话的名字，按 `S-conversations-search` 的规则给，有插件在后面问的不给（一骏 2026-12-30 同意）。除了本人，谁读这条线都没有 `left_open`，开过无痕的对话也不给名字。
   - 先后只看事实：本人点了先做的 → 前一件做完、轮到它的 → 有人停下来等回答的（等得久的在前）→ 出错要看的 → 过期和今天到期的 → 新来的 → 有别的事在等、自己又没人在办的；一样时按本人排的事项顺序。排在别的事后面的不在「现在能做的」里（§11）。
   - 只对声明了 `complete` 的种类，到日子才算「要做的事」。
   - 页面上，已经站在本人眼前的那件一直在最前，直到它答完、放一放或本人换一件；这只是页面自己的规矩，服务给助理的先后不受影响。
@@ -218,6 +219,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 - 来源的发现按安装的提供方 id 对：Host 信任的安装用插件 id，别的安装用安装身份（`plugin-install-…`）；`sources` 里的 `owner` 仍给插件 id。来源各步只在调用方目录里可用时才算：`sources` 的 `create`、`next` 按调用方此刻能不能调来给，没有授权就是 `false`。种类本身仍列出，因为把已有对象设为事项不需要任何一步。
 - 按事项读线时，登记方只能报自己种类的事件，所以来源对象的事件要由来源自己登记；别家登记的事件经来源的「相关」进到这件事项。
 - 安放带 `item` 时，任务没有主体读取，核对的是它在调用方自己的任务总表里；读不到就拒（`mainline.subject_unreadable`）。
+- `mainline.read` 带 `counts` 时，`counts.done` 列出没收起的事项里它自己的插件说已经办完的（122-4）。事项页、助理的 `quiet`、检查关联的件数和个人空间的总览都用这一份，不各判各的；插件 3 秒没答的按没办完算。
 - `mainline.read` 的 `counts` 从任务总表一次读出：一件事项的数算它装进的任务和为它的来源或装进的对象办的任务，每个任务只算一次。
 
 ## 11. 事和事的关联（122-3，2026-12-27）

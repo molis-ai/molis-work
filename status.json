@@ -1,6 +1,6 @@
 {
-  "revision": "5b6aca2cadbe630734e1b2a658fa5ba26cb064c3",
-  "generatedAt": "2026-12-31T17:12:08Z",
+  "revision": "7bac898360b296a9ac850658470acbcb823075db",
+  "generatedAt": "2026-12-31T17:23:19Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 6,
@@ -9157,7 +9157,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5b6aca2cadbe630734e1b2a658fa5ba26cb064c3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7bac898360b296a9ac850658470acbcb823075db/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10164,20 +10164,12 @@
       "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
     },
     {
-      "number": 4820,
-      "title": "提交后仍能重开另一窗口保留的草稿，重试清理只针对原版本"
-    },
-    {
       "number": 4830,
       "title": "逐包精简 47 · 工作台九个页面脚本复用按需读取"
     },
     {
       "number": 4831,
       "title": "逐包精简 48 · 主轮次、新子任务和续跑共用运行状态与停止操作"
-    },
-    {
-      "number": 4839,
-      "title": "插件页面的读取按读发送：断线时说连不上并给重试，不再说「无法确认操作是否完成」"
     },
     {
       "number": 4844,

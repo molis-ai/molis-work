@@ -15,7 +15,7 @@ type Stored = { partition: string; edit?: string; page?: string; id: string; sub
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
   workspace_id?: string; hand_to?: AssistantSendInput["hand_to"]; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
-  before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
+  before?: Promise<number>; method?: Promise<AssistantMaterial | null>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
   context?: AssistantSendInput["context"];
   /** The matter this new conversation belongs to, when it is not the one in hand. */
   work_item_id?: string;
@@ -222,15 +222,15 @@ export function createSend(options: Options) {
   };
   /** First messages nobody knows the outcome of yet: what was written to go with one is still that message's. */
   const unknown = new Map<string, Intent>();
-  const checkSent = async (intent: Intent, consumed: boolean, cleared?: (revision: number) => void) => {
+  const checkSent = async (intent: Intent, cleared?: (revision: number) => void) => {
     const result = await receipts.readReceipt(intent.partition, intent.body.request_id, intent.body.submission_id);
     if (detached(intent)) { if (result.state === "sent") receipts.forgetIntent(intent); return result.state; }
     if (result.state === "sent") {
       if (!ownsReceipt(result.result, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.doneWhen?.back(); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
-      if (consumed && result.result.cleared_draft_revision !== undefined) cleared?.(result.result.cleared_draft_revision);
+      if (result.result.cleared_draft_revision !== undefined) cleared?.(result.result.cleared_draft_revision);
     } else if (result.state === "not-sent") { intent.doneWhen?.back(); conversation.pending.settle(intent.body.submission_id); receipts.retryable.set(intent.body.request_id, { work: intent.work, intent }); }
-    return result.state === "sent" && !consumed ? "not-sent" : result.state;
+    return result.state;
   };
   async function post(text: string, extra: Extra = {}): Promise<Result> {
     const target = receipts.sendTarget(), route = host.route("/api/assistant/send"), unsentKey = receipts.unsentSlot(), kept = receipts.unsent(unsentKey);
@@ -238,27 +238,32 @@ export function createSend(options: Options) {
     const recovering = !extra.named && kept.id && kept.work === (session.curId || null) && kept.target === target && kept.route === route;
     const landedWork = receipts.landed?.place === target && session.works.some(work => work.work_id === receipts.landed!.work_id) ? receipts.landed.work_id : undefined;
     const { body, character, partition } = buildSendBody(options, text, extra, submission, recovering ? kept.id! : submission, landedWork);
-    const rejected = recovering && kept.page === page && kept.id ? receipts.retryable.get(kept.id)?.intent : undefined;
-    const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
-    const intent: Intent = again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
-    if (recovering && !again) {
-      const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
-      unknown.delete(kept.id!);
-      if (first && state === "sent" && receipts.landed) giveDoneWhen(first, receipts.landed.work_id); else first?.doneWhen?.back();
-      if (state !== "not-sent") return { consumed: false };
-      if (receipts.sendTarget() !== target || receipts.unsentSlot() !== unsentKey || host.route("/api/assistant/send") !== route) return { consumed: false };
+    const intent: Intent = { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+    const here = () => receipts.sendTarget() === target && receipts.unsentSlot() === unsentKey && host.route("/api/assistant/send") === route;
+    // Capture the draft and all of its picks before the catalog answers. Only a retry needs the method before comparing bodies.
+    const prepared = extra.method?.then(method => { if (method) body.materials.push(method); });
+    if (recovering) {
+      if (prepared) await prepared;
+      const rejected = kept.page === page ? receipts.retryable.get(kept.id!)?.intent : undefined;
+      if (rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body)) {
+        intent.body = rejected.body;
+      } else {
+        const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
+        unknown.delete(kept.id!);
+        if (first && state === "sent" && receipts.landed) giveDoneWhen(first, receipts.landed.work_id); else first?.doneWhen?.back();
+        if (state !== "not-sent") return { consumed: false };
+      }
+      if (!here()) return { consumed: false };
     }
     // The person's own first message of a conversation takes the words along; a page's request, one for the project beside it, or one written on a matter leaves them where they are.
     if (!body.work_id && !body.written_by && !extra.projectOnce && !intent.fromMatter) intent.doneWhen = targeting.nextDoneWhen.leave();
-    const consumed = intent.target === target && intent.route === route;
-    const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     session.problem = null; setPanel(true);
     if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
-    if (extra.before) {
-      try { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
-      catch (error) { conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText); }
-    }
+    try {
+      if (prepared && !recovering) await prepared;
+      if (extra.before) { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
+    } catch (error) { conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText); }
     session.signal.throwIfAborted();
     if (detached(intent)) return { consumed: false };
     receipts.retryable.delete(intent.body.request_id);
@@ -268,11 +273,11 @@ export function createSend(options: Options) {
       session.signal.throwIfAborted();
       if (detached(intent)) { receipts.forgetIntent(intent); return { consumed: false }; }
       if (!ownsReceipt(res, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.doneWhen?.back(); recoveredWork(res.work); return { consumed: false }; }
-      return { ...await acceptSent(res, intent), consumed };
+      return { ...await acceptSent(res, intent), consumed: true };
     } catch (cause) {
       if (session.signal.aborted || detached(intent)) throw cause;
       const error = cause as SendError, data = error.body?.details || {}, recovery = stepOf(error), visible = here();
-      if (needsReceiptCheck(error)) { if (intent.doneWhen) unknown.set(intent.body.request_id, intent); error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
+      if (needsReceiptCheck(error)) { if (intent.doneWhen) unknown.set(intent.body.request_id, intent); error.checkSend = cleared => checkSent(intent, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
       else { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); }
       if (data.work) { retainSent(data.work); giveDoneWhen(intent, data.work.work_id); }
       else if (!error.checkSend) intent.doneWhen?.back();

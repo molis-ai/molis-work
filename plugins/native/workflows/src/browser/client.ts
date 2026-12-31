@@ -10,7 +10,7 @@ import type { RunItem, Workflow } from "../run.js";
 import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
-import { drawFirstStep, drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
+import { drawFirstStep, drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, reviewKey, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, isUnsaved, mountWorkflows, withHeld, type Menu, type Patch, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
@@ -523,7 +523,22 @@ function readItem(page: WorkflowsPage): void {
   }, page.failure);
 }
 
-const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body));
+const answer = (page: WorkflowsPage, body: Record<string, unknown>, field?: HTMLTextAreaElement) => act(page, async () => {
+  const send = () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body);
+  if (!field) return send();
+  const key = field.dataset.wfRead!, text = field.value;
+  field.readOnly = true;
+  page.reviews.set(key, { text, pending: true });
+  try {
+    const result = await send();
+    page.reviews.delete(key);
+    return result;
+  } catch (error) {
+    field.readOnly = false;
+    page.reviews.set(key, { text });
+    throw error;
+  }
+});
 
 /**
  * Hands the platform the place of a send that waits. The platform reads what would go out, and only the person's press on its card sends (C-08); the
@@ -598,7 +613,13 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "each-answer": return run(answer(page, { ...about, answer: button.dataset.answer }));
     case "each-fold": { const key = foldKey(step, item); ui.folds = { ...ui.folds, [key]: !ui.folds[key] }; return drawRun(page); }
     case "item": return openItem(page, step, item!);
-    case "read": return run(answer(page, { ...about, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]${item === undefined ? "" : `[data-item="${CSS.escape(item)}"]`}`)?.value ?? "" }));
+    case "read": {
+      const current = place?.steps.find(one => one.step_id === step);
+      if (!ui.run || current?.state !== "waiting") return;
+      const field = button.closest(".wf-review")?.querySelector<HTMLTextAreaElement>("[data-wf-read]");
+      if (field && field.dataset.wfRead !== reviewKey(ui.run.run.run_id, step, item, current.again)) return;
+      return run(answer(page, { ...about, answer: "read", text: field?.value }, field ?? undefined));
+    }
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { ...about, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = place?.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
     case "talk": { const open = place?.steps.find(one => one.step_id === step)?.open; if (open) openAgentWork(page.host, open); return; }
@@ -772,6 +793,7 @@ function typed(page: WorkflowsPage, target: HTMLElement): void {
   const { ui } = page;
   if (target.matches("[data-wf-query]")) { ui.query = (target as HTMLInputElement).value; refreshPicker(page); if (ui.query.trim() && ui.rest.length) void seekObjects(page, () => refreshPicker(page)); return; }
   if (target.matches("[data-wf-title]")) { const title = target.textContent ?? "", flow = ui.flow = { ...ui.flow!, title }; drawList(page); later(page, () => save(page, flow.workflow_id, { title })); return; }
+  if (target instanceof HTMLTextAreaElement && target.dataset.wfRead && !target.readOnly) page.reviews.set(target.dataset.wfRead, { text: target.value });
   const ask = target.dataset.wfAsk;
   if (ask) {
     // The step's own words change where they stand; the rest of the page is drawn again once they are saved.

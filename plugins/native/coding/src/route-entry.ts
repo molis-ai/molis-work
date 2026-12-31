@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, checkAll, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageCaller, bindOwnerPluginAction, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { displayCatalog } from "./skills.js";
@@ -24,15 +24,12 @@ export function codingActions(context: PluginStartContext, beforeWrite: CodingBe
   return { ...actions, invoke: (definition, input, control, transport) => actions.invoke(definition, input, { ...control,
     signal: beforeWrite.signal && control?.signal ? AbortSignal.any([beforeWrite.signal, control.signal]) : beforeWrite.signal ?? control?.signal,
     beforeEffect: async () => { await control?.beforeEffect(); await beforeWrite(); },
-    assert_authority_current: () => {
-      requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous");
-      beforeWrite.assert_current();
-    },
+    assert_authority_current: checkAll(control?.assert_authority_current, beforeWrite.assert_current),
   }, transport) };
 }
 /** A job's writes answer to the job (PG-038): it still runs, the activation is live, and the installation still grants what the job needs. */
 export function codingJobWrite(control: PluginJobControl): CodingBeforeWrite {
-  return Object.assign(() => control.beforeEffect(), { assert_current: () => control.assert_authority_current(), signal: control.signal });
+  return Object.assign(() => control.beforeEffect(), { assert_current: checkAll(control.assert_authority_current), signal: control.signal });
 }
 type Handler = (request: PluginRouteRequest, api: PluginActionClient, execution: CodingExecution, beforeWrite: CodingBeforeWrite, control: Pick<ActionExecutionContext, "provideSubjectState"> & { reader: string }) => Promise<unknown>;
 /** What an action with no route of its own runs with. `routed` answers through one of the routes' handlers, under this action's fence. */
@@ -51,11 +48,7 @@ export interface CodingActionCall {
 export function codingRouteEntry(context: PluginStartContext, execution: CodingExecution, actions: ActionHandlerBinding[],
   failure: (error: unknown) => { status: number; body: unknown }) {
   const check = (control?: Control, ownerCheck?: () => Promise<void>, permissions: readonly string[] = []): CodingBeforeWrite => {
-    const assert_current = () => {
-      control?.signal?.throwIfAborted();
-      for (const permission of permissions) context.requireGrant(permission);
-      requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous");
-    };
+    const assert_current = checkAll(control?.signal, ...permissions.map(word => ({ ask: context.requireGrant, word })), control?.assert_authority_current);
     return Object.assign(async () => { if (ownerCheck) await ownerCheck(); else await control?.beforeEffect(); assert_current(); }, { assert_current, signal: control?.signal, original_input: control?.original_input });
   };
   const execute = async (request: PluginRouteRequest, beforeWrite: CodingBeforeWrite, locale: ActionLocale | undefined) => {

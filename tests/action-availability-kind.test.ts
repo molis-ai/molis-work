@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
-import { actionHttpStatus, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
+import { actionHttpStatus, bindOwnerPluginAction, ownerAvailability } from "@molis-ai/molis-work-plugin-sdk";
 
 const action: ActionDefinition<Record<string, never>, null> = { capability_id: "example.availability.save", operation: "command", action: {
   title: "Save", description: "A write guarded by its owner", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -57,6 +57,13 @@ test("W3-02-G1-02 SDK owner binding preserves dependency and before-write availa
   const beforeWrite = bindOwnerPluginAction(context, action, () => { writes++; return null; });
   await assert.rejects(Promise.resolve(beforeWrite.handle(execution, {})), rejected);
   assert.equal(writes, 0);
+  // What it asks is said beside it, so the Host answers the same itself: the owner first, then each dependency.
+  assert.deepEqual([beforeDependency.availability_asks, beforeWrite.availability_asks], [[{ capability_id: action.capability_id, provider_id: undefined }], []]);
+  const stranger = { ...caller, actor_id: "someone else" };
+  for (const binding of [beforeDependency, beforeWrite]) for (const asking of [caller, stranger])
+    assert.deepEqual(ownerAvailability(context, binding.availability_asks!, asking), binding.availability!(asking));
+  assert.deepEqual([ownerAvailability(context, [action], caller), ownerAvailability(context, [], caller)], [unavailable, { available: true }]);
+  assert.equal((ownerAvailability(context, [action], stranger) as { code?: string }).code, "actions.owner_mismatch");
 });
 
 test("registry dispatch keys a call by id, version and project without copying the definition's schemas", async () => {

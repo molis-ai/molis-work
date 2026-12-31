@@ -467,6 +467,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   /** Release the underlying Runtime. The Host owns when this happens. */
   async close(): Promise<void> {
     this.#detachApprovalAnswers?.();
+    this.#store.close();
     await Promise.all([...this.#store.runs.values()].map(record => record.timingCommit));
     try {
       await this.#runtime.shutdown();

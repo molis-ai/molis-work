@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { join } from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginDefinition, pluginErrors, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { attachNonBlockingCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure, ownerAvailability } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
 import { type ExtensionHost, pluginStopped } from "./extension-host/extension-host.js";
@@ -152,6 +152,11 @@ function inTransition(instance: Instance, run: () => Promise<void>): Promise<voi
 }
 
 const available = () => ({ available: true as const });
+/** How a loaded action says whether it is available: what only asks for its owner and other actions is the Host's to answer, any other is asked of the plugin. */
+function loadedAvailability(instance: Instance, action: NonNullable<PluginContribution["actions"]>[number] | undefined) {
+  const asks = action?.availability_asks;
+  return asks ? (caller: ActionCallContext) => ownerAvailability(instance.context, asks, caller) : action?.availability;
+}
 let serial = 0;
 type Handler = (...args: never[]) => unknown;
 type Path = ReadonlyArray<string | number>;
@@ -396,7 +401,7 @@ function declaredContribution(state: ExtensionCodeState, instance: Instance): Pl
       const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
       return {
         capability_id,
-        availability: workerHandler(state, instance, c => action(c)?.availability ?? available),
+        availability: workerHandler(state, instance, c => loadedAvailability(instance, action(c)) ?? available),
         handle: workerHandler(state, instance, c => action(c)?.handle),
       };
     }),
@@ -425,7 +430,7 @@ function routedContribution(state: ExtensionCodeState, instance: Instance, value
     if (group === "actions" && typeof index === "number") {
       const id = instance.contribution!.actions![index]!.capability_id;
       if (rest[0] === "availability") {
-        return workerHandler(state, instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? (state.canDefer || instance.renewing ? available : undefined));
+        return workerHandler(state, instance, c => loadedAvailability(instance, c?.actions?.find(h => h.capability_id === id)) ?? (state.canDefer || instance.renewing ? available : undefined));
       }
       return workerHandler(state, instance, c => at(c?.actions?.find(h => h.capability_id === id), rest) as Handler);
     }

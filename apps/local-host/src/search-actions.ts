@@ -111,7 +111,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     homeDirectory: ports.homeDirectory, index, clientFor, ownerContext,
     backgroundReady: projectId => Boolean(backgroundProject(projectId)),
     sessionLifecycle: ports.sessionLifecycle,
-    search: { query: (queryAccess, input) => service.query({ ...queryAccess, client: searchClient(queryAccess.client) }, input), indexedCatalog: queryAccess => service.indexedCatalog(queryAccess) },
+    search: { query: (queryAccess, input) => service.query({ ...queryAccess, client: searchClient(queryAccess.client) }, input),
+      refresh: (refreshAccess, input) => service.refresh({ ...refreshAccess, client: searchClient(refreshAccess.client) }, input), indexedCatalog: queryAccess => service.indexedCatalog(queryAccess) },
     ...(ports.sameContent ? { sameContent: ports.sameContent } : {}), ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },

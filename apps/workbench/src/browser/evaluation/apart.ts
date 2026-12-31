@@ -13,7 +13,7 @@ import { SET_NAMES, callEvaluation, esc, mark, number, titleOf, when } from "./q
  * nothing opens beside the page or under a row. What only the person can check is installed and decided in that question's own row.
  */
 
-/** How far back the latest result of each question is looked for. */
+/** How far back the latest result of each question is looked for; the latest round of the whole set is read however far back it is. */
 const PAST_ROUNDS = 10;
 
 export interface ApartResult { readonly question: EvaluationRoundQuestion; readonly run?: EvaluationRunView }
@@ -36,7 +36,8 @@ const whole = ({ scope, state }: EvaluationRoundView) => state === "completed" &
 /** `rounds`: newest first. */
 export async function readApart(set_id: EvaluationSetId, rounds: readonly EvaluationRoundView[]): Promise<ApartSet> {
   const own = rounds.filter(({ scope }) => scope.kind === "set" && scope.set_id === set_id), upTo = own.findIndex(whole);
-  const details = await Promise.all(own.slice(0, Math.min(PAST_ROUNDS, upTo < 0 ? PAST_ROUNDS : upTo + 1)).map(({ round_id }) => callEvaluation<EvaluationRoundDetail>("rounds/get", { round_id })));
+  const read = own.filter((_, at) => at < PAST_ROUNDS && (upTo < 0 || at <= upTo) || at === upTo);
+  const details = await Promise.all(read.map(({ round_id }) => callEvaluation<EvaluationRoundDetail>("rounds/get", { round_id })));
   const latest = new Map<string, EvaluationRoundQuestion>();
   for (const { questions } of [...details].reverse()) for (const question of questions) if (question.verdict !== null || !latest.has(question.sample_id)) latest.set(question.sample_id, question);
   const results = await Promise.all([...latest.values()].map(async (question): Promise<ApartResult> => {
@@ -57,8 +58,11 @@ async function installedOf(results: readonly ApartResult[]): Promise<ReadonlySet
 }
 
 type RowState = EvaluationVerdict | "try" | "running" | "waiting" | "none";
-const stateOf = ({ effective_verdict, answer, unknown_reasons }: EvaluationRunView): EvaluationVerdict | "try" =>
-  effective_verdict === "unknown" && answer?.made?.installed && unknown_reasons.includes("needs_trial") ? "try" : effective_verdict;
+/** Trying a plugin settles what only a trial can. While anything else about the question is open, a person who found it to work would have passed that too. */
+const openOf = ({ expectation_results }: EvaluationRunView) => expectation_results.filter(({ effective_verdict }) => effective_verdict === "unknown");
+const forTrial = ({ unknown_reasons }: EvaluationExpectationResult) => unknown_reasons.includes("needs_trial");
+const stateOf = (run: EvaluationRunView): EvaluationVerdict | "try" =>
+  run.effective_verdict === "unknown" && run.answer?.made?.installed && openOf(run).length > 0 && openOf(run).every(forTrial) ? "try" : run.effective_verdict;
 
 const label = (state: RowState, readText = globalThis.t.text): string => ({
   passed: () => readText("workbench.settings-evaluation.mark-right"), failed: () => readText("workbench.settings-evaluation.mark-failed"), unknown: () => readText("workbench.settings-evaluation.mark-cannot-tell"),
@@ -77,7 +81,7 @@ function reasonOf({ question, run }: ApartResult & { readonly run: EvaluationRun
   const texts = question.sample_version === run.sample_version ? question.expectation_texts ?? {} : {};
   const missed = run.expectation_results.filter(result => result.effective_verdict === "failed"), missing = (id: string) => missed.some(result => result.expectation_id === id);
   const words = (result: EvaluationExpectationResult | undefined) => result ? globalThis.say.text(result.rationale) : "";
-  if (run.effective_verdict !== "failed") return esc(words(run.expectation_results.find(result => result.effective_verdict === "unknown")));
+  if (run.effective_verdict !== "failed") return esc(words(openOf(run).find(result => !forTrial(result)) ?? openOf(run)[0]));
   const made = run.answer?.made, unmet = made?.ended === "unfinished" ? made.requirements.filter(({ result }) => result !== "passed") : [];
   if (made && (!made.installed || made.ended === "unfinished")) return `${esc(words(missed[0]))}${listOf(unmet.map(({ statement }) => statement))}`;
   if (made && !run.answer!.steps.some(step => step.made)) return esc(readText("workbench.evaluation.reason.plugin-not-used"));
@@ -118,19 +122,20 @@ export function renderApart(set: ApartSet, options: { readonly running: (detail:
     return `${head()}<p class="ev-lead">${esc(readText("workbench.settings-evaluation.apart-about"))}</p><p class="ev-lead">${esc(readText("workbench.settings-evaluation.apart-takes"))}</p>
       <div class="ev-row">${start("secondary", readText("workbench.settings-evaluation.start"))}</div>`;
   }
-  const open = new Map(current?.questions.map((question, at, all) => [question.sample_id, question.verdict !== null ? undefined : live && all.findIndex(({ verdict }) => verdict === null) === at ? "running" as const : "waiting" as const]));
+  // Stopped, the page is as it was: what was done counts, the rest keeps its earlier result, and the round can be gone on with or begun anew.
+  const open = new Map(!live ? [] : current!.questions.map((question, at, all) => [question.sample_id, question.verdict !== null ? undefined : all.findIndex(({ verdict }) => verdict === null) === at ? "running" as const : "waiting" as const]));
   const rows = results.map(result => {
     const under = open.get(result.question.sample_id), { run } = result, state: RowState = under ?? (run ? stateOf(run) : result.question.verdict ?? "none");
-    const again = !options.busy && !current ? buttons(renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.apart-again"), attrs: { "data-ev-apart-start": set_id, "data-ev-only": result.question.sample_id } })) : "";
+    const again = !options.busy ? buttons(renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.apart-again"), attrs: { "data-ev-apart-start": set_id, "data-ev-only": result.question.sample_id } })) : "";
     const more = under === "running" ? `<span data-ev-since="${esc(current!.round.question_since ?? current!.round.started_at)}">${esc(sinceText(current!.round.question_since ?? current!.round.started_at))}</span>`
       : under || !run ? "" : state === "try" ? tryOf(run, set.installed.has(run.answer!.made!.plugin_id), options.handed.has(run.run_id))
         : run.verdict_source === "human_review" ? esc(readText("workbench.settings-evaluation.apart-by-you")) : state === "passed" ? "" : `${reasonOf({ ...result, run })}${state === "unknown" ? again : ""}`;
     return { state, html: row(result, state, more) };
   });
-  const list = (current ? rows : [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state])).map(({ html }) => html).join("");
-  if (current) {
-    const before = last && last.round_id !== current.round.round_id ? `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.apart-last", { when: when(last.started_at), right: number(last.tally.passed), total: number(last.tally.total) }))}</p>` : "";
-    return `${head()}${options.running(current)}<div class="ev-items">${list}</div>${before}`;
+  const list = (live ? rows : [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state])).map(({ html }) => html).join("");
+  if (live) {
+    const before = last ? `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.apart-last", { when: when(last.started_at), right: number(last.tally.passed), total: number(last.tally.total) }))}</p>` : "";
+    return `${head()}${options.running(current!)}<div class="ev-items">${list}</div>${before}`;
   }
   const count = (state: RowState) => rows.filter(item => item.state === state).length, some = (state: RowState, words: (value: ReturnType<typeof number>) => string) => count(state) ? [words(number(count(state)))] : [];
   const rest = [...some("try", value => readText("workbench.settings-evaluation.apart-count-try", { count: value })), ...some("failed", value => readText("workbench.settings-evaluation.apart-count-failed", { count: value })),
@@ -140,7 +145,7 @@ export function renderApart(set: ApartSet, options: { readonly running: (detail:
   const average = made.length ? readText("workbench.settings-evaluation.apart-average", { minutes: number(Math.max(1, Math.round(mean(one => one.ms) / 60_000))), again: number(Math.round(mean(one => one.again) * 10) / 10) }) : "";
   const model = last?.model.provider_name ?? last?.model.model_id ?? "";
   const line = last ? readText("workbench.settings-evaluation.done-when", { when: when(last.started_at), line: average ? readText("workbench.settings-evaluation.apart-line", { model, average }) : model }) : average;
-  return `${head(start("ghost", readText("workbench.settings-evaluation.again")))}<div class="ev-row ev-wrap ev-apart__score"><strong>${esc(readText("workbench.settings-evaluation.apart-score", { right: number(count("passed")), total: number(rows.length) }))}</strong>
+  return `${head(start("ghost", readText("workbench.settings-evaluation.again")))}${current ? options.running(current) : ""}<div class="ev-row ev-wrap ev-apart__score"><strong>${esc(readText("workbench.settings-evaluation.apart-score", { right: number(count("passed")), total: number(rows.length) }))}</strong>
     ${rest.map(some => `<span class="ev-low">${esc(some)}</span>`).join("")}</div>
     ${line ? `<p class="ev-low ev-small">${esc(line)}</p>` : ""}<div class="ev-items">${list}</div>`;
 }

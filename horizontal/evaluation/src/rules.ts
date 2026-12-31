@@ -577,7 +577,9 @@ const MADE_CHARS = 24_000;
 function madeText({ steps }: EvaluationAnswer): ReturnType<typeof deliveredText> | undefined {
   const calls = steps.filter(step => step.made);
   if (!calls.length) return undefined;
-  const text = calls.map(({ action, outcome, input, result }) => `${action} (${outcome})\ninput: ${input ?? "(none)"}\ngave back: ${result ?? "(nothing)"}`).join("\n\n");
+  // What it was asked with tells what a number is of; it is the Assistant's, and meets no point by itself.
+  const text = ["Calls of one tool. A statement is about what stands after GAVE BACK; what it was ASKED WITH was written by somebody else and only tells what the call was for.",
+    ...calls.map(({ action, outcome, input, result }) => `${action} (${outcome})\nASKED WITH: ${input ?? "(nothing)"}\nGAVE BACK: ${result ?? "(nothing)"}`)].join("\n\n");
   return { texts: [text.slice(0, MADE_CHARS)], incomplete: text.length > MADE_CHARS, ambiguousReply: false, pointers: [] };
 }
 

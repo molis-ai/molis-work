@@ -348,7 +348,7 @@ async function studioPage(t: import("node:test").TestContext, rounds: readonly E
       if (name === "rounds/get") return say(rounds.find(({ round }) => round.round_id === body.round_id));
       if (name === "runs/get") return say(runs.find(({ run_id }) => run_id === body.run_id));
       if (name === "runs/package") return say({ bundle: { payload: { manifest: { made: body.run_id }, files: [] } } });
-      if (["rounds/start", "rounds/stop", "reviews/record"].includes(name)) { window.asked.push([name, body]); return say({}); }
+      if (["rounds/start", "rounds/stop", "rounds/resume", "reviews/record"].includes(name)) { window.asked.push([name, body]); return say({}); }
       return original(input, init);
     };
   }` });
@@ -422,6 +422,31 @@ test("114-3b while it runs the page says which question is under way and for how
   await page.click("[data-ev-stop]");
   await page.wait("window.asked.length === 1");
   assert.deepEqual(await asked(), [["rounds/stop", { round_id: "r2" }]]);
+});
+
+test("114-3b a round that was stopped leaves the results as they were, and can be gone on with or begun anew with another model", { timeout: 120_000 }, async t => {
+  const stopped = studioRound("r2", [studioRun("units", "wrong_plugin", "run-units-2"), "expenses", "weekly"], { state: "stopped", stopped_by: "person", started_at: "2026-12-30T08:05:00.000Z" });
+  const { page, rowOf, asked, text } = await studioPage(t, [stopped, studioRound("r1", STUDIO_RESULTS)], [...STUDIO_RESULTS, studioRun("units", "wrong_plugin", "run-units-2")]);
+  assert.match(await text(), /再次评测\s*[^]*1\/3 题[^]*继续[^]*通过 4\/8 题/u);
+  assert.equal(await rowOf("units"), "单位换算 插件返回的结果不正确。正确结果：5 公里约为 3.107 英里，3 斤约为 3.307 磅。 未通过");
+  assert.equal(await rowOf("expenses"), "报销记录 通过", "what the stopped round did not get to keeps its earlier result");
+  assert.match(await rowOf("weekly"), /安装插件 需要试用$/u);
+  assert.match(await rowOf("outing"), /重新评测此题/u);
+  await page.click("[data-ev-apart-start]:not([data-ev-only])");
+  await page.wait("window.asked.length === 1 && document.querySelector('[data-ev-apart-start]:not([data-ev-only]):not([disabled])')");
+  await page.click("[data-ev-resume]");
+  await page.wait("window.asked.length === 2");
+  assert.deepEqual(await asked(), [["rounds/start", { scope: { kind: "set", set_id: "studio" }, times: 1 }], ["rounds/resume", { round_id: "r2" }]]);
+});
+
+test("114-3b a plugin is the person's to decide only when a trial is all that is open; questions done again many times hide none of the others", { timeout: 120_000 }, async t => {
+  const runs = [...STUDIO_RESULTS.filter(({ run_id }) => run_id !== "run-weekly"), studioRun("weekly", "unjudged")], redone = Array.from({ length: 11 }, (_, at) => studioRun("units", "passed", `run-units-${at}`));
+  const rounds = [...redone.map((run, at) => studioRound(`redo-${at}`, [run], { scope: { kind: "set", set_id: "studio", sample_ids: [studioId("units")] }, started_at: `2026-12-30T${String(20 - at).padStart(2, "0")}:05:00.000Z` })), studioRound("r1", runs)];
+  const { rowOf, text } = await studioPage(t, rounds, [...runs, ...redone]);
+  const row = await rowOf("weekly");
+  assert.match(row, /重新评测此题 无法判定$/u);
+  assert.doesNotMatch(row, /试用|判为通过/u, "passing it here would pass an answer nobody judged");
+  assert.match(await text(), /通过 5\/8 题/u);
 });
 
 test("114-3b before its first round the set says what it does, what one question takes and that a round of all questions leaves it out", { timeout: 120_000 }, async t => {

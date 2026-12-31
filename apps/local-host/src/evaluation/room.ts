@@ -313,7 +313,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
     const cost = made && await costUntil(host.homeActionClient(), homeCaller, project, new Date(asked).toISOString());
-    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project, ...(task.before || made ? [new Date(asked).toISOString()] : []));
+    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project,
+      // Its team may still be at work when it is given up on: what they do is not what was done with the plugin.
+      made?.installed === false ? null : task.before || made ? new Date(asked).toISOString() : undefined);
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format }, ...(studio?.package ? { package: studio.package } : {}),

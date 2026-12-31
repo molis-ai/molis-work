@@ -30,6 +30,25 @@ const ON_THE_MODEL: ReadonlySet<AgentStopCategory> = new Set(["model-failed", "m
 export const onTheModel = (run: Pick<AgentRunView, "stop_category" | "model_failure">): boolean =>
   run.stop_category !== undefined && ON_THE_MODEL.has(run.stop_category) && run.model_failure !== "context_overflow";
 
+/**
+ * Much is made in one question. A connection that broke once is gone on from, as the person would with the page's own button; broken again before
+ * a round got through, the next question would fare no better. Told the main conversation's latest round each time it is read. A round that has
+ * given way to another without breaking got through, whether or not it was seen at its end.
+ */
+export function connectionBreaks(): (last: Pick<AgentRunView, "ref" | "phase" | "stop_category" | "model_failure"> | null, idle: boolean) => "go_on" | "broken" | undefined {
+  let broke: string | undefined, seen: string | undefined;
+  return (last, idle) => {
+    const run = last?.ref.run_id;
+    if (!last || run === undefined) return undefined;
+    if (run !== broke && (last.phase === "completed" || seen !== undefined && seen !== run && seen !== broke)) broke = undefined;
+    seen = run;
+    if (!idle || !onTheModel(last) || run === broke) return undefined;
+    if (broke !== undefined) return "broken";
+    broke = run;
+    return "go_on";
+  };
+}
+
 /** What the person says where a question takes words of their own: the evaluation has no wishes beyond the one message. */
 const AS_YOU_SEE_FIT: Readonly<Record<string, string>> = { zh: "按你觉得合适的来。", en: "Do what you think is best.", ja: "おまかせします。" };
 
@@ -82,16 +101,16 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
   const say = (text: string, refs: unknown[] = []) => call(pluginStudioActions.sessionSend, { build_uuid, text, request_id: randomUUID(), ...(refs.length ? { attachments: refs } : {}) } as never);
   await say(make.words, attachments);
 
-  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, broke: string | undefined, last: AgentRunView | null = null;
+  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, last: AgentRunView | null = null;
+  const breaks = connectionBreaks();
   while (!ended) {
     const facts = await call(pluginStudioActions.sessionGet, { build_uuid }) as StudioProgress, waiting = asked(facts);
     last = latestRound(facts);
-    if (last && !working(facts) && onTheModel(last)) {
-      // Much is made in one question. A connection that broke once is gone on from, as the person would with the page's own button; broken again
-      // before a round got through, the next question would fare no better.
-      if (broke !== undefined && broke !== last.ref.run_id) throw new EvaluationBenchFailure("model_unavailable", `The Studio's round stopped on the model: ${last.model_failure ?? last.stop_category}`);
-      if (broke === undefined) { broke = last.ref.run_id; await say(pageSays("plugin-builder.page.go-on.said", make.locale)); }
-    } else if (waiting.length) {
+    const idle = !working(facts), broke = breaks(last, idle);
+    if (broke === "broken") throw new EvaluationBenchFailure("model_unavailable", `The Studio's round stopped on the model: ${last!.model_failure ?? last!.stop_category}`);
+    if (broke === "go_on") await say(pageSays("plugin-builder.page.go-on.said", make.locale));
+    else if (last && idle && onTheModel(last)) { /* Told to go on: its next round has not begun yet. */ }
+    else if (waiting.length) {
       quiet = undefined;
       for (const question of waiting) {
         // The stream only says that something is asked; it is read again until it says what.
@@ -105,9 +124,8 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
           ...(question.pending_revision === undefined ? {} : { pending_revision: question.pending_revision }), ...(part ? { subagent_id: part.subagent_id } : {}), ...given } } as never);
         answered.push(...saidOf(question, given));
       }
-    } else if (working(facts)) quiet = undefined;
+    } else if (!idle) quiet = undefined;
     else {
-      if (last?.phase === "completed") broke = undefined;
       const state = await call(pluginStudioActions.planGet, { build_uuid }) as StudioPlanState, [way] = state.plan?.options ?? [];
       // As the page has it: what was made and checked without a choice is not asked about any more.
       if (last?.phase === "completed" && way && toPick(state) && !tried(await call(pluginStudioActions.requirementsGet, { build_uuid }) as StudioQaState)) {

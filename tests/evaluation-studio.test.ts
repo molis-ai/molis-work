@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { EvaluationSampleView, EvaluationTask } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { answerInRoom, evaluationBench, readKeptPackage, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
+import { answerInRoom, connectionBreaks, evaluationBench, readKeptPackage, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 import { writeExpenses } from "./fixtures/studio-expenses.js";
@@ -143,10 +144,12 @@ test("S-evaluation-isolation 9: a question whose process is ended by force while
   t.after(() => { if (given === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = given; rmSync(place, { recursive: true, force: true }); });
   process.env.TMPDIR = place;
   const running = () => execFileSync("/bin/ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
-  let held: readonly string[] = [], ended = false;
+  let held: readonly string[] = [], ended = false, browsers = 0;
   const { model } = await scripted(t, () => join(place, made().find(name => name.startsWith("molis-eval-room-"))!), draft => ({ ...team(draft, "passed"), qa: [
     () => act("plugin_builder.sandbox.test", { build_uuid: draft().build_uuid }),
+    () => ({ name: "read-capability", input: { capability_id: "plugin_builder.qa.browser.look", provider_id: "system.plugin-studio", input: { build_uuid: draft().build_uuid } } }),
     () => {
+      browsers = running().filter(line => line.includes(basename(place)) && line.includes("--user-data-dir")).length;
       held = readdirSync(join(place, made().find(name => name.startsWith("molis-eval-temp-"))!));
       const child = running().map(line => line.trim().split(/\s+/u)).find(([, parent, ...command]) => Number(parent) === process.pid && command.join(" ").includes("bench-process.js"))!;
       process.kill(Number(child[0]), "SIGKILL");
@@ -155,7 +158,29 @@ test("S-evaluation-isolation 9: a question whose process is ended by force while
     }] }));
   await assert.rejects(evaluationBench(async () => model).do({ sample: sampleOf({ make, turns: ["记一笔。"] }) }), (error: unknown) => (error as Error).name === "EvaluationBenchFailure");
   assert.equal(ended, true);
+  if (locateBrowser()) assert.ok(browsers > 0, "QA had a page open in a browser of the question's own");
   assert.ok(held.some(name => name.startsWith("molis-work-studio-sandbox-")), "what the Studio keeps in the temporary folder is in the question's own");
   assert.deepEqual(made(), []);
   assert.deepEqual(running().filter(line => line.includes(basename(place))), []);
+});
+
+test("S-evaluation-isolation 9: a question stopped while a browser is copied for it never starts", { timeout: 60_000 }, async t => {
+  const place = mkdtempSync(join(tmpdir(), "eval-lent-")), home = join(place, "home"), program = join(home, "browser", "programs", "1", "chrome"), room = join(place, "tmp"), given = { TMPDIR: process.env.TMPDIR, MOLIS_WORK_BROWSER_PATH: process.env.MOLIS_WORK_BROWSER_PATH };
+  t.after(() => { for (const [name, value] of Object.entries(given)) if (value === undefined) delete process.env[name]; else process.env[name] = value; rmSync(place, { recursive: true, force: true }); });
+  for (const folder of [join(program, ".."), room]) mkdirSync(folder, { recursive: true });
+  writeFileSync(program, "#!/bin/sh\n", { mode: 0o755 });
+  Object.assign(process.env, { TMPDIR: room, MOLIS_WORK_BROWSER_PATH: program });
+  const { asked, model } = await scripted(t, () => room, () => ({})), stop = new AbortController();
+  // The stop comes once the question has its folders and the copy is on its way.
+  const bench = evaluationBench(async () => { setImmediate(() => { assert.ok(readdirSync(room).length > 0); stop.abort(); }); return model; }, home);
+  await assert.rejects(bench.do({ sample: sampleOf({ make, turns: ["记一笔。"] }), signal: stop.signal }), (error: unknown) => (error as Error).name === "AbortError");
+  assert.deepEqual([asked.length, readdirSync(room)], [0, []], "no process asked the model anything, and nothing is left");
+});
+
+test("114-3b a broken connection is gone on from once, and again after any round that got through", () => {
+  const run = (run_id: string, end?: "completed" | "broken") => ({ ref: { run_id, session_id: "s" }, phase: end === "completed" ? "completed" : end ? "failed" : "running", ...(end === "broken" ? { stop_category: "model-failed" } : {}) }) as unknown as Parameters<ReturnType<typeof connectionBreaks>>[0];
+  const said = (...seen: readonly (readonly [ReturnType<typeof run>, idle?: boolean])[]) => { const breaks = connectionBreaks(); return seen.map(([last, idle = true]) => breaks(last, idle)); };
+  assert.deepEqual(said([run("a", "broken")], [run("a", "broken")], [run("b"), false], [run("b", "broken")]), ["go_on", undefined, undefined, "broken"], "twice in a row");
+  assert.deepEqual(said([run("a", "broken")], [run("b", "completed"), false], [run("c"), false], [run("c", "broken")]), ["go_on", undefined, undefined, "go_on"], "its members were still at work when the round ended");
+  assert.deepEqual(said([run("a", "broken")], [run("b"), false], [run("c"), false], [run("c", "broken")]), ["go_on", undefined, undefined, "go_on"], "the end of the round in between was not seen");
 });

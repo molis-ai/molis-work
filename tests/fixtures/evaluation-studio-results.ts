@@ -10,18 +10,18 @@ const BANK = EVALUATION_BANK.filter(sample => sample.set_id === "studio");
 export const studioId = (id: string) => `bank.studio.${id}`;
 export const madePlugin = (id: string) => `5b1f0c1e-1143-4b1d-9e10-0000000000${(BANK.findIndex(sample => sample.sample_id === studioId(id)) + 10).toString(16)}`;
 
-export type StudioOutcome = "passed" | "to_try" | "wrong_check" | "wrong_plugin" | "wrong_both" | "not_used" | "unfinished" | "no_answer" | "decided";
+export type StudioOutcome = "passed" | "to_try" | "wrong_check" | "wrong_plugin" | "wrong_both" | "not_used" | "unfinished" | "no_answer" | "decided" | "unjudged";
 const words = (name: string) => ({ owner: "workbench", key: `workbench.evaluation.reason.${name}` });
 
 export function studioRun(id: string, outcome: StudioOutcome, run_id = `run-${id}`): EvaluationRunView {
   const sample = BANK.find(one => one.sample_id === studioId(id))!;
-  const failed = { passed: [], to_try: [], decided: [], no_answer: [], not_used: ["check-2"], wrong_check: ["check-3"], wrong_plugin: ["made"], wrong_both: ["made", "answer"], unfinished: ["check-1"] }[outcome] as readonly string[];
-  const verdictOf = (expectation_id: string): EvaluationVerdict => outcome === "no_answer" ? "unknown" : failed.includes(expectation_id) ? "failed" : (outcome === "to_try" || outcome === "decided") && expectation_id === "check-1" ? "unknown" : "passed";
-  const reason = (expectation_id: string) => outcome === "no_answer" ? words("not-answered") : expectation_id !== "check-1" ? words("not-observed") : words(outcome === "unfinished" ? "plugin-unfinished" : outcome === "to_try" ? "plugin-to-try" : "plugin-made");
+  const trial = outcome === "to_try" || outcome === "decided" || outcome === "unjudged";
+  const failed = { passed: [], to_try: [], decided: [], no_answer: [], unjudged: [], not_used: ["check-2"], wrong_check: ["check-3"], wrong_plugin: ["made"], wrong_both: ["made", "answer"], unfinished: ["check-1"] }[outcome] as readonly string[];
+  const verdictOf = (expectation_id: string): EvaluationVerdict => outcome === "no_answer" ? "unknown" : failed.includes(expectation_id) ? "failed" : trial && expectation_id === "check-1" || outcome === "unjudged" && expectation_id === "answer" ? "unknown" : "passed";
+  const reason = (expectation_id: string) => outcome === "no_answer" ? words("not-answered") : outcome === "unjudged" && expectation_id === "answer" ? words("judge-no-answer") : expectation_id !== "check-1" ? words("not-observed") : words(outcome === "unfinished" ? "plugin-unfinished" : outcome === "to_try" || outcome === "unjudged" ? "plugin-to-try" : "plugin-made");
   const expectation_results = sample.expectations.map(({ expectation_id, stage, source }): EvaluationExpectationResult => ({ expectation_id, stage, source, rule_id: expectation_id, rule_version: "1", automated_verdict: verdictOf(expectation_id),
-    effective_verdict: verdictOf(expectation_id), verdict_source: "automated", unknown_reasons: verdictOf(expectation_id) !== "unknown" ? [] : outcome === "no_answer" ? ["not_answered"] : ["needs_trial"], rationale: reason(expectation_id), evidence_refs: [] }));
+    effective_verdict: verdictOf(expectation_id), verdict_source: "automated", unknown_reasons: verdictOf(expectation_id) !== "unknown" ? [] : outcome === "no_answer" ? ["not_answered"] : expectation_id === "answer" ? ["judge_unavailable"] : ["needs_trial"], rationale: reason(expectation_id), evidence_refs: [] }));
   const automated: EvaluationVerdict = failed.length ? "failed" : outcome === "passed" ? "passed" : "unknown";
-  const trial = outcome === "to_try" || outcome === "decided";
   const made: EvaluationMade = { plugin_id: madePlugin(id), name: sample.title, ended: outcome === "unfinished" ? "unfinished" : trial ? "to_try" : "made", installed: outcome !== "unfinished", answered: [], took_ms: 26 * 60_000, usage: NO_COST,
     checks: [{ passed: 3, failed: 1, unverifiable: 0 }, { passed: 4, failed: 0, unverifiable: 0 }],
     requirements: trial ? [{ statement: "列出本周完成的待办", expected: "", result: "passed" }, { statement: "每周五 17:00 自动生成草稿", expected: "", result: "unverifiable" }, { statement: "点击「复制」后，内容能粘贴到其他应用", expected: "", result: "unverifiable" }]
@@ -29,7 +29,7 @@ export function studioRun(id: string, outcome: StudioOutcome, run_id = `run-${id
         : [{ statement: "能用", expected: "", result: "passed" }] };
   return { run_id, sample_id: sample.sample_id, sample_version: sample.version, sample_purpose: sample.purpose, work_mode: "assistant", project_id: null, execution_kind: "live_model",
     automated_verdict: automated, effective_verdict: outcome === "decided" ? "passed" : automated, verdict_source: outcome === "decided" ? "human_review" : "automated",
-    unknown_reasons: outcome === "no_answer" ? ["not_answered"] : trial ? ["needs_trial"] : [], failed_stages: [], coverage_limitations: [],
+    unknown_reasons: outcome === "no_answer" ? ["not_answered"] : outcome === "unjudged" ? ["needs_trial", "judge_unavailable"] : trial ? ["needs_trial"] : [], failed_stages: [], coverage_limitations: [],
     observed_conditions: { platform_versions: [], models: [], skills: [], plugins: [], record_count: 0, source_classes: [] }, funnel: { execution_basis: "owner_work", presented: 0, viewed: 0, selected: 0, executed: 0, completed: 0, adopted: 0, modified_after_adoption: 0, undone_or_reworked: 0 },
     usage: NO_COST, expectation_results, human_reviews: [], evaluated_at: "2026-12-29T08:30:00.000Z", duration_ms: 1,
     ...(outcome === "no_answer" ? {} : { answer: { reply: "好了。", steps: outcome === "unfinished" || outcome === "not_used" ? [] : [{ action: "plugin.run", provider_id: madePlugin(id), made: true, change: false, outcome: "succeeded" }], board: [], ended: "finished", took_ms: 14_000, ...(outcome === "unfinished" ? { reply: "" } : {}), made } }) } as EvaluationRunView;

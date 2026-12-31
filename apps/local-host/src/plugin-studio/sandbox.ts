@@ -142,13 +142,12 @@ const sandboxKey = ({ build_uuid, conversation }: StudioSandboxRef): string => c
 
 const homeKey = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 16);
 
-/** What went wrong and where in the draft's own files it was thrown. The platform's lines say nothing to whoever writes the plugin, so they are given only when there is no other. */
+/** What went wrong and where in the draft's own files. The platform's own lines are never given: they say nothing to whoever writes the plugin, and name folders of this computer. */
 function traceOf(error: unknown, staged: string | undefined): string | undefined {
   if (!(error instanceof Error)) return undefined;
   const frames = staged === undefined ? [] : pluginFramesOf(error);
-  if (!frames.length) return typeof error.stack === "string" && error.stack ? error.stack : undefined;
   let map: SourceMap | undefined;
-  try { map = new SourceMap(JSON.parse(readFileSync(join(staged!, STUDIO_BUILD_MAP), "utf8"))); } catch { /* Without it the built file's own lines are named. */ }
+  try { map = frames.length ? new SourceMap(JSON.parse(readFileSync(join(staged!, STUDIO_BUILD_MAP), "utf8"))) : undefined; } catch { /* Without it the built file's own lines are named. */ }
   return [`${error.name}: ${error.message}`, ...frames.map(({ name, line, column }) => {
     const from = map?.findEntry(line - 1, column - 1);
     const place = from && "originalSource" in from ? `${from.originalSource}:${from.originalLine + 1}:${from.originalColumn + 1}` : `${PLUGIN_PACKAGE_FILES.entry}:${line}:${column}`;

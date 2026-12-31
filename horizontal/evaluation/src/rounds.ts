@@ -155,6 +155,7 @@ export class EvaluationRounds {
     const latest = getRound(this.options.store, roundId);
     if (this.live.has(roundId) || latest.state === "completed") return this.view(latest);
     this.refuseSecond();
+    bench.refuse?.(latest.questions.flatMap(({ sample_id, sample_version, runs }) => runs.length < latest.times ? this.options.store.getSample(sample_id, sample_version) ?? [] : []));
     const { stopped_by: _, ...rest } = latest, round: StoredRound = { ...rest, state: "running", ended_at: null };
     putRound(this.options.store, round);
     this.go(round);

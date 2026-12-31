@@ -400,7 +400,7 @@ test("114-3b an error in the draft names the draft's own files and lines, wherev
 export default { start(context: any) { return { views: [], actions: [
   { capability_id: "notes.add", version: 1, async handle() { await null; return weekOf("2026-12-30"); } },
   { capability_id: "notes.list", version: 1, handle() { return context.services.database.all("SELECT nothing FROM nowhere"); } },
-  { capability_id: "notes.network", version: 1, handle() { return "fine"; } },
+  { capability_id: "notes.network", version: 1, async handle() { await null; return await context.services.actions.invoke({ capability_id: "nobody.offers.this", version: 1 }, {}); } },
 ] }; } };
 `);
   const built = await drafts.build(draft.build_uuid);
@@ -412,7 +412,11 @@ export default { start(context: any) { return { views: [], actions: [
   assert.match(thrown, /\(src\/index\.ts:3:\d+\)/u);
   // The platform refused what the draft asked of it: the draft's line that asked is named.
   assert.match(await stackOf("notes.list"), /src\/index\.ts:4:\d+/u);
-  for (const said of [thrown, await stackOf("notes.list")]) for (const path of [home, data, process.cwd()]) assert.ok(!said.includes(path), said);
+  // Refused only later, the error comes from a message: the line that asked is still named.
+  const later = await stackOf("notes.network");
+  assert.doesNotMatch(later, /^TypeError/u, later);
+  assert.match(later, /src\/index\.ts:5:\d+/u, later);
+  for (const said of [thrown, later, await stackOf("notes.list")]) for (const path of [home, data, process.cwd()]) assert.ok(!said.includes(path), said);
 
   writeFileSync(join(folders.draft, "src/index.ts"), "import { weekOf } from './week.ts';\nexport default { start() {\n  weekOf('2026-12-30');\n} };\n");
   await drafts.build(draft.build_uuid);

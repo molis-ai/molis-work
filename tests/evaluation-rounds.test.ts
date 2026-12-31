@@ -526,6 +526,12 @@ test("114-3b a round of every question leaves the Studio's out; asked for by nam
   const before = await rounds();
   await assert.rejects(fx.call(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "studio" } }), (error: unknown) => error instanceof ActionError && error.code === "evaluation_host.browser_required");
   assert.deepEqual(await rounds(), before, "nothing was begun");
+  // One that was stopped is not gone on with either.
+  lacking = false;
+  const cut = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "studio" } });
+  await fx.call(evaluationActions.roundsStop, { round_id: cut.round_id });
+  lacking = true;
+  await assert.rejects(fx.call(evaluationActions.roundsResume, { round_id: cut.round_id }), (error: unknown) => error instanceof ActionError && error.code === "evaluation_host.browser_required");
 });
 
 test("114-3b the plugin a question made is kept with its run for the person alone, apart from what lists read, and goes with it", async t => {

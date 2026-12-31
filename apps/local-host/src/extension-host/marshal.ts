@@ -289,6 +289,17 @@ const MAX_FRAMES = 12, MAX_FRAME_NAME = 120;
 let tracedEntry: string | undefined;
 export function traceErrorsIn(entry: string): void { tracedEntry = entry; }
 
+/**
+ * Where a call of this side was made, taken as it is made: when it is refused later, the error is built from a message, with none of the
+ * caller's lines on its stack. Undefined where nothing is traced.
+ */
+export const callSite = (): Error | undefined => tracedEntry === undefined ? undefined : new Error("asked here");
+const askedFrom = new WeakMap<Error, Error>();
+export function askedAt(error: unknown, site: Error | undefined): unknown {
+  if (site && error instanceof Error) askedFrom.set(error, site);
+  return error;
+}
+
 function framesIn(entry: string, error: Error): PluginFrame[] {
   let stack: unknown;
   try { stack = error.stack; } catch { return []; }
@@ -642,7 +653,8 @@ const isSentError = (value: unknown): value is SentError => typeof value === "ob
 export function sendError(error: unknown, scope?: unknown, entry: string | undefined = tracedEntry): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
   const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown; execution?: unknown };
-  const ref = platformRefs.get(source) ?? issueRef?.(source, scope), frames = entry === undefined ? [] : framesIn(entry, source);
+  const ref = platformRefs.get(source) ?? issueRef?.(source, scope), thrown = entry === undefined ? [] : framesIn(entry, source);
+  const site = thrown.length ? undefined : askedFrom.get(source), frames = entry !== undefined && site ? framesIn(entry, site) : thrown;
   return {
     [ERROR]: true, name: source.name, message: source.message,
     ...(callbackIds.has(source) ? { callback_id: callbackIds.get(source) } : {}),

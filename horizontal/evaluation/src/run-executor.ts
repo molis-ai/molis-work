@@ -261,11 +261,11 @@ async function collectWork(client: ActionClient, caller: ActionCallContext, clie
   return { records, evidence, coverage, ...(totals ? { totals } : {}), ...(retryReceipts ? { retryReceipts } : {}) };
 }
 
-/** What the Assistant's rounds left in the environment of one question. What was set up before it spoke has no round and is left out; `since`: so are the rounds of earlier conversations. */
+/** What the Assistant's rounds left in the environment of one question. What was set up before it spoke has no round and is left out; `since`: so are the rounds of earlier conversations; null: nobody was asked to do anything, so whatever is on record is not the question's. */
 export async function collectTaskWork(client: ActionClient, caller: ActionCallContext, clientFor: (caller: ActionCallContext) => ActionClient, sample: EvaluationSampleView,
-  project_id: string, since?: string): Promise<CollectedWork> {
-  const records = await queryAllObservationRecords(client, caller, { project_id });
-  return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (since === undefined || record.occurred_at >= since)));
+  project_id: string, since?: string | null): Promise<CollectedWork> {
+  const records = since === null ? [] : await queryAllObservationRecords(client, caller, { project_id });
+  return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (!since || record.occurred_at >= since)));
 }
 
 /** What the rounds in a question's environment cost until then: the making of a plugin, which is no part of the work it is judged by. */

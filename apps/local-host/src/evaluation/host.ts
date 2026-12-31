@@ -16,7 +16,7 @@ import {
   type EvaluationJudge, type EvaluationJudgeQuestion, type EvaluationReplayScenario,
 } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
-import { homeBrowser, lendHomeBrowser } from "@molis-ai/molis-work-service-browser";
+import { homeBrowser, lendHomeBrowser, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { EVALUATION_JUDGE } from "../agent-definitions/system-prompts.js";
@@ -109,7 +109,12 @@ async function runBenchProcess(order: BenchOrder, personHome: string | undefined
     room.remove();
     for (const folder of [own, temporary]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
-  const browser = order.sample.task?.make && personHome !== undefined ? await lendHomeBrowser(personHome, temporary).catch((error: unknown) => { clear(); throw error; }) : null;
+  let browser: LocatedBrowser | null = null;
+  try {
+    if (order.sample.task?.make && personHome !== undefined) browser = await lendHomeBrowser(personHome, temporary);
+    // Copying one takes a while. A stop that came meanwhile has fired already, so nothing would tell the process.
+    signal?.throwIfAborted();
+  } catch (error) { clear(); throw error; }
   const child = spawn(process.execPath, [fileURLToPath(new URL("./bench-process.js", import.meta.url))],
     { cwd: own, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: { ...benchEnvironment(own, temporary), ...(browser ? { MOLIS_WORK_BROWSER_PATH: browser.path } : {}), ...room.env } });
   let said = "", ended: { code: number | null; signal: string | null } | undefined, force: ReturnType<typeof setTimeout> | undefined;

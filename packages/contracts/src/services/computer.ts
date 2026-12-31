@@ -57,6 +57,8 @@ export interface ComputerState {
     readonly plugin_id?: string;
     readonly paused_reason: "person-input" | "person" | null;
     readonly activity: ComputerActivity | null;
+    /** The person has the computer, and a round goes on once they hand it back. */
+    readonly awaited?: true;
   };
   /** The app AI is looking at; null before it chose one. */
   readonly target: ComputerAppView | null;

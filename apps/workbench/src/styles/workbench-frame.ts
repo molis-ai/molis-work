@@ -439,7 +439,8 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
   ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--bar-circle-shadow)}
   .bar-panel{width:calc(100vw - 22px)}
-  .bar-panel :is(.mw-menu__item,button:not(.mw-btn),input){min-height:44px}
+  /* :where keeps this no stronger than a panel's own sizes: the compact keys of the new-matter form stay compact with a mouse. */
+  .bar-panel :is(.mw-menu__item,button:where(:not(.mw-btn)),input){min-height:44px}
 }
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PANE}>.tab-strip,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}

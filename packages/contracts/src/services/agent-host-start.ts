@@ -932,6 +932,8 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
+  /** Trusted Host composition only: it would have the side panel, had the person not taken the plugin's permission for it back (`AgentRunView.no_browser`). */
+  side_panel_off?: true;
   /** The round answers one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */

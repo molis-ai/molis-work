@@ -1,9 +1,9 @@
 # 65-0 定样：没有系统沙箱时的知情放行
 
 > [!NOTE]
-> **本人已确认（2026-12-20）「按样稿实现」，含「长期允许过的命令没有沙箱时也逐条问」。** 做法按本人当天弹窗定的「设置里知情放行」：在「命令执行」里写明这台电脑没有系统沙箱，本人勾选后生效；只对这台电脑、随时可撤回；放行后每条命令仍逐条问。确认后实现与定样同一个 PR（[#3605](https://github.com/molis-ai/molis-work/pull/3605)），核对完按[决定 60](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)移入归档。背景见 [65-0 开工评估](../../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-0-step0)。
+> **本人已确认（2026-12-20）「按样稿实现」，含「长期允许过的命令没有沙箱时也逐条问」。** 做法按本人当天弹窗定的「设置里知情放行」：在「命令执行」里写明这台电脑没有系统沙箱，本人勾选后生效；只对这台电脑、随时可撤回；放行后每条命令仍逐条问。确认后实现与定样同一个 PR（[#3605](https://github.com/molis-ai/molis-work/pull/3605)），核对完按[决定 60](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)移入归档。背景见 [65-0 开工评估](../../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-0-step0)。本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，仅保留本说明供设计追溯。
 
-[打开原型](index.html)。先在仓库根目录运行 `pnpm build && node docs/design/kit/build.mjs` 生成 `../kit/dist/`，再按[组件板实件说明](../kit/README.md)起本地服务。顶部的「状态」切换七种情形，另可切宽度（铺满 / 1440 / 1024 / 390）、中英日和深浅色。
+原静态原型入口 `index.html` 已移入 Git 历史（`a45ddf09fc`）。如需从历史检出后预览，先在仓库根目录运行 `pnpm build && node docs/design/kit/build.mjs` 生成 `../kit/dist/`，再按[组件板实件说明](../kit/README.md)起本地服务。顶部的「状态」切换七种情形，另可切宽度（铺满 / 1440 / 1024 / 390）、中英日和深浅色。
 
 ## 画了什么
 

@@ -91,7 +91,7 @@ macOS 上，顶部菜单栏的 Molis Work 图标提供快捷「打开／退出�
 - Apple Silicon（M1/M2/M3/M4…）：`macos-arm64`
 - Intel Mac：`macos-x64`
 
-打开 DMG，把 Molis Work 拖入 Applications 后直接启动。Desktop 已内置 Node 与 Molis Work Runtime；首次打开会把 Core 安装到 `~/.molis-work` 并启动同一套本地工作台，不要求先安装 Node、pnpm 或克隆仓库。升级 App 不会改写已有项目和历史。
+打开 DMG，把 Molis Work 拖入 Applications 后直接启动。Desktop 已内置 Node 与 Molis Work Runtime；首次打开会把 Core 安装到 `~/.molis-work` 并启动同一套本地工作台，不要求先安装 Node、pnpm 或克隆仓库，并要求登录账号（这一次需要联网）。升级 App 不会改写已有项目和历史。
 
 未使用 Developer ID 签名和 Apple 公证的开发构建仍会触发 Gatekeeper，需要在“系统设置 → 隐私与安全性”中明确允许；正式发布流水线配置证书后会生成签名并公证的同名产物。
 
@@ -166,7 +166,7 @@ pnpm desktop:start:macos
 - [CLI 与开发](docs/cli-and-development.md)
 - [Plugin 开发 Skill](skills/molis-plugin-dev/SKILL.md)
 
-当前需求和剩余事项见[规格书索引](specs/README.md)与[统一待办](specs/BACKLOG.md)。[0.1.x Bug 卡台账](docs/molis-work-bug-cards.md)仅作历史记录，其中的工作流程已退役。
+当前需求和剩余事项见[规格书索引](specs/README.md)与[统一待办](specs/BACKLOG.md)。历史 0.1.x Bug 卡台账保留在 Git 历史（`a45ddf09fc`，原 `docs/molis-work-bug-cards.md`），其中的工作流程已退役。
 
 ## License
 

@@ -4,9 +4,9 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-b16-server-text-residue | 第 16 批删除各插件 `src/en.ts` 后的服务端文案残留：Todo、Jelly、Cognia、灵光、Dataset、PPT、Form、Workflows、Pages、Schedule、Shelf 的标签、错误、导出页与编辑器文案；逐插件补稳定键和消费方，旧条已合并到本条 | [字体皮肤语言 §6.1](../font-and-skin-system/a-section-contract.md)；第 16 批 #2031（`206884b447`，2026-11-12） | 明确后续做 | `src/en.ts` 已删除，但服务端抛的标签、错误和导出页文案仍有中文字符串；要按现行 locale 机制逐插件核，不能按旧文件路径判断 | 无 | 中 | D 外观与语言（执行会话待分配） |
+| BL-b16-server-text-residue | 第 16 批删除各插件 `src/en.ts` 后的服务端文案残留复核：原列 11 个插件的大部分标签与错误已随 `127-4` 与 `#4163` 三语治理收口，Todo `plugins/native/todo/src/organize.ts` 也已迁至 `note_entries` + `TextRef[]`；关闭前仍需逐插件核验是否还剩硬编码中文导出页/服务端错误残留 | [字体皮肤语言 §6.1](../font-and-skin-system/a-section-contract.md)；第 16 批 #2031（2026-12-31 复核校准） | 明确后续做 | `127-4` 与 `#4163` 收口了绝大部分残留，但尚未对全部 11 个插件的导出页与服务端错误做逐项终核清零 | 无 | 低 | D 外观与语言（执行会话待分配） |
 
-Todo 整理覆盖 `organize.ts` 保存的系统原因与数量，以及审阅页和 `onboarding-drafts.ts` 两处消费。先核对现行 `notes: string[]` 合同与旧批次读取策略。验收时用同一已保存批次切换中英文，两处系统提示随语言变化、数量一致，材料和用户原话照录，旧批次可读。D 轨语言主责，E 轨 Todo 配合。
+2026-12-31 复核：`plugins/native/todo/src/organize.ts` 已引入 `note_entries?: TodoBatchNoteEntry[]` 并向外输出 `TextRef[]`（旧 `notes: string[]` 仅作只读字段回退）。下方历史摘要保留合并前 11 条原记录，终核其余插件无残留后即可关闭本条。
 
 ## 原条目摘要
 

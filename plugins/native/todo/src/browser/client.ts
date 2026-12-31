@@ -115,7 +115,13 @@ const detailPaneHtml = () => `
                 <button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="follow" aria-expanded="false">${icon("calendar")}<span data-todo-follow-label></span></button></span>
               </div>
             </section>
-            <section class="todo-works" data-todo-works-section aria-label="${uiText("todo.link.work")}" hidden><div data-todo-works></div></section>
+            <section class="todo-works" data-todo-works-section aria-label="${uiText("todo.link.work")}" hidden>
+              <div class="mw-alert mw-alert--warning" data-todo-works-alert role="status" aria-live="polite" hidden>
+                <p data-todo-works-alert-text></p>
+                <div class="mw-alert__actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-todo-works-retry>${uiText("common.recovery.retry")}</button></div>
+              </div>
+              <div data-todo-works></div>
+            </section>
             <textarea class="todo-notes" data-fit data-todo-field="notes" rows="2" aria-label="${uiText("todo.field.notes")}" placeholder="${uiText("todo.field.notes-placeholder")}"></textarea>
             <div class="todo-other todo-notes-marks" data-todo-notes-marks></div>
             <section class="todo-section"><h2>${uiText("todo.source.title")}<em data-todo-sources-count></em></h2><div class="todo-sources" data-todo-sources></div></section>

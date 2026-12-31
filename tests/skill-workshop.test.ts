@@ -31,7 +31,7 @@ test("a category ends before the next word of the author’s sentence", () => {
   assert.equal(text.replace(found[0]!, "Slack"), "Use Slack to send updates. Open ~~project tracker to review.");
 });
 
-// Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept). The
+// Making a Skill better (specs/archive/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept). The
 // person edits the form and saves it: the Skill's content is the save, at once. Known answers are kept with a saved Skill; trying the
 // form against one calls only the text model, in the `trial` observation source, for each entry the Skill applies to and the Skill in
 // effect beside the form, and keeps nothing; 「告诉助理怎么改」 only returns fields. A copy of a general Skill remembers its source and is

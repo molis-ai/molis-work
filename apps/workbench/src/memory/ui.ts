@@ -60,7 +60,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-card+.memory-fold{margin-top:26px}
 .memory-keys{margin:40px 0 0;font-size:12px;color:var(--muted)}
 .memory-ask{margin-bottom:28px;padding:18px 20px;border-radius:var(--r-card);background:var(--wash)}
-.memory-ask__q{margin:0;font-weight:var(--weight-control);overflow-wrap:anywhere}
+.memory-ask__q{margin:0;white-space:pre-wrap;font-weight:var(--weight-control);overflow-wrap:anywhere}
 .memory-ask__why{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .memory-ask .memory-actions{margin-top:14px}
 .memory-ask__more{margin-inline-start:6px;font-size:12px;color:var(--muted)}

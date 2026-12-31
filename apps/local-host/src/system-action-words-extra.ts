@@ -535,6 +535,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.agent-network/agent_network.read": { title: { key: "workbench.capability-library.system-agent-network--agent_network-read.title" } },
   "system.agent-network/agent_network.project.set": { title: { key: "workbench.capability-library.system-agent-network--agent_network-project-set.title" } },
   "system.agent-network/agent_network.conversation.set": { title: { key: "workbench.capability-library.system-agent-network--agent_network-conversation-set.title" } },
+  "system.agent-surface/agent_surface.read": { title: { key: "workbench.capability-library.system-agent-surface--agent_surface-read.title" } },
+  "system.agent-surface/agent_surface.hand_back": { title: { key: "workbench.capability-library.system-agent-surface--agent_surface-hand_back.title" } },
   "system.agent-network/agent_network.rule.revoke": { title: { key: "workbench.capability-library.system-agent-network--agent_network-rule-revoke.title" } },
   "system.command-tier/settings.command_tier.read": { title: { key: "workbench.capability-library.system-command-tier--settings-command_tier-read.title" } },
   "system.command-tier/settings.command_tier.set": { title: { key: "workbench.capability-library.system-command-tier--settings-command_tier-set.title" } },

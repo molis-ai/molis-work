@@ -59,12 +59,14 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   misquoted = [{ ...found[0], sources: [{ kind: "pages_document", id: reminder, quote: "在北门集合" }] }];
 
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "off" });
-  assert.equal(asked.length, 0, "off, no model is asked");
+  // The project library writes its cards of the two documents with the same model, whenever it gets to them.
+  const ofLook = () => asked.filter(body => body.includes('"report-round"'));
+  assert.equal(ofLook().length, 0, "off, no look begins");
   await prefer(true);
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: true });
   const [one] = await until(async () => { const now = await stands(); return now.length ? now : undefined; }, "a suggestion");
   assert.deepEqual([one!.kind.name, one!.unspoken, one!.sources.map(source => [source.title, source.quote])], ["两边对不上", true, [["志愿者提醒", "在南门集合"], ["场地来信", "入口改到东门"]]]);
-  assert.match(asked[1]!, /does not say .{0,4}在北门集合/u, "the round is told what is wrong with what it handed in, and hands in again");
+  assert.match(ofLook()[1]!, /does not say .{0,4}在北门集合/u, "the round is told what is wrong with what it handed in, and hands in again");
   await until(async () => (await ask<ProactiveStatus>("/proactive/status")).today.tokens || undefined, "the look's use is known");
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "looked" });
   assert.deepEqual((await ask<{ items: unknown[] }>("/works")).items, [], "the look is no conversation of the person's");

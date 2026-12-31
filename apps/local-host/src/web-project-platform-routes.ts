@@ -21,6 +21,7 @@ import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http
 import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
 import { AGENT_CHECKS_PATH, handleAgentChecksHttp } from "./agent-checks.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
+import { AGENT_SURFACE_PATH, handleAgentSurfaceHttp } from "./agent-surface.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
@@ -437,6 +438,13 @@ export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-n
   if (url.pathname !== AGENT_NETWORK_PATH) return false;
   await agentReady();
   return handleAgentNetworkHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, assertAccountCurrent: serverOptions.assertAccountCurrent });
+} };
+
+/** The page or the computer a conversation waits for, or did without (115-4). */
+export const agentSurfaceRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-surface", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions }) => {
+  if (url.pathname !== AGENT_SURFACE_PATH) return false;
+  await agentReady();
+  return handleAgentSurfaceHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, assertAccountCurrent: serverOptions.assertAccountCurrent });
 } };
 
 /**

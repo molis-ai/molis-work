@@ -16,6 +16,7 @@ import { REVIEW_REFERENCE_SCHEMA } from "../platform/placement-review-types.js";
 import { LOCALE_TAG } from "../platform/ui-surface-types.js";
 import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
+import { AGENT_NO_BROWSER } from "./agent-host-run-view.js";
 import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentStepOutcome, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
@@ -172,7 +173,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
     files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, display_path: string, file_number: number, byte_length: number, digest: string, checkpoint_id: string })) })),
-  sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }), surface_wait: shape(["surface", "for"], { surface: { enum: ["browser", "desktop"] }, for: { enum: ["person", "turn", "pause"] } }),
+  sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }), surface_wait: shape(["surface", "for"], { surface: { enum: ["browser", "desktop"] }, for: { enum: ["person", "turn", "pause"] } }), no_browser: { enum: AGENT_NO_BROWSER },
   submitted_result: object, model_switch: shape([], { now: string, now_provider_id: string, requested: string, requested_provider_id: string }), offers: list(offerOutput),
   skill_reads: list(shape(["ref", "name"], { ref: skillSelectionSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {

@@ -74,11 +74,14 @@ export interface HostMethodOwner {
   /** The owner's name as the catalog shows it, in the caller's language. */
   title(locale: string | null): string;
   readonly methods: readonly PluginMethodDefinition[];
+  /** As a system pack's: the methods a round may take up by itself, from its Methods directory. Every other is `manual`: a role carries it, or the person names it. */
+  readonly skill_default_states?: Readonly<Record<string, "auto" | "manual">>;
   display(method: PluginMethodDefinition, locale: string | null): SkillDisplayWords;
 }
 
 export const HOST_METHOD_OWNERS: readonly HostMethodOwner[] = [
   { owner_id: ASSISTANT_PLUGIN_ID, title: locale => readWorkbenchText("workbench.agent-assistant-role.assistant.name", locale), methods: ASSISTANT_METHODS,
+    skill_default_states: { "skill-authoring": "auto", "space-setup": "auto", "noticing": "auto" },
     display: (method, locale) => ({ ...method, ...assistantMethodWords(method.skill_id, locale) }) },
   { owner_id: SHELF_PLUGIN_ID, title: locale => skillOwnerName(locale), methods: shelfMethods,
     display: (method, locale) => skillDisplayWords(method, platformSurfaceText(shelfManifest), locale) },

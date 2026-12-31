@@ -108,8 +108,10 @@ export interface BrowserPage {
   handBack(): void;
   /** When the person last did something on it (`Date.now()`); 0: never. */
   readonly personAt: number;
+  /** A round is at work on it now, and not at something else meanwhile. */
+  readonly worked: boolean;
   /**
-   * The person acts on it. One that a round is using is theirs from now on, until they hand it back; a round that is thinking or waiting only
+   * The person acts on it. One that a round is using is theirs from now on, until they hand it back; a round that is at something else or waiting only
    * finds that what it saw no longer stands. `gesture`: what they do with a click or a key (`down`, `rest`, `up`) or an input method, a paste or
    * another way of writing (`words`). The first of them only takes the page and is not the page's to hear: then this answers true, as it does
    * for what is left of that click or key. An input method tells the whole of what it holds each time, so nothing written after that is lost.
@@ -389,8 +391,8 @@ export function createBrowserPage(projectId: string, conversation: string | null
     get asPhone() { return state.layout?.mobile === true; },
     get shot() {
       if (!state.layout || !URL.canParse(state.url)) return undefined;
-      const { origin, pathname } = new URL(state.url);
-      return { width: state.layout.width, ...(state.layout.mobile ? { phone: true as const } : {}), page: sha256Hex(origin + pathname).slice(0, 16) };
+      // The whole address: many a page tells its views apart by what stands after the path only.
+      return { width: state.layout.width, ...(state.layout.mobile ? { phone: true as const } : {}), page: sha256Hex(new URL(state.url).href).slice(0, 16) };
     },
     owns: targetId => state.stack.some(layer => layer.targetId === targetId),
     adopting: targetId => state.pendingTargets.has(targetId),
@@ -503,7 +505,8 @@ export function createBrowserPage(projectId: string, conversation: string | null
     scrolled() { state.scrolls += 1; },
     setControl(control) {
       if (control.mode === "taken-over" && state.control.mode !== "taken-over") state.takeovers += 1;
-      state.control = control; emitPageState(state);
+      const { elsewhere, ...own } = control;
+      state.control = elsewhere && control.mode !== "taken-over" ? control : own; emitPageState(state);
       if (control.mode === "taken-over" && state.layout) { state.layout = null; void relayPage(state).catch((error: unknown) => hostLog.warn("browser", "layout_not_given_back", error)); }
     },
     get personAt() { return state.personAt; },
@@ -512,7 +515,10 @@ export function createBrowserPage(projectId: string, conversation: string | null
       state.personAt = 0; state.takingOver = false;
       this.setControl({ mode: "person", work_id: null, activity: null });
     },
+    get worked() { return state.control.mode === "assistant" && !state.control.elsewhere; },
     personActs(gesture) {
+      // The round is at something else: the page is the person's to use, and the round, whose page it stays, finds that they do when it comes back.
+      if (state.control.mode === "assistant" && state.control.elsewhere) this.setControl({ ...state.control, mode: "person", activity: null });
       if (state.control.mode === "assistant") {
         this.setControl({ ...state.control, mode: "taken-over", activity: null });
         state.personAt = Date.now(); state.takingOver = gesture === "down";

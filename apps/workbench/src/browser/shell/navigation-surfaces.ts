@@ -396,7 +396,6 @@ function mountEditingWorkspace(
           navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
           market: () => page.tabWorkspace?.setExclusive("market"),
           picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),
-          write: () => page.assistantIsland?.toNow(),
           records: () => page.workRecords ?? undefined,
           openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else page.tabWorkspace?.openItem(open.surface, open.id, open.title); },
           settingsHref: (section) => page.route("/settings/" + section),

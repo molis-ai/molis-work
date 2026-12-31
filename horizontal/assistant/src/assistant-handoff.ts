@@ -239,7 +239,7 @@ export class AssistantHandoff {
       if (session.checkFirst.length !== checks.length || session.checkFirst.some((id, i) => id !== checks[i]?.effect_id)) throw changed();
       next = this.store.create({ actor_id: this.actor, title, ...(work.title_is_words ? { title_is_words: true as const } : {}), origin: null, scope: work.scope.project_id,
         character: work.character,
-        project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
+        project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id, ...(work.goes_on ? { goes_on: true } : {}),
         handoff: { source: id, key, session_id: session.session_id, facts: facts.filter(item => item.kind !== "unknown"), checks } });
       // It goes on with what was said there, so it is kept out of memory as that was.
       const remembering = this.source.memory.rememberingState(work);

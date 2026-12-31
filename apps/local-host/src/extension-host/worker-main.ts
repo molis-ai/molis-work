@@ -147,6 +147,7 @@ const activeScope = (): ActiveScope | undefined => {
 
 /** One binding: the worker lives as long as the plugin's activation, and so do the functions it hands out. */
 const peer: Peer<"plugin"> = new Peer<"plugin">({
+  saysWhatChecksAsk: true,
   send: post,
   next: () => mailslot.take()!,
   scope: () => ({ token: activeScope()?.token ?? "", binding: "plugin" }),

@@ -248,7 +248,6 @@ function mountHomeAndDeferred(
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
-    write: () => refs.assistantIsland?.toNow(),
     openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else tw?.openItem(open.surface, open.id, open.title); },
     settingsHref: (section) => route("/settings/" + section),
     ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),

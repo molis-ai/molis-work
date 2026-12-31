@@ -466,7 +466,7 @@ export class DueRegistry {
           this.note({ ...row, due_at: missed }, "expired", at);
           expired.push({ ...row, due_at: missed, expired_at: at });
           // A Home closed for years is not walked day by day: only the times still kept are noted, and an interval's gap is noted once.
-          missed = nextTime(row.repeat, isInterval(row.repeat) ? oldest : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS));
+          missed = this.nextHeld(row.partition_id, row.repeat, isInterval(row.repeat) ? oldest : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS));
         }
         this.advance(row, missed);
         if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });

@@ -284,6 +284,21 @@ test("117-2 a task whose words are changed keeps its plugin where whoever change
   assert.equal(world.hands.size, 0, "nobody is chosen for a task that is gone");
 });
 
+test("117-2 a card that is up, stopped or cannot be shown leaves the task and the plugin chosen for it as they were asked for, never one without the other", async t => {
+  const bench = await scheduleBench(t), { world } = bench, other = { ...CODER, plugin_id: "other", title: "Other" }, stop = new AbortController();
+  world.takers = [{ ...CODER, lets: true }, other];
+  const { id } = await bench.create({ repeat: daily(), hand_to: { plugin_id: "coder" } }), kept = async () => { const { title, hand_to } = await bench.item(id); return [title, hand_to?.plugin_id]; };
+  const change = (title: string, caller: object = {}) => bench.call<ScheduleWritten>(scheduleActions.update, { task_id: id, title, hand_to: { plugin_id: "other" } }, { ...AGENT, ...caller });
+  const seen: unknown[] = [];
+  world.letIt = async () => { seen.push(await kept()); stop.abort(); stop.signal.throwIfAborted(); return false; };
+  await assert.rejects(change("换人做", { signal: stop.signal, beforeEffect: async () => { stop.signal.throwIfAborted(); } }), { name: "AbortError" });
+  assert.deepEqual([seen, await kept()], [[["换人做", "other"]], ["换人做", "other"]]);
+  world.letIt = async () => { throw new ActionError("actions.unavailable", "No card can be shown", { text_key: "common.error.unavailable" }); };
+  assert.deepEqual([(await change("再换")).lets, await kept()], [false, ["再换", "other"]]);
+  const add = await bench.call<ScheduleWritten>(scheduleActions.create, { title: "另一件", instructions: "修好", repeat: daily(), hand_to: { plugin_id: "other" } }, AGENT);
+  assert.deepEqual([add.lets, add.item.hand_to], [false, { plugin_id: "other" }]);
+});
+
 test("117-2 a sentence that asks for a change names who makes it, of those who can now", async t => {
   const bench = await scheduleBench(t, "2026-12-14T12:00:00.000Z"), text = "每晚 11 点让 Coder 把失败的测试修好", given: unknown[] = [];
   let hand: string | null = "coder";

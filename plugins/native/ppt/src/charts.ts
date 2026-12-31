@@ -38,7 +38,7 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
   };
   const read = async (choice: ChartChoice, signal?: AbortSignal): Promise<ChartReading> => {
     const station = await stationFor(choice.provider_id), taken_at = new Date().toISOString();
-    const ask = async (more: { by?: string; cursor?: string | null; page_size?: number }) => {
+    const ask = async (more: { by?: string; cursor?: string; page_size?: number }) => {
       signal?.throwIfAborted();
       try { return await directory.invoke<WorkflowSummary>(actionReferenceOf(station.asked), { item_id: choice.item_id, ...more }); }
       catch (error) { throw actionErrorKind(error) === "not_found" ? gone() : error; }
@@ -57,14 +57,24 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
     const value = choice.value == null ? null : columns.find(({ key, numeric }) => key === choice.value && numeric);
     if (!group || value === undefined) throw noColumn();
     const figure = (of: Pick<WorkflowSummary, "row_count" | "sums">) => value ? of.sums.find(({ key }) => key === value.key)?.sum ?? null : String(of.row_count);
+    const inconsistent = () => new ActionError("actions.output_invalid", "Inconsistent chart summary", { text_key: "ppt.chart.tables-unreadable" });
     const points: PptChartPoint[] = [], total = figure(first);
+    let rows = 0;
     for await (const page of readPages(async ({ cursor }) => {
       const part = cursor == null ? first : await ask({ ...grouped, cursor });
-      if (!part.groups || part.row_count !== first.row_count || figure(part) !== total)
-        throw new ActionError("actions.output_invalid", "Inconsistent chart summary", { text_key: "ppt.chart.tables-unreadable" });
+      if (!part.groups || part.groups.omitted || part.row_count !== first.row_count || figure(part) !== total) throw inconsistent();
       return part.groups;
     }, signal ?? new AbortController().signal)) {
-      for (const item of page.items) points.push({ label: item.value, value: figure(item) });
+      for (const item of page.items) {
+        rows += item.row_count;
+        points.push({ label: item.value, value: figure(item) });
+      }
+    }
+    // A row can switch groups between pages without changing the total.
+    if (rows !== first.row_count) throw inconsistent();
+    if (value && first.groups?.next_cursor != null) {
+      const sums = numbersOf(points);
+      if (total === null ? sums.length > 0 : !sums.length || decimalSum([...sums, { value: total, times: -1 }]) !== "0") throw inconsistent();
     }
     return { title, columns, chart: { points: drawn(points), total, taken_at,
       source: { table: { provider_id: choice.provider_id, item_id: choice.item_id, title }, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
@@ -91,11 +101,13 @@ export const choiceOf = ({ source: { table, group, value } }: PptChart): ChartCh
 /** Whether two readings say the same: the time they were read, and a table or column called something else, change no figure. */
 export const sameFigures = (a: Pick<PptChart, "points" | "total">, b: Pick<PptChart, "points" | "total">): boolean => JSON.stringify([a.points, a.total]) === JSON.stringify([b.points, b.total]);
 
+const numbersOf = (points: readonly PptChartPoint[]) => points.flatMap(({ value }) => value === null ? [] : [{ value, times: 1 }]);
+
 /** Few values stay in the table's order. Of many, the largest are drawn by size and the others are one bar together. */
 function drawn(points: readonly PptChartPoint[]): PptChartPoint[] {
   if (points.length <= BARS) return [...points];
   const size = ({ value }: PptChartPoint) => value === null ? Number.NEGATIVE_INFINITY : Number(value);
   const ranked = points.map((point, at) => ({ point, at })).sort((a, b) => size(b.point) - size(a.point) || a.at - b.at).map(({ point }) => point);
-  const rest = ranked.slice(BARS - 1), numbers = rest.flatMap(({ value }) => value === null ? [] : [{ value, times: 1 }]);
+  const rest = ranked.slice(BARS - 1), numbers = numbersOf(rest);
   return [...ranked.slice(0, BARS - 1), { label: "", value: numbers.length ? decimalSum(numbers) : null, rest: rest.length }];
 }

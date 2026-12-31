@@ -230,6 +230,7 @@ test("a page hands over only its materials while the person's separate draft and
     await page.click("#send-page-material");
     const post = await barrier.next();
     const sent = JSON.parse(post.request.postData!);
+    assert.deepEqual(await page.evaluate(files), selected, "the destination draft shows its own picks before the receipt");
     assert.equal(sent.written_by, "page");
     assert.equal(sent.work_id, id);
     assert.deepEqual(sent.materials.map((item: { title: string }) => item.title), ["本次交办"]);

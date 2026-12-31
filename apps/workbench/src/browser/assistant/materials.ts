@@ -279,7 +279,7 @@ export function createMaterials(options: Options) {
   let contextStrip: ReturnType<typeof createContextStrip> | null = null, lastSurface: HTMLElement | null = null;
   const trayBinder = createDraftTrayBinder(tray, session.signal, {
     onDismiss: () => contextStrip?.dismiss(),
-    onSwap: () => { lastSurface = null; },
+    onSwap: () => { lastSurface = null; contextStrip?.paint(); },
     onScopeChanged: () => paintMats(),
   });
   const runningRoundNow = () => { const w = typeof getWork === "function" ? getWork() : null; return Boolean(w && typeof isLive === "function" && isLive(w.state)); };

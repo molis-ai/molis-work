@@ -7221,7 +7221,7 @@
     "workbench.connectors.error.result-changed": "操作期间连接已变化，这次的结果不能用于原任务。",
     "workbench.connectors.error.check-changed": "检查期间连接已变化，请重新检查。",
     "workbench.connectors.error.check-in-use": "此连接只能在使用它的功能中验证。下次使用时请检查连接结果。",
-    "workbench.connectors.error.enabled-unverified": "连接已启用，检查还没通过。请核对账号授权，通用密钥请在使用它的服务里验证。",
+    "workbench.connectors.error.enabled-unverified": "连接已启用，检查还没通过。{reason}",
     "workbench.connectors.error.enabled-failed": "连接已启用，但检查没有通过。请查看连接状态后再试。",
     "workbench.connectors.error.keychain": "请先启用系统钥匙串，再授权这个服务。",
     "workbench.connectors.error.key-invalid": "密钥格式有误，请检查是否完整且不含换行。",

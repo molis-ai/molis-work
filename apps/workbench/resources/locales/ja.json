@@ -7181,7 +7181,7 @@
     "workbench.connectors.error.result-changed": "処理中に接続が変わったため、この結果は元のタスクに使えません。",
     "workbench.connectors.error.check-changed": "確認中に接続が変わりました。もう一度確認してください。",
     "workbench.connectors.error.check-in-use": "この接続は利用先の機能でのみ確認できます。次にその機能を使うときに接続結果を確認してください。",
-    "workbench.connectors.error.enabled-unverified": "接続は有効ですが、確認が済んでいません。アカウントの権限を確認してください。汎用キーは利用先のサービスで確認してください。",
+    "workbench.connectors.error.enabled-unverified": "接続は有効ですが、確認が済んでいません。{reason}",
     "workbench.connectors.error.enabled-failed": "接続は有効ですが、確認に失敗しました。接続状態を確認してからやり直してください。",
     "workbench.connectors.error.keychain": "システムのキーチェーンを有効にしてから、このサービスを認証してください。",
     "workbench.connectors.error.key-invalid": "キーに抜けや改行がないか確認してください。",

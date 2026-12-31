@@ -134,6 +134,13 @@ test("the side panel's browser follows the conversation in front, shows its page
   await at("/signup");
   assert.equal(await ui.evaluate("document.activeElement.dataset.browserAction"), "back");
   assert.match(String(await ui.evaluate("document.querySelector('[data-browser-address]').value")), /\/signup$/u);
+  // An address they began and left for the button is given up: they went somewhere else.
+  await pages(null).navigate(`${origin}/hotel`); await at("/hotel");
+  await ui.click("[data-browser-address]");
+  await ui.command("Input.insertText", { text: `${origin}/ga` }, ui.sessionId);
+  await ui.click("[data-browser-action=back]");
+  await at("/signup");
+  await ui.waitFor("/\\/signup$/u.test(document.querySelector('[data-browser-address]').value)");
   // A conversation's page that comes while they are writing an address waits: what they write goes to the page they are on.
   const late = createBrowserSurfaceDriver(pages("c3")), third = surfaceContext("c3"); t.after(() => late.close());
   await front("c3");

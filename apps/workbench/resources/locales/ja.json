@@ -3377,7 +3377,7 @@
     "workbench.surface-card.on-project-network": "プロジェクトの通信をオンにして確認",
     "workbench.surface-card.off-conversation-network": "ページは未確認です。このタスクの通信がオフです",
     "workbench.surface-card.on-conversation-network": "このタスクの通信をオンにして確認",
-    "workbench.surface-card.off-plugin": "ページは未確認です。サイドパネルブラウザーと端末の使用が許可されていません",
+    "workbench.surface-card.off-plugin": "ページは未確認です。{plugin} にはサイドパネルブラウザーとパソコンの使用が許可されていません",
     "workbench.surface-card.on-plugin": "許可して確認",
     "workbench.surface-card.off-ai": "ページは未確認です。AI によるサイドパネルブラウザーの利用がオフです",
     "workbench.surface-card.on-ai": "オンにして確認",

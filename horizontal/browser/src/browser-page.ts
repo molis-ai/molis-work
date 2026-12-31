@@ -506,7 +506,7 @@ export function createBrowserPage(projectId: string, conversation: string | null
     setControl(control) {
       if (control.mode === "taken-over" && state.control.mode !== "taken-over") state.takeovers += 1;
       const { elsewhere, ...own } = control;
-      state.control = elsewhere && control.mode === "assistant" ? control : own; emitPageState(state);
+      state.control = elsewhere && control.mode !== "taken-over" ? control : own; emitPageState(state);
       if (control.mode === "taken-over" && state.layout) { state.layout = null; void relayPage(state).catch((error: unknown) => hostLog.warn("browser", "layout_not_given_back", error)); }
     },
     get personAt() { return state.personAt; },
@@ -517,8 +517,8 @@ export function createBrowserPage(projectId: string, conversation: string | null
     },
     get worked() { return state.control.mode === "assistant" && !state.control.elsewhere; },
     personActs(gesture) {
-      // The round is at something else: the page is the person's to use, and the round finds that they do when it comes back.
-      if (state.control.mode === "assistant" && state.control.elsewhere) this.setControl({ mode: "person", work_id: null, activity: null });
+      // The round is at something else: the page is the person's to use, and the round, whose page it stays, finds that they do when it comes back.
+      if (state.control.mode === "assistant" && state.control.elsewhere) this.setControl({ ...state.control, mode: "person", activity: null });
       if (state.control.mode === "assistant") {
         this.setControl({ ...state.control, mode: "taken-over", activity: null });
         state.personAt = Date.now(); state.takingOver = gesture === "down";

@@ -666,6 +666,7 @@ const fieldOf = (row: SurfaceReview, key: string) => (row.request.document.field
 export function bindBrowserReviews({ routePrefix, approval, visible, current, session, fail }: BrowserReviews) {
   let lastMode: BrowserControlMode = "person",
     lastWork: string | null = null,
+    away = false,
     quiet = false,
     askedFor: string | null = null;
   const siteOf = (row: SurfaceReview) => fieldOf(row, "site")?.value || current()?.origin || "";
@@ -711,12 +712,14 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, se
     follow: (state: BrowserPageState) => {
       const mode = state.control?.mode || "person",
         work = state.control?.work_id || null;
-      // In sight already it takes its room too, unless it only goes on from where the person handed it back.
-      if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !quiet && (lastMode !== "taken-over" || !visible()))
+      // In sight already it takes its room too, unless it only goes on from where the person handed it back. One that comes back to its page from
+      // something else is no news either: a panel put away meanwhile stays away.
+      if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !(away && work === lastWork) && !quiet && (lastMode !== "taken-over" || !visible()))
         document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser", roomy: true } }));
       const changed = mode !== lastMode || work !== lastWork;
       lastMode = mode;
       lastWork = work;
+      away = state.control?.elsewhere === true;
       quiet = false;
       if (changed) card.redraw();
       if (changed || !card.everRead) void card.refresh(changed);

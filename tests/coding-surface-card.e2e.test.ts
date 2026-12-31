@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { skillCatalogActions, SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
@@ -63,11 +66,17 @@ test("the person gives the page back, or turns the network on and has the page c
     await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
 
     const card = (kind: string) => `[data-surface-card="${kind}"]`, button = (kind: string) => `${card(kind)} [data-framed-control]`, stands = (kind: string) => `document.querySelector('${button(kind)}')?.checkVisibility({ visibilityProperty: true })`;
+    // A press counts once what the card says has stood there for a moment (`gateFramedAreaPress`).
+    const steady = (kind: string) => page.wait(`${stands(kind)} && !document.querySelector('.surface-card-area').hasAttribute('data-unready')`, { timeoutMs: 15_000 });
+    await page.wait(stands("hand-back"), { timeoutMs: 30_000 });
+    // They leave the plugin and come back to it: the card is there again.
+    await page.click("[data-tab-home] .tab-item-trigger");
+    await page.wait(`!document.querySelector('${card("hand-back")}')`, { timeoutMs: 15_000 });
+    await page.click(`[data-plugin-strip] [data-work-surface-open="${CODING_PLUGIN_ID}"]`);
     await page.wait(stands("hand-back"), { timeoutMs: 30_000 });
     assert.equal(await frame.evaluate("document.querySelector('[data-coding-surface]').childElementCount"), 0, "the page holds only the empty place");
     await shot("hand-back");
-    // It counts once the card has stood there for a moment (`gateFramedAreaPress`).
-    await new Promise(resolve => setTimeout(resolve, 700));
+    await steady("hand-back");
     await page.click(button("hand-back"));
     assert.equal((await home.ended(run)).phase, "completed");
     assert.equal(taken, false);
@@ -82,6 +91,8 @@ test("the person gives the page back, or turns the network on and has the page c
     }];
     said = "改好了，但没打开看过。样子和手机宽度都没核对。";
     const offline = await start("把「报名」按钮改成蓝色"), view = await home.ended(offline);
+    // Its permission is taken back as well since: that is another switch, and another press.
+    await home.web.post("/api/settings/plugin-context", { plugin_uuid: CODING_PLUGIN_ID, side_panel: true, enabled: false });
     assert.deepEqual([view.phase, view.no_browser, view.skill_reads?.map(({ ref }) => ref.skill_id)], ["completed", "network", ["coding-check-page"]]);
     await page.wait(stands("not-checked"), { timeoutMs: 30_000 });
     await shot("offline");
@@ -89,10 +100,20 @@ test("the person gives the page back, or turns the network on and has the page c
     await page.wait(`(({ left, right }) => left >= 0 && right <= innerWidth)(document.querySelector('${card("not-checked")}').getBoundingClientRect())`, { timeoutMs: 15_000 });
     await shot("offline-narrow");
     await page.viewport(1440, 900);
-    await page.wait(stands("not-checked"), { timeoutMs: 15_000 });
-    await new Promise(resolve => setTimeout(resolve, 700));
-    const before = home.requests.length;
+    const before = home.requests.length, says = `document.querySelector('${card("not-checked")} > p')?.textContent`, named = /Coding.*(?:所有项目|every project)/u;
     script = []; said = "看过了，两种宽度都对。";
+    await steady("not-checked");
+    await page.evaluate(`void new MutationObserver((_, seen) => { if (${named}.test(${says} ?? "")) { window.saidAt = performance.timeOrigin + performance.now(); seen.disconnect(); } }).observe(document.body, { subtree: true, childList: true })`);
+    await page.click(button("not-checked"));
+    await page.wait("window.saidAt > 0", { timeoutMs: 15_000 });
+    // A second press that comes with the first was not on these words, however late it is delivered.
+    const { x, y, when } = await page.evaluate<{ x: number; y: number; when: number }>(`(() => { const { x, y, width, height } = document.querySelector('${button("not-checked")}').getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2, when: window.saidAt + 100 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await page.command("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, timestamp: when / 1000 });
+    await page.wait(`!!document.querySelector('${card("not-checked")} > [role=alert]')`, { timeoutMs: 15_000 });
+    const off = async () => (await home.call<{ blocked?: string[] }>(project, `/api/agent/surface?session=${offline.session_id}&run=${offline.run_id}`)).body.blocked;
+    assert.deepEqual(await off(), ["plugin"], "the network is on, and nothing else yet");
+    await shot("plugin");
+    await steady("not-checked");
     await page.click(button("not-checked"));
     await page.wait(`!document.querySelector('${card("not-checked")}')`, { timeoutMs: 15_000 });
     assert.equal((await adapter.conversation!.read({ runtime_id: "prologue", session_id: run.session_id })).network, "on");
@@ -100,5 +121,34 @@ test("the person gives the page back, or turns the network on and has the page c
     const asked = /打开改过的页面看一遍|Open the page you changed/u;
     for (const until = Date.now() + 30_000; !home.requests.slice(before).some(request => asked.test(heard(request))); await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < until, "nobody was asked to look");
     assert.ok(home.requests.slice(before).find(request => asked.test(heard(request)))!.tools?.some(tool => tool.name === "surface-observe"));
+  } finally { await browser.close(); }
+});
+
+test("the Assistant's conversation has the same press where it waits, also in the personal space", { timeout: 180_000 }, async t => {
+  let turn = 0;
+  const steps = [() => list, look];
+  const home = await codingProductHost(t, request => {
+    const aside = asideReply(JSON.stringify(request));
+    return aside ? cogniaModelResponse(aside) : cogniaScriptedResponse(request.tools?.length ? steps[turn++]?.(request) : undefined, "看过了。");
+  }, { memoryExtractAside: true });
+  let taken = true, hear = () => {};
+  registerBrowserSurfaces(home.host, { driverFor: async () => ({ ...sidePage().driver, waitsFor: () => taken ? "person" : null, onWaitChanged: listener => { hear = listener; return () => {}; } }),
+    handBack: () => { taken = false; hear(); } });
+  const { work: { work_id } } = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "看看这个页面", request_id: randomUUID(), scope: PERSONAL_SPACE_PROJECT_ID });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), back = "[data-assistant-hand-back]";
+    await page.viewport(1280, 860);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${PERSONAL_SPACE_PROJECT_ID}/`) });
+    await page.wait("document.readyState === 'complete' && !!document.querySelector('[data-assistant-island]')", { timeoutMs: 60_000 });
+    await page.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(work_id)} } }))`);
+    await page.wait(`document.querySelector('${back}')?.checkVisibility()`, { timeoutMs: 30_000 });
+    if (shouldSaveReviewScreenshots()) await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", "115-4-surface-assistant.png"));
+    await page.click(back);
+    await page.wait(`!document.querySelector('${back}')`, { timeoutMs: 15_000 });
+    for (const until = Date.now() + 30_000; (await home.web.get<AssistantWorkView>(`/api/assistant/works/${work_id}`)).work.state !== "completed"; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < until, "it did not go on");
+    assert.equal(taken, false);
   } finally { await browser.close(); }
 });

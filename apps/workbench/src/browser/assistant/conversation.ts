@@ -684,7 +684,7 @@ export function createConversation(options: Options) {
     }
     if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled, async () => {
       const project = work.scope.project_id, wait = round.surface_wait?.surface;
-      try { await api("", "POST", { hand_back: wait }, (project === PERSONAL_SPACE_PROJECT_ID ? "" : "/projects/" + encodeURIComponent(project)) + "/api/agent/surface?" + new URLSearchParams({ session: work.session_id!, run: round.run_id })); }
+      try { await api("", "POST", { hand_back: wait }, "/projects/" + encodeURIComponent(project) + "/api/agent/surface?" + new URLSearchParams({ session: work.session_id!, run: round.run_id })); }
       catch (error) { showWorkError(work.work_id, error); }
     });
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.

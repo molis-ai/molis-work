@@ -22,12 +22,20 @@ interface ClosedPermissionsHost {
 const change = (host: ClosedPermissionsHost, plugin_id: string, target: PluginUninstallTarget, body: object) =>
   molisWorkRequest<{ permissions: ClosedPluginPermission[] }>(host.route("/api/plugin-trust/installed/permissions"), { body: { plugin_id, target, ...body } });
 
-/** The person turns one of these on again where it is missed: the same press on the same list, for the plugin they are at. Refused when it is not on the list. */
-export async function openClosedPermission(route: (path: string) => string, plugin_id: string, permission: string): Promise<void> {
+/** One of these where it is missed: whose it is, whether it is off in every project, and the press that turns on just what was read here. */
+export interface ClosedPermissionHere { readonly plugin: string; readonly everywhere: boolean; open(): Promise<void> }
+
+/** Read when its place is drawn, so that the press speaks for what the person was shown: a refusal made since stays, and says that it changed. */
+export async function closedPermissionHere(route: (path: string) => string, plugin_id: string, permission: string): Promise<ClosedPermissionHere> {
+  const changed = () => new Error(globalThis.t.text("workbench.authorization.error.changed"));
   const { plugins } = await molisWorkRequest<{ plugins: PluginWithClosed[] }>(route("/api/plugin-trust/overview"));
-  const plugin = plugins.find(row => row.plugin_id === plugin_id), target = plugin?.uninstall_target, item = plugin?.closed_permissions?.find(row => row.permission === permission);
-  const opened = target && item ? (await change({ route, changed() {} }, plugin_id, target, { open: [{ permission, expected: item.expected }] })).permissions : [];
-  if (!opened.length) throw new Error(globalThis.t.text("workbench.authorization.error.changed"));
+  const off = (row: PluginWithClosed) => row.closed_permissions?.find(one => one.permission === permission);
+  const plugin = plugins.find(row => row.plugin_id === plugin_id && row.uninstall_target && off(row)), target = plugin?.uninstall_target, item = plugin && off(plugin);
+  if (!target || !item) throw changed();
+  return { plugin: plugin.name, everywhere: item.scopes.includes("home"), async open() {
+    const { permissions } = await change({ route, changed() {} }, plugin_id, target, { open: [{ permission, expected: item.expected }] });
+    if (!permissions.length) throw changed();
+  } };
 }
 
 /**

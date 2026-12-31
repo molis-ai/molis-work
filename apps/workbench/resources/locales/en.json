@@ -3589,7 +3589,7 @@
     "workbench.surface-card.on-project-network": "Turn on for the project and check",
     "workbench.surface-card.off-conversation-network": "The page was not checked: the network is off for this task",
     "workbench.surface-card.on-conversation-network": "Turn on for this task and check",
-    "workbench.surface-card.off-plugin": "The page was not checked: it may not use the side-panel browser and computer",
+    "workbench.surface-card.off-plugin": "The page was not checked: {plugin} may not use the side-panel browser and computer",
     "workbench.surface-card.on-plugin": "Allow it and check",
     "workbench.surface-card.off-ai": "The page was not checked: AI may not use the side-panel browser",
     "workbench.surface-card.on-ai": "Let AI use it and check",

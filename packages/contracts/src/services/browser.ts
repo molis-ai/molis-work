@@ -65,7 +65,7 @@ export interface BrowserPageState {
   readonly downloads: readonly BrowserDownload[];
   /**
    * Who uses the page: the session of its round, and the plugin whose AI that is. `elsewhere`: that round is at something else for now, and what
-   * the person does here meanwhile is no takeover.
+   * the person does here meanwhile is no takeover; with `person`, they do, and the round goes on here afterwards.
    */
   readonly control: { readonly mode: BrowserControlMode; readonly work_id: string | null; readonly plugin_id?: string; readonly activity: BrowserAssistantActivity | null; readonly elsewhere?: true };
   /** Why the page cannot be shown: structured code and parameters rendered by the UI dictionary. */

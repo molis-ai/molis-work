@@ -400,8 +400,9 @@ function placeSurface(page: Page, block: HTMLElement, run: RunView, last: boolea
     spot.hidden = true;
     if (came !== "on" || s.current !== id) return;
     s.lookAsked = run.ref.run_id;
-    await sendBeside(page, id, uiText.text("coding.round.look-prompt"), () => undefined);
-  }).catch(error => { spot.hidden = true; if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
+    await sendBeside(page, id, uiText.text("coding.round.look-prompt"), () => undefined).catch((error: unknown) => { s.lookAsked = undefined; throw error; });
+    // Not shown, put away with the page, or the look not asked for: it comes back with the next drawing.
+  }).catch(error => { spot.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
 }
 
 /** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */

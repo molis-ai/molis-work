@@ -151,6 +151,19 @@ test("S-surface-browser-round while the round is at something else the page is t
   assert.match(lastResult(s.requests.at(-1)!), /what the person left/u);
 });
 
+test("S-surface-browser-round a step on the page that waits for the person's yes has the round at the page again: what they do there then is a takeover", { timeout: 40_000 }, async t => {
+  let observation = "";
+  const s: Awaited<ReturnType<typeof stand>> = await stand(t, [() => listed, look,
+    body => { observation = /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))![1]!; return { name: "context-remaining", input: {} }; },
+    () => { assert.equal(s.page.snapshot().control.elsewhere, true); return { name: "surface-act", input: { observation, do: "navigate", url: "https://elsewhere.example/" } }; }]);
+  const run = await s.start(), asked = await until(() => s.queue.list("project").find(review => s.queue.get(review.reference.id)), "the question");
+  assert.deepEqual([s.page.controlMode, s.page.worked, s.page.snapshot().control.elsewhere], ["assistant", true, undefined], "nothing says any more that the page is free");
+  assert.equal(s.page.personActs("down"), true);
+  assert.equal(s.page.controlMode, "taken-over");
+  assert.ok(asked);
+  await s.adapter.control(run, { kind: "stop" });
+});
+
 test("a page the person is using is theirs until they have left it alone: the round's first look waits and does not take it", { timeout: 40_000 }, async t => {
   const s: Awaited<ReturnType<typeof stand>> = await stand(t, [() => listed, look]);
   s.page.personActs();

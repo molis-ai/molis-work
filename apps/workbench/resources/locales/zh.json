@@ -3367,7 +3367,7 @@
     "workbench.surface-card.on-project-network": "打开项目联网，看一遍",
     "workbench.surface-card.off-conversation-network": "没打开页面看：本次任务的联网关着",
     "workbench.surface-card.on-conversation-network": "打开本次任务的联网，看一遍",
-    "workbench.surface-card.off-plugin": "没打开页面看：它没有使用侧栏浏览器和电脑的权限",
+    "workbench.surface-card.off-plugin": "没打开页面看：{plugin} 没有使用侧栏浏览器和电脑的权限",
     "workbench.surface-card.on-plugin": "允许使用，看一遍",
     "workbench.surface-card.off-ai": "没打开页面看：AI 使用侧栏浏览器的开关关着",
     "workbench.surface-card.on-ai": "打开开关，看一遍",

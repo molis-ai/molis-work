@@ -4,7 +4,7 @@ import type { AgentSurfaceBlock, AgentSurfaceNeed } from "@molis-ai/molis-work-c
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderSurfaceCard, surfaceCardSays } from "../../surface-card-view.js";
-import { openClosedPermission } from "../closed-permissions.js";
+import { closedPermissionHere, type ClosedPermissionHere } from "../closed-permissions.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameBox, FrameScope, SurfaceCardDown, SurfaceCardUp } from "./types.js";
@@ -15,7 +15,7 @@ const LEAST = 48;
 
 interface Entry {
   readonly id: number; readonly target: UiSurfaceCardTarget; readonly heights: { narrow: number; wide: number };
-  area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver; need: AgentSurfaceNeed; busy: boolean; refused?: string;
+  area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver; need: AgentSurfaceNeed; closed?: ClosedPermissionHere; busy: boolean; refused?: string;
 }
 
 function roundOf(value: unknown): UiSurfaceCardTarget | null {
@@ -26,7 +26,7 @@ function roundOf(value: unknown): UiSurfaceCardTarget | null {
 /**
  * The shell's half (115-4): the person's one press about the page or the computer of a round, over the place its page keeps. The page names the round and
  * nothing else. What the round waits for, or did without, is read from the Host; the press gives back what they took, or turns on the switch the card
- * names, each through that switch's own entry.
+ * names, each through that switch's own entry. What it says has to have stood there for the steady time before a press counts, each time it says something else.
  */
 export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, pluginId: string, route: (path: string) => string) {
   let entry: Entry | null = null;
@@ -39,8 +39,13 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
   const turnOn: Record<AgentSurfaceBlock, (own: Entry) => Promise<unknown>> = {
     "project-network": own => network(own, { project_open: true }),
     "conversation-network": own => network(own, { conversation_open: true }),
-    plugin: () => openClosedPermission(route, pluginId, AGENT_SIDE_PANEL_PERMISSION),
+    plugin: own => own.closed!.open(),
     ai: () => molisWorkRequest("/api/browser/ai", { body: { enabled: true }, scope }),
+  };
+  /** How it stands now. The refusal a press would lift is the one the person is shown with it. */
+  const read = async (own: Entry) => {
+    const need = await ask(own), closed = need.blocked?.[0] === "plugin" ? await closedPermissionHere(route, pluginId, AGENT_SIDE_PANEL_PERMISSION) : undefined;
+    Object.assign(own, { need, closed });
   };
   const fit = (own: Entry) => {
     const card = own.area?.surface?.firstElementChild;
@@ -57,7 +62,7 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
     sizes.disconnect(); sizes.observe(card);
     fit(own);
   };
-  const draw = (own: Entry, rearm = false) => { if (entry !== own) return; own.area?.redraw(renderSurfaceCard(own.need, own), rearm); watch(own); };
+  const draw = (own: Entry) => { if (entry !== own) return; own.area?.redraw(renderSurfaceCard(own.need, own)); watch(own); };
   const close = (error?: string) => {
     if (!entry) return;
     const own = entry;
@@ -81,14 +86,21 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
       if (blocked?.length) {
         await turnOn[blocked[0]!](own);
         window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-        own.need = await ask(own);
+        await read(own);
+        if (entry !== own) return;
         // Something else of theirs keeps it out as well: that is said next, and is another press.
-        if (own.need.blocked?.length) { own.busy = false; draw(own, true); return; }
+        if (own.need.blocked?.length) { own.busy = false; draw(own); own.area!.unread(); return; }
       }
       settle(own, "on");
     } catch (error) {
       if (entry !== own || isAbortError(error)) return;
-      own.busy = false; own.refused = molisWorkRequest.text(error); draw(own, true);
+      const refused = molisWorkRequest.text(error);
+      // It may stand otherwise by now; when that cannot be read either, it says what it said.
+      await read(own).catch(() => undefined);
+      if (entry !== own) return;
+      if (!surfaceCardSays(own.need)) { settle(own, "none"); return; }
+      Object.assign(own, { busy: false, refused });
+      draw(own); own.area!.unread();
     }
   };
 
@@ -98,7 +110,7 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
     close("AbortError");
     const own: Entry = entry = { id, target, heights: { narrow: LEAST, wide: LEAST }, box: null, need: {}, busy: false };
     try {
-      own.need = await ask(own);
+      await read(own);
       if (entry !== own) return;
       if (!surfaceCardSays(own.need)) { settle(own, "none"); return; }
     } catch (error) { if (entry === own) close(isAbortError(error) ? "AbortError" : UNAVAILABLE); return; }

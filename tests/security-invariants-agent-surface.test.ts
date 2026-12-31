@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { AgentSurfaceNeed } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentSurfaceActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { registerBrowserSurfaces } from "../apps/local-host/dist/browser/browser-http.js";
 import { CODING, codingWithPanel, list, look, page } from "./fixtures/coding-side-panel.js";
@@ -24,7 +26,11 @@ test("a round that began without the browser for a switch of the person's says w
   assert.deepEqual(await went().then(({ without, still }) => [without, still]), [undefined, undefined], "a round that had it has nothing to say");
   await h.letCoding(false);
   const plugin = await went();
-  await h.letCoding(true);
+  // The card names the plugin, says that this holds for every project, and its press lifts the very refusal it showed.
+  const list = await h.f.call<{ plugins: ProjectPluginInstalledView[] }>(h.projectId, "/api/plugin-trust/overview"), row = list.body.plugins.find(one => one.plugin_id === CODING)!, item = row.closed_permissions?.find(one => one.permission === "agent:side-panel");
+  assert.deepEqual([row.name.length > 0, item?.scopes], [true, ["home"]]);
+  const pressed = await h.f.call<{ permissions: unknown[] }>(h.projectId, "/api/plugin-trust/installed/permissions", { plugin_id: CODING, target: row.uninstall_target, open: [{ permission: item!.permission, expected: item!.expected }] });
+  assert.deepEqual([pressed.status, pressed.body.permissions.length], [200, 1]);
   assert.deepEqual([plugin.without, plugin.still, (await need(h, plugin.ref)).blocked], ["plugin", ["plugin"], []], "turned on since, nothing is off any more");
   off.ai = true;
   const ai = await went(); off.ai = false;
@@ -63,4 +69,20 @@ test("only the person, at the workbench, gives back the page a round waits for; 
   assert.equal((await h.f.ended(ref)).phase, "completed", "it goes on by itself");
   assert.equal((await post(`/projects/${h.projectId}${path(ref)}`, "x-molis-context-page")).status, 200);
   assert.equal(given.length, 1, "nothing waits any more, and nothing is given back");
+});
+
+test("the Assistant's conversation in the personal space gives the page back where that conversation is", { timeout: 240_000 }, async t => {
+  const shown = page(), h = await codingWithPanel(t, null), given: string[] = []; let taken = true, hear = () => {};
+  registerBrowserSurfaces(h.f.host, { driverFor: async () => ({ ...shown.driver, waitsFor: () => taken ? "person" : null, onWaitChanged: listener => { hear = listener; return () => {}; } }),
+    handBack: project => { given.push(project); taken = false; hear(); } });
+  await h.answerWith((request, turn) => turn === 0 ? list : turn === 1 ? look(request) : undefined, async () => {
+    const { work: { work_id } } = await h.f.web.post<AssistantSendResult>("/api/assistant/send", { text: "看看这个页面", request_id: randomUUID(), scope: PERSONAL_SPACE_PROJECT_ID });
+    const read = () => h.f.web.get<AssistantWorkView>(`/api/assistant/works/${work_id}`), waits = async () => (await read()).rounds.at(-1)?.surface_wait?.for;
+    await untilPasses(async () => assert.equal(await waits(), "person"), { timeout: 30_000 });
+    const { work, rounds } = await read(), at = path({ runtime_id: "prologue", session_id: work.session_id!, run_id: rounds.at(-1)!.run_id });
+    assert.deepEqual((await h.f.call(PERSONAL_SPACE_PROJECT_ID, at)).body, { hand_back: "browser" });
+    assert.equal((await h.f.call(PERSONAL_SPACE_PROJECT_ID, at, { hand_back: "browser" })).status, 200);
+    await untilPasses(async () => assert.equal((await read()).work.state, "completed"), { timeout: 30_000 });
+    assert.deepEqual(given, [PERSONAL_SPACE_PROJECT_ID]);
+  });
 });

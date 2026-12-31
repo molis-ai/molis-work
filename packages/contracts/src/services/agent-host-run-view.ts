@@ -577,8 +577,8 @@ export interface AgentRunPicture {
 /** Where a plugin's page reads one of its rounds' pictures: `?runtime=&session=&run=&picture=`, answered `{ media_type, data }` in base64. */
 export const PLUGIN_RUN_PICTURE_PATH = "/api/host/plugin-run-picture";
 
-/** A round as another plugin may be told of it, the one that handed the work over included: without the pictures, which are the person's. */
-export function agentRunForOthers({ pictures: _pictures, ...view }: AgentRunView): AgentRunView {
+/** A round as another plugin may be told of it, the one that handed the work over included: without the pictures and what the person has switched off, which are the person's. */
+export function agentRunForOthers({ pictures: _pictures, no_browser: _switch, ...view }: AgentRunView): AgentRunView {
   return view;
 }
 

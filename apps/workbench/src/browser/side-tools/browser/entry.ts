@@ -69,6 +69,8 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
     return;
   }
   if (action === "back" || action === "forward") {
+    // They go there instead of to what they had begun to type.
+    delete chrome.address.dataset.typed;
     sendRaw({ type: "history", delta: action === "back" ? -1 : 1 });
     return;
   }

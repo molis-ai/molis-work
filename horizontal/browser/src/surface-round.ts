@@ -94,14 +94,19 @@ export class BrowserSurfaceRound {
     this.idle.unref?.();
   }
 
-  /** The round is at something else than the page now. It is still its page, and the person may use it meanwhile without that being a takeover. */
-  leftAlone(): void {
-    const { control } = this.page.snapshot();
-    if (this.live && !this.reading.looksOnly && control.mode === "assistant" && !control.elsewhere) this.page.setControl({ ...control, activity: null, elsewhere: true });
+  /**
+   * The round's next step is at something else than the page, or at the page again. Meanwhile it is still its page, and the person may use it
+   * without that being a takeover; from the moment a step on it is under way, also while that waits for their yes, it is not.
+   */
+  turned(elsewhere: boolean): void {
+    const { elsewhere: before = false, ...control } = this.page.snapshot().control;
+    if (!this.live || this.reading.looksOnly || control.mode !== "assistant" || before === elsewhere) return;
+    this.page.setControl(elsewhere ? { ...control, activity: null, elsewhere } : control);
   }
 
   private releaseControl(): void {
-    if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
+    const { mode, elsewhere } = this.page.snapshot().control;
+    if (mode === "assistant" || elsewhere) this.page.setControl({ mode: "person", work_id: null, activity: null });
   }
 
   private size(): string { const { width, height } = this.page.snapshot().viewport; return `${width}x${height}`; }

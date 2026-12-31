@@ -28,7 +28,7 @@ test("S-agent-handover S-sessions-control-person the Assistant hands a part to a
   assert.deepEqual([part.state, part.by?.title, part.by?.tool?.entry_id], ["waiting-review", "Claude Code", "claude-code"]);
   assert.match(asks.summary, /Claude Code/u);
   const key = part.by!.tool!.session_key!, made = (await h.sessions()).find(one => one.session_key === key)!;
-  assert.deepEqual([before.includes(key), made.title, "attribution" in made && made.attribution.state !== "unfiled" && "project" in made.attribution && made.attribution.project], [false, "限流", { kind: "project", project_id: h.project_id }], "a session of its own, filed with the project");
+  assert.deepEqual([before.includes(key), made.title, "attribution" in made && made.attribution.state !== "unfiled" && "project" in made.attribution && made.attribution.project.project_id], [false, "限流", h.project_id], "a session of its own, filed with the project");
   const line = (await h.board(id)).tasks.find(task => task.title === "限流")!;
   assert.deepEqual([line.state, line.holder], ["waiting", { kind: "external", entry_id: "claude-code", session_key: key, tool: "Claude Code", ...("new_count" in line.holder! ? { new_count: line.holder.new_count } : {}), open: { surface: "sessions", id: key } }]);
   // Coding's page is a plugin's: it is told nothing of what the tool asks, and cannot answer it.

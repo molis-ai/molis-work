@@ -7,7 +7,7 @@ A pattern says what holds behind several of the memories: how the person express
 
 - It rests on two memories or more. Name each in `rests_on`.
 - Every memory named really shows it. Leave out one that only shares a topic or a word.
-- Saying the same thing again is one memory repeated, not a pattern: a pattern adds what holds behind them.
+- Take away what each memory already says: what is left must still tell how to act in a case none of them mentions. Saying the same again leaves nothing, and neither do memories written one after another in one sentence, or unrelated ones joined under a broad word that would fit almost anything.
 - Never sum up moods, health, beliefs, or any label put on the person.
 - When memories disagree, the one noted later counts. Sum up only what still holds.
 - `of`: when it is one of `patterns` and new memories belong to it, give its id and write it anew from the memories. Otherwise omit it. Leave a pattern that needs no change out.
@@ -25,3 +25,5 @@ For each memory without a card: the card whose `keeps` line fits it. When none f
 
 ## new_cards
 Only for what no existing card keeps, and broad enough that more will come: a subject the person returns to, not one memory or one piece of work. Two memories about the same subject share one. `category`: the id of the category it belongs to. `name`: two to six words, or up to ten characters in Chinese or Japanese. `keeps`: one line saying what belongs there. `open_when`: one line saying in what work to open it. All in the language of the memories. Never name a person, a secret or one project's business in them.
+
+Before you answer, go through each pattern once more: leave it out when its memories have nothing to do with each other, or when it only lists them. Write every `text`, `name`, `keeps` and `open_when` in the language its memories are in: Chinese memories give a Chinese sentence.

@@ -3772,6 +3772,7 @@
     "workbench.meet.keep-lively": "ばっちり覚えました！",
     "workbench.meet.taking-apart": "項目に分けています。待たずに Enter を押すと、書いたまま覚えます",
     "workbench.meet.drop-hint": "違うものは押して外せます。あとで「メモリ」でも変えられます",
+    "workbench.meet.try-again": "保存できたか確認できませんでした。Enter でもう一度試せます。二重には保存されません。",
     "workbench.meet.as-written": "書いたまま覚えます。あとで「メモリ」で変えられます",
     "workbench.meet.i-am": "わたしは",
     "workbench.meet.you-are": "あなたは",

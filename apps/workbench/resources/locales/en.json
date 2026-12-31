@@ -4116,6 +4116,7 @@
     "workbench.meet.keep-lively": "All noted!",
     "workbench.meet.taking-apart": "Sorting it into notes. No need to wait: press Enter to keep it as written",
     "workbench.meet.drop-hint": "Tap anything wrong to drop it. You can change them later in Memory too",
+    "workbench.meet.try-again": "We can’t tell whether that was kept. Press Enter to try again; nothing is kept twice.",
     "workbench.meet.as-written": "Kept as you wrote it. You can change it later in Memory",
     "workbench.meet.i-am": "I am",
     "workbench.meet.you-are": "You are",

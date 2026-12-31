@@ -80,7 +80,9 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
       catch (failure) { refused = failure; if (failure instanceof NotKept) unkept.shift(); }
     }
     const place = part("refused"); place.hidden = !refused;
-    if (refused) place.textContent = refused instanceof NotKept ? refused.message : molisWorkRequest.text(refused);
+    // Each is kept once however often it is sent, so where the outcome is unknown there is nothing to go and check: Enter sends it again.
+    if (refused) place.textContent = refused instanceof NotKept ? refused.message
+      : (refused as { recovery?: string }).recovery === "check_result" ? say("workbench.meet.try-again") : molisWorkRequest.text(refused);
   })().finally(() => { keeping = undefined; });
   const toKeep = (run: () => Promise<void>) => { unkept.push(run); void keepAll(); };
   const keep = (part: Partial<AssistantIdentity>) => { me = { ...me, ...part }; toKeep(async () => { saved = await client.save(part); }); };

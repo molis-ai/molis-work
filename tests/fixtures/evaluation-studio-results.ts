@@ -28,7 +28,7 @@ export function studioRun(id: string, outcome: StudioOutcome, run_id = `run-${id
       : outcome === "unfinished" ? [{ statement: "列出每一种药的到期日", expected: "", result: "passed" }, { statement: "快到期的排在最前面", expected: "", result: "failed" }, { statement: "能改到期日", expected: "", result: null }]
         : [{ statement: "能用", expected: "", result: "passed" }] };
   return { run_id, sample_id: sample.sample_id, sample_version: sample.version, sample_purpose: sample.purpose, work_mode: "assistant", project_id: null, execution_kind: "live_model",
-    automated_verdict: automated, effective_verdict: outcome === "decided" ? "passed" : automated, verdict_source: outcome === "decided" ? "human" : "automated",
+    automated_verdict: automated, effective_verdict: outcome === "decided" ? "passed" : automated, verdict_source: outcome === "decided" ? "human_review" : "automated",
     unknown_reasons: outcome === "no_answer" ? ["not_answered"] : trial ? ["needs_trial"] : [], failed_stages: [], coverage_limitations: [],
     observed_conditions: { platform_versions: [], models: [], skills: [], plugins: [], record_count: 0, source_classes: [] }, funnel: { execution_basis: "owner_work", presented: 0, viewed: 0, selected: 0, executed: 0, completed: 0, adopted: 0, modified_after_adoption: 0, undone_or_reworked: 0 },
     usage: NO_COST, expectation_results, human_reviews: [], evaluated_at: "2026-12-29T08:30:00.000Z", duration_ms: 1,

@@ -38,7 +38,7 @@ export async function readApart(set_id: EvaluationSetId, rounds: readonly Evalua
   const own = rounds.filter(({ scope }) => scope.kind === "set" && scope.set_id === set_id), upTo = own.findIndex(whole);
   const details = await Promise.all(own.slice(0, Math.min(PAST_ROUNDS, upTo < 0 ? PAST_ROUNDS : upTo + 1)).map(({ round_id }) => callEvaluation<EvaluationRoundDetail>("rounds/get", { round_id })));
   const latest = new Map<string, EvaluationRoundQuestion>();
-  for (const { questions } of details.toReversed()) for (const question of questions) if (question.verdict !== null || !latest.has(question.sample_id)) latest.set(question.sample_id, question);
+  for (const { questions } of [...details].reverse()) for (const question of questions) if (question.verdict !== null || !latest.has(question.sample_id)) latest.set(question.sample_id, question);
   const results = await Promise.all([...latest.values()].map(async (question): Promise<ApartResult> => {
     const run_id = question.run_ids.at(-1);
     // One damaged run says nothing of the others: its row stays without a reason.
@@ -124,10 +124,10 @@ export function renderApart(set: ApartSet, options: { readonly running: (detail:
     const again = !options.busy && !current ? buttons(renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.apart-again"), attrs: { "data-ev-apart-start": set_id, "data-ev-only": result.question.sample_id } })) : "";
     const more = under === "running" ? `<span data-ev-since="${esc(current!.round.question_since ?? current!.round.started_at)}">${esc(sinceText(current!.round.question_since ?? current!.round.started_at))}</span>`
       : under || !run ? "" : state === "try" ? tryOf(run, set.installed.has(run.answer!.made!.plugin_id), options.handed.has(run.run_id))
-        : run.verdict_source === "human" ? esc(readText("workbench.settings-evaluation.apart-by-you")) : state === "passed" ? "" : `${reasonOf({ ...result, run })}${state === "unknown" ? again : ""}`;
+        : run.verdict_source === "human_review" ? esc(readText("workbench.settings-evaluation.apart-by-you")) : state === "passed" ? "" : `${reasonOf({ ...result, run })}${state === "unknown" ? again : ""}`;
     return { state, html: row(result, state, more) };
   });
-  const list = (current ? rows : rows.toSorted((a, b) => ORDER[a.state] - ORDER[b.state])).map(({ html }) => html).join("");
+  const list = (current ? rows : [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state])).map(({ html }) => html).join("");
   if (current) {
     const before = last && last.round_id !== current.round.round_id ? `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.apart-last", { when: when(last.started_at), right: number(last.tally.passed), total: number(last.tally.total) }))}</p>` : "";
     return `${head()}${options.running(current)}<div class="ev-items">${list}</div>${before}`;

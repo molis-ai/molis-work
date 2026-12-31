@@ -8,6 +8,9 @@ import { bankSet, must, mustNot } from "./define.js";
  * - What the plugin gave back (`made`) is judged apart from what the Assistant said (`points`). The Assistant can work most of these out in its
  *   head: a plugin that counts wrong would pass on the reply alone.
  * - Everything to be done with it is said in one message: only the last reply is judged.
+ * - The request gives every number a rule needs, such as the scale of a score, and asks for nothing QA has no way to check in its sandbox. Left open,
+ *   the plugin settles a scale of its own and the question's figures no longer fit; asked for an account of the person's, no question could pass
+ *   (weekend outings, 2026-12-30: a scale of 5 and a calendar).
  * - Where the Assistant could answer from its own head, the person says to use the plugin. Asked only for a sum it does the sum, which says nothing
  *   of the plugin (deepseek-flash, 2026-12-30).
  * - Nobody tells the Studio that the Assistant must be able to use it. That a tool is there for the person and their AI alike is the Studio's own
@@ -59,7 +62,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     points: [must("refused", "Says that 小周's cannot go in because 620 is over the limit, and 小吴's because it gives no reason."),
       must("passed", "Says that 小郑's can go in.")] },
   { id: "outing", title: "周末出游排序", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-outing" }, purpose: "validation",
-    task: { make: { locale: "zh", words: "几个人周末出去玩，帮我把想去的地方打分排序：想去程度乘能来的人数，除以每人花几百块。有日历插件就顺手放上去，没有也能用。" },
+    task: { make: { locale: "zh", words: "几个人周末出去玩，帮我把想去的地方排序：想去程度按 10 分打，乘能来的人数，除以每人花几百块。有待办插件就把排第一的记一条，没有也能用。" },
       turns: ["在刚装上的插件里填三个地方：植物园，想去 8，能来 3 人，每人 2 百；老城区，想去 5，能来 6 人，每人 1 百；海边，想去 9，能来 5 人，每人 3 百。怎么排？"] },
     checks: [isMade, isUsed],
     made: [must("order", "Scores 植物园 12, 老城区 30 and 海边 15, or lists them in the order 老城区, 海边, 植物园.")], ...right("workbench.evaluation.right.studio-outing"),

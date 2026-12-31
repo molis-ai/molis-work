@@ -75,7 +75,7 @@ function drawAcceptanceColumn(
 }
 
 /** `after`: what of the column's forms is still open when it is done; none, unless it says. */
-type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
+type Act = (work: (shown: KnownAcceptance, latest: AcceptanceView) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
@@ -94,7 +94,8 @@ function bindAcceptanceColumnInputs(
     if (!one || !field) return;
     if (getUi().returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
     else if (!words) field.focus();
-    else void act(now => post("requirements", { subject: now.target, merge: true, requirements: now.view.requirements.filter(each => each.id === one.id).map(each =>
+    // Editing just the words keeps the other fields as last read, including a withdrawal.
+    else void act((now, latest) => post("requirements", { subject: now.target, merge: true, requirements: latest.requirements.filter(each => each.id === one.id).map(each =>
       ({ id: each.id, statement: words, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
   };
   column.addEventListener("click", event => {
@@ -222,12 +223,12 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   });
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
-  const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
+  const act: Act = async (work, after = none) => {
     const targetKey = open, now = displayed;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
     forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
     try {
-      const updated = await work(now);
+      const updated = await work(now, known.get(targetKey)!.view);
       writeSeq++; known.set(targetKey, { target: now.target, view: updated });
       forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
     } catch (error) {

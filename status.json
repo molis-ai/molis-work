@@ -1,6 +1,6 @@
 {
-  "revision": "59ec433feb288e093eb5b5b2577b5a543f430319",
-  "generatedAt": "2026-12-31T16:10:18Z",
+  "revision": "cc5cfcb7c9237046f61c02259bac8b67c2d1c271",
+  "generatedAt": "2026-12-31T16:16:31Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 6,
@@ -7073,12 +7073,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "4721"
+        "4721",
+        "4856"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4856"
+      ],
       "parts": [],
       "who": "",
-      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版",
+      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9155,7 +9158,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/59ec433feb288e093eb5b5b2577b5a543f430319/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/cc5cfcb7c9237046f61c02259bac8b67c2d1c271/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10162,14 +10165,6 @@
       "title": "编写代码 · 未检查和代码再次变化时统一用「只读检查」"
     },
     {
-      "number": 4809,
-      "title": "逐包精简 · 复用合同的操作评审输入校验"
-    },
-    {
-      "number": 4815,
-      "title": "逐包精简 46 · 复用已安装插件的宿主查询"
-    },
-    {
       "number": 4816,
       "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
     },
@@ -10228,6 +10223,10 @@
     {
       "number": 4855,
       "title": "安装外来插件时说明：插件之间没有完全隔开"
+    },
+    {
+      "number": 4857,
+      "title": "测试：拆开最长的 assistant-pending，刷新分片预估表，整套测试少撞时限"
     }
   ]
 }

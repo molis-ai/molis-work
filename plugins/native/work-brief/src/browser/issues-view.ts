@@ -1,6 +1,6 @@
 import type { RecurrenceRule, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { escapeHtml as esc, icon, renderAlert, renderButton, renderInput, renderMenu, renderMenuItem, renderStateRing, renderSwitch, recurrenceText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/project-line";
+import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/work-line";
 import { nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import type { IssueLine, IssuesView, RhythmView, RunLine } from "../issue-actions.js";
 import { READ_NAME } from "../model.js";

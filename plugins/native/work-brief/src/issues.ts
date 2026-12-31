@@ -99,10 +99,10 @@ export class IssueWriter {
   // ---- Times -----------------------------------------------------------------------------------------------------------------
 
   next(rhythm: Rhythm): string | null { return rhythm.enabled ? nextRecurrenceTimes(rhythm.timing, this.clock())[0]?.at ?? null : null; }
-  /** When the next one comes, as the platform will wake for it: later than the rule says while the person holds back all that runs by itself here. */
+  /** When the next one comes, as the platform will wake for it: later than the rule says while the person holds back all that runs by itself here, or not at all when that takes in its last time. */
   comes(rhythm: Rhythm, waiting = this.waiting()): string | null {
     const own = this.next(rhythm), waits = waiting.get(rhythmKey(rhythm.rhythm_id));
-    return own && waits && waits > own ? waits : own;
+    return own && waits ? waits > own ? waits : own : null;
   }
   /** What the registry waits for, by its key. */
   waiting(): ReadonlyMap<string, string> { return new Map(collectPagesSync(cursor => this.ports.due.list({ cursor })).map(({ entry_key, due_at, held_until }) => [entry_key, held_until ?? due_at])); }
@@ -143,19 +143,21 @@ export class IssueWriter {
   }
 
   /**
-   * A time does not wait for an issue that stands still: one whose conversation the person paused, or that was cut off before its conversation was known.
+   * A time does not wait for an issue that stands still: one whose conversation the person paused, or is over without having said so (what it read by
+   * was taken back while it was paused, or no Agent may be run any more), or that was cut off before its conversation was known.
    * What it was to tell is told by the one that is written now, which goes back to the last that was.
    */
   async #makeWay(rhythm_id: string, due_at: string, authority: IssueAuthority): Promise<void> {
     for (const run of this.ports.read(store => store.issues.writing(rhythm_id))) {
       if (this.#opening.has(run.run_id)) continue;
-      const [work] = run.work_id ? await this.works([run.work_id], authority).catch(() => []) : [];
+      if (!run.work_id) { if (run.due_at !== due_at && !this.#cutOff.has(run.run_id)) await this.#fail(run, cutShort(run), authority); continue; }
+      const [work] = await this.works([run.work_id], authority).catch(() => []);
       if (work?.state === "waiting") {
         await this.#fail(run, { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.paused" } }, authority);
         // Gone on with later, it would write what is not taken any more, and say that it was done.
         await this.#letGo(work.work_id, authority);
       }
-      else if (!run.work_id && run.due_at !== due_at && !this.#cutOff.has(run.run_id)) await this.#fail(run, cutShort(run), authority);
+      else await this.#lookOnce(run, authority);
     }
   }
 

@@ -1,6 +1,6 @@
 {
-  "revision": "15de01678cbf38b2eb2dda8ed743295fd4401037",
-  "generatedAt": "2026-12-31T10:09:00Z",
+  "revision": "d8a4d0aaf8dca9868a265dc5ea6bc4dcbf101c58",
+  "generatedAt": "2026-12-31T10:19:03Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6556,12 +6556,15 @@
       "prs": [
         "4153",
         "4749",
-        "4798"
+        "4798",
+        "4821"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4821"
+      ],
       "parts": [],
       "who": "",
-      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动；#4798 修正试用反馈的版本归属、失败后保留预览、待验提示、宽表可读性及开发手册。",
+      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动；#4798 修正试用反馈的版本归属、失败后保留预览、待验提示、宽表可读性及开发手册。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6596,8 +6599,8 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -9133,7 +9136,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/15de01678cbf38b2eb2dda8ed743295fd4401037/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d8a4d0aaf8dca9868a265dc5ea6bc4dcbf101c58/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10257,6 +10260,26 @@
     {
       "number": 4820,
       "title": "提交后仍能重开另一窗口保留的草稿，重试清理只针对原版本"
+    },
+    {
+      "number": 4822,
+      "title": "从插件交给助理时正常发送，保留目标对话里未发的材料"
+    },
+    {
+      "number": 4823,
+      "title": "发送回执只清理当时附带的选中文字，保留后来重选的同一句"
+    },
+    {
+      "number": 4824,
+      "title": "修复首页读取提示遮挡设置页、空项目隐藏归位及听写起步选项"
+    },
+    {
+      "number": 4825,
+      "title": "首页挂载中途报错时回收事件流与定时器，避免测试进程挂死"
+    },
+    {
+      "number": 4826,
+      "title": "外部会话审批卡按到达顺序排列，补读历史时不顶走屏幕上的卡片"
     }
   ]
 }

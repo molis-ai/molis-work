@@ -10,6 +10,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { observeSurface, surfaceContext } from "./fixtures/surface-target.js";
 import { browserTransport } from "./fixtures/surface-transport.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -162,6 +163,23 @@ test("S-surface-browser-round a step on the page that waits for the person's yes
   assert.equal(s.page.controlMode, "taken-over");
   assert.ok(asked);
   await s.adapter.control(run, { kind: "stop" });
+});
+
+test("S-surface-browser-round a minute without a step leaves the page to the person and still the round's; one that waits for their yes keeps it however long", { timeout: 40_000 }, async t => {
+  const { page } = await stand(t, []), driver = createBrowserSurfaceDriver(page), round = surfaceContext("round"), minutes = new Map<unknown, () => void>(), { setTimeout: later, clearTimeout: never } = globalThis;
+  t.after(() => driver.close());
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number, ...given: []) => { const timer = later(run, ms, ...given); if (ms === 60_000) minutes.set(timer, run); return timer; }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", (timer: NodeJS.Timeout) => { minutes.delete(timer); never(timer); });
+  const passes = () => { const due = [...minutes.values()]; minutes.clear(); for (const run of due) run(); const { mode, work_id, elsewhere } = page.snapshot().control; return [mode, work_id, elsewhere]; };
+  await observeSurface(driver, "dom", round);
+  driver.turned!(round, false);
+  assert.deepEqual(passes(), ["assistant", "round", undefined], "its step waits for the person");
+  await observeSurface(driver, "dom", round);
+  assert.deepEqual(passes(), ["assistant", "round", true]);
+  assert.equal(page.personActs("down"), false, "no takeover");
+  assert.deepEqual(passes(), ["person", "round", true]);
+  await driver.release!(round);
+  assert.deepEqual(passes(), ["person", null, undefined]);
 });
 
 test("a page the person is using is theirs until they have left it alone: the round's first look waits and does not take it", { timeout: 40_000 }, async t => {

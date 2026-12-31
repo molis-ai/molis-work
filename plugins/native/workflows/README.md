@@ -34,6 +34,8 @@ A step delegates as the caller who started the run. The host checks `actions:del
 - **Interrupted writes.** The runner records `attempted_at` before changing data or sending. An interrupted operation with an unknown outcome enters `checking` so the person can verify what happened before retrying. Other interrupted steps enter `held`. Reads derive the current state from saved records. Startup leaves the history intact.
 - **Review.** Text passes in full to the model, the next step and the send card. The page displays errors from the platform or this plugin's dictionary (`errors.ts`).
 
+Unsaved changes stay with their workflow on this page. A run cannot start with an older version. If only the refresh failed, retry reads the saved definition without writing again.
+
 ## Triggers and approval
 
 Anyone with edit access can configure a schedule or watch an object. Automatic runs require the person's approval on this computer through `host.grantCard` ([S-unattended-work](../../../docs/system/security-invariants/S-unattended-work.md), decision 119).

@@ -200,7 +200,7 @@ const chip = (state: JellyState, entry: JellyOccurrence): string => {
 function completion(entry: JellyOccurrence, list = false): string {
   if (entry.kind !== "task") return "";
   const done = entry.completed_at !== null;
-  return `<button type="button" class="jelly-check" ${list ? 'tabindex="-1"' : ""} role="checkbox" aria-checked="${done}" aria-label="${uiText(done ? "jelly.item.reopen" : "jelly.item.complete")}" data-jelly-toggle="${esc(entry.id)}">${done ? icon("check") : ""}</button>`;
+  return `<button type="button" class="jelly-check" ${list ? 'tabindex="-1"' : ""} role="checkbox" aria-checked="${done}" aria-label="${uiText(done ? "jelly.item.reopen-named" : "jelly.item.complete-named", { title: entry.title })}" data-jelly-toggle="${esc(entry.id)}">${done ? icon("check") : ""}</button>`;
 }
 export const renderRow = (state: JellyState, entry: JellyOccurrence): string => {
   const desc = entry.notes.trim() || categoryName(categoryOf(state, entry.category_id));

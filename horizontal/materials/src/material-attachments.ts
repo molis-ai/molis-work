@@ -330,7 +330,7 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
   if (saved && !needsText && await stillMatches(target, file, options.signal)) {
     await check();
     const current = ownedRow(home, owner, sha256);
-    if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
+    if (current && existsSync(target)) { withStore(home, db => handedAgain(db, owner, sha256, name)); return { attachment: attachmentOf(current), created: false }; }
   }
   const read = !needsText ? null : bytes ? await documentText(name, bytes, options.signal)
     : await largeDocumentText(name, { path: file.path!, size: file.size }, options.signal);
@@ -347,6 +347,7 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
       renameSync(bytes ? temporary : file.path!, target);
       try {
         if (known) {
+          handedAgain(db, owner, sha256, name);
           if (read && !known.text_meta) {
             known.text = read.text;
             known.text_meta = JSON.stringify(read.meta);
@@ -365,6 +366,11 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
       }
     });
   } finally { await rm(temporary, { force: true }); }
+}
+
+/** The same file handed over once more is the latest by its name (`attachmentsOf`): whoever goes back to an earlier one means that one. By another name it is kept as it was. */
+function handedAgain(db: ReturnType<typeof openHomeBlockDatabase>, owner: AttachmentOwner, sha256: string, name: string): void {
+  db.prepare("UPDATE attachments SET attached_at = ? WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ? AND title = ?").run(new Date().toISOString(), ...ownerKey(owner), sha256, name);
 }
 
 /** The digest a well-formed attachment reference names, or null. */
@@ -404,7 +410,7 @@ export function attachmentInfo(home: string, owner: AttachmentOwner, ref: Materi
   return row && existsSync(path.join(blobsOf(home), sha256)) ? attachmentOf(row) : undefined;
 }
 
-/** Everything an owner keeps, in the order it was attached. */
+/** Everything an owner keeps, in the order it was last attached. */
 export function attachmentsOf(home: string, owner: AttachmentOwner): ConversationAttachment[] {
   if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return [];
   return (withStore(home, db => db.prepare(`SELECT sha256, title, kind, media_type, byte_length, text_meta FROM attachments

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { theirOwn } from "@molis-ai/molis-work-service-agent-host";
@@ -26,6 +27,7 @@ test("a part another plugin finishes before the reply that handed it over ends s
   });
 });
 
+const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 const FOLLOW = (said: string, text = "再改改"): Call => ({ name: "follow-up-delegated-work", input: { work_id: /work_id\\+": ?\\+"(work-[0-9a-f-]{36})/u.exec(said)![1], text } });
 /** What the person stops or takes back, as the page names it. */
 const binding = async (b: Awaited<ReturnType<typeof bench>>, id: string) => (await b.service.workSubtasks.conversation(id)).binding!;
@@ -716,6 +718,26 @@ test("a call-back that does not say whose words it opens with is the work's all 
   assert.deepEqual(begun.map(({ role }) => "side_panel" in role), [false, true, false]);
   await b.service.control(id, { kind: "stop" });
   await until(async () => (await there(b, work_id))[2]!.phase === "stopped", "the call-back is stopped");
+});
+
+test("a time that handed work on says it waits for the person while the part asks for their approval, and goes on once they gave it", { timeout: 90_000 }, async t => {
+  const b = await bench(t, { assistant: [() => HAND, () => "交给它了。", () => "都好了。"], maker: [() => ({ name: "write", input: { path: "button.txt", text: "blue" } }), () => "蓝色好了。"] }), line = "nightly", text = "把按钮改成蓝色";
+  const keeper = { actor_id: "web-user", project_id: PROJECT.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: KEEPER }, permissions: ["agent:run"], host_plugin: { plugin_id: KEEPER, install_id: "keeper", declaration: { manifest: { name: "Keeper" } } }, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  const { scheduled } = b.service, card = () => until(() => b.queue.list(PROJECT.project_id, "pending")[0], "the card");
+  const yes = async (more: object = {}) => { const { review_id, reference: { version } } = await card(); await b.queue.respond({ review_id, version, actor_id: "web-user", decision: "approve", ...more } as never); };
+  await scheduled.arrange({ line, text, hand_to: { plugin_id: TAKER } }, PROJECT.project_id, keeper, "person");
+  await Promise.all([scheduled.let({ line, title: "每晚检查" }, PROJECT.project_id, keeper, "person"), yes({ remember: "permanent" })]);
+  const told: string[] = [], { work_id } = await scheduled.run({ request_id: "one", title: "每晚检查", text, line }, PROJECT as never, keeper, () => undefined);
+  const stands = async () => (await scheduled.read([work_id], PROJECT.project_id, KEEPER)).works[0]!.state;
+  // Read as whoever shows it reads it: whenever the conversation or its part says that something changed.
+  const off = b.store.onChange(() => { void stands().then(state => { if (told.at(-1) !== state) told.push(state); }, () => {}); });
+  t.after(off);
+  await card();
+  await until(() => told.at(-1) === "waiting", "that it waits for the person");
+  assert.equal(await stands(), "waiting");
+  await yes();
+  await b.ended(work_id, 2);
+  assert.equal(await stands(), "succeeded");
 });
 
 test("a conversation the person wanted without automatic Skills stays without them in the round it goes on with once the part is back, until they write again", { timeout: 90_000 }, async t => {

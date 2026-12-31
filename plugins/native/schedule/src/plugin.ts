@@ -58,15 +58,22 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
   }
   /**
    * Whom the person chose to make the changes goes to the Assistant, with the words it was chosen for: other words are another request, so a task whose words
-   * change keeps its plugin only where whoever changes them may choose one. An Agent's call asks the person at once whether work may go there; the page does by
-   * itself (`schedule.tasks.let`), as nothing is to be kept waiting there.
+   * change keeps its plugin only where whoever changes them may choose one. `lets`: whether work may go there now.
    */
   async function arrange(task: ScheduleTask, before: Pick<ScheduleItem, "instructions" | "hand_to"> | null, wanted: ScheduleHand | null | undefined, caller: ActionExecutionContext): Promise<{ lets?: boolean }> {
     const hand_to = wanted === undefined ? before?.hand_to ?? null : wanted, authority = authorityOf(caller), line = task.task_id;
     if (wanted === undefined && (!hand_to || before!.instructions === task.instructions)) return {};
     if (!hand_to) { if (before?.hand_to) await runtime.assistant(assistantScheduledActions.arrange, { line, text: task.instructions, hand_to: null }, authority); return {}; }
-    const { lets } = await runtime.assistant(assistantScheduledActions.arrange, { line, text: task.instructions, hand_to }, authority);
-    return lets || caller.audience !== "agent" ? { lets } : runtime.assistant(assistantScheduledActions.let, { line, title: task.title }, authority);
+    return runtime.assistant(assistantScheduledActions.arrange, { line, text: task.instructions, hand_to }, authority);
+  }
+  /**
+   * An Agent's call asks the person at once whether work may go to the plugin just chosen; the page does by itself (`schedule.tasks.let`), as nothing is to be kept
+   * waiting there. Asked last, like a follow-up (S-agent-handover): the task and its plugin are written by then, and stand whatever comes of the card, a stop
+   * included. Until they let it, its times only look.
+   */
+  async function askToLet(chosen: { lets?: boolean }, id: string, caller: ActionExecutionContext): Promise<{ lets?: boolean }> {
+    if (chosen.lets !== false || caller.audience !== "agent") return chosen;
+    return runtime.assistant(assistantScheduledActions.let, { line: id, title: mustTask(runtime.db, id).title }, authorityOf(caller)).catch(() => { caller.signal?.throwIfAborted(); return chosen; });
   }
   const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });
   // The soonest first, then what is off or over by its last change.
@@ -107,9 +114,10 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       return tx.requests.once({ operation: "schedule.tasks.create_on_page", key: requestId, input: { actor: caller.actor_id, task: input } }, make).value;
     });
     if (requestId !== undefined && !creationToken) return one(id, caller);
-    let lets: { lets?: boolean };
-    try { lets = await arrange(mustTask(runtime.db, id), null, input.hand_to, caller); }
+    let chosen: { lets?: boolean };
+    try { chosen = await arrange(mustTask(runtime.db, id), null, input.hand_to, caller); }
     catch (error) { await runtime.remove(id, caller); throw error; }
+    const lets = await askToLet(chosen, id, caller);
     const saved = await one(id, caller);
     return creationToken ? { ...saved, creation_token: creationToken } : { ...saved, ...lets };
   };
@@ -161,7 +169,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       checkReviewed(current, input.reviewed);
       const words = input.instructions === undefined ? before.instructions : input.instructions.trim();
       // Chosen before the task is written: a refusal leaves both as they were. Whoever may not choose leaves nobody chosen for the new words.
-      const lets = await arrange({ ...current, instructions: words, title: input.title?.trim() ?? before.title }, before, input.hand_to, caller).catch(async (error: unknown) => {
+      const chosen = await arrange({ ...current, instructions: words, title: input.title?.trim() ?? before.title }, before, input.hand_to, caller).catch(async (error: unknown) => {
         if (input.hand_to !== undefined || !(error instanceof ActionError) || error.code !== "actions.forbidden") throw error;
         await runtime.assistant(assistantScheduledActions.arrange, { line: input.task_id, text: words, hand_to: null }, authorityOf(caller));
         return {};
@@ -173,6 +181,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
           ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: true } : {}) }, nowIso());
         touched(kept.task_id);
       });
+      const lets = await askToLet(chosen, input.task_id, caller);
       return { ...await one(input.task_id, caller), ...lets };
     }),
     bind(scheduleActions.let, async (input, caller) => {

@@ -149,7 +149,7 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
     window.reviewWrites = 0;
     window.fetch = async (url, init) => {
       if (String(url).includes('/api/host/plugin-page-actions') && typeof init?.body === 'string' &&
-          JSON.parse(init.body).reference?.capability_id === 'risk.review.schedule' && ++window.reviewWrites === 2) {
+          JSON.parse(init.body).reference?.capability_id === 'risk.review.schedule' && ++window.reviewWrites === 3) {
         const response = await send(url, init);
         if (!response.ok) return response;
         await new Promise(resolve => { window.loseReviewReply = resolve; });
@@ -298,14 +298,23 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   assert.equal(await stage.evaluate("document.querySelectorAll('[data-rk-section=review] svg[data-ring-family=running]').length"), 0,
     "a scheduled review waits for its time; it does not spin");
   const savedFocus = "document.querySelector('.rk-review-focus')?.innerText";
-  assert.ok(await stage.evaluate(`${savedFocus}?.includes(${JSON.stringify(focus)})`));
+  assert.equal(await stage.evaluate(savedFocus), focus);
   await browser.setViewport(390, 844);
   await stage.waitFor("innerWidth <= 390");
-  await stage.click("#rk-review-button");
-  await stage.click('#rk-review [data-rk-value="review"]');
-  await stage.waitFor("document.querySelector('#rk-review-focus')?.checkVisibility()");
+  const reopenReview = async () => {
+    await stage.click("#rk-review-button");
+    await stage.click('#rk-review [data-rk-value="review"]');
+    await stage.waitFor("document.querySelector('#rk-review-focus')?.checkVisibility()");
+    assert.equal(await stage.evaluate(focusField), focus);
+  };
+  await reopenReview();
   assert.ok(await stage.evaluate(pickerInView), "the action stays visible when rescheduling in a narrow pane");
-  assert.equal(await stage.evaluate(focusField), focus);
+  await typeTime("1615");
+  await stage.click("[data-rk-form=review] button[value=custom]");
+  await stage.waitFor("document.querySelector('.rk-review-at')?.textContent.includes('16:15')");
+  assert.equal(await stage.evaluate(savedFocus), focus);
+
+  await reopenReview();
   await typeTime("1620");
   await stage.click("#rk-review-focus");
   await stage.evaluate("document.querySelector('#rk-review-focus').select()");
@@ -321,7 +330,7 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await stage.click(check);
   await stage.waitFor("!document.querySelector('dialog[open]') && document.querySelector('.rk-review')?.innerText.includes('Confirm delivery')");
   assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /16:20/u);
-  assert.equal(await browser.evaluate("window.reviewWrites"), 2, "checking a result never schedules it again");
+  assert.equal(await browser.evaluate("window.reviewWrites"), 3, "checking a result never schedules it again");
 });
 
 test("RISK-06 a completed review whose reply stays private opens its actual conversation", { timeout: 120_000 }, async t => {

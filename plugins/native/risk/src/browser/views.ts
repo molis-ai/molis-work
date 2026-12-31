@@ -396,7 +396,7 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
     { label: globalThis.t.text("risk.review.custom"), active: !pick.preset, attrs: { id: "rk-review-custom", "data-rk-act": "preset" } },
   ] });
   return dialog(globalThis.t.text(moving ? "risk.review.move" : "risk.review.add"), `<form class="rk-review-form" data-rk-form="review" novalidate>
-    <p class="rk-muted">${globalThis.t("risk.review.explain")}</p>${reviewUsage()}
+    <div><p class="rk-muted">${globalThis.t("risk.review.explain")}</p>${reviewUsage()}</div>
     <fieldset class="rk-fields"${page.state.busy ? " disabled" : ""}>${presets}${reviewCalendar(pick)}
     <div class="rk-review-time"><label class="rk-label" for="rk-review-time">${globalThis.t("risk.review.when")}</label>
       <input class="mw-input" id="rk-review-time" name="time" inputmode="numeric" autocomplete="off" maxlength="5" value="${esc(pick.time)}" placeholder="09:00"></div>

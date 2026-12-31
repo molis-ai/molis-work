@@ -182,7 +182,7 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   });
   await command("Fetch.enable", { patterns: [{ urlPattern: `*/workflows/${workflow.workflow_id}`, requestStage: "Request" }] }, sessionId);
   await evaluate("(() => { const title = document.querySelector('[data-wf-title]'); title.textContent = '重读一篇'; title.dispatchEvent(new InputEvent('input', { bubbles: true })); document.querySelector('[data-wf=start]').click(); })()");
-  await waitFor("document.querySelector('[data-failure-toast]')?.checkVisibility()", 15_000);
+  await waitFor("document.querySelector('[data-wf-unsaved]')?.checkVisibility()", 15_000);
   assert.equal((await web.get<{ total: number }>(`${path}/${workflow.workflow_id}/runs`)).total, 0);
   assert.equal(await evaluate("document.querySelector('[data-wf-title]').textContent"), "重读一篇");
   rejectWrite();

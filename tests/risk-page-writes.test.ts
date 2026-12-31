@@ -17,6 +17,7 @@ class Element extends EventTarget {
   readonly attrs = new Map<string, string>();
   setAttribute(k: string, v: string) { this.attrs.set(k, v); }
   getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+  hasAttribute(k: string) { return this.attrs.has(k); }
   toggleAttribute(k: string, on: boolean) { if (on) this.attrs.set(k, ""); else this.attrs.delete(k); }
   append() {} appendChild() {} replaceChildren() {} remove() {} focus() {}
   contains() { return true; }
@@ -94,7 +95,7 @@ class Body extends Element {
   async submit(kind: string) {
     const target = this.forms.get(kind);
     assert.ok(target, kind + " should be open");
-    this.emit("submit", { target, submitter: { value: "3" } });
+    this.emit("submit", { target });
     await settle();
   }
   async click(rkAct: string, rkValue = "") {
@@ -105,7 +106,7 @@ class Body extends Element {
   }
 }
 
-async function mount(t: TestContext, locale = "zh", allowToggle = false) {
+async function mount(t: TestContext, { locale = "zh", allowToggle = false, side = false } = {}) {
   const plugin = createRiskPlugin(), db = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
   t.after(() => db.close());
   let review: { revision: string; instructions: string; run_at: string; next_at: string | null; id: string; set_by: string; state: string; runs: [] } | undefined;
@@ -160,7 +161,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   let failureStatus = 0;
   const release = Promise.withResolvers<void>();
   const host = {
-    root, side: false,
+    root, side,
     async confirm() { prompts.count++; if (waitFor === "confirm") await release.promise; return prompts.accept; },
     mountPluginClient: () => ({
       alive: true, signal: ctrl.signal, own() {},
@@ -185,6 +186,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
     readRefusal: () => null, surfaceFor: () => null, onRefresh: () => () => {},
     view: { surfaceSlot: () => ({ dispose() {} }) }, projectTitle: () => "Test",
   };
+  const window = Object.assign(new Element(), { setTimeout });
   const context = {
     document: { documentElement: { lang: locale }, activeElement: null, createElement: () => new Element(), addEventListener() {} },
     HTMLElement: Element, HTMLInputElement: Field, HTMLTextAreaElement: Field,
@@ -193,13 +195,13 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
       show(_target: Element, _error: unknown, _words: string, steps: { retry(): void }) { retry = steps.retry; },
       toast(_target: Element, error: unknown) { failures.push(error); },
     },
-    window: { addEventListener() {} }, crypto, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+    window, Element, Node: Element, crypto, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const packs = [shippedPagePack("workbench", locale), shippedPagePack("risk", locale)];
   const script = pageTextScriptForPacks(locale, packs) + "\n" + pageClientScript("risk");
   runInNewContext(script, context)(host);
   await settle();
-  return { body, store, create, calls, drafts, failures, toasts, prompts, review: () => review, text: pageTextForPacks(locale, packs),
+  return { body, window, store, create, calls, drafts, failures, toasts, prompts, review: () => review, text: pageTextForPacks(locale, packs),
     async retry() { assert.ok(retry); retry(); await settle(); },
     hold(capability: string) { waitFor = capability; },
     loseReply(capability: string) { loseNext = capability; },
@@ -211,9 +213,8 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
 
 for (const [kind, name] of [["note", "note"], ["review", "focus"], ["review", "time"]] as const) {
   test("P2-9 Risk UI: quiet restore, cancel and explicit switch with an unsaved " + name, async t => {
-    const p = await mount(t), other = await p.create("Second"), value = name === "time" ? "16:35" : "Keep this";
+    const p = await mount(t, { side: kind === "note" }), other = await p.create("Second"), value = name === "time" ? "16:35" : "Keep this";
     await p.select(await p.create("First"));
-    if (name === "focus") await p.body.click("edit");
     if (kind === "review") await p.body.click("pop", "review");
     await p.body.type(kind, name, value);
     const reads = () => p.calls.filter(call => call === "risk.get").length;
@@ -316,7 +317,7 @@ for (const [label, draft, switchAway] of [
   ["a delayed note preserves later text across a change of risk", "Two", true],
 ] as const) {
   test("RISK-06 " + label, async t => {
-    const p = await mount(t), b = p.body, id = await p.create("First"), other = await p.create("Second");
+    const p = await mount(t, { side: true }), b = p.body, id = await p.create("First"), other = await p.create("Second");
     await p.select(id);
     await b.type("note", "note", "One");
     p.hold("risk.notes.add");
@@ -343,9 +344,11 @@ for (const [label, draft, switchAway] of [
 }
 
 async function openReview(t: TestContext, locale = "zh", allowToggle = false) {
-  const p = await mount(t, locale, allowToggle), id = await p.create("First");
+  const p = await mount(t, { locale, allowToggle }), id = await p.create("First");
   await p.select(id);
   await p.body.click("pop", "review");
+  await p.body.click("preset", "3");
+  assert.equal(p.review(), undefined);
   return { ...p, id };
 }
 
@@ -372,9 +375,14 @@ test("RISK-07 a saved review only closes an unchanged picker", async t => {
   const p = await openReview(t), b = p.body;
   await b.type("review", "focus", "Initial question");
   p.hold("risk.review.schedule");
+  // A keyboard submission can still have an active press, delaying the redraw that disables these fields.
+  const focus = b.field("review", "focus");
+  p.window.emit("pointerdown", { target: focus, button: 0 });
   await b.submit("review");
+  assert.equal(b.field("review", "focus"), focus);
   await b.type("review", "focus", "A later\nquestion");
   await b.type("review", "time", "14:15");
+  p.window.emit("click", {});
   await p.release();
   assert.equal(p.review()?.instructions, "Initial question");
   assert.equal(b.field("review", "focus").value, "A later\nquestion");
@@ -388,13 +396,15 @@ test("RISK-07 a committed close keeps its warning and Undo when refreshing the r
   const p = await openReview(t), { body: b, id } = p;
   await b.submit("review");
   assert.equal(p.review()?.state, "on");
+  await b.click("pop", "note");
   await b.type("note", "note", "A draft");
+  await b.click("dismiss");
   p.fail("risk.get");
   await b.click("set-status", "closed");
   assert.equal(p.store.get(id).status, "closed");
   assert.equal(p.review()?.state, "on");
   assert.equal(b.forms.has("note"), false);
-  assert.ok(b.innerHTML.includes(p.text("risk.record.closed")));
+  assert.ok(b.innerHTML.includes(p.text("risk.status.closed")));
   const warning = p.toasts.at(-1)!;
   assert.equal(warning.tone, "error");
   assert.equal(warning.message, p.text("risk.review.left"));
@@ -403,19 +413,20 @@ test("RISK-07 a committed close keeps its warning and Undo when refreshing the r
   p.calls.length = 0;
   await p.retry();
   assert.deepEqual(p.calls, ["risk.get", "risk.review.get"]);
-  assert.ok(b.innerHTML.includes(p.text("risk.record.closed")));
+  assert.ok(b.innerHTML.includes(p.text("risk.status.closed")));
   p.fail("risk.get");
   warning.undo();
   warning.undo();
   await settle();
   assert.equal(p.calls.filter(name => name === "risk.status.restore").length, 1);
   assert.equal(p.store.get(id).status, "open");
+  await b.click("pop", "note");
   assert.equal(b.field("note", "note").value, "A draft");
   assert.equal(p.calls.at(-1), "risk.review.get");
 });
 
 for (const kind of ["new", "note"] as const) test(`RISK-06 ${kind} retry recovers the committed entry without swallowing an intentional repeat`, async t => {
-  const p = await mount(t), b = p.body, create = kind === "new";
+  const p = await mount(t, { side: kind === "note" }), b = p.body, create = kind === "new";
   const risk = create ? "" : await p.create("Dispatch");
   const open = async () => {
     if (!create) return p.select(risk);
@@ -466,14 +477,16 @@ test("RISK-06 creating, editing and adding a note each survive a failed refresh 
   assert.equal(p.store.all().length, 1);
   await b.click("edit");
   await submit("edit", "statement", "Revised description");
+  await b.click("pop", "note");
   await submit("note", "note", "One new entry");
+  assert.ok(!b.innerHTML.includes("<dialog"));
   assert.equal(b.field("note", "note").value, "");
   await p.retry();
   assert.deepEqual(p.store.events(p.store.all()[0]!.risk_id).map(e => e.kind), ["note", "updated", "created"]);
 });
 
 test("RISK-06 link and unlink retain their confirmed result across a failed read until access is lost", async t => {
-  const p = await mount(t), b = p.body, id = await p.create("First");
+  const p = await mount(t, { side: true }), b = p.body, id = await p.create("First");
   await p.select(id);
   p.fail("risk.get");
   await b.click("link", "item\nproof");
@@ -493,7 +506,7 @@ test("RISK-06 link and unlink retain their confirmed result across a failed read
 });
 
 test("RISK-07 close and Undo act on the submitted risk after a selection change", async t => {
-  const p = await mount(t), b = p.body, id = await p.create("First"), other = await p.create("Second");
+  const p = await mount(t, { side: true }), b = p.body, id = await p.create("First"), other = await p.create("Second");
   await p.select(id);
   p.hold("risk.status.set");
   await b.click("set-status", "closed");
@@ -512,7 +525,7 @@ test("RISK-07 close and Undo act on the submitted risk after a selection change"
 });
 
 test("RISK-06 reopening a closed risk restores its unfinished note and keeps later typing", async t => {
-  const p = await mount(t), b = p.body, id = await p.create("First"), other = await p.create("Second");
+  const p = await mount(t, { side: true }), b = p.body, id = await p.create("First"), other = await p.create("Second");
   await p.select(id);
   await b.type("note", "note", "Unfinished");
   await b.click("set-status", "closed");
@@ -544,7 +557,7 @@ for (const locale of ["zh", "en", "ja"]) {
     await b.click("pop", "review");
     assert.equal(seen(), 1);
     assert.equal(b.field("review", "focus").value, "Check\nthis");
-    await b.click("pop", "review");
+    await b.click("dismiss");
     await b.click("review-enabled", "true");
     assert.equal(p.review()?.state, "on");
     assert.equal(seen(), 0);

@@ -99,7 +99,8 @@ test("the person gives the page back, or turns the network on and has the page c
     await page.wait(stands("not-checked"), { timeoutMs: 30_000 });
     await shot("offline");
     await page.viewport(390, 844);
-    await page.wait(`(({ left, right }) => left >= 0 && right <= innerWidth)(document.querySelector('${card("not-checked")}').getBoundingClientRect())`, { timeoutMs: 15_000 });
+    // The card is taken away while its place moves, and drawn again where it comes to stand.
+    await page.wait(`(box => !!box && box.left >= 0 && box.right <= innerWidth)(document.querySelector('${card("not-checked")}')?.getBoundingClientRect())`, { timeoutMs: 15_000 });
     await shot("offline-narrow");
     await page.viewport(1440, 900);
     const before = home.requests.length, says = `document.querySelector('${card("not-checked")} > p')?.textContent`, named = /Coding.*(?:所有项目|every project)/u;

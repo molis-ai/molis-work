@@ -1,7 +1,7 @@
 import { workApiPath } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { Api, Host, ReadText, Selection, Session, View } from "./types.js";
-import { atRest, goOnRequest } from "./work-objects.js";
+import { atRest } from "./work-objects.js";
 import { boardOf, verified } from "./work-stream.js";
 
 interface DoneWhenOptions {
@@ -83,7 +83,8 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
     if (!run || now?.work.work_id !== of || now.work.revision > view.work.revision || now.rounds.at(-1)?.run_id !== run
       || view.rounds.at(-1)?.run_id !== run || !view.done_when || view.done_when !== edit.words.trim()) return;
     if (["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) {
-      void api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look"))).catch(error => host.showToast?.(error));
+      void api("/send", "POST", { work_id: of, request_id: crypto.randomUUID(), written_by: "page", goes_on_run: run,
+        only_if_last: true, text: readText("workbench.assistant-done-when.look") }).catch(error => host.showToast?.(error));
     }
   };
   const keep = (of: string) => {

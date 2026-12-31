@@ -49,15 +49,16 @@ test("once the person has said what became of a write, 「接着做」 is offere
 // Save on the Host before holding the reply. A live stream can still show the previous revision when the reply comes in.
 function criteria(step = "done") {
   const field = Object.assign(new EventTarget(), { value: "" }), box = { querySelector: () => field };
-  const first = Promise.withResolvers<void>(), saves: string[][] = [], checks: string[][] = [];
+  const first = Promise.withResolvers<void>(), saves: string[][] = [], checks: object[] = [];
   const original = assistantViewFixtures.failed;
   let saved = { ...original, done_when: "" };
   const session = { curId: "current", view: saved, board: { kind: "board", view: { tasks: [{ state: step }] } } };
   const ui = assistantModule("done-when", Object.assign(page(), { window: {} })).createDoneWhen({
     island: { querySelector: () => box }, session, signal: new AbortController().signal, host: {}, readText: pageText("zh"),
     adoptView: (id: string) => session.curId === id,
-    async api(path: string, method: string, body: Record<string, string>) {
-      if (path === "/send") { checks.push([method, body.work_id, body.goes_on_run]); return; }
+    async api(path: string, method: string, { request_id, ...body }: Record<string, unknown>) {
+      if (path === "/send") { checks.push({ method, request: !!request_id, ...body }); return; }
+      assert.ok(typeof body.done_when === "string");
       saves.push([method, path, body.done_when]);
       const reply = saved = { ...saved, work: { ...saved.work, revision: saved.work.revision + 1 }, done_when: body.done_when };
       if (saves.length === 1) await first.promise;
@@ -97,7 +98,8 @@ for (const words of [newer, ""]) test("完成条件: only the last edit may star
   assert.deepEqual([c.field.value, c.checks], [words, []]);
   c.field.dispatchEvent(new Event("change")); await setImmediate();
   assert.deepEqual([c.field.value, c.saved()], [words, words]);
-  assert.deepEqual(c.checks, words ? [["POST", "current", "run-current"]] : []);
+  assert.deepEqual(c.checks, words ? [{ method: "POST", request: true, work_id: "current", written_by: "page",
+    goes_on_run: "run-current", only_if_last: true, text: pageText("zh")("workbench.assistant-done-when.look") }] : []);
 });
 
 for (const move of ["return", "next round"]) test("完成条件: a save cannot start a check after " + move, async () => {

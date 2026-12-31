@@ -37,14 +37,16 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   const kept = async (words: string) => { for (let i = 0; i < 100; i++) { if ((await readWork(browser, workId)).done_when === words) return; await new Promise(resolve => setTimeout(resolve, 50)); } assert.fail(`not kept: ${words}`); };
   await kept("两页都改好\n按钮是蓝色的");
   assert.equal(await evaluate("sent.length"), 0, "with a step still open nothing is started");
-  // Everything was over already: the page has it looked at, as the person's own act.
+  // The page asks for a check of this finished round only. The person did not press 接着做.
   await evaluate(`sample.done_when = "两页都改好\\n按钮是蓝色的"; snapshot(); board(2, steps("done", "failed"))`);
   await waitFor(`one("${field}").value.includes("蓝色")`);
   await type("两页都改好");
   await evaluate(`one("${field}").blur()`);
   await kept("两页都改好");
   await waitFor("sent.length === 1");
-  assert.deepEqual(await evaluate("[sent[0][0], sent[0][1].board_go_on, sent[0][1].written_by, sent[0][1].work_id === sample.work.work_id]"), ["assistant/send", true, "page", true]);
+  const run = await evaluate("sample.rounds.at(-1).run_id");
+  assert.deepEqual(await evaluate(`[sent[0][0], sent[0][1].written_by, sent[0][1].work_id, sent[0][1].goes_on_run,
+    sent[0][1].only_if_last, "board_go_on" in sent[0][1]]`), ["assistant/send", "page", workId, run, true, false]);
   // Left as it was, nothing is kept again.
   await evaluate(`sample.done_when = "两页都改好"; snapshot(); one("${field}").focus(); one("${field}").blur()`);
   // On the board: how far it is, and the way back to the words.

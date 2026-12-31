@@ -30,6 +30,7 @@ const ALLOWED_ACTIONS = new Set([
   "work-brief.rhythms.enabled",
   "work-brief.reads.save",
   "work-brief.rhythms.delete",
+  "work-brief.rhythms.restore",
 ]);
 
 const initialState = (): BriefPageState => ({

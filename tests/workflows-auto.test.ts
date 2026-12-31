@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
@@ -678,4 +679,41 @@ test("what it watches was deleted: it is turned off and says why, and what it wa
   await changed(s, id, { others: true, gone: true });
   const { on, note } = (await s.get(id)).auto!;
   assert.deepEqual([on, note?.kind, (await s.last(id)).run.state, s.platform.grants.has(id), waits(s)], [false, "gone", "stopped", false, 0]);
+});
+
+test("who uses a plugin: the step, the object it starts for, a role that may use it, and what a run has still to do, which its workflow's later edits and deletion do not hide", async () => {
+  const s = world(), NOTES = "7e0a4b1c-52c1-4b0e-9a40-0f1f2f9c3d55", SHEETS = "7e0a4b1c-52c1-4b0e-9a40-0f1f2f9c3d56", ref = { kind: "personal", character_id: "keeper" } as const;
+  const roles = { in_project: true, originals: [{ ref, title: "管报名的", state: "active", origin: null, use: { projects: 0, changed: 0 }, availability: { available: true }, action_tools: [add().action], skills: [{ source: { kind: "plugin", plugin_id: SHEETS }, skill_id: "tidy" }] }], members: [], plugin_roles: [],
+    defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
+  let readable = true;
+  s.service.registerProvider({ provider: { provider_id: "system.characters", title: "角色", kind: "system" }, definitions: [characterRoleActions.list],
+    handlers: [bindActionHandler(characterRoleActions.list, async () => { if (!readable) throw new ActionError("actions.forbidden", "no", { text_key: "common.error.forbidden" }); return roles as never; })] });
+  const asked = async (input: ActionUsagesInput) => (await s.call(w.usages, input)).usages.map(({ usage_id, enabled, uses }) => [usage_id.replace(/^(run:)?[^:]+/u, "$1"), enabled, ...(uses ?? []).map(({ kind, id }) => `${kind} ${id}`)]);
+  const hand = (role: object) => ({ step_id: "step-hand1", type: "ai", how: "work", instructions: "招呼一下", uses: [], role: { ref: role, title: "管报名的" } });
+  const { workflow_id: id } = await made(s, flow(letter, hand(ref)), { watch: SIGNUPS });
+  assert.deepEqual(await asked({ plugin_id: FORM }), [[":start", false, "object form"], [`:${READ}`, true, "action form.answers"], [":step-hand1", true, "action list.add"]], "what it watches does nothing until it is turned on");
+  assert.deepEqual(await asked({ plugin_id: POST }), [[`:${LETTER}`, true, "action letters.send"]]);
+  assert.deepEqual(await asked({ plugin_id: SHEETS }), [[":step-hand1", true, "skill tidy"]]);
+  assert.deepEqual(await asked({ action: { capability_id: "list.add", provider_id: FORM } }), [[":step-hand1", true, "action list.add"]]);
+  readable = false;
+  assert.deepEqual((await asked({ plugin_id: FORM })).length, 2, "whoever may not read the roles still gets the rest");
+  readable = true;
+
+  // Pressed, it stops at its first letter: that step and the ones after it are still to come, the one before is behind it.
+  s.people("1");
+  await s.call(w.start, { id }); await s.settled();
+  assert.equal((await s.last(id)).run.state, "waiting");
+  assert.deepEqual((await asked({ plugin_id: POST })).map(([where]) => where), [`:${LETTER}`, `run::${LETTER}`]);
+  assert.deepEqual((await asked({ plugin_id: FORM })).map(([where]) => where), [":start", `:${READ}`, ":step-hand1", "run::step-hand1"]);
+  await s.call(w.update, { id, steps: [hand({ kind: "plugin", plugin_id: NOTES, role_id: "scribe" })] } as never);
+  assert.deepEqual([await asked({ plugin_id: POST }), await asked({ plugin_id: NOTES })], [[[`run::${LETTER}`, true, "action letters.send"]], [[":step-hand1", true, "role scribe"]]]);
+  const run = (await s.runs(id))[0]!.run_id;
+  await s.call(w.delete, { id });
+  assert.deepEqual([(await asked({ plugin_id: POST })).length, await asked({ plugin_id: NOTES })], [1, []]);
+  await s.call(w.stop, { id: run });
+  assert.deepEqual(await asked({ plugin_id: POST }), []);
+
+  const watching = world(), { workflow_id: on } = await made(watching, flow(), { watch: SIGNUPS });
+  await watching.open(on);
+  assert.equal((await watching.call(w.usages, { plugin_id: FORM })).usages[0]!.enabled, true, "turned on, it starts by itself for that object");
 });

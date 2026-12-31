@@ -1,4 +1,5 @@
 import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
+import { stopSdkRun } from "./prologue-common.js";
 import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
@@ -566,6 +567,10 @@ export async function stageSupplement(store: SessionIndexStore, session: string,
     (current.supplements ??= {})[identity] = facts;
   });
 }
+
+export const runControls = (started: Pick<Awaited<ReturnType<Runtime["startAgentRun"]>>, "run" | "policy">, selectPrompt: SelectPrompt | undefined) => ({
+  selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy, stop: () => stopSdkRun(started.run),
+});
 
 type NoticeControl = { steer(input: { source: "app"; text: string; key: string }): Promise<{ steerId: string }> };
 

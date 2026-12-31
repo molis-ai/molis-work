@@ -242,7 +242,7 @@ const STRIP_MENUS = `(async () => {
     // A field in a group (＋'s search, 07-S2) answers to the whole group, its label: that box is its target.
     const size = (el) => { const box = (el.closest(".mw-input-group") || el).getBoundingClientRect(), swatch = (el.dataset.tabMenuAction || "").startsWith("color-");
       return { label: el.dataset.tabMenuAction || el.dataset.layoutSplit || el.dataset.layoutAction || el.tagName.toLowerCase(), w: Math.round(box.width), h: Math.round(box.height),
-        dot: swatch ? Math.round(parseFloat(getComputedStyle(el, "::before").width)) : undefined }; };
+        dot: swatch ? parseFloat(getComputedStyle(el, "::before").width) : undefined }; };
     const isRow = (el) => el.matches("[data-layout-split], [data-layout-action], [data-tab-menu-action]:not([data-tab-menu-action^=color-])");
     return { shown, missing: present.filter(selector => !controls.some(el => el.matches(selector))), rows: controls.filter(isRow).map(el => Math.round(el.getBoundingClientRect().height)), parts: controls.filter(el => !isRow(el)).map(size) };
   };
@@ -745,8 +745,10 @@ export function testTouchTargets() {
         assert.deepEqual(report.rows.filter(row => row < 44), [], `${name} · ${width}: every row of ${menu} is 44px tall (${report.rows})`);
         assert.deepEqual(report.parts.filter(part => Math.min(part.w, part.h) < 44).map(part => `${part.label} ${part.w}×${part.h}`), [], `${name} · ${width}: and what sits in ${menu} is a 44px target`);
       }
-      assert.ok(menus["a tab group's menu"].parts.filter(part => part.label.startsWith("color-")).length >= 8, `${name} · ${width}: the group's menu offers its colours`);
-      assert.deepEqual([...new Set(menus["a tab group's menu"].parts.filter(part => part.label.startsWith("color-")).map(part => part.dot))], [22], `${name} · ${width}: and each is drawn as a 22px dot inside its target`);
+      // The tab group menu draws smaller dots than the shared colour picker (settings-directory, SDIR-15).
+      const swatches = menus["a tab group's menu"].parts.filter(part => part.label.startsWith("color-"));
+      assert.ok(swatches.length >= 8, `${name} · ${width}: the group's menu offers its colours`);
+      for (const swatch of swatches) assert.equal(swatch.dot, 18, `${name} · ${width}: ${swatch.label} inside its touch target`);
     }
 
     // A menu a plugin page opens (the specimen board shows `mw-menu` as the pages use it) has 44px items on a phone and on a tablet.

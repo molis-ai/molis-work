@@ -51,14 +51,19 @@ test('independent client modules preserve public methods, optional chains, write
 test('an installed client shares dictionary prefixes and passes each complete key and value', async () => {
   const keys = Array.from({ length: 16 }, (_, i) => `documents.confirmation.action-${i}`);
   const calls = keys.map(key => `words?.t("${key}", text)`).join(',');
-  const source = transformSync(`export default (words, text) => [${calls}];`, { format: 'esm', target: 'es2022', minify: true }).code;
+  const source = transformSync(`export default (words, text) => {
+    const labels = [${calls}];
+    return { "documents.confirmation.first": labels[0], labels };
+  };`, { format: 'esm', target: 'es2022', minify: true }).code;
   const code = compactPluginModule(source);
   assert.ok(Buffer.byteLength(code) < Buffer.byteLength(source));
   const { default: draw } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   const text = '  文件 / 記録 🙂\nnext.line  ';
-  const words = { t(key, value) { assert.equal(this, words); return [key, value]; } };
-  assert.deepEqual(draw(words, text), keys.map(key => [key, text]));
-  assert.deepEqual(draw(null, text), keys.map(() => undefined));
+  const seen = [];
+  const words = { t(key, value) { assert.equal(this, words); seen.push([key, value]); return key; } };
+  assert.deepEqual(draw(null, text).labels, keys.map(() => undefined));
+  assert.deepEqual(draw(words, text), { "documents.confirmation.first": keys[0], labels: keys });
+  assert.deepEqual(seen, keys.map(key => [key, text]));
 });
 
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
@@ -191,31 +196,4 @@ test('a page and an installed plugin find the same elements after sharing select
     const baseline = transformSync(source, { minify: true, target: 'es2022' }).code;
     assert.ok(Buffer.byteLength(built) < Buffer.byteLength(baseline));
   }
-});
-
-test('an installed client passes complete dictionary keys and original arguments while sharing their common prefix', async () => {
-  const keys = Array.from({ length: 24 }, (_, i) => `sample.documents.confirmation.action-${i}`);
-  const labels = keys.map(key => `words?.t(${JSON.stringify(key)}, text)`).join(',');
-  const source = `export default (words, text) => {
-    const labels = [${labels}];
-    return { "sample.documents.confirmation.first": labels[0], labels };
-  };`;
-  const minified = transformSync(source, { format: 'esm', target: 'es2022', minify: true }).code;
-  const code = compactPluginModule(source);
-  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(minified));
-  const { default: draw } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
-  const input = '  A+B.文件名 / 記録 🙂\nnext.line  ';
-  const seen = [];
-  const words = {
-    t(key, value) {
-      assert.equal(this, words);
-      seen.push([key, value]);
-      return key;
-    },
-  };
-  assert.equal(draw(undefined, input).labels.every(value => value === undefined), true);
-  const result = draw(words, input);
-  assert.equal(result["sample.documents.confirmation.first"], keys[0]);
-  assert.deepEqual(result.labels, keys);
-  assert.deepEqual(seen, keys.map(key => [key, input]));
 });

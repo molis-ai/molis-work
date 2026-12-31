@@ -287,7 +287,8 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         });
       } catch (error) {
         ports.signal?.throwIfAborted();
-        assertConnection();
+        // A refused renewal also marks the connection, so it no longer reads as connected: say what happened, not that it changed.
+        if (!(error instanceof ActionError && error.code === "artifacts.document.credentials_unavailable")) assertConnection();
         throw error;
       }
     },

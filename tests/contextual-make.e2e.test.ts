@@ -43,6 +43,14 @@ test("selected words open what will be made, with what it needs; made on one pre
   const clean = async (where: string) => { await evaluate(`${PANEL}.setAttribute("data-audit-scope", "")`); await assertLayoutClean(evaluate, where); };
   const act = (name: string) => evaluate(`${PANEL}.querySelector('[data-make=${name}]').click()`);
   const lead = `${PANEL}?.querySelector('.mw-make__lead')`;
+  const pressCard = (label: string) => evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === ${JSON.stringify(label)}).click()`);
+  const move = async () => { await pressCard("移动到…"); await waitFor(lead); };
+  const undoTodos = async () => {
+    await pressCard("撤销");
+    await waitFor(`${CARD}?.textContent.includes('已撤销')`);
+    assert.equal(todos().length, 0);
+  };
+  const editTitle = (value: string) => evaluate(`(() => { const field = ${lead}; field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); })()`);
   const open = async (locale: "zh" | "en" | "ja" = "zh", all = true) => {
     const where = encodeURIComponent(`/projects/${projectId}/?openPlugin=${PAGES}&openItem=${from}`);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${where}` }, sessionId));
@@ -99,31 +107,29 @@ test("selected words open what will be made, with what it needs; made on one pre
 
   // An empty name cannot be made. What the person writes is what is made, with where it came from.
   await openPanel();
-  await evaluate(`(() => { const field = ${lead}; field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await editTitle("");
   assert.equal(await evaluate(`${PANEL}.querySelector('[data-make=make]').disabled`), true);
-  await evaluate(`(() => { const field = ${lead}; field.value = "领工作牌"; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); })()`);
+  await editTitle("领工作牌");
   await press("Enter");
   await waitFor(`${CARD}?.textContent.includes('领工作牌')`, 20_000);
   assert.deepEqual(todos().map(item => [item.title, item.sources[0]?.subject?.id]), [["领工作牌", from]]);
 
-  // 「改放到」: the first is taken back only once the second is made — both for another creation entry and for attaching to an existing object.
-  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '移动到…').click()`);
-  await waitFor(lead);
+  // 「移动到…」: the first is taken back only once the second is made — both for another creation entry and for attaching to an existing object.
+  await move();
   assert.equal(todos().length, 1);
-  await evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(button => button.title === '添加到收件箱').click()`);
+  await to("添加到收件箱");
   await waitFor(`${lead}?.value && ${PANEL}.querySelector('[data-make=to][aria-pressed=true]').title === '添加到收件箱'`);
   await act("make");
   await waitFor(`${CARD}?.textContent.includes('添加到收件箱')`, 20_000);
   assert.equal(todos().length, 0);
 
-  // 「改放到」→「加到已有的…」(`put()`): undoes the first item once added to an existing document.
+  // 「移动到…」→「加到已有的…」(`put()`): undoes the first item once added to an existing document.
   await select(false);
-  await evaluate(`(() => { const field = ${lead}; field.value = "待转移到文档"; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); })()`);
+  await editTitle("待转移到文档");
   await press("Enter");
   await waitFor(`${CARD}?.textContent.includes('待转移到文档')`, 20_000);
   assert.equal(todos().length, 1);
-  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '移动到…').click()`);
-  await waitFor(lead);
+  await move();
   await act("attach");
   await waitFor(`document.activeElement?.matches('[data-make-find]')`);
   await command("Input.insertText", { text: "入场指引" }, sessionId);
@@ -157,9 +163,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await act("make");
   await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`, 20_000);
   assert.deepEqual(todos().map(item => [item.title, item.due_date ?? null]).sort(), [[LINES[0], "2026-12-25"], [LINES[1], null]].sort());
-  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
-  await waitFor(`${CARD}?.textContent.includes('已撤销')`);
-  assert.equal(todos().length, 0);
+  await undoTodos();
 
   // One line the model finds two things in is split even after it was edited; put together again, the edit is back.
   await select(false);
@@ -176,6 +180,55 @@ test("selected words open what will be made, with what it needs; made on one pre
   await evaluate("window.__down = false");
   await act("again");
   await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
+
+  // Move into two to-dos. The owner rejects the second, then commits it but loses its reply.
+  await open("zh");
+  const original = "志愿者两项安排";
+  await editTitle(original);
+  await act("make");
+  await waitFor(`${CARD}?.textContent.includes(${JSON.stringify(original)})`);
+  await move();
+  await act("split");
+  const titles = `[...${PANEL}.querySelectorAll('.mw-make__item [data-field=title]')]`;
+  await waitFor(`${titles}.length === 2`);
+  assert.deepEqual(await evaluate(`${titles}.map(field => field.value)`), LINES);
+  await evaluate(`{ const send = window.fetch;
+    window.__attempts = [];
+    window.fetch = async (input, init) => {
+      if (!String(input?.url ?? input).includes("/api/contextual/make")) return send(input, init);
+      const body = JSON.parse(init.body), turn = window.__attempts.push(body.inputs.map(({ title, request_id }) => ({ title, request_id })));
+      if (turn === 1) delete body.inputs[1].title;
+      if (turn === 3) delete body.inputs[0].title;
+      if (turn === 4) window.fetch = send;
+      const response = await send(input, { ...init, body: JSON.stringify(body) });
+      if (turn === 2 && response.ok) { await response.text(); throw new TypeError("Lost receipt"); }
+      return response;
+    }; }`);
+  await act("make");
+  await waitFor(`${lead}?.value === ${JSON.stringify(LINES[1])} && ${PANEL}.innerText.includes(${JSON.stringify(pageText("zh")("workbench.make.move-progress", { made: 1, left: 1 }))})`);
+  assert.deepEqual(todos().map(item => item.title).sort(), [original, LINES[0]].sort());
+  await clean("one left to create on a move");
+  await act("make");
+  await waitFor(`${PANEL}?.getAttribute("aria-busy") === "false" && window.__attempts.length === 2`);
+  const committed = todos();
+  assert.deepEqual(committed.map(item => item.title).sort(), [original, ...LINES].sort());
+  // This row may match the first. A rejected edit must not lose its previous request.
+  await editTitle(LINES[0]!);
+  await to("添加为待办");
+  assert.equal(await evaluate(`${lead}?.value`), LINES[0]);
+  await act("make");
+  await waitFor(`${PANEL}?.getAttribute("aria-busy") === "false" && window.__attempts.length === 3`);
+  assert.deepEqual(todos().map(item => item.id).sort(), committed.map(item => item.id).sort());
+  await editTitle(LINES[1]!);
+  await act("make");
+  await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`);
+  const attempts = await evaluate<{ title: string; request_id: string }[][]>("window.__attempts");
+  assert.deepEqual(attempts.map(rows => rows.map(row => row.title)), [LINES, [LINES[1]], [LINES[0]], [LINES[1]]]);
+  assert.deepEqual(attempts[1], attempts[0]!.slice(1));
+  assert.deepEqual(attempts[3], attempts[1]);
+  assert.equal(new Set(attempts.flat().map(row => row.request_id)).size, 3);
+  assert.deepEqual(todos().map(item => item.id).sort(), committed.filter(item => item.title !== original).map(item => item.id).sort());
+  await undoTodos();
 
   // Added to a document found by name, at its end, with where it came from.
   await open("zh", false);

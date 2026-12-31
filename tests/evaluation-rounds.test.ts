@@ -580,6 +580,6 @@ test("114-3b one question of a set can be done again by itself, and a round unde
   const done = await fx.settled(started.round_id);
   assert.deepEqual(done.questions.map(({ sample_id }) => sample_id), [one]);
   assert.equal(done.round.question_since, undefined, "nothing is under way any more");
-  assert.equal(done.questions[0]!.expectation_texts?.answer?.key, "workbench.evaluation.right.studio-units", "the reader is told the right result");
+  assert.deepEqual(done.questions[0]!.expectation_texts?.answer, { owner: "workbench", key: "workbench.evaluation.right.studio-units" }, "the reader is told the right result");
   await assert.rejects(fx.call(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "board", sample_ids: [one] } }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.invalid");
 });

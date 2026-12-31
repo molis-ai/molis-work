@@ -6,11 +6,11 @@ import type { ScheduleSentence } from "../sentence.js";
 
 const uiText = globalThis.t;
 
-/** A task being written: a new one (`id` null) or one being changed. */
+/** A task being written: a new one (`source` null) or one being changed. */
 export interface Draft {
-  readonly id: string | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
+  readonly source: ScheduleItem | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
   hand: { plugin_id: string; folder: string };
-  error: unknown; invalid?: string; recovered?: string;
+  error: unknown; invalid?: string; recovered?: boolean; checking?: Partial<Draft["opened"]>;
   /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: { title: string; instructions: string; timing: string; hand: string };
 }
 /** The one line a new task begins with, and what it was read as, which the person says yes to. */
@@ -185,13 +185,13 @@ export function renderForm(draft: Draft, state: ScheduleState): string {
       <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
       <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
-  const review = state.detail?.needs_review && state.detail.id === draft.id ? uiText("schedule.setup.review") : "";
-  const notice = draft.recovered ? uiText("schedule.new.review", { when: draft.recovered }) : "";
+  const review = draft.source?.needs_review ? uiText("schedule.setup.review") : "";
+  const notice = draft.recovered && draft.source ? uiText(draft.source.state === "paused" && !review ? "schedule.new.paused" : "schedule.new.review", { when: timingLabel(draft.source) }) : "";
   return `${notice || review ? `<p role="status" class="sch-muted">${notice} ${review}</p>` : ""}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, attrs: { name: "title", autocomplete: "off" } })}</label>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea></label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
     ${renderHandField(draft, state)}
-    </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text(draft.recovered ? "schedule.new.confirm" : draft.id ? "schedule.form.save" : "schedule.sentence.yes"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
+    </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text(draft.recovered ? "schedule.new.confirm" : draft.source ? "schedule.form.save" : "schedule.sentence.yes"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
 }

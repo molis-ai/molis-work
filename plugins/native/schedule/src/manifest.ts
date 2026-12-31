@@ -6,7 +6,7 @@ import { automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work
 import { createActionDefinition, definePrimaryPageContribution, defineSelfRunningAction, localizeManifestActions, objectSchema as object, withResultItems, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { scheduleTracking } from "./replication.js";
 import { schedulePrompts, scheduleSentenceAction } from "./sentence.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, handTo, id, listInput, scheduleDirectoryAction, text, timing, updateTaskInput, wakeInput, type ScheduleHand, type ScheduleTiming } from "./shared.js";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, handTo, id, listInput, reviewedTask, scheduleDirectoryAction, text, timing, updateTaskInput, wakeInput, type ScheduleHand, type ScheduleTiming } from "./shared.js";
 import type { ScheduleProblem } from "./store.js";
 
 export { SCHEDULE_PLUGIN_ID } from "./shared.js";
@@ -75,7 +75,7 @@ export const scheduleActions = {
   update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on, except when needs_review is true.", "local_write", updateTaskInput, written, { ...upcoming, input_subject: { id: "task_id" } }),
   let: define<ScheduleWritten>()("tasks.let", "允许到点动手改", "Ask the person to let the Assistant's work go to the plugin chosen for this task, for the Schedule page. Waits for their answer.", "local_write", object({ id }), written, { ...PAGE_ONLY, ...ran }),
   setEnabled: define<{ item: ScheduleItem; reviewed?: true }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first. Only the person can enable a task with unfinished setup after reviewing it.", "local_write",
-    object({ id, enabled: { type: "boolean" }, reviewed_at: { ...id, description: "The updated_at the person reviewed, required to turn on a task with unfinished setup." } }, ["id", "enabled"]), object({ item, reviewed: { const: true, description: "This call completed the interrupted setup." } }, ["item"]), upcoming),
+    object({ id, enabled: { type: "boolean" }, ...reviewedTask }, ["id", "enabled"]), object({ item, reviewed: { const: true, description: "This call completed the interrupted setup." } }, ["item"]), upcoming),
   run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is. A task with unfinished setup cannot run.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时", "Permanently delete a scheduled task and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
     object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),

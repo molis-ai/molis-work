@@ -331,7 +331,9 @@ for (const stopAt of ["choosing", "chosen", "card"] as const) test(`a stop while
   await assert.rejects(bench.call(scheduleActions.run, { id }), { code: "schedule.invalid" });
   const { item } = await bench.call<ScheduleWritten>(scheduleActions.update, { task_id: id, repeat: daily("23:30") });
   assert.deepEqual([item.state, item.next_at, bench.entries()], ["paused", null, []]);
-  const enable = async (reviewed_at: string, who = {}) => (await bench.call<{ reviewed?: true }>(scheduleActions.setEnabled, { id, enabled: true, reviewed_at }, who)).reviewed;
+  const reviewed_hand = item.hand_to;
+  await assert.rejects(bench.call(scheduleActions.update, { task_id: id, repeat: daily(), reviewed_at: task.updated_at, reviewed_hand }), refused("schedule.invalid", "schedule.setup.changed"));
+  const enable = async (reviewed_at: string, who = {}) => (await bench.call<{ reviewed?: true }>(scheduleActions.setEnabled, { id, enabled: true, reviewed_at, reviewed_hand }, who)).reviewed;
   await assert.rejects(enable(task.updated_at), { code: "schedule.invalid" });
   await assert.rejects(enable(item.updated_at, AGENT), { code: "schedule.invalid" });
   assert.equal(await enable(item.updated_at), true);
@@ -340,6 +342,27 @@ for (const stopAt of ["choosing", "chosen", "card"] as const) test(`a stop while
   await bench.call(scheduleActions.setEnabled, { id, enabled: false });
   assert.equal(await enable(item.updated_at), undefined, "a replay must not ask for approval again");
   assert.equal((await bench.item(id)).state, "paused", "retrying a review cannot undo a later pause");
+});
+
+test("turning on an unfinished task checks the plugin and folder even if the task revision has not changed", async t => {
+  const bench = await scheduleBench(t), { world } = bench;
+  const folders = [...CODER.folders, { workspace_id: "docs", name: "Docs" }];
+  world.takers = ["coder", "other"].map(plugin_id => ({ ...CODER, plugin_id, lets: true, folders }));
+  let chosen = false;
+  world.chosen = () => { chosen = true; };
+  const interrupted = { beforeEffect: async () => { if (chosen) throw new Error("stopped after choosing"); } };
+  await assert.rejects(bench.call(scheduleActions.create, { title: "每晚", instructions: "更新", repeat: daily(), hand_to: { plugin_id: "coder", folder: "main" } }, interrupted), /stopped after choosing/);
+  const { id, updated_at } = (await bench.list()).items[0]!;
+  for (const hand_to of [{ plugin_id: "other", folder: "main" }, { plugin_id: "other", folder: "docs" }]) {
+    const reviewed_hand = (await bench.item(id)).hand_to;
+    chosen = false;
+    await assert.rejects(bench.call(scheduleActions.update, { task_id: id, hand_to }, interrupted), /stopped after choosing/);
+    await bench.start();
+    const saved = await bench.item(id);
+    assert.deepEqual([saved.updated_at, saved.hand_to], [updated_at, hand_to]);
+    await assert.rejects(bench.call(scheduleActions.setEnabled, { id, enabled: true, reviewed_at: updated_at, reviewed_hand }), { code: "schedule.invalid" });
+    assert.deepEqual([(await bench.item(id)).state, bench.entries()], ["paused", []]);
+  }
 });
 
 test("117-2 a task whose words are changed keeps its plugin where whoever changes them may choose one, and only looks from then on where they may not", async t => {

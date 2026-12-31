@@ -5,8 +5,8 @@ import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-wor
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem, ScheduleTaker } from "../manifest.js";
-import { createScheduleEditor, handOf, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
-import { renderDetail } from "./detail.js";
+import { createScheduleEditor, handOf, reviewOf, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
+import { canReview, renderDetail } from "./detail.js";
 import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
@@ -143,6 +143,16 @@ function bindScheduleEvents(
   };
   const ask = (title: string, body: string, confirmLabel: string) =>
     host.confirm({ title, body, confirmLabel, cancelLabel: uiText.text("schedule.action.cancel") });
+  // A different window may have changed the task or the chosen plugin since the person saw it.
+  async function confirmed(item: ScheduleItem) {
+    const current = await read(item.id);
+    if (state.open !== item.id || state.draft) return false;
+    if (current && stillChosen(current, item) && canReview(state, current)) return true;
+    host.showToast(uiText.text(item.needs_review ? "schedule.setup.changed" : "schedule.run.changed"));
+    if (!current || !item.needs_review) await load();
+    else { state.detail = current; paint(); }
+    return false;
+  }
   const ACTS: Record<string, (button: HTMLButtonElement) => Promise<unknown> | void> = {
     new: () => begin(),
     manual: () => write(null),
@@ -179,21 +189,17 @@ function bindScheduleEvents(
         if (!await ask(uiText.text("schedule.run.confirm", { title: item.title }), uiText.text(item.hand_to ? "schedule.detail.after-handed" : "schedule.run.once"), uiText.text("schedule.action.run-now")) || state.open !== item.id) return;
         starting.add(item.id);
         try {
-          // The task or its designated plugin can change in another window during confirmation.
-          const current = await read(item.id);
-          if (state.open !== item.id) return;
-          if (!stillChosen(current, item)) {
-            host.showToast(uiText.text("schedule.run.changed"));
-            return load();
-          }
+          if (!await confirmed(item)) return;
           switchRuns(false);
           await change("schedule.tasks.run", { id: item.id }, uiText.text("schedule.run.started"));
         } finally { starting.delete(item.id); }
       });
     },
-    on: button => work.press(button, () => {
-      const item = state.detail!;
-      return change("schedule.tasks.enabled", { id: item.id, enabled: true, ...(item.needs_review ? { reviewed_at: item.updated_at } : {}) });
+    reread: button => work.press(button, async () => { await open(state.open); }),
+    on: button => work.press(button, async () => {
+      const item = state.detail;
+      if (!item || item.needs_review && !await confirmed(item)) return;
+      await change("schedule.tasks.enabled", { id: item.id, enabled: true, ...(item.needs_review ? reviewOf(item) : {}) });
     }),
     off: async () => {
       const item = state.detail!;
@@ -312,7 +318,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if ((draft ?? sentence) !== shown) { drawn.delete(panel); shown = draft ?? sentence; panel.inert = false; }
     if (!draft) clearEditor();
     if (draft || sentence) {
-      dialog.querySelector("h2")!.textContent = uiText.text(draft?.id ? "schedule.form.edit" : "schedule.action.new");
+      dialog.querySelector("h2")!.textContent = uiText.text(draft?.source ? "schedule.form.edit" : "schedule.action.new");
       draw(dialog.querySelector<HTMLElement>(".sch-model")!, draft ? renderNoModel(state) : "");
       if (draft) paintDraft(draft);
       else if (sentence) {
@@ -384,7 +390,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (!await leaveForm() || turn !== navigation) return true;
     const other = otherOf(id), found = id && !other ? latestOf(id) ?? state.items.find(item => item.id === id) ?? null : null;
     if (id !== previous) { state.history = false; state.expanded = null; }
-    Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found, selected: id ?? state.selected });
+    Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found?.needs_review ? null : found, selected: id ?? state.selected });
     paint();
     if (!id) {
       if (previous) main.scrollTop = listTop;

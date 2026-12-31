@@ -75,7 +75,12 @@ export const createTaskInput = object({
   ...taskFields, request_id: { ...id, description: "Reuse this ID only to retry the same task creation. Use a new ID for a separate task." },
 }, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
-export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
+/** The choice lives with the Assistant and can change without the task revision moving. */
+export const reviewedTask = {
+  reviewed_at: { ...id, description: "The updated_at the person reviewed." },
+  reviewed_hand: { ...nullable(handTo), description: "The plugin and folder they reviewed, or null for read only." },
+} as const;
+export const updateTaskInput = object({ task_id: id, ...taskFields, ...reviewedTask }, ["task_id"]);
 
 export const wakeInput = object({ entry_key: text, due_at: text });
 

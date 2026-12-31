@@ -33,6 +33,8 @@ export interface PresentationValueItem {
 }
 export interface PresentationValues { items: PresentationValueItem[] }
 
+/** How many objects the platform asks an owner for in one read. An owner may refuse more, so whoever has more asks again. */
+export const PRESENTATION_SUBJECTS_AT_ONCE = 50;
 const SUBJECTS = { type: "array", items: ACTION_SUBJECT_SCHEMA, minItems: 1 } as const;
 const FIELD_KEYS = { type: "array", items: { type: "string", minLength: 1 } } as const;
 export const PRESENTATION_VALUES_INPUT_SCHEMA = { type: "object", properties: { subjects: SUBJECTS, fields: FIELD_KEYS }, required: ["subjects", "fields"] } as const;

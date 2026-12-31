@@ -402,7 +402,19 @@ test("global settings open each record, AI and diagnostics page from its own row
       await expectPage(id, ".kit-detail .capability-contract");
       const active: string | null = await b.evaluate<string | null>(`document.querySelector('${panel} .kit-rail [aria-current]').getAttribute('href')`);
       assert.ok(active);
-      await b.click(`${panel} .kit-detail [data-list-up]`);
+      await expectPage(id, ".kit-overview");
+      assert.equal(await b.evaluate(`document.querySelector('${panel} .kit-detail [data-list-up]').checkVisibility()`), false);
+      await b.setViewport(600, 760);
+      await b.settle();
+      assert.ok(await b.evaluate(`(() => {
+        const root = document.querySelector('${panel}');
+        const back = root.querySelector('.kit-detail [data-list-up]');
+        return !root.querySelector('.kit-overview').checkVisibility() && back.checkVisibility()
+          && back.innerText.trim() === root.querySelector('.kit-toolbar h1').textContent.trim();
+      })()`), "a narrow workbench shows the name of the directory on its only return button");
+      await b.setViewport(1600, 760);
+      await b.settle();
+      await b.click(`${panel} .kit-overview`);
       await expectPage(id, ".kit-row.capability-row");
       assert.equal(await b.evaluate("document.activeElement.getAttribute('href')"), active);
     }

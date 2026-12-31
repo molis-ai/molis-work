@@ -12,7 +12,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
+test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 SDIR-17 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
   const site = await serveHomeRuntime(t);
   const profile = await mkdtemp(join(tmpdir(), "skill-wall-"));
   let browser: ChromeHarness | undefined;
@@ -65,6 +65,20 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
     })()`);
     assert.deepEqual(overflow, []);
   };
+  const grid = ".kit-overview";
+  const checkOverview = async (labelKey: string) => {
+    const state = await page.evaluate(`(() => {
+      const action = document.querySelector('${grid}'), button = action.getBoundingClientRect();
+      const list = document.querySelector('.kit-rail').getBoundingClientRect();
+      return {
+        named: action.getAttribute('aria-label') === t.text('${labelKey}') && !!action.getAttribute('aria-label'),
+        reachable: action.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
+        aboveList: button.bottom <= list.top && button.left < list.right && button.right > list.left,
+        back: document.querySelector('.kit-detail [data-list-up]').checkVisibility()
+      };
+    })()`);
+    assert.deepEqual(state, { named: true, reachable: true, aboveList: true, back: false });
+  };
   const search = "[data-kit-search]", card = ".kit-row", scene = "[data-kit-act=scene][data-kit-v=assistant]";
   await resize(1440);
   await go("/settings/kit", card);
@@ -95,7 +109,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
     return getComputedStyle(title).opacity === "0" && y < Math.max(start, end) && y > Math.min(start, end);
   })()`);
   assert.equal(moving, true, "the title only appears once while travelling to the directory");
-  await page.click("[data-kit-act=up]");
+  await page.click(grid);
   assert.equal(await page.evaluate("document.querySelector('.kit-states [aria-pressed=true]').dataset.kitV"), "manual");
   await page.click('[data-kit-act="state-filter"][data-kit-v="all"]');
   const first = await page.evaluate("document.querySelector('.kit-row').dataset.kitV");
@@ -104,6 +118,9 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), first);
   await page.wait("!document.querySelector('.kit-detail [aria-busy=true]')");
   await capture("directory");
+  await page.evaluate("document.querySelector('.kit-rail').scrollTop = document.querySelector('.kit-rail').scrollHeight");
+  await checkOverview("workbench.kit.overview-skills");
+  await page.evaluate("document.querySelector('.kit-rail').scrollTop = 0");
   assert.ok(await page.evaluate(`(() => {
     const active = document.querySelector(".kit-rail [aria-current]");
     const ink = row => getComputedStyle(row.querySelector("strong")).color;
@@ -122,10 +139,10 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   if (await page.evaluate(`!!document.querySelector('${far}')`)) {
     const other = await page.evaluate(`document.querySelector('${far}').dataset.kitV`);
     await page.click(far);
-    await page.click("[data-kit-act=up]");
+    await page.click(grid);
     assert.equal(await page.evaluate("document.activeElement?.dataset.kitV"), other);
   } else {
-    await page.click("[data-kit-act=up]");
+    await page.click(grid);
     assert.equal(await page.evaluate("document.activeElement?.dataset.kitV"), first);
   }
   await installSamples();
@@ -140,6 +157,14 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   assert.equal(await page.evaluate("document.querySelector('.kit-detail .mw-prose').innerText.includes('Iris review notes')"), false, "the document title only appears in the heading");
   assert.ok(await page.evaluate("document.querySelector('.kit-detail .mw-prose strong').getBoundingClientRect().bottom < innerHeight / 2"), "a short skill starts in the first half of the window");
   assert.ok(await page.evaluate("!document.querySelector('.kit-detail').innerText.includes(t.text('workbench.kit.no-assignments'))"));
+  await checkOverview("workbench.kit.overview-skills");
+  assert.ok(await page.evaluate(`(() => {
+    const center = selector => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    return Math.abs(center(".kit-rail [aria-current] strong") - center(".kit-detail h3")) < 3;
+  })()`), "the first name on a short list aligns with the detail title");
   await capture("reading");
   // SDIR-16 Compare the deferred parser served to the browser with the SDK before client compaction.
   const markdown = "| 项目 | 状态 |\n| --- | --- |\n| 見出し | **完成** |\n\n> A &amp; B\n\n~~~ts\nconst value = '🙂';\n~~~\n";
@@ -168,7 +193,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.click(".kit-rail button:nth-child(2)");
   await page.wait("document.querySelector('.kit-detail .mw-prose h2')?.textContent === 'Outline'");
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current] strong').textContent"), "Iris review outline");
-  await page.click("[data-kit-act=up]");
+  await page.click(grid);
   assert.equal(await page.evaluate("document.activeElement.querySelector('strong')?.textContent"), "Iris review outline");
   assert.equal(await page.evaluate("document.querySelector('[data-kit-search]').value"), "Iris review");
   // SDIR-13 Keep the scene actions reachable as more selected skills take up space.
@@ -223,7 +248,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await resize(1024);
   await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await page.evaluate("document.documentElement.removeAttribute('data-craft-still')");
-  await page.click("[data-kit-act=up]");
+  await page.click(grid);
   await page.click(card);
   assert.ok(await page.evaluate("!!document.querySelector('.kit-detail') && !document.querySelector('.kit-motion') && !document.getAnimations().some(a => a.id === 'kit-reading')"));
   await page.wait("!!document.querySelector('.kit-detail .mw-prose strong')");
@@ -246,9 +271,17 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
     })()`);
   };
   type ButtonBox = { top: number; left: number; right: number; width: number; height: number };
-  for (const width of [600, 390]) {
+  await resize(790);
+  assert.ok(await page.evaluate(`(() => {
+    const back = document.querySelector('.kit-detail [data-list-up]');
+    return !document.querySelector('${grid}').checkVisibility() && back.checkVisibility()
+      && back.innerText.trim() === t.text('workbench.settings-skills.skills');
+  })()`), "the compact reader names the destination even beside the settings sidebar");
+  await capture("reading-790");
+  for (const width of [720, 600, 390]) {
     await resize(width);
     await alignedSkillRows();
+    assert.equal(await page.evaluate(`document.querySelector('${grid}').checkVisibility()`), false);
     assert.equal(await page.evaluate("document.querySelector('.kit-rail').checkVisibility()"), false);
     await capture("reading-" + width);
     await visibleWidth();
@@ -318,6 +351,11 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.wait("document.querySelector('.kit-prompt-editor .mw-prose strong')?.textContent === 'Same text'");
   await page.click(change);
   assert.equal(await page.evaluate(`document.querySelector('${raw}').value`), "## Draft\n\n**Same text**");
+  await page.click(grid);
+  await page.wait("!!document.querySelector('dialog[data-page-dialog=confirm][open]')");
+  await step("Escape");
+  await page.wait("!document.querySelector('dialog[open]')");
+  assert.equal(await page.evaluate(`document.querySelector('${raw}').value`), "## Draft\n\n**Same text**", "cancelling the return keeps the edited prompt");
   await go("/settings/prompts", ".kit-rows [data-prompt-open]");
   await capture("prompts");
   const prompt = await page.evaluate("document.querySelector('[data-prompt-open]').dataset.kitV");
@@ -330,6 +368,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
     const source = document.querySelector('.prompt-editor textarea').value.trim();
     return preview.textContent.trim() === source && preview.querySelector('.prompt-passage span')?.checkVisibility();
   })()`), "a long default prompt has reading breaks without losing or rewriting any words");
+  await checkOverview("workbench.kit.overview-prompts");
   await capture("prompt-reading");
   await resize(390);
   await visibleWidth();
@@ -349,7 +388,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.wait("document.querySelector('.prompt-editor .mw-prose strong')?.textContent === 'Keep these words'");
   await page.click("[data-prompt-edit]");
   assert.equal(await page.evaluate("document.querySelector('.prompt-editor textarea').value"), "## Draft\n\n**Keep these words**");
-  await page.click(".kit-detail [data-list-up]");
+  await page.click(grid);
   assert.equal(await page.evaluate("document.activeElement.dataset.kitV"), prompt);
 
   // SDIR-09 The page follows the last name read. Editing a prompt and then moving elsewhere keeps its draft.
@@ -363,7 +402,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.click(".kit-pager button:first-child");
   await page.click("[data-prompt-open]");
   await page.wait("document.querySelector('.prompt-editor .mw-prose strong')?.textContent === 'Keep these words'");
-  await page.click(".kit-detail [data-list-up]");
+  await page.click(grid);
   await resize(390);
   await visibleWidth();
   await capture("prompts-narrow");
@@ -372,6 +411,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await go("/settings/tools", ".kit-row");
   await capture("tools");
   await page.click(".kit-row");
+  await checkOverview("workbench.kit.overview-tools");
   await capture("tool-reading");
   const roles = ".kit-detail .kit-chips [data-kit-act=item]";
   assert.ok(await page.evaluate(`document.querySelector('${roles}').checkVisibility()
@@ -386,6 +426,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.click(roles);
   assert.equal(await page.evaluate("document.querySelector('.kit-detail h3').innerText"), role);
   assert.ok((await page.evaluate<string>("document.querySelector('.kit-detail [data-list-up]').innerText")).includes(tool));
+  assert.ok(await page.evaluate("document.querySelector('.kit-detail [data-up-entry]').checkVisibility()"));
   await capture("tool-role");
   const group = ".kit-role-links";
   await toggleDetails(group);
@@ -403,6 +444,10 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await visibleWidth();
   await capture("tool-reading-390");
   await resize(1440);
+  await page.click(roles);
+  await page.click(grid);
+  assert.equal(await page.evaluate("document.activeElement.querySelector('strong')?.textContent"), tool);
+  await page.click(".kit-row");
   await step("Escape");
   assert.ok(await page.evaluate("document.activeElement.matches('.kit-row')"));
   const updated = new Map<string, string>();
@@ -419,11 +464,15 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   const target = await page.evaluate<number>(`[...document.querySelectorAll('.kit-row strong')].findIndex(title => title.textContent === "设计资料室")`);
   assert.ok(target >= 0);
   await page.click(`.kit-rows li:nth-child(${target + 1}) .kit-row`);
+  await checkOverview("workbench.kit.overview-mcp");
   await capture("mcp-reading");
   await resize(390);
   await visibleWidth();
   await capture("mcp-reading-390");
   await resize(1440);
+  await page.click(grid);
+  assert.equal(await page.evaluate("document.activeElement.querySelector('strong')?.textContent"), "设计资料室");
+  await page.click(`.kit-rows li:nth-child(${target + 1}) .kit-row`);
   // SDIR-04 A saved connection with no local tool list cannot tell us that the remote server has zero tools.
   const server = await page.evaluate<string>("document.querySelector('.kit-detail h3').textContent");
   const date = updated.get(server);
@@ -481,6 +530,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await go(href + "&version=1", ".kit-rail .capability-row[aria-current]");
   assert.ok(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`));
   assert.ok(await page.evaluate("location.search.endsWith('&version=1') && !!document.querySelector('.capability-detail .capability-contract')"));
+  await checkOverview("workbench.kit.overview-library");
   await capture("action");
   const technical = ".capability-detail section > .capability-contract";
   assert.ok(await page.evaluate(`document.querySelector('.capability-detail').innerText.includes(t.text('workbench.capabilities.required-permissions'))
@@ -513,7 +563,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   assert.equal(await page.evaluate("document.querySelector('[data-kit-category][aria-pressed=true]').dataset.kitCategory"), "skill");
   await page.click(".kit-row");
   await page.wait("document.querySelector('.kit-detail .mw-prose strong')?.textContent === 'Check'");
-  await page.click(".kit-detail [data-list-up]");
+  await page.click(grid);
   assert.equal(await page.evaluate("document.querySelector('[data-kit-search]').value"), "Iris review");
 
   // SDIR-05 Clicking a mention moves focus back from the menu before attaching the skill.

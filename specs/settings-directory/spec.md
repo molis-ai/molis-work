@@ -56,6 +56,12 @@
 
 详情把原有的返回按钮、目录入口和关闭放在同一行。返回按钮显示目的地，例如「技能」或刚才打开的工具名。沿用原按钮的返回和焦点逻辑。打开目录不会中断详情编辑。
 
+### 在目录和卡片墙之间切换
+
+一骏指出，左侧已经列着条目时，右侧「返回列表」容易让人误以为需要离开当前页。技能、提示词、工具、MCP 和全部能力共用一个处理方式。双栏阅读时在条目目录上方放四格按钮，悬停和读屏说明去向，右侧直接读标题。目录滚动时按钮仍可见。工作台和独立设置页进入单栏时，返回入口直接显示所在目录名。从工具等条目进入关联详情时，保留回到来源条目的操作。沿用原有切换动画、草稿保护和导航状态，不改变数据、权限或通用详情组件。
+
+复查 SDIR-03 时，工作台内在打开「全部能力」之前和之后，判断规则目录在 1600 × 760 窗口里均只占 680 × 96 像素。修正 #4713 的工作台布局回归，恢复目录与编辑器共用的宽度和可用高度。独立设置页、判断逻辑和编辑器内滚动不变。
+
 ## 验收标准
 
 - **SDIR-01** 工作台和独立设置页按上表分组，每个入口只出现一次，目录中去掉「开发与诊断」和「平时用不到」。
@@ -118,7 +124,11 @@
 
 同步空项目首页和保存摆法后，`afdd04c812` 的远端工作台为 2,832,032 字节，超过原预算 4,890 字节。事项栏和保存摆法只在工作台文档中运行，使用页头已安装的语言工具，避免再打包两份文案解析和格式化实现。保留语言安装入口、独立页面及 SDK 默认行为，复验切换语言、事项分组与保存及复用摆法，按原口径核对远端产物。
 
+- **SDIR-17** 五页双栏均可用四格按钮切回卡片墙，保留查询、分类、页码和焦点。普通详情不再显示重复的返回行。单栏不显示四格按钮，返回目的地明确。复验关联条目、Esc、提示词草稿、工作台内嵌设置和独立页，比较 1440、1024、790、720、600 和 390 像素下的实拍。
+
 ## 验证命令
+
+- SDIR-17 用 `MOLIS_WORK_KIT_EVIDENCE` 指向独立截图目录，运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts` 留存五页实拍。运行 `node scripts/run-tests.mjs --test-name-pattern="global settings open each record|the judgment editor scrolls its fields" tests/workbench-frame.e2e.test.ts tests/workbench-market.e2e.test.ts` 检查内嵌设置切换和判断规则布局。
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。
 

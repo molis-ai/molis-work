@@ -312,8 +312,8 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
     rt.open(entry.kind === "action" ? undefined : entry.pack, entry.key, from);
     return changeReading(rt.body, () => rt.draw("detail"), true, entry.key);
   }
-  if (name === "up") {
-    if (view.from && view.from !== view.item) {
+  if (name === "up" || name === "overview") {
+    if (name === "up" && view.from && view.from !== view.item) {
       const previous = rt.kit?.byKey.get(view.from);
       if (previous) {
         rt.open(previous.pack, previous.key, previous.key);
@@ -459,7 +459,7 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
       runKitAction(rt, name, origin.dataset.kitV, origin).catch(cause => fail(cause));
     };
     const prompt = body.querySelector<HTMLTextAreaElement>(".kit-prompt-editor textarea");
-    const proceed = prompt && prompt.defaultValue !== prompt.value && (name === "up" || name === "item" && origin.dataset.kitV !== view.item)
+    const proceed = prompt && prompt.defaultValue !== prompt.value && (name === "up" || name === "overview" || name === "item" && origin.dataset.kitV !== view.item)
       ? globalThis.molisWorkPageConfirm({ title: readText("workbench.skill-improve.discard-title"), body: readText("workbench.kit.discard-prompt"),
         confirmLabel: readText("workbench.skill-improve.discard-confirm"), tone: "danger" })
       : rt.writing.leaving(name);

@@ -112,10 +112,10 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
   }
 }
 /* Leave room for three full source names and the touch targets on either side. */
-@container plugin-stage (min-width: 581px) and (max-width: 655px) {
+@container plugin-stage (min-width: 600px) and (max-width: 655px) {
   .diff-reader .diff-head [data-diff-source] { font-size: 12px; padding-inline: 4px; }
 }
-@container plugin-stage (max-width: 580px) {
+@container plugin-stage (max-width: 599px) {
   .diff-reader { --reader-gap: 13px; }
   .diff-reader .diff-head [data-companion-refresh] { display: none; }
   .diff-reader .diff-head [data-diff-refresh] { display: flex; }

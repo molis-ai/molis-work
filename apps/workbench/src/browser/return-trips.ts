@@ -1,5 +1,5 @@
 /**
- * Return trips (specs/draft-and-return/spec.md §2): where the person went into the settings from, what the settings had to make true,
+ * Return trips (specs/archive/draft-and-return/spec.md §2): where the person went into the settings from, what the settings had to make true,
  * and what goes back. The pure functions here run with no DOM library (imported by unit tests through the package entry); the outer
  * document's `settings-return` owner (`createSettingsReturn`) is tree-shaken away when only the pure helpers are used.
  */
@@ -487,7 +487,7 @@ function toastReturnOutcome(host: SettingsReturnHost, trip: ReturnTrip, landed: 
     : (name ? ui.text("workbench.settings-return.connected-back-name", { name }) : ui.text("workbench.settings-return.connected")));
 }
 
-/** The `settings-return` owner (specs/draft-and-return/spec.md §2.2): this window's return trips, in the outer document only. */
+/** The `settings-return` owner (specs/archive/draft-and-return/spec.md §2.2): this window's return trips, in the outer document only. */
 export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
   const project = host.projectId || "", prefix = host.prefix || "";
   if (!project || window.top !== window) return IDLE_RETURN;

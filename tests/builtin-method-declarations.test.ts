@@ -1,4 +1,4 @@
-// 08-3 (specs/skill-packs/spec.md §10, contract-design §4.2): the methods the built-in Todo, Issues and Pages plugins declare in their
+// 08-3 (specs/archive/skill-packs/spec.md §10, contract-design §4.2): the methods the built-in Todo, Issues and Pages plugins declare in their
 // Manifests say when to use them (`description`) and who may pick them (`applies_to`), before C-3 makes both required. Pinned here so a
 // new built-in method cannot be added without them, and so none claims Coding while its tools are the business ones Coding does not have.
 import assert from "node:assert/strict";

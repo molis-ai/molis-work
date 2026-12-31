@@ -46,7 +46,7 @@ node scripts/run-tests.mjs tests/plugin-runtime-integration.test.ts tests/plugin
 
 - Owns: plugin identity, install state, grants integration, quarantine, lifecycle, content replacement, private KV, refusal door and runtime service clients.
 - Does not own: Module business facts, provider protocol implementations, business databases or OS sandboxing (owned by the Host `ExtensionHost`).
-- Public entry: `@molis-ai/molis-work-plugin-runtime` (`src/index.ts`, exported through `dist`, no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
+- Public entry: `@molis-ai/molis-work-plugin-runtime` (`src/index.ts`, `./release-manifest`, and `./testing` for tests only, exported through `dist`, no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-kernel` (the reads one listing shares, and calls that do not block) and `@molis-ai/molis-work-plugin-sdk` (manifest parsing and `actionErrorResponse`).
 - Invariants:
   - `resolveActionProviderId` always returns the bare `plugin_id` (`plugin_uuid`); provider registrations carry `plugin_install_id` for grant lookups.
@@ -71,7 +71,7 @@ node scripts/run-tests.mjs tests/plugin-runtime-integration.test.ts tests/plugin
   - Settings keys are validated against Manifest and scope ownership (released on uninstall, retained on disable). Presentation declarations pass the injected catalog check before install or replacement.
   - `compareAndSet(key, expected, value)` is single-key conditional atomic write (`null` = create if absent); callers needing atomicity must refuse if absent. `bindRuntimeSyncCollection` re-checks account, instance, generation, digest, Manifest and private-storage grant on every call.
   - Publish clients bind to the activation; subscription cursors bind to `install_id` and `installation_generation`. Handlers durably mark delivering and quarantine unknown interrupted events for explicit Host retry/skip (no auto-replay). Fixed artifact inputs (`artifacts.consumes`) never fall back to latest when missing/archived.
-  - `readPluginRuntimeRecords`, `inspectPluginProjectDatabase` and `inspectPluginProjectDatabaseSet` read verified structures without initializing DBs or starting plugins. Digests share SDK `canonicalJsonText(value, "null")`.
+  - `readPluginRuntimeRecords` reads verified install records without initializing DBs or starting plugins. Digests share SDK `canonicalJsonText(value, "null")`.
   - `inspectPluginLocales` / `pluginLocaleReader` reuse SDK `/ui` parsing without duplicating rules.
   - `provideSubjectState` enters the originating synchronous read-only scope and cannot write or start background tasks.
 - Run after a change: `node scripts/run-tests.mjs tests/plugin-runtime-integration.test.ts tests/plugin-lifecycle-states.test.ts tests/plugin-model-service.test.ts tests/security-invariants-plugin-background.test.ts tests/security-invariants-plugin-callback-context.test.ts tests/security-invariants-plugin-connections.test.ts tests/security-invariants-plugin-action-delegation.test.ts`

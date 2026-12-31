@@ -153,6 +153,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // (specs/archive/side-panel P5, specs/computer-use).
         surfaces: {
           driverFor: (owner, conversation) => browserSurfacesFor(localHost)?.driverFor(owner, conversation) ?? null,
+          browserOff: () => browserSurfacesFor(localHost)?.off?.() ?? false,
           personPage: owner => browserSurfacesFor(localHost)?.personPage?.(owner) ?? null,
           conversationOver: async (owner, conversation) => { await browserSurfacesFor(localHost)?.conversationOver?.(owner, conversation); },
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,

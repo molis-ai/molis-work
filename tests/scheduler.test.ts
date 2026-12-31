@@ -257,10 +257,13 @@ test("a registry that cannot be read is said so and looked at again later; nothi
 
 test("124-8 a change the Host was off for is handed over once by the timer, and one whose wake keeps failing is tried again later, not at once", async t => {
   const home = mkdtempSync(join(tmpdir(), "due-watch-timer-")), OWNER = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" }, form = { plugin_uuid: "form", kind: "form", id: "signups" };
-  let now = Date.parse("2026-12-20T10:00:00.000Z"), fails = false, looks = 0;
+  let now = Date.parse("2026-12-20T10:00:00.000Z"), failuresLeft = 0, looks = 0;
   const registry = openDueRegistry(home, { now: () => new Date(now) }), woken: string[] = [], dueNow = registry.dueNow.bind(registry);
   registry.dueNow = (...asked) => { looks += 1; return dueNow(...asked); };
-  const timer = new DueTimer(registry, { now: () => new Date(now), wake: async entry => { woken.push(entry.entry_key); if (fails) throw new Error("not now"); } });
+  const timer = new DueTimer(registry, { now: () => new Date(now), wake: async entry => {
+    woken.push(entry.entry_key);
+    if (failuresLeft) { failuresLeft--; now += 90_000; throw new Error("not now"); }
+  } });
   t.after(() => { timer.close(); registry.close(); rmSync(home, { recursive: true, force: true }); });
   registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
   registry.changed("p1", form);
@@ -268,14 +271,20 @@ test("124-8 a change the Host was off for is handed over once by the timer, and 
   await timer.fire();
   assert.deepEqual([woken, registry.entries().items], [["watch:a"], []]);
   registry.changed("p1", form);
-  now += 60 * 60_000; fails = true; looks = 0;
+  now += 60 * 60_000; failuresLeft = 2; looks = 0;
   await timer.fire();
   // The timer is its own now: what cannot be handed over does not keep it looking.
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual([woken.length, looks <= 3], [2, true], `looked ${looks} times`);
-  now += 60 * 60_000; fails = false;
-  await timer.fire();
-  assert.deepEqual([woken.length, registry.entries().items], [3, []]);
+  for (const [attempts, delay] of [[2, 60_000], [3, 120_000]] as const) {
+    now += delay - 1;
+    await timer.fire();
+    assert.equal(woken.length, attempts, "the 90s spent delivering are not part of the wait");
+    now += 1;
+    await timer.fire();
+    assert.equal(woken.length, attempts + 1);
+  }
+  assert.deepEqual([woken, registry.entries().items], [["watch:a", "watch:a", "watch:a", "watch:a"], []]);
   // A time kept under the same name before it waits for an object is no time of the object's.
   registry.register(OWNER, { entry_key: "watch:b", due_at: new Date(now + 1000).toISOString() });
   registry.watch(OWNER, "watch:b", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });

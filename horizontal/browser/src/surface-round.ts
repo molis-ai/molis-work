@@ -90,12 +90,25 @@ export class BrowserSurfaceRound {
     if (this.reading.looksOnly) return;
     this.page.setControl({ mode: "assistant", work_id: this.context.session_id, ...(this.context.plugin_id ? { plugin_id: this.context.plugin_id } : {}), activity: { summary, point, at: new Date().toISOString() } });
     clearTimeout(this.idle);
-    this.idle = setTimeout(() => { if (this.live) this.releaseControl(); }, 60_000);
+    // Quiet for so long, it is as good as at something else.
+    this.idle = setTimeout(() => this.turned(true), 60_000);
     this.idle.unref?.();
   }
 
+  /**
+   * The round's next step is at something else than the page, or at the page again. Meanwhile it is still its page, and the person may use it
+   * without that being a takeover; from the moment a step on it is under way, also while that waits for their yes, it is not.
+   */
+  turned(elsewhere: boolean): void {
+    clearTimeout(this.idle);
+    const { elsewhere: before = false, ...control } = this.page.snapshot().control;
+    if (!this.live || this.reading.looksOnly || control.mode !== "assistant" || before === elsewhere) return;
+    this.page.setControl(elsewhere ? { ...control, activity: null, elsewhere } : control);
+  }
+
   private releaseControl(): void {
-    if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
+    const { mode, elsewhere } = this.page.snapshot().control;
+    if (mode === "assistant" || elsewhere) this.page.setControl({ mode: "person", work_id: null, activity: null });
   }
 
   private size(): string { const { width, height } = this.page.snapshot().viewport; return `${width}x${height}`; }

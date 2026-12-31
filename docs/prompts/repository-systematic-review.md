@@ -143,7 +143,7 @@ Check model and credentials, context, tools, identity, permission, side-effect c
 
 Reply language is set in exactly one place by the platform (`replyLanguageLine` in `horizontal/prompts`, `AgentStartAuthority.reply_language`). Flag prompts, Skills, methods or plugins that hard-code a reply language or branch on language. Every prompt declares `reply_language` (`"follow"` for text a person reads, `"none"` for structured extraction), and untrusted user-side material is isolated with `fencedMaterials`.
 
-Prompts ([PROLOGUE-AI.md §13.6](../platform/PROLOGUE-AI.md), [prompt governance](../../specs/prompt-governance/spec.md)):
+Prompts ([PROLOGUE-AI.md §13.6](../platform/PROLOGUE-AI.md), [prompt governance](../../specs/archive/prompt-governance/spec.md)):
 
 - every instruction, agent role, base and helper prompt, judgement prompt and system skill is registered in one of three classes: `editable`, `internal` (never shown, never exported, every write path refuses) or `user-owned`; no unregistered hard-coded prompts or bare strings in modules, platform services or the host;
 - model-facing text is a single English copy; a content hash replaces version numbers; there are no `.en.md` pairs and no wording history;

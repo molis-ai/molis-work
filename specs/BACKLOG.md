@@ -16,7 +16,7 @@
 
 优先级：**高**＝影响正在用的功能或对外开放；**中**＝下一轮该做；**低**＝有需要再做。负责人按[轨道分工](post-anticorruption-roadmap/reference/tracks.md)及[事实主人](../docs/SSOT-MATRIX.md)注明维护职责。已有认领保留到实际交接；只确定了负责范围的写「执行会话待分配」。创作台、Sessions 和团队仍可整体待分配，相关轨道是协作者。
 
-2026-11-18 确认的 22 条独立工作中，7 条并入原有交付，15 条进入第 92～99 批。见[逐条归属、估时与开工 Prompt](post-anticorruption-roadmap/reference/backlog-dispatch-2026-11-18/README.md)与[第一轮三个会话的开工 Prompt](post-anticorruption-roadmap/reference/backlog-dispatch-2026-11-18/first-round.md)。
+2026-11-18 确认的 22 条独立工作中，7 条并入原有交付，15 条进入第 92～99 批。见[逐条归属、估时与开工 Prompt](post-anticorruption-roadmap/reference/backlog-dispatch-2026-11-18/README.md)（历史 `first-round.md` 及分项开工稿已移至 Git 历史 `a45ddf09fc`）。
 
 ## 1. 待你验收
 
@@ -38,7 +38,7 @@
 
 按[第 01 批本人试用单](post-anticorruption-roadmap/reference/acceptance-01.md)逐项试：已有实现与前置条件分别写明。分项记录见[首轮委托验收](../docs/qa/2026-12-26/backlog-acceptance.md)与[第二轮复验](../docs/qa/2026-12-26/second-pass.md)。[第三轮复验](../docs/qa/2026-12-26/third-pass.md)已核实桌面多目录选择、角色停用确认和 Inbox 详情修复。多目录、场景设置撤销和第 123-6 步已代验通过。角色生效与 Feed 到文稿的完整流程仍保留。BL-010 仍需验证完整创作场景，BL-013 仍需真实团队试用，BL-929 留待真实 Home 体验。第 16 批外观、首屏与组件板已委托验收通过，见 [BL-b16-appearance-acceptance](../docs/qa/2026-12-27/eighth-pass.md)；第 19 批 Work Brief 本人验收见 [BL-b19-work-brief-acceptance](backlog/BL-b19-work-brief-acceptance.md)；第 41 批 Skill 选用与自写技能见 [BL-b41-acceptance](backlog/BL-b41-acceptance.md)；第 33 批 Coding 与材料恢复闭环本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)；第 32 批事项线、交办与结果回流、逐项认可见 [BL-b32-acceptance](backlog/BL-b32-acceptance.md)；第 34 批 Sessions 历史实现本人验收见 [BL-b34-sessions-acceptance](backlog/BL-b34-sessions-acceptance.md)。第 58 批子代理公共对话部件已通过委托验收，见 [BL-b58-subtask-acceptance](../docs/qa/2026-12-28/ninth-pass.md)。第 59 批助理与 Coding 的真实入口与恢复体验见 [BL-b59-subtask-acceptance](backlog/BL-b59-subtask-acceptance.md)。第 47 批创作台、安装和管理、损包恢复及跨空间隔离已按现行规则委托验收通过，见 [BL-b47-acceptance](../docs/qa/2026-12-27/eighth-pass.md)。不要把本节整体当作可立即验收或已获认可。
 
-第 39 批验收见[授权、人审与统一管理页的验收表](agent-approval/spec.md#batch-39-kickoff)和[项目建议的 Skill 使用与撤销](automation-recommender/spec.md#第-39-批证据)：本机 `4207` 真实界面的四条验收动线（授权收窄撤销与审批来源、Coding 内联审查、签名 Skill 建议启用与撤销、逐项认可 APR-15／16）于 2026-11-16 由用户委托主会话实测通过并视作验收通过（未由用户逐项手点）。GitHub 试验 PR `#1` 的两轮 `/approve` 由用户账号发出，GitHub 记录分不清本人手点与会话代发；macOS `Helper.app` 系统授权只有用户自述，未留独立授权记录；合成合并队列仓已按计划删除，缺票拦截/原头证明无法再独立复核。**待你确认 macOS 系统授权或补记录后，本行才能移出「待你验收」。**
+第 39 批验收见[授权、人审与统一管理页的验收表](archive/agent-approval/spec.md#batch-39-kickoff)和[项目建议的 Skill 使用与撤销](archive/automation-recommender/spec.md#第-39-批证据)：本机 `4207` 真实界面的四条验收动线（授权收窄撤销与审批来源、Coding 内联审查、签名 Skill 建议启用与撤销、逐项认可 APR-15／16）于 2026-11-16 由用户委托主会话实测通过并视作验收通过（未由用户逐项手点）。GitHub 试验 PR `#1` 的两轮 `/approve` 由用户账号发出，GitHub 记录分不清本人手点与会话代发；macOS `Helper.app` 系统授权只有用户自述，未留独立授权记录；合成合并队列仓已按计划删除，缺票拦截/原头证明无法再独立复核。**待你确认 macOS 系统授权或补记录后，本行才能移出「待你验收」。**
 
 
 ## 2. 待你决定
@@ -64,7 +64,7 @@
 
 [BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 后还剩的几处小项，碰到同一文件时顺手改。
 
-第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
+第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 持续瘦身与目录子域归组；`export *` 窄入口已于 2026-12-26 完成）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
 
 第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（本人明确要求助理修改指定角色即授权本次修改，无需单独设置权限）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（工作台文件阅读器与助理共读，主内容区查看原件，助理按需读取 Markdown 正文并引用原文）与 [BL-b91b1-sessions-workbench-organize-entry](../docs/qa/2026-12-26/backlog-acceptance.md)（[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 的项目内整理已在隔离环境代验，真实工具与模型另验）。
 
@@ -89,7 +89,7 @@
 
 ### 翻译与界面用词
 
-第 16、56 批按贡献与合同逐项处理。第 113 批收口完成后集中优化波的文案审计清零（`audit-ui-copy --strict`、`en.json` `round`→`turn`）与未引用词条清理见 [BL-post113-ui-copy-audit-and-i18n-hygiene](backlog/BL-post113-ui-copy-audit-and-i18n-hygiene.md)。
+第 16、56 批按贡献与合同逐项处理。第 113 批收口完成后集中优化波的文案审计清零（`audit-ui-copy --strict` 剩余基线与 CI 评估；`en.json` `round`→`turn` 与未引用词条清理均已完成）见 [BL-post113-ui-copy-audit-and-i18n-hygiene](backlog/BL-post113-ui-copy-audit-and-i18n-hygiene.md)。
 
 
 ### 首屏加载与资源

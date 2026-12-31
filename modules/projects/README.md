@@ -2,7 +2,7 @@
 
 Owns project catalog records, lifecycle operations, project guidance, runtime settings, runtime context bindings, and workspace-scoped project lookups.
 
-Contract: `@molis-ai/molis-work-contracts/services/projects`, `@molis-ai/molis-work-contracts/modules/projects`, and `@molis-ai/molis-work-contracts/modules/private-work-context`.
+Contract: `@molis-ai/molis-work-contracts/modules/projects` and `@molis-ai/molis-work-contracts/modules/private-work-context`.
 
 ## Typical call
 

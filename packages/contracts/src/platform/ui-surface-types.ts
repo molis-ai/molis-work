@@ -151,7 +151,7 @@ export interface UiLetterOptions {
 
 // ── ui-returns.ts ──
 
-// The return trip a plugin page may ask for (`UiPluginClientHost.returns`, specs/draft-and-return/spec.md §2.4), published through
+// The return trip a plugin page may ask for (`UiPluginClientHost.returns`, specs/archive/draft-and-return/spec.md §2.4), published through
 // the `platform/ui` subpath. Where the person came from, where they go back to and what the settings had to make true are written
 // and read by the trusted shell alone; the page gives only the need and names of its own.
 

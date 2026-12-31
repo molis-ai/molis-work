@@ -16393,6 +16393,8 @@
     "workbench.sessions.handoff.source": "Original text",
     "workbench.sessions.handoff.source-of": "View original text for {text}",
     "workbench.sessions.handoff.left-behind": "Sign-ins and permissions aren’t carried over.",
+    "workbench.sessions.handoff.checking": "Reading the handoff details…",
+    "workbench.sessions.handoff.unread": "Couldn’t read the handoff details: ",
     "workbench.sessions.handoff.reading": "Extracting key points from the conversation…",
     "workbench.sessions.handoff.own": "Skip and write manually",
     "workbench.sessions.handoff.unprepared": "Couldn’t prepare the handoff. Describe what to do next.",

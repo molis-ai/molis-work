@@ -379,7 +379,7 @@ function applyToggleInTx(state: GrantState, db: DatabaseSync, input: Parameters<
   stageConversationRevocations(state, scopeKey, input.subjectKey, input.capability);
   // Turning local access, a service, an action, assistant, browser, or computer off persists an explicit deny until the person turns it back on.
   if (keptOff(input.capability) || input.capability.startsWith("assistant:")
-    || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
+    || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateLocalPage || input.capability === capabilities.operateComputer) {
     storeRow(state, db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
   } else if (slot?.allow) removeRow(state, db, slot.allow);
 }

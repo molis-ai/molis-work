@@ -21,7 +21,9 @@ async function conversations(t: TestContext, answer: (body: string) => string | 
   const root = await mkdtemp(join(tmpdir(), "molis-session-search-"));
   const endpoint = await loopbackModel(t, async (_url, init) => cogniaModelResponse(await answer(init.body)));
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a11", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only",
+    surfaces: { driverFor: () => null, conversationOver: async (...over) => { closed.push(over); } } });
+  const closed: Array<[string, string]> = [];
   let adapter = await open();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const session = (title: string, whose = owner) => adapter.createSession({ ...whose, role_id: "reader", title });
@@ -31,7 +33,7 @@ async function conversations(t: TestContext, answer: (body: string) => string | 
     { beforeDispatch: modelDispatch(async () => {}, () => {}, () => undefined) })).ref;
   const ended = (run: AgentRunRef) => until(async () => { const view = await adapter.read(run); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined; });
   const say = async (...args: Parameters<typeof start>) => { const run = await start(...args); assert.equal((await ended(run)).phase, "completed"); return run; };
-  return { get adapter() { return adapter; }, session, start, say, ended, async restart() { await adapter.close(); adapter = await open(); },
+  return { get adapter() { return adapter; }, closed, session, start, say, ended, async restart() { await adapter.close(); adapter = await open(); },
     async find(text: string, sessions: AgentSessionRef[], more: { stop?: () => boolean; whose?: typeof owner } = {}) {
       const found = await Promise.all(sessions.map(({ session_id }) => adapter.searchSession!(more.whose ?? owner, { text, session_id, ...(more.stop ? { stop: more.stop } : {}) }))), passages = found.flatMap(one => one.passages);
       return { passages, unread: found.some(one => one.unread), stopped: found.some(one => one.stopped), said: passages.map(one => [one.who, one.text]) };
@@ -93,4 +95,13 @@ test("one that went on in a fresh session is still one conversation, and a branc
   assert.deepEqual(listed.sessions.map(one => [one.session_id, one.owner.project_id]).sort(), [[next.session_id, "project-a"], [branch.session_id, "project-a"], [there.session_id, "project-b"]].sort());
   assert.deepEqual([(await c.adapter.sessionOf!(next.session_id))!.sessions, (await c.adapter.sessionOf!(branch.session_id))!.sessions], [[next.session_id, talk.session_id], [branch.session_id, talk.session_id]]);
   assert.equal(await c.adapter.sessionOf!(talk.session_id), undefined, "it is the one it went on in");
+  // Its browser page goes by the session it began in, however far it has gone on, and closes with it.
+  const same = { conversation: talk.session_id, session_id: next.session_id, title: "放映", owner };
+  assert.deepEqual([await c.adapter.conversationOf!(talk.session_id), await c.adapter.conversationOf!(next.session_id)], [same, same]);
+  assert.equal((await c.adapter.conversationOf!(branch.session_id))!.conversation, branch.session_id, "a branch is another conversation");
+  assert.equal(await c.adapter.conversationOf!("nobody"), undefined);
+  await c.adapter.sessionLifecycle!.archive(talk);
+  assert.deepEqual(c.closed, [], "one that went on in a later session has left it the page");
+  await c.adapter.sessionLifecycle!.archive(next);
+  assert.deepEqual(c.closed, [["project-a", talk.session_id]]);
 });

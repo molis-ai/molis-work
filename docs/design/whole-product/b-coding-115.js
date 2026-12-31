@@ -548,7 +548,6 @@
     ["approve-box", L("无沙箱", "No sandbox", "隔離なし"), L("知情同意与执行分开", "Consent and execution are separate", "同意と実行は別"), () => scene({ issue: "sandbox", noSandbox: true })],
     ["hooks", L("首次检查", "First check", "初回"), L("首次查看脚本", "Inspect script", "スクリプトを確認"), () => scene({ issue: "hook" })],
     ["coding-hooks-change", L("脚本变更", "Changed script", "変更"), L("先看差异", "Compare revisions", "差分を確認"), () => scene({ issue: "hook", changed: true })],
-    ["browser", L("浏览器排队", "Queue", "順番待ち"), workName(), () => scene({}, { side: "web" })],
     ["browser-ai", L("接手浏览器", "Take over", "操作交代"), takeover(), () => scene({ browsing: true }, { side: "web" })],
     ["computer-ask", L("电脑授权", "Computer access", "PC の許可"), L("单次授权", "One-time access", "今回のみ"), () => scene({}, { side: "pc" })],
     ["computer", L("电脑操作", "Computer", "PC の操作"), giveBack(), () => scene({ desktop: true }, { side: "pc" })],

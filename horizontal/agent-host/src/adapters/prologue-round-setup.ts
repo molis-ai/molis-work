@@ -305,13 +305,13 @@ export function roundPanel(deps: RunDeps, input: PrologueStartInput, index: Sess
 /**
  * The side panel's browser and the computer, for this session only: their tools join the round and the round is told how to use
  * them. Only a round given the panel gets it (`roundPanel`); a round that may not operate only looks. Its first look takes the
- * page or the computer; while another live round holds it, that look is answered so.
+ * page or the computer; while another live round or the person has it, that look waits (`waitForSurface`).
  */
 export async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>, allowed: PrologueStartInput["side_panel"]): Promise<SurfaceAttachment> {
   const surfaceHost = deps.surfaces();
   if (!surfaceHost || !allowed) return emptySurfaceAttachment();
   return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
-    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, vision: input.model.vision === true, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
+    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, vision: input.model.vision === true, projectId: index.owner.project_id, selectPrompt: input.selectPrompt, conversation: index.conversation ?? index.ref.id })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;

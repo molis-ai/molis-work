@@ -2,7 +2,7 @@ import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, createPersonPageLook } from "@molis-ai/molis-work-service-browser";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserTransport, focusResponse } from "./fixtures/surface-transport.js";
@@ -29,12 +29,13 @@ async function fixture(t: TestContext, blocked: (origin: string) => boolean = ()
       if (frame.params.returnByValue === false) return { result: { objectId: `object-${++serial}` } };
       const expression = String(frame.params.expression);
       if (expression.includes("document.elementFromPoint")) return { result: { value: "Original button" } };
+      if (expression.includes("isContentEditable")) return { result: { value: false } }; // nothing half filled in
       if (expression.includes("const selected")) return { result: { value: JSON.stringify({ title: "Original page", selection: false, text: "Original content" }) } };
       return {};
     }
     if (frame.method === "Runtime.callFunctionOn") return frame.params.arguments
       ? { result: { value: { x: 12, y: 24, label: "Original button" } } }
-      : { result: { value: { path: "/", title: "Original page", vw: 1024, vh: 720, sy: 0, max: 0,
+      : { result: { value: { path: "/", title: "Original page", vw: 1024, vh: 720, wide: 1024, outside: [], sy: 0, max: 0,
         elements: [{ role: "button", name: "Original button", value: "", states: [], x: 12, y: 24, href: "" }], text: ["Original content"] } } };
     if (frame.method === "Page.captureScreenshot") return { data: Buffer.from("masked screenshot").toString("base64") };
     return undefined;
@@ -417,4 +418,39 @@ test("F-host-subsystems-w2-07 auto-attached popup enables Fetch interception bef
     f.frames.slice(foreignIndex).some(frame => frame.method === "Target.closeTarget" && frame.params.targetId === "foreign-popup"),
     "unowned auto-attached popup is closed via Target.closeTarget",
   );
+});
+
+test("S-surface-browser-round a page put away comes back for a round only past the site checks, and at its own address", { timeout: 15_000 }, async t => {
+  let blocked = true;
+  const f = await fixture(t, origin => blocked && origin === "https://original.example"), round = context();
+  assert.equal(await f.page.putAway(), true);
+  const before = f.inputs().length;
+  await assert.rejects(observeSurface(f.surface, "dom", round.control), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
+  assert.equal(f.inputs().length, before, "a blocked address is not opened again");
+  assert.equal(f.page.running, false);
+  blocked = false;
+  const barrier = f.holdNext("Page.navigate"), looking = observeSurface(f.surface, "dom", round.control).catch(() => undefined);
+  await barrier.reached;
+  assert.deepEqual(f.inputs().slice(before).map(frame => frame.params.url), ["https://original.example/"]);
+  await f.event("Page.frameNavigated", { frame: { id: String(f.frames.filter(frame => frame.method === "Target.attachToTarget").at(-1)!.params.targetId), url: "https://original.example/" } });
+  barrier.release(); await looking;
+  assert.equal(f.page.snapshot().origin, "https://original.example");
+});
+
+test("S-surface-browser-round the person's own page is looked at without being held, marked or waited for, and nothing is done there", { timeout: 15_000 }, async t => {
+  let blocked = false;
+  const f = await fixture(t), look = createPersonPageLook(f.page, () => blocked), first = context(), second = context();
+  t.after(() => look.close());
+  f.page.personActs();
+  const before = { control: f.page.snapshot().control, takeovers: f.page.takeoverCount, sent: f.inputs().length };
+  for (const { control } of [first, second]) assert.match(new TextDecoder().decode(await observeSurface(look, "dom", control)), /the page the person has open themselves/u);
+  assert.equal(look.waitsFor, undefined, "they need not stop for it");
+  await assert.rejects(performSurface(look, { what: "navigate", url: "https://elsewhere.example/" }, first.control), { refusal: "outside-target", text_key: "workbench.browser.error.person-page" });
+  await assert.rejects(performSurface(look, { what: "viewport", width: 390, mobile: true }, first.control), { refusal: "outside-target" });
+  await look.release!(first.control);
+  await assert.rejects(observeSurface(look, "dom", first.control), loadFailure("workbench.prologue.error.surface-released"));
+  await observeSurface(look, "dom", second.control);
+  assert.deepEqual({ control: f.page.snapshot().control, takeovers: f.page.takeoverCount, sent: f.inputs().length }, before);
+  blocked = true;
+  await assert.rejects(observeSurface(look, "dom", second.control), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
 });

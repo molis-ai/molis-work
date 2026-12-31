@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { armResponse, clickBrowserPoint, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
+import { armResponse, clickBrowserPoint, conversationPage, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -41,7 +41,7 @@ async function site(t: TestContext, title: string) {
 }
 
 // T405-FULL-03: keep the original browser-open predicate and record only bounded public socket/DOM state on failure.
-async function observedSideBrowser(t: TestContext, browser: AuditBrowser, url: string): Promise<void> {
+async function observedSideBrowser(t: TestContext, browser: AuditBrowser, url: string, session?: string): Promise<void> {
   const messages: unknown[] = [];
   const off = ['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].map(method => browser.on(method, (params, session) => {
     if (session !== browser.sessionId) return;
@@ -56,7 +56,7 @@ async function observedSideBrowser(t: TestContext, browser: AuditBrowser, url: s
   }));
   try {
     await browser.command('Network.enable', {}, browser.sessionId);
-    await openSideBrowser(browser, url);
+    await openSideBrowser(browser, url, session ? () => conversationPage(t, browser, session, url) : undefined);
   } catch (error) {
     const state = await browser.command('Runtime.evaluate', { expression: `(()=>{const q=s=>document.querySelector(s),view=q('[data-browser-view]'),canvas=q('[data-browser-canvas]');return {address:q('[data-browser-address]')?.value,stopHidden:q('[data-browser-action=stop]')?.hidden,coverHidden:q('[data-browser-cover]')?.hidden,cover:q('[data-browser-cover]')?.textContent.slice(0,500),live:[...document.querySelectorAll('[data-mw-announce]')].map(n=>n.textContent),canvas:canvas?{width:canvas.width,height:canvas.height,box:canvas.getBoundingClientRect().toJSON()}:null,viewport:view?.getBoundingClientRect().toJSON(),tab:q('[data-side-tool=browser]')?.getAttribute('aria-pressed'),requests:window.__auditRequests?.filter(r=>r.path.includes('/browser')).slice(-8)}})()`, returnByValue: true }, browser.sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic('T405 side browser open failed ' + JSON.stringify({ url, messages, state }));
@@ -70,8 +70,10 @@ async function chooser(browser: AuditBrowser) {
   return browser.evaluate<string>("document.querySelector('[data-browser-sheet]').dataset.id");
 }
 
+/** The conversation whose AI asks here: its steps are asked about beside its own page, and only there. */
+const SESSION = "audit-browser-session";
 function review(browser: AuditBrowser, id: string, scope: string): AgentReviewRequest {
-  return { reference: { owner: { kind: "agent-review" as const, project_id: browser.projectId!, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id, run: { run_id: "audit-browser-run", session_id: "audit-browser-session" }, project_id: browser.projectId!,
+  return { reference: { owner: { kind: "agent-review" as const, project_id: browser.projectId!, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id, run: { run_id: "audit-browser-run", session_id: SESSION }, project_id: browser.projectId!,
     plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", kind: "tool-operation", requested_at: new Date().toISOString(),
     document: { kind: "tool-operation", tool: "surface-act", summary_text: [id], fields: [{ key: "site", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.site" }], value: scope }] } };
 }
@@ -123,7 +125,7 @@ test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant de
   queue.request(review(browser, "review-A", a.origin));
   queue.registerDecisionHandler("review-A", async (_input, commit) => await commit());
   await browser.reloadPage();
-  await observedSideBrowser(t, browser, a.origin + "/");
+  await observedSideBrowser(t, browser, a.origin + "/", SESSION);
   await browser.waitFor("document.querySelector('[data-browser-approval]').textContent.includes('review-A')", 15_000);
   await armResponse(browser, "grant-A", "/api/browser/sites", "POST");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "grant-A");
@@ -143,7 +145,7 @@ test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant de
     await until(b.effects, value => value === 1, "B's reviewed effect");
     return queue.settle("review-B", { ok: true });
   });
-  await observedSideBrowser(t, browser, b.origin + "/");
+  await observedSideBrowser(t, browser, b.origin + "/", SESSION);
   await browser.waitFor("document.querySelector('[data-browser-approval]').textContent.includes('review-B')", 15_000);
   await armResponse(browser, "decision", "/api/agent/reviews/decide", "POST");
   await releaseResponse(browser, "grant-A"); await waitHeld(browser, "decision");
@@ -158,7 +160,7 @@ test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant de
   await queue.respond({ review_id: "review-B", version: "proposal-1", decision: "reject", actor_id: "web-user" });
   await browser.click("[data-browser-action=sites]");
   await browser.waitFor(`document.querySelector('[data-browser-action=site-block]')?.dataset.scope === ${JSON.stringify(b.origin)}`);
-  await observedSideBrowser(t, browser, a.origin + "/");
+  await observedSideBrowser(t, browser, a.origin + "/", SESSION);
   await browser.click("[data-browser-action=site-block]");
   await until(async () => (await (await fetch(browser.origin + "/api/browser/sites")).json()).sites as Array<{ scope: string; decision: string }>,
     rows => rows.some(row => row.scope === b.origin && row.decision === "block"), "the displayed B scope is blocked");
@@ -172,7 +174,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   queue.request(review(browser, "save-rejected", a.origin));
   queue.registerDecisionHandler("save-rejected", async (_input, commit) => await commit());
   await browser.reloadPage();
-  await observedSideBrowser(t, browser, a.origin + "/");
+  await observedSideBrowser(t, browser, a.origin + "/", SESSION);
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);
   // The page is done loading first, so this case is only about the refused save. A load that finishes after the refusal is the
   // last case in this file (BL-side-browser-alert-overwritten).
@@ -210,7 +212,7 @@ test("BL-360: the same browser review drops decisions when its original waiter b
   queue.request(review(browser, id, a.origin));
   queue.registerDecisionHandler(id, async (_input, commit) => { const receipt = commit(); effects++; return receipt; }, { available: async () => () => live });
   await browser.reloadPage();
-  await observedSideBrowser(t, browser, a.origin + "/");
+  await observedSideBrowser(t, browser, a.origin + "/", SESSION);
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);
   await browser.evaluate("document.querySelector('[data-browser-action=reject]').focus()");
   assert.equal(await browser.evaluate("document.activeElement.matches('[data-browser-action=reject]')"), true, "the review's original choice has focus before its owner changes");
@@ -231,7 +233,7 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
   queue.registerDecisionHandler(id, async (_input, commit) => await commit());
   await browser.setViewport(740, 900);
   await browser.reloadPage();
-  await observedSideBrowser(t, browser, a.origin + "/");
+  await observedSideBrowser(t, browser, a.origin + "/", SESSION);
   await browser.waitFor("!document.querySelector('[data-browser-approval]').hidden", 15_000);
   await browser.click("[data-browser-action=give]");
   await browser.waitFor("document.querySelector('[data-step-offer]')");
@@ -273,7 +275,7 @@ test("BL-side-browser-alert-overwritten: a refused site save stays announced as 
   queue.registerDecisionHandler("refused-then-loaded", async (_input, commit) => await commit());
   await browser.reloadPage();
   // Opened without openSideBrowser's frame-size wait: this case reads only the bar and the announcement, not the page's frames.
-  await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', target: { url: ${JSON.stringify(origin + "/")} }, focus: true } }))`);
+  await conversationPage(t, browser, SESSION, origin + "/");
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]') && document.querySelector('[data-browser-action=stop]').hidden && document.querySelector('[data-browser-view]').getAttribute('aria-label').includes('Refused grant')", 15_000);
   await browser.evaluate(`(() => { const send=window.fetch;
     window.fetch=(input,init={})=>{if(String(input).endsWith('/api/browser/sites')&&init.method==='POST') {

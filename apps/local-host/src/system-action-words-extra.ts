@@ -589,6 +589,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.browser/browser.settings.read": { title: { key: "workbench.capability-library.system-browser--browser-settings-read.title" } },
   "system.browser/browser.search_engine.set": { title: { key: "workbench.capability-library.system-browser--browser-search_engine-set.title" } },
   "system.browser/browser.ai.set": { title: { key: "workbench.capability-library.system-browser--browser-ai-set.title" } },
+  "system.browser/browser.local_pages.set": { title: { key: "workbench.capability-library.system-browser--browser-local_pages-set.title" } },
   "system.browser/browser.sites.decide": { title: { key: "workbench.capability-library.system-browser--browser-sites-decide.title" } },
   "system.computer/computer.settings.read": { title: { key: "workbench.capability-library.system-computer--computer-settings-read.title" } },
   "system.computer/computer.settings.write": { title: { key: "workbench.capability-library.system-computer--computer-settings-write.title" } },

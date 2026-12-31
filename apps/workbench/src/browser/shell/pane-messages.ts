@@ -74,9 +74,10 @@ export const SIDE_GAP = 10;
 const WORKBENCH_MIN = 209, ARRIVAL_MIN = 288, READING_WIDTH = 320;
 export const sideMin = (workbench: boolean, needsArea = false) =>
   needsArea ? READING_WIDTH : workbench ? WORKBENCH_MIN : ARRIVAL_MIN;
-export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.45));
-export const sideWidth = (windowWidth: number, dragged: number | null, workbench: boolean, needsArea = false) => {
-  const preferred = dragged ?? (!workbench && windowWidth < 1120 ? ARRIVAL_MIN : READING_WIDTH);
+export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.5));
+/** `roomy`: AI came to work in the view in front, and it takes half the window. A width the person gave the column stays theirs. */
+export const sideWidth = (windowWidth: number, dragged: number | null, workbench: boolean, needsArea = false, roomy = false) => {
+  const preferred = dragged ?? (roomy ? sideMax(windowWidth) : !workbench && windowWidth < 1120 ? ARRIVAL_MIN : READING_WIDTH);
   return Math.min(sideMax(windowWidth), Math.max(sideMin(workbench, needsArea), preferred));
 };
 

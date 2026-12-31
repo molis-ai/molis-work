@@ -8,7 +8,6 @@
 | --- | --- | --- |
 | BL-coding-wake-claim-reread | 已实现并删除 | 2026-12-31，正文已记明 2026-12-23 随 `115-2A` 删去补读循环，改由 `createContinuationStarts` 的 `takeUp` 承接（见 `tests/agent-continuation-start.test.ts`）。 |
 | BL-pane-startup-restore-overwrites-request | 已随架构重构淘汰 | 2026-12-31，第 91B-0 批已废除 `?workbenchPane=` 独立克隆文档与旧 `pane-clones.ts` 恢复路径，原时间线风险不再存在。 |
-| BL-507 | 模块已删除并关闭 | 2026-12-31，`modules/private-work-context` 已整包移除，不再存在改名对象。 |
 | BL-525 | 已实现并删除 | 2026-12-31，`apps/local-host/src/connector-directory.ts` 宿主硬编码目录卡已随第 44B 批官方集成声明式连接器驱动化收口并删除。 |
 | BL-622 | 已实现并删除 | 2026-12-31，`databases.partition` 与星型发布/引用已随第 106/109/111 批向第三方沙箱包平等开放，旧 Home 库 `project_rows` 假设已随零双轨淘汰。 |
 | BL-shell-goals-leftovers | 已清理并删除 | 2026-12-31，原四处 Goals 外壳特例文件（`placement.ts`、`goal-input-client.ts`、`assistant-materials.ts`、`shell-page-renderer.ts` 中的 `createWorkbenchGoalsPageRenderer` 与 `goal-tree-pane`）均已随第 44B/91B 批移除或通用化。 |
@@ -16,11 +15,11 @@
 | BL-129 | 源码已删除并关闭 | 2026-12-31，`apps/local-host/src/home-offer-actions.ts` 已移除，首页改由公共呈现组合与声明式动作承接。 |
 | BL-373 | 源码已删除并关闭 | 2026-12-31，`apps/local-host/src/assistant/assistant-pages.ts` 与旧 `plugin-builder/agent-surface.ts` 已删除，创作台已归入 `horizontal/plugin-studio` 并与平台页面目录统一。 |
 | BL-inbox-home-org-source-copy | 已实现并删除 | 2026-12-31，`plugins/native/inbox/src/work-events.ts` 中写死的 `github`/`gmail`/`youtube_channel` 组织来源名单已移除。 |
-| BL-sdk-unused-diff-tools | 已清理并删除 | 2026-12-31，`compareHunks`、`parseUnifiedDiff`、`unifiedErrors` 与 `renderFeedOverlays` 均已从仓库彻底移除。 |
+| BL-sdk-unused-diff-tools | 已核实并删除 | 2026-12-31，`compareHunks`、`parseUnifiedDiff` 与 `unifiedErrors` 仍由 `@molis-ai/molis-work-plugin-sdk/diff-view` 导出，并已于 `115-9` 在生产代码 `plugins/native/git/src/browser/pulls-view.ts` 恢复使用（`compareHunks` 内部调用 `parseUnifiedDiff` 并抛出 `unifiedErrors`），原“SDK 无人调用”前提不再成立；仅 Feed 的 `renderFeedOverlays` 已从仓库移除。 |
 | BL-220 | 源码已删除并关闭 | 2026-12-31，`horizontal/agent-host/src/write-checker-actions.ts` 已删除，写后检查命令校验改由第 115-3 批统一运行记录与策略承接。 |
 | BL-324 | 已随归档闭环 | 2026-12-31，`repository-anti-corruption` 已归档且 `node scripts/check-spec-coverage.mjs --strict-refs` 零 `stale-reference`，不再存在未识别编号问题。 |
 | BL-963 | 已被现行需求取代 | 2026-12-31，统一输入重做已由第 10/11 批合入主干，后续语音入口由 [unified-input-voice](../specs/unified-input-voice/spec.md) 与第 120 批承接，原旧 PR `#631` 占位条目不再保留。 |
-| BL-335 | 已实现并删除 | 2026-12-31，跨插件与工作台拖放体验（原情境 W5）已随第 119-5 批及 `#4646` 等合入交付。 |
+| BL-335 | 已实现并删除 | 2026-12-31，跨插件与工作台拖放体验（原情境 W5）已随第 119-4 批（及 119-5 讨论/Coding 落点、`#4646` 等）合入交付。 |
 | BL-1002 | 剩余项已实现并删除 | 2026-12-31，127-2（`#3135`）已移除方法/Skill 正文 20,000 字保存限制，并通过 `rolePromptDelivery` 与 `read-role-prompt` 实现超 64,000 字组合指令按需分页读取；远端验证见 [validation-127-2.md](../specs/archive/prompt-governance/validation-127-2.md)，本人验收见 [BL-b127-2-acceptance](../specs/backlog/BL-b127-2-acceptance.md)（取代 2026-12-09 部分清理行）。 |
 | BL-home-36a6-acceptance | 委托验收通过 | 2026-12-28，[首页五种状态、插件新建、来源提示与窄窗重试均可用](qa/2026-12-28/ninth-pass.md)。 |
 | BL-b58-subtask-acceptance | 委托验收通过 | 2026-12-28，[父子与兄弟子任务可分别保留草稿和位置，停止结果未知时可核对再继续](qa/2026-12-28/ninth-pass.md)。 |

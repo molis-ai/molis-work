@@ -261,9 +261,9 @@ function oldTablesWritten(library: Library, before: Library, hops: readonly RowM
 function columnsUndone({ file }: Library, { databases }: PluginManifest): RehearsedFinding[] {
   const declared = databases?.partition;
   if (!declared || !existsSync(file)) return [];
-  const has = readSqliteStore(file, db => describeSqliteSchema(db).tables);
+  const has = Object.fromEntries(Object.entries(readSqliteStore(file, db => describeSqliteSchema(db).tables)).map(([name, shape]) => [fold(name), shape]));
   return Object.entries(describeSqliteBaseline(declared).tables).flatMap(([table, { columns }]): RehearsedFinding[] => {
-    const here = has[table]?.columns ?? columns, named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
+    const here = has[fold(table)]?.columns ?? columns, named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
     const fields = [...wanted].filter(name => !named.has(name)).concat(here.flatMap(({ name, notnull, default: fallback, pk }) => !wanted.has(name) && notnull && fallback === null && !pk ? [name] : []));
     return fields.length ? [{ code: "columns-undone", table, fields }] : [];
   });
@@ -288,12 +288,15 @@ function rowsOf({ file }: Library): { readonly tables: ReadonlySet<string>; read
 
 interface TakenOut { readonly table: string; readonly key: string; readonly id: string | number }
 
-/** Takes a row out, and first the rows that refer to it, as the plugin itself would have to. Throws where it is refused all the same. */
-function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSchema>["tables"], { table, key, id }: TakenOut, above: readonly string[] = []): void {
+/** Takes a row out, and first all that refers to it, as the plugin itself would have to. Throws where it is refused all the same. */
+function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSchema>["tables"], { table, key, id }: TakenOut, going = new Set<string>()): void {
+  const mark = JSON.stringify([fold(table), id]);
+  if (going.has(mark)) return;
+  going.add(mark);
   for (const [child, { columns, foreign_keys }] of Object.entries(shapes)) for (const { table: to, from } of foreign_keys) {
-    if (fold(to) !== fold(table) || above.includes(child)) continue;
+    if (fold(to) !== fold(table)) continue;
     const own = onlyKey(columns);
-    if (own) for (const row of db.prepare(`SELECT ${quoted(own)} AS id FROM ${quoted(child)} WHERE ${quoted(from)} = ?`).all(id) as { id: string | number }[]) takeOut(db, shapes, { table: child, key: own, id: row.id }, [...above, table]);
+    if (own) for (const row of db.prepare(`SELECT ${quoted(own)} AS id FROM ${quoted(child)} WHERE ${quoted(from)} = ?`).all(id) as { id: string | number }[]) takeOut(db, shapes, { table: child, key: own, id: row.id }, going);
     else db.prepare(`DELETE FROM ${quoted(child)} WHERE ${quoted(from)} = ?`).run(id);
   }
   db.prepare(`DELETE FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).run(id);
@@ -301,15 +304,19 @@ function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSch
 
 /**
  * Takes one entry out of each table the version made and filled from what was there before, as the person might. Told by the id, which is one of an
- * old row's, whether or not the version declares where its rows go. `stuck`: the tables that let none go.
+ * old row's, whether or not the version declares where its rows go, and is another one in each table: one table may be filled from the next, and gives
+ * back only what it has still. A table that a declared step starts from is an old one, which nobody takes anything out of any more. `stuck`: the tables
+ * that let none go, or have no other left.
  */
-function takeOneOut(library: Library, before: Library, { databases }: PluginManifest): { readonly out: readonly TakenOut[]; readonly stuck: readonly string[] } {
-  const had = rowsOf(before), old = new Set([...had.tables].map(fold)), declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {}, stuck: string[] = [];
+function takeOneOut(library: Library, before: Library, hops: readonly RowMove[], { databases }: PluginManifest): { readonly out: readonly TakenOut[]; readonly stuck: readonly string[] } {
+  const had = rowsOf(before), old = new Set([...had.tables, ...hops.map(({ from }) => from)].map(fold)), declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {}, stuck: string[] = [], used = new Set<string | number>();
   return { stuck, out: onLibrary(library.file, db => Object.entries(declared).flatMap(([table, { columns }]) => {
     const key = onlyKey(columns);
     if (!key || old.has(fold(table)) || !hasTable(db, table)) return [];
-    const id = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => (row as { id: string | number }).id).find(one => had.ids.has(one));
-    if (id === undefined) return [];
+    const ids = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => (row as { id: string | number }).id).filter(one => had.ids.has(one)), id = ids.find(one => !used.has(one));
+    if (!ids.length) return [];
+    if (id === undefined) { stuck.push(table); return []; }
+    used.add(id);
     try { db.transaction(() => takeOut(db, declared, { table, key, id })).immediate(); return [{ table, key, id }]; } catch { stuck.push(table); return []; }
   })) };
 }
@@ -497,7 +504,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
  * so one that does stops it. Of any other table it may as well be the version's own doing at each start, and is named where a list shows it.
  */
 async function comesBack(here: OnCopy, library: Library, before: Library, hops: readonly RowMove[], next: PluginManifest, again: () => Promise<boolean>): Promise<RehearsedFinding[]> {
-  const had = await here.answers(), { out, stuck } = takeOneOut(library, before, next), findings: RehearsedFinding[] = stuck.map(table => ({ code: "deletion-untold", table }));
+  const had = await here.answers(), { out, stuck } = takeOneOut(library, before, hops, next), findings: RehearsedFinding[] = stuck.map(table => ({ code: "deletion-untold", table }));
   if (!out.length) return findings;
   const without = missing(had, await here.answers(), out);
   // One that does not start without these rows may count on what only it could have kept in order: nothing is told by it.

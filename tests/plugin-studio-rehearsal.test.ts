@@ -97,6 +97,13 @@ test("what taking an entry out cannot tell for sure is named and stops nothing",
   const seen = async (change: Money) => { const { ok, alike, spaces } = await h.next(change); return [ok, alike, spaces[0]!.findings]; }, fill = at(`tx.run("INSERT OR IGNORE INTO lines_2 (id, entry) SELECT 'l' || id, id FROM entries");`);
   // Every entry has a line that refers to it, and goes with it.
   assert.deepEqual(await seen({ schema: `${V2}; ${lines(" REFERENCES entries_2(id)")}`, table: "entries_2", start: `${every} ${fill}` }), [true, false, [{ code: "entry-came-back", table: "entries_2" }]]);
+  // It comes over two steps, the first once and the second again at every start: what is taken out of the last table is in the one before it.
+  const twice = `${moves()} ${at(`tx.run("INSERT OR IGNORE INTO entries_3 (id, title, amount, note) SELECT id, title, amount, note FROM entries_2");`)}`;
+  assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE] }, start: twice }), [true, false, [{ code: "entry-came-back", table: "entries_3" }]]);
+  assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE, TWICE] }, start: `${third.start} ${twice}` }), [false, false, [{ code: "row-came-back", table: "entries_3" }]]);
+  // One under the other in the same table, three deep, goes with all that is under it.
+  assert.deepEqual(await seen({ schema: `${V1}; CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT, up TEXT REFERENCES entries_2(id))`, table: "entries_2", partition: { moved: [ONCE] },
+    start: `${moves()} ${at(`tx.run("UPDATE entries_2 SET up = 'r1' WHERE id = 'r2' AND up IS NULL"); tx.run("UPDATE entries_2 SET up = 'r2' WHERE id = 'r3' AND up IS NULL");`)}` }), [true, true, []]);
   // Only its own list needs the row beside it, which it makes anew: no worse for the person, and still not what the installed one does.
   const beside = "payers (id TEXT PRIMARY KEY, paid_by TEXT NOT NULL)";
   assert.deepEqual(await seen({ schema: `${V1}; CREATE TABLE IF NOT EXISTS ${beside}`, table: "entries JOIN payers USING (id)", start: at(`tx.run("INSERT OR IGNORE INTO payers (id, paid_by) SELECT id, 'me' FROM entries");`) }), [true, false, [{ code: "entry-came-back", table: "payers" }]]);

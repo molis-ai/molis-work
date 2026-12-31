@@ -1,6 +1,6 @@
 {
-  "revision": "4fd99198a21b5500a1607af4db9d92e225f9eb7b",
-  "generatedAt": "2026-12-31T10:48:02Z",
+  "revision": "125d6150c0c00335d71f854ab3a95e5a9c3b3eb7",
+  "generatedAt": "2026-12-31T11:16:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -9134,7 +9134,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4fd99198a21b5500a1607af4db9d92e225f9eb7b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/125d6150c0c00335d71f854ab3a95e5a9c3b3eb7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10196,10 +10196,6 @@
       "title": "测试修复 · 弹窗提交时单独核对首页的会话读取"
     },
     {
-      "number": 4806,
-      "title": "外部会话交接：读到交接记录之前不能开始，不再开出第二份工作"
-    },
-    {
       "number": 4807,
       "title": "编写代码 · 未检查和代码再次变化时统一用「只读检查」"
     },
@@ -10286,6 +10282,18 @@
     {
       "number": 4831,
       "title": "逐包精简 48 · 主轮次、新子任务和续跑共用运行状态与停止操作"
+    },
+    {
+      "number": 4832,
+      "title": "审批列表不再复制整段历史，收件箱只取没处理完的，Cognia 只读相关来源和草稿"
+    },
+    {
+      "number": 4833,
+      "title": "复用对话测试的回复夹具，删除 9 份重复组装逻辑"
+    },
+    {
+      "number": 4834,
+      "title": "平台卡片在插件页面里的占位念出自己的名称"
     }
   ]
 }

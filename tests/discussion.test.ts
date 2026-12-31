@@ -786,11 +786,10 @@ class TreeNode {
     this.children.unshift(...nodes);
   }
   after(...items: TreeNode[]) {
-    if (!this.parent) return;
-    const at = this.parent.children.indexOf(this);
-    if (at < 0) return;
-    const nodes = items.map(item => this.attach(item));
-    this.parent.children.splice(at + 1, 0, ...nodes);
+    const parent = this.parent;
+    if (!parent) return;
+    const nodes = items.map(item => parent.attach(item));
+    parent.children.splice(parent.children.indexOf(this) + 1, 0, ...nodes);
   }
   remove() {
     if (!this.parent) return;
@@ -993,7 +992,16 @@ test("P2-2 discussion own.ts captures roomId for delete/Undo and edit across roo
   assert.deepEqual(state.messages, [roomBMsg], "late edit must not overwrite Room B's messages");
 });
 
-test("P2-2 discussion own.editing clears on thread/room switch and detached forms so remote updates repaint DOM", async () => {
+const messagePage = (first: number, words: string[], has_more = false) => ({
+  messages: words.map((body, i) => ({
+    id: `m-${first + i}`, sequence: first + i, body, author: { id: "me", display_name: "Me" },
+    created_at: "2026-12-26T00:00:00.000Z", thread_id: null,
+  })),
+  has_more, next_before: has_more ? first : null,
+});
+type Page = ReturnType<typeof messagePage>;
+
+async function openMessageRoom(read: (before: number | null) => Page | Promise<Page>) {
   installHostUiText();
   const root = new TreeNode("div", true);
   const pane = new TreeNode("section");
@@ -1006,7 +1014,6 @@ test("P2-2 discussion own.editing clears on thread/room switch and detached form
   root.append(pane);
 
   const project = { projectId: "proj-a" };
-  let remoteBody = "original v1";
   let uuid = 0;
 
   const document = Object.assign(new EventTarget(), {
@@ -1021,7 +1028,7 @@ test("P2-2 discussion own.editing clears on thread/room switch and detached form
   const realm = {
     document, window, t, CustomEvent, AbortController,
     CSS: { escape: (s: string) => s },
-    format: { date: (at: string, style: string) => `${style} ${at}` },
+    format: { date: (at: string, style: string) => style === "date" ? at.slice(0, 10) : `${style} ${at}` },
     crypto: { randomUUID: () => `uuid-${++uuid}` },
     setTimeout: (fn: () => void) => queueMicrotask(fn),
     clearTimeout() {},
@@ -1033,13 +1040,9 @@ test("P2-2 discussion own.editing clears on thread/room switch and detached form
       if (path === "/im/api/rooms/room-A" || path === "/im/api/rooms/room-B") {
         return { room: { id: path.endsWith("room-A") ? "room-A" : "room-B" }, members: [{ id: "me", display_name: "Me" }], threads: [{ id: "t-1", title: "Topic 1" }] };
       }
-      if (path.includes("/threads/t-1/messages?")) return { messages: [], has_more: false, next_before: null };
-      if (path.includes("/rooms/room-B/messages?")) return { messages: [], has_more: false, next_before: null };
+      if (path.includes("/threads/t-1/messages?") || path.includes("/rooms/room-B/messages?")) return messagePage(1, []);
       if (path.includes("/rooms/room-A/messages?")) {
-        return {
-          messages: [{ id: "m-1", body: remoteBody, sequence: 1, author: { id: "me", display_name: "Me" }, created_at: "2026-12-26T00:00:00.000Z", thread_id: null }],
-          has_more: false, next_before: null,
-        };
+        return read(Number(new URL(path, "http://localhost").searchParams.get("before")) || null);
       }
       return {};
     }, { show: showFailureWords, text: (_error: unknown, fallback: string) => fallback }),
@@ -1080,6 +1083,66 @@ test("P2-2 discussion own.editing clears on thread/room switch and detached form
   const bodyTextOf = (id: string) => messagesEl.querySelector(`[data-message="${id}"]`)?.querySelector(".mw-disc-msg-body")?.textContent;
 
   assert.equal(await room.ensureReady(), true);
+  return { room, view, own, state, project, messagesEl, emptyEl, bodyTextOf };
+}
+
+test("a discussion refresh removes only messages known to be gone and keeps the neighbouring edit", async () => {
+  let page: Page | null = messagePage(1, ["first", "second"]);
+  const { room, own, state, messagesEl, emptyEl, bodyTextOf } = await openMessageRoom(() => page ?? Promise.reject(new Error("offline")));
+  own.edit(state.messages[1]);
+  messagesEl.querySelector("textarea")!.value = "still writing";
+  page = messagePage(2, ["second"], true);
+  await room.refreshMessages();
+  assert.equal(bodyTextOf("m-1"), "first", "the latest page does not cover the first message");
+  page = null;
+  await assert.rejects(room.refreshMessages(), /offline/);
+  assert.equal(bodyTextOf("m-1"), "first");
+  page = messagePage(2, ["second"]);
+  await room.refreshMessages();
+  assert.equal(bodyTextOf("m-1"), undefined);
+  assert.equal(messagesEl.querySelector("textarea")?.value, "still writing");
+  own.close();
+  page = messagePage(1, []);
+  await room.refreshMessages();
+  assert.equal(bodyTextOf("m-2"), undefined);
+  assert.equal(emptyEl.hidden, false);
+});
+
+test("a later page joins the current discussion without bringing back older words", async () => {
+  const answer = Promise.withResolvers<Page>();
+  const next = messagePage(4, ["next"], true);
+  let history = messagePage(1, ["removed", "old", "last"]), latest: Page | Promise<Page> = next;
+  const { room, bodyTextOf } = await openMessageRoom((before) => before === 4 ? history : latest);
+  await room.selectTarget("", "m-2");
+  assert.equal(bodyTextOf("m-2"), "old");
+  latest = answer.promise;
+  const loading = room.loadNewer();
+  history = messagePage(2, ["edited", "last"]);
+  await room.refreshMessages();
+  assert.equal(bodyTextOf("m-2"), "edited");
+  answer.resolve(next);
+  await loading;
+  assert.equal(bodyTextOf("m-2"), "edited");
+  assert.equal(bodyTextOf("m-1"), undefined);
+  assert.equal(bodyTextOf("m-4"), "next");
+});
+
+test("when the stretch being read is gone a refresh reaches the next page", async () => {
+  let history = messagePage(1, ["old"]), latest = messagePage(2, ["next"], true);
+  const { room, bodyTextOf } = await openMessageRoom((before) => before === 2 ? history : latest);
+  await room.selectTarget("", "m-1");
+  assert.equal(bodyTextOf("m-1"), "old");
+  assert.equal(bodyTextOf("m-2"), undefined);
+  history = messagePage(1, []);
+  latest = messagePage(2, ["next"]);
+  await room.refreshMessages();
+  assert.equal(bodyTextOf("m-1"), undefined);
+  assert.equal(bodyTextOf("m-2"), "next");
+});
+
+test("P2-2 discussion own.editing clears on thread/room switch and detached forms so remote updates repaint DOM", async () => {
+  let remoteBody = "original v1";
+  const { room, view, own, state, project, messagesEl, bodyTextOf } = await openMessageRoom(() => messagePage(1, [remoteBody]));
   assert.equal(bodyTextOf("m-1"), "original v1");
 
   // 1) Start inline edit -> switch thread & back -> remote update arrives -> DOM repaints cleanly.

@@ -61,15 +61,22 @@ async function fetchRoomMessages(
     before = back.at(-1) ?? null;
   const read = pageReader(roomPath(threadId));
   try {
-    const [initial, , threadState] = await Promise.all([
+    const [first, , threadState] = await Promise.all([
       read(before),
       reading.refresh().catch(() => {}),
       threadId ? imApi<ImThreadState>(roomPath(threadId)).catch(() => null) : Promise.resolve(null),
     ]);
     if (!current()) return;
+    // Without a row left on this stretch there is no edge to turn the page from.
+    let initial = { page: first, back };
+    while (!initial.page.messages.length && initial.back.length) {
+      const newer = initial.back.slice(0, -1);
+      initial = { page: await read(newer.at(-1) ?? null), back: newer };
+      if (!current()) return;
+    }
     const replace = state.stale || !state.loaded,
       away = Boolean(locate) && (replace || !state.messages.some((message) => message.id === locate));
-    const visit = away ? await readPageOf(locate, { page: initial, back }, read, current) : null;
+    const visit = away ? await readPageOf(locate, initial, read, current) : null;
     if (!current()) return;
     // They read on meanwhile, past a message that could not be read before (`reading.ts`): this is a refresh now, and moves nobody.
     if (locate && !state.locate) return fetchRoomMessages(state, roomPath, view, reading);
@@ -79,15 +86,14 @@ async function fetchRoomMessages(
     // the newest page is among what says how much is unread, so none of that may be missing either.
     const seen = replace ? undefined : state.messages.at(-1)?.sequence,
       to = visit ? (visit.back.length ? null : reading.unreadFrom()) : (seen ?? reading.reach()),
-      joined = await readBackTo(to, visit?.page ?? initial, read, current);
-    if (!joined) return;
+      joined = await readBackTo(to, visit?.page ?? initial.page, read, current);
+    if (!joined || !current()) return;
     if (back !== state.back) return fetchRoomMessages(state, roomPath, view, reading);
     const { messages, older } = joined,
-      kept =
-        visit || replace ? [] : state.messages.filter((m) => !messages.length || m.sequence < messages[0]!.sequence);
+      kept = visit || replace || !older ? [] : state.messages.filter((m) => m.sequence < messages[0]!.sequence);
     state.messages = [...kept, ...messages];
     if (!kept.length) state.older = older;
-    if (visit) state.back = visit.back;
+    state.back = visit?.back ?? initial.back;
     const missing = away && !visit;
     // Asked for while this was read, it is for the read that follows.
     if (state.locate === locate) state.locate = "";
@@ -112,7 +118,7 @@ async function addOlderPage(
   current: () => boolean,
 ): Promise<void> {
   const page = await pageReader(roomPath())(state.messages[0]!.sequence);
-  if (!current()) return;
+  if (!current() || !state.older) return;
   state.messages = [...page.messages, ...state.messages];
   state.older = page.has_more && page.messages.length > 0;
 }
@@ -125,25 +131,28 @@ async function addNewerPage(
   current: () => boolean,
 ): Promise<void> {
   const read = pageReader(roomPath()),
-    back = state.back.slice(0, -1),
-    { messages: here } = state,
-    end = here.at(-1)!.sequence;
+    back = state.back.slice(0, -1);
   // The newest page may have moved on since: read back to where this stretch ends.
   const page = await read(back.at(-1) ?? null);
   if (!current()) return;
   const next = await readBackTo(state.back.at(-1)!, page, read, current);
-  if (!next) return;
-  let whole = { messages: [...here, ...next.messages.filter(({ sequence }) => sequence > end)], older: state.older };
-  if (!back.length) {
+  if (!next || !current()) return;
+  let earlier: ImMessage[] = [];
+  if (!back.length && state.older) {
     // At the newest message again, where the messages here say what is unread: none of those may be missing above.
-    const full = await readBackTo(reading.reach(true), { ...whole, has_more: whole.older }, read, current);
-    if (!full) return;
-    whole = full;
+    const here = state.messages;
+    const full = await readBackTo(reading.reach(true), { messages: here, has_more: state.older }, read, current);
+    if (!full || !current()) return;
+    if (state.older && full.messages !== here) {
+      if (state.messages[0]?.id !== here[0]!.id) return;
+      earlier = full.messages.slice(0, -here.length);
+      state.older = full.older;
+    }
   }
-  // The end of a stretch is not the end of the conversation: joining the rest leaves the person at the line they are on.
-  const place = back.length ? undefined : reading.now();
-  state.messages = whole.messages;
-  state.older = whole.older;
+  // Join only the added rows: the stretch itself may have been edited or refreshed while either side was loading.
+  const place = back.length ? undefined : reading.now(),
+    end = state.messages.at(-1)!.sequence;
+  state.messages = [...earlier, ...state.messages, ...next.messages.filter(({ sequence }) => sequence > end)];
   state.back = back;
   if (place !== undefined) reading.resume(place, true);
   reading.count();

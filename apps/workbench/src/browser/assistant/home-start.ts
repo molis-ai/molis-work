@@ -153,15 +153,22 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     }, (settled || entering) && document.visibilityState === "visible");
     // The first look, once the page was read, finds the input where it stands; from then on it is seen going.
     if (read) { settled = true; entering = false; }
-    if (on) { readPacks(); paintOffers(); }
+    if (on) {
+      offers.hidden = !!island.querySelector("[data-dictating]");
+      readPacks(); paintOffers();
+    }
   };
   /** Many small changes of the page ask for one look, after they are all in. Not a frame's: a window nobody is looking at still has to end up right. */
   const ask = () => { if (queued) return; queued = true; queueMicrotask(paint); };
 
-  const watcher = new MutationObserver(ask);
+  // A system tab can park Home without changing the selected desktop surface.
+  const watcher = new MutationObserver(changes => {
+    if (changes.some(({ attributeName, target }) => attributeName !== "hidden" || target === panel ||
+      (target instanceof HTMLElement && target.dataset.workSurface === "home"))) ask();
+  });
   watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-  watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive"] });
+  watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive", "hidden", "data-dictating"] });
   document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });
   wide.addEventListener("change", ask, { signal });
   signal.addEventListener("abort", () => {

@@ -221,7 +221,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     startOf(part, request, run) {
       const receipt = store.requests.read(actorId, request);
       if (receipt.state === "not-sent") return "none";
-      return run && store.requests.workOf(actorId, request) === part.id && store.rounds(part.id).some(round => round.run_id === run)
+      return run && store.requests.workOf(actorId, request) === part.id && store.round(part.id, run)
         && (receipt.state !== "sent" || receipt.result.run_id === run) ? "this" : "other";
     },
     async stop(part, assertCurrent) {

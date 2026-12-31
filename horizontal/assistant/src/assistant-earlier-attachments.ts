@@ -27,7 +27,7 @@ const GONE: ReadonlySet<unknown> = new Set(["material.attachment.not_found", "ma
  * The text attachments of this conversation's earlier rounds, as a list the round chooses from, and the reader behind it. The text itself
  * stays in the conversation where it was given; the list is how it is read again once a compaction has taken it. A read finds the material again in its round, so one withdrawn since the list was made is refused.
  */
-export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">, attachments: Pick<AssistantAttachmentPort, "holds" | "read"> | undefined,
+export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds" | "round">, attachments: Pick<AssistantAttachmentPort, "holds" | "read"> | undefined,
   actorId: string, workId: string, zone: string): { material: AgentTextMaterial; read: EarlierTextReader } | undefined {
   const holds = (material: AssistantMaterial) => !material.file_attachment || Boolean(attachments?.holds(material.file_attachment));
   // Numbered before the withdrawn ones are left out: a number the conversation has already used keeps meaning the same attachment.
@@ -49,7 +49,7 @@ export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">
       const place = places.get(id);
       if (!place) return;
       store.get(actorId, workId);
-      const material = store.rounds(workId).find(round => round.run_id === place.run_id)?.materials[place.index];
+      const material = store.round(workId, place.run_id)?.materials[place.index];
       if (!material || !keptText(material) || !holds(material)) return;
       if (!material.file_attachment) return material.text ? { text: material.text } : undefined;
       const kept = await attachments!.read(material.file_attachment, { as: "text", signal }).catch((error: unknown) => {

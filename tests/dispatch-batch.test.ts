@@ -874,6 +874,86 @@ for (const [what, may] of [["asks", { name: "ask-user", input: { purpose: "infor
     assert.deepEqual(factsOf(w.seen.parent[before]!), { state: "satisfied", pressed: false, seen: what === "asks" ? ["pending", "satisfied", "pending"] : ["pending", "pending", "satisfied"] });
   });
 
+/**
+ * May is a role's, and asks as the round that handed it out is still at work. That round takes its wait up at its next model call, so the Host waits anew
+ * for May; then it ends without having heard of the question. `gone`: the model fails from then on, for one round or for good.
+ */
+async function asksUnheard(t: TestContext, gone?: "once" | "for good") {
+  const asked = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+  t.after(() => { asked.resolve(); words.resolve(); });
+  const w = await world(t, { parent: [() => step, () => toRole("May"), async () => { await asked.promise; return { name: "board-read", input: {} }; },
+    ...Array.from({ length: 24 }, () => async (body: Body) => {
+      const heard = said(body).includes("Which May");
+      if (!heard) { reached.resolve(); await words.promise; }
+      if (gone === "for good" || gone && !heard) throw new Error("model gone");
+      return heard ? finishSteps(body.messages as never) ?? "Ready." : "Handed out.";
+    })],
+    part: [() => ({ name: "ask-user", input: { purpose: "information", why: "Which May?" } })] });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  // The wait it was handed out under is over with that question, and the round under way has it to take up.
+  await until(async () => (await wait(w))?.continuation?.state === "claimed", "the wait over with the question");
+  asked.resolve();
+  await reached.promise;
+  await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting anew");
+  /** What of its parts is the person's to answer, as the plugin's page is told. */
+  const asks = async () => ((await w.dispatches.seen((await wait(w))!)).asks ?? []).map(({ question }) => question.prompt);
+  assert.deepEqual(await asks(), [], "it is the conversation's to answer first");
+  return { w, ref, words, asks };
+}
+
+for (const [ends, gone, phase] of [["fails", "once", "failed"], ["ends well", undefined, "completed"], ["has only its reply stopped", undefined, "stopped"]] as const)
+  test(`the round that handed a role its part ${ends} before it hears what that asks: the conversation goes on with the question by itself, once`, { timeout: 60_000 }, async t => {
+    const { w, ref, words } = await asksUnheard(t, gone);
+    if (phase === "stopped") await w.adapter.control(ref, { kind: "stop", reply_only: true });
+    words.resolve();
+    await w.ended(ref);
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of the question");
+    assert.match(said(w.seen.parent.at(-1)!), /Which May/u);
+    await staysWaiting(w);
+    assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [[phase, "completed"], []]);
+  });
+
+test("the round that handed a role its part fails before it hears what that asks, and the model stays gone: one more round is told, and then the question is the person's", { timeout: 60_000 }, async t => {
+  const { w, ref, words, asks } = await asksUnheard(t, "for good");
+  words.resolve();
+  await w.ended(ref);
+  await until(async () => (await asks()).length, "the question with the person");
+  assert.deepEqual(await asks(), ["Which May?"]);
+  await staysWaiting(w);
+  assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [["failed", "failed"], []]);
+});
+
+test("the person stops the round that handed a role its part, and what it waits for, before it hears what that asks: no round starts for the question", { timeout: 60_000 }, async t => {
+  const { w, ref, words } = await asksUnheard(t);
+  assert.equal(await w.dispatches.stopOwn(await w.dispatches.own(ref.session_id), ref.run_id, { beforeEffect: async () => {}, assertCurrent: () => {} }), true);
+  words.resolve();
+  assert.equal((await w.ended(ref)).phase, "stopped");
+  await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May all the same");
+  await staysWaiting(w);
+  assert.deepEqual([(await w.rounds()).length, w.answers, w.failures], [1, [], []]);
+});
+
+test("the person gives up waiting for March while the round is at work, and that hands May out and ends before it hears what May asks: the conversation goes on with the question, which they did not give up", { timeout: 60_000 }, async t => {
+  const march = Promise.withResolvers<void>(), given = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+  t.after(() => { for (const one of [march, given, asked, words]) one.resolve(); });
+  const w = await world(t, { parent: [() => step, () => toRole("March"), async () => { await given.promise; return toRole("May"); }, async () => { await asked.promise; return { name: "board-read", input: {} }; },
+    async () => { reached.resolve(); await words.promise; return "Handed out."; }, ...finishes()],
+    part: Array.from({ length: 2 }, () => async (body: Body) => { if (said(body).includes("of May")) return { name: "ask-user", input: { purpose: "information", why: "Which May?" } }; await march.promise; return "March is right."; }) });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await until(() => w.seen.part.length === 1, "March at work");
+  await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id: (await wait(w))!.wait!.wait_id }, OWNER.actor_id);
+  given.resolve();
+  await until(async () => (await wait(w))?.continuation?.state === "claimed", "the wait over with the question");
+  asked.resolve();
+  await reached.promise;
+  await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting anew");
+  words.resolve();
+  await w.ended(ref);
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of the question");
+  assert.match(said(w.seen.parent.at(-1)!), /Which May/u);
+  assert.deepEqual([(await w.rounds()).length, w.failures], [2, []]);
+});
+
 for (const ends of ["fails", "is stopped"] as const)
   test(`the very round that sent a helper off ${ends}: ${ends === "fails" ? "what it brings still has the conversation go on" : "it is stopped with it, and nothing goes on"}`, { timeout: 60_000 }, async t => {
     const march = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();

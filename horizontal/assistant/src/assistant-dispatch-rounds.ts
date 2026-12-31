@@ -29,7 +29,8 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
   if (intent?.schedule_label && latest && !agentRoundOver(latest))
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-  if (intent?.steer_run_id && intent.steer_run_id !== latest?.ref.run_id)
+  const target = intent?.steer_run_id ?? intent?.only_after;
+  if (target && (!latest || latest.ref.run_id !== target || (intent?.only_after && !agentRoundOver(latest))))
     throw assistantErrors.stale("The addressed run is no longer current", { key: "workbench.assistant-send.run-changed" });
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !agentRoundOver(latest)))
     throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
@@ -262,7 +263,8 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   assertSendCurrent(stillCurrent);
   const snapshot = await adapter.readSession(sessionRef(work));
   assertFreshReport(Boolean(snapshot.latest_run));
-  const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
+  // Finishing a setup cannot stop a report another window has since started.
+  const session = intent?.only_after ? snapshot : await reportTurn(adapter, sessionRef(work), snapshot, runId => store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
   if (session.recovery) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
   assertSendCurrent(stillCurrent);
   const latest = session.latest_run;

@@ -2,7 +2,7 @@ import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { Api, ReadText, Session } from "./types.js";
+import type { Api, ReadText, Session, View } from "./types.js";
 import { workApiPath } from "./stage.js";
 import { atRest } from "./work-objects.js";
 
@@ -102,11 +102,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   async function goOn(receipt: Adoption, run: string) {
     const { work_id, project: space } = receipt, path = workApiPath(work_id);
     const current = () => session.curId === work_id && project() === space ? session.view : null;
-    const read = current() ?? await api(path, "GET", undefined, inPartition(space, "/api/assistant" + path));
-    const view = current() ?? read;
-    if (signal.aborted || receipts.get(work_id) !== receipt || receipt.state !== "done") return;
-    if (view?.work.work_id !== work_id || view.work.scope.project_id !== space || view.rounds.at(-1)?.run_id !== run || !atRest(view)) return;
-    await api("/send", "POST", { work_id, request_id: crypto.randomUUID(), written_by: "page", goes_on_run: run, text: readText("workbench.assistant-setup.go-on") },
+    const ready = (view: View) => view?.work.work_id === work_id && view.work.scope.project_id === space && view.rounds.at(-1)?.run_id === run && atRest(view);
+    // A cached view on switching back cannot override the read, nor the read a newer turn already visible.
+    if (!current() && !ready(await api(path, "GET", undefined, inPartition(space, "/api/assistant" + path)))) return;
+    const here = current();
+    if (signal.aborted || receipts.get(work_id) !== receipt || receipt.state !== "done" || (here && !ready(here))) return;
+    await api("/send", "POST", { work_id, request_id: crypto.randomUUID(), written_by: "page", goes_on_run: run, only_if_last: true, text: readText("workbench.assistant-setup.go-on") },
       inPartition(space, "/api/assistant/send"));
     if (!signal.aborted) window.dispatchEvent(new CustomEvent(ASSISTANT_WENT_ON_EVENT, { detail: { work_id } }));
   }

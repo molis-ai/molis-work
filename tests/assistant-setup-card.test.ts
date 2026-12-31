@@ -8,14 +8,14 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 
 const readText = pageTextForPacks("zh", chinesePagePacks());
 
-for (const after of ["stay", "switch", "another project", "new round", "busy"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+for (const after of ["stay", "switch", "another project", "new round", "busy", "back"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
   const original = assistantViewFixtures.running;
   const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
     rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
   const a = view("a", "first"), b = view("b", "second"), session = { project: { id: a.work.scope.project_id }, curId: "a", view: a };
-  const away = after === "switch" || after === "another project" || after === "busy";
+  const busy = after === "busy" || after === "back", away = after === "switch" || after === "another project" || busy;
   if (after === "another project") b.work.scope = { ...b.work.scope, project_id: "other" };
-  const apply = Promise.withResolvers<void>(), undo = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+  const read = Promise.withResolvers<void>(), apply = Promise.withResolvers<void>(), undo = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
   const effects: string[] = [], sent: unknown[] = [], reverted: string[] = [], opened: string[] = [], window = new EventTarget();
   for (const name of ["molis:assistant-effect", ASSISTANT_WENT_ON_EVENT]) window.addEventListener(name, event => {
     const { work_id, capability_id } = (event as CustomEvent).detail;
@@ -35,8 +35,8 @@ for (const after of ["stay", "switch", "another project", "new round", "busy"]) 
     throw new Error(path);
   };
   const api = async (path: string, method: string, body: Record<string, unknown>, route = session.project.id + "/api/assistant" + path) => {
-    if (path === "/works/a") { opened.push(route); return after === "busy" ? { ...a, work: { ...a.work, state: "running" } } : a; }
-    sent.push([path, method, route, body.work_id, body.goes_on_run, body.written_by, body.text]);
+    if (path === "/works/a") { opened.push(route); if (after === "back") await read.promise; return busy ? { ...a, work: { ...a.work, state: "running" } } : a; }
+    sent.push([path, method, route, body.work_id, body.goes_on_run, body.only_if_last, body.written_by, body.text]);
     await reply.promise;
   };
   const ui = assistantModule("setup-card", { crypto, document, window, CustomEvent, molisWorkRequest }).createSetupCard({
@@ -53,10 +53,11 @@ for (const after of ["stay", "switch", "another project", "new round", "busy"]) 
   }
   if (after === "new round") await show(view("a", "later"));
   apply.resolve(); await tick();
+  if (after === "back") { await show(a); read.resolve(); await tick(); }
   assert.deepEqual(effects, ["a", "blueprints.adoption.apply"]);
   assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
-  if (after === "new round" || after === "busy") return assert.deepEqual(sent, []);
-  assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", "page", readText("workbench.assistant-setup.go-on")]]);
+  if (after === "new round" || busy) return assert.deepEqual(sent, []);
+  assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", true, "page", readText("workbench.assistant-setup.go-on")]]);
   if (!away) await show(b);
   reply.resolve(); await tick();
   assert.deepEqual(effects.slice(2), ["a", ASSISTANT_WENT_ON_EVENT]);

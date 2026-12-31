@@ -90,6 +90,8 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   await assert.rejects(service.send({ work_id: workId, text: "现在", request_id: id("unknown"), ...unknownValue }, {}), code("assistant.invalid"), "UIC-12 an unknown value is refused");
   await assert.rejects(service.send({ work_id: workId, text: "改方向", request_id: id("other-run"), delivery: "interrupt", steer_run_id: "previous-run" }, {}), code("assistant.stale"), "CUI-17 the wrong round cannot be interrupted");
   await assert.rejects(service.send({ work_id: workId, text: "下一轮", request_id: id("targetless"), delivery: "after-run", steer_run_id: "" }, {}), code("assistant.invalid"));
+  const goOn = (goes_on_run: string) => service.send({ work_id: workId, text: "继续整理周报", request_id: id("setup"), written_by: "page", goes_on_run, only_if_last: true }, {});
+  await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "a setup finishing early cannot steer a running round");
   assert.equal(sent.length, 0, "UIC-12 nothing reached the round");
 
   // UIC-03: each choice reaches the runtime as made; absent stays 补充.
@@ -126,11 +128,16 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const noticeUses = () => homePrompts(home).uses("system:agent-host/untrusted-materials").length;
   const before = noticeUses();
   const wireCount = wires.length;
-  assert.equal((await service.send({ work_id: workId, text: "开始下一轮", request_id: id("next"), delivery: "next-boundary" }, {})).outcome, "started", "补充 with nothing under way starts the next round, as with no delivery");
+  const next = await service.send({ work_id: workId, text: "开始下一轮", request_id: id("next"), delivery: "next-boundary" }, {});
+  assert.equal(next.outcome, "started", "补充 with nothing under way starts the next round, as with no delivery");
   await until(() => wires.length > wireCount, "the queued supplement reached the next request");
   assert.equal(wires[wireCount]!.split(original).length - 1, 1);
   assert.equal(noticeUses(), before + 1);
 
+  await until(async () => (await service.read(workId)).work.state === "completed", "the later round's end");
+  await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "another window has already had a reply");
+  assert.equal((await goOn(next.run_id!)).outcome, "started");
+  assert.equal((await service.read(workId)).rounds.length, rounds + 2);
 
   // UIV-17: a work that never had a round has nothing to interrupt or wait behind; refused before anything is written —
   // no session, no input hold, no link to the material it carried.

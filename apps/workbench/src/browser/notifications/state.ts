@@ -1,6 +1,7 @@
 import { UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { countsOnBadge, type PersonNotification, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PLACE_HASH, placeHash } from "../../place-hash.js";
@@ -259,7 +260,11 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     history.replaceState(history.state, "", location.pathname + location.search);
     try {
       const [surface, id] = JSON.parse(decodeURIComponent(asked)) as unknown[];
-      if (surface === "market" || surface === "discussion") setTimeout(() => { if (!signal.aborted) openPlace({ surface, id: String(id ?? ""), project_id: here() }); });
+      setTimeout(() => {
+        if (signal.aborted) return;
+        if (surface === WORK_ITEM_KIND && typeof id === "string" && id) globalThis.molisWorkMatters?.open(id);
+        else if (surface === "market" || surface === "discussion") openPlace({ surface, id: String(id ?? ""), project_id: here() });
+      });
     } catch { /* not one this page wrote */ }
   }
   return { look };

@@ -1,6 +1,6 @@
 {
-  "revision": "5236744d4c917f885306ffd979adc42174b4762c",
-  "generatedAt": "2026-12-31T23:45:07Z",
+  "revision": "113f04218c628ac045fd2a77380092af0bfef084",
+  "generatedAt": "2026-12-31T23:48:23Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9195,7 +9195,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5236744d4c917f885306ffd979adc42174b4762c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/113f04218c628ac045fd2a77380092af0bfef084/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10188,10 +10188,6 @@
       "title": "点定时简报的下一步时带上所选建议和理由，由本人决定怎么发"
     },
     {
-      "number": 4904,
-      "title": "助理 · 从「＋」选择页面建议时保留已写的要求"
-    },
-    {
       "number": 4905,
       "title": "收件箱只撤销这次处理，保留后来再次处理的结果"
     },
@@ -10254,6 +10250,10 @@
     {
       "number": 4924,
       "title": "演示文稿 · 一次读取图表分组和合计，数据对不上时保留原图"
+    },
+    {
+      "number": 4925,
+      "title": "测试 · 四份目标历史共用建库语句，原始数据逐字节不变"
     }
   ]
 }

@@ -60,6 +60,8 @@ interface Held {
   readonly apart?: true;
   /** Ends this run when the person stops it or leaves the page they started it from. */
   readonly signal?: AbortSignal;
+  /** Aborted once the step it looks at is stopped. The runtime then waits for no answer, so what was still being read for this one goes on alone. */
+  readonly step?: AbortSignal;
   readonly at: string;
   command?: string;
   stopped?: AgentCheckReason;
@@ -164,7 +166,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const factsOf = (held: Pick<Held, "id" | "place" | "check">, more: Readonly<Record<string, unknown>>) => ({
     session_id: held.place.session, cwd: held.place.folder, hook_event_name: EVENT[held.check.when], permission_mode: "default", ...more, molis: { [MARK]: held.id, check: held.check.display_name } });
 
-  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked" | "apart" | "signal">>): Held =>
+  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked" | "apart" | "signal" | "step">>): Held =>
     ({ id: randomUUID(), place, check, at: new Date().toISOString(), ...more });
 
   /** Written once when it starts and once when it is over; a check nobody has started yet is not on the record. */
@@ -457,7 +459,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       const live = !(held.apart && unasked) && place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
       const { signal } = held;
       // It may have been stopped while the folder was still being read for this one.
-      if (signal?.aborted || !held.apart && place.run && rounds.get(place.run)?.stopping) held.stopped ??= "cancelled";
+      if (signal?.aborted || held.step?.aborted || !held.apart && place.run && rounds.get(place.run)?.stopping) held.stopped ??= "cancelled";
       // With no live round there is no card: only a working sandbox without per-change review can answer from the standing toggle (S-42, D-28).
       // Beside a live round there is: only that it is still on and the round still going is asked again here.
       const allowed = () => !held.stopped && (held.asked === true || (live ? state.activeRuns.get(place.run!)?.live() === true : unasked) && isOn(place, held.check.check_id));
@@ -508,7 +510,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 
   const beforeStep = async (context: HookContext): Promise<HookVerdict> => {
-    const { toolName, origin, input } = context, allow = { kind: "allow" as const };
+    const { toolName, origin, input, signal } = context, allow = { kind: "allow" as const };
     if (!origin?.session || !origin.run || !hookToolName(toolName)) return allow;
     const memo = memory(origin.run);
     await closeBatch(memo);
@@ -531,7 +533,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     }
     const { facts, files, file } = stepFacts(place, toolName!, input), select = prompts;
     if (file !== undefined) await tellKept(place, origin.run, file, facts.tool_input.file_path!);
-    const about = { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }, holds = ({ display_name }: Pick<AgentCheck, "display_name">, reason: AgentCheckReason): HookVerdict => {
+    const about = { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}), ...(signal ? { step: signal } : {}) }, holds = ({ display_name }: Pick<AgentCheck, "display_name">, reason: AgentCheckReason): HookVerdict => {
       if (origin.toolCall) memo.held.add(origin.toolCall);
       return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: display_name, reason }) };
     };

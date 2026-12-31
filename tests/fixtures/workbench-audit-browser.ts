@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { openGoalBrowser, type SharedGoalChrome } from "./goal-browser.js";
 
 export type AuditBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -61,9 +63,32 @@ export async function typeField(browser: AuditBrowser, selector: string, value: 
   await browser.command("Input.insertText", { text: value }, browser.sessionId);
 }
 
-export async function openSideBrowser(browser: AuditBrowser, url: string): Promise<void> {
-  await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', target: { url: ${JSON.stringify(url)} }, focus: true } }))`);
-  await browser.waitFor(`document.querySelector('[data-browser-address]')?.value === ${JSON.stringify(url)} && document.querySelector('[data-browser-action=stop]')?.hidden && document.querySelector('[data-browser-cover]')?.hidden && document.querySelector('[data-browser-canvas]')?.width > 0`, 15_000);
+/**
+ * The page a conversation has of its own (Decision 138), opened at `url` as whoever shares it would, and that conversation in front: the panel is
+ * on it, and asks there about what its AI wants to do.
+ */
+export async function conversationPage(t: TestContext, browser: AuditBrowser, session: string, url: string): Promise<void> {
+  const socket = new WebSocket(browser.origin.replace(/^http/u, "ws") + BROWSER_SOCKET_PATH, { headers: { Origin: browser.origin } });
+  const send = (message: BrowserClientMessage) => socket.send(JSON.stringify(message)), messages: BrowserServerMessage[] = [];
+  socket.on("message", (bytes, binary) => { if (!binary) messages.push(JSON.parse(String(bytes)) as BrowserServerMessage); });
+  t.after(() => { socket.terminate(); });
+  await new Promise<void>((resolve, reject) => { socket.once("open", () => resolve()); socket.once("error", reject); });
+  send({ type: "auth", token: browser.controlToken });
+  await until(() => messages.some(message => message.type === "ready"), Boolean, "the conversation's browser channel");
+  // Only watched from here: the page takes its size from the panel.
+  send({ type: "watch", project_id: browser.projectId!, conversation_id: session });
+  send({ type: "navigate", input: url });
+  await until(() => messages.some(message => message.type === "state" && message.state.url === url), Boolean, "the conversation's page to go there");
+  await browser.evaluate(`(() => {
+    const surface = [...document.querySelectorAll('[data-tab-panes] [data-work-surface]')].find(node => node.getClientRects().length);
+    surface.setAttribute('data-assistant-context', JSON.stringify({ plugin_id: 'audit', conversation_id: ${JSON.stringify(session)} }));
+    document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', focus: true } }));
+  })()`);
+}
+
+export async function openSideBrowser(browser: AuditBrowser, url: string, open = () => browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', target: { url: ${JSON.stringify(url)} }, focus: true } }))`)): Promise<void> {
+  await open();
+  await browser.waitFor(`document.querySelector('[data-browser-address]')?.dataset.url === ${JSON.stringify(url)} && document.querySelector('[data-browser-action=stop]')?.hidden && document.querySelector('[data-browser-cover]')?.hidden && document.querySelector('[data-browser-canvas]')?.width > 0`, 15_000);
   await browser.waitFor(`(() => { const view=document.querySelector('[data-browser-view]'),canvas=document.querySelector('[data-browser-canvas]'),box=view.getBoundingClientRect(); return canvas.width===Math.max(240,Math.floor(box.width)) && canvas.height===Math.max(200,Math.floor(box.height)); })()`, 15_000);
 }
 

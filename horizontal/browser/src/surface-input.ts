@@ -86,6 +86,28 @@ async function key(round: BrowserSurfaceRound, session: BrowserSurfaceSession, k
   }
 }
 
+const words = (label: string, point: { x: number; y: number }, named: string, placed: string, origin: string) => label
+  ? readWorkbenchText(named, undefined, textArgs({ origin, label }))
+  : readWorkbenchText(placed, undefined, textArgs({ origin, x: String(Math.round(point.x)), y: String(Math.round(point.y)) }));
+
+async function drag(round: BrowserSurfaceRound, session: BrowserSurfaceSession, action: Extract<HostSurfaceAction, { what: "drag" }>, origin: string, dispatched: () => void): Promise<void> {
+  const from = { x: action.x, y: action.y }, to = { x: action.to_x, y: action.to_y };
+  const summary = words(await surfacePoint(session, from.x, from.y), from, "workbench.browser.step.drag-label", "workbench.browser.step.drag-point", origin);
+  round.assertPlace();
+  let held = false, failure: unknown;
+  try {
+    await round.page.drag(from, to, (method, params) => session.send(method, params, () => {
+      if (params.type === "mousePressed") { round.mark(summary, from); dispatched(); held = true; }
+    }).then(result => { if (params.type === "mouseReleased") held = false; return result; }), session.assertCurrent);
+    round.mark(summary, to);
+  } catch (error) { failure = error; throw error; }
+  finally {
+    if (held) try { await session.cleanup("Input.dispatchMouseEvent", { type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0 }); }
+    catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "Mouse release unconfirmed"); }
+  }
+  await round.settle();
+}
+
 /** Waits in short steps so a cancelled or revoked round stops waiting at once. */
 async function wait(session: BrowserSurfaceSession, ms: number): Promise<void> {
   for (const until = Date.now() + ms; ;) {
@@ -103,7 +125,19 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
     const session = await round.session(expected); session.assertCurrent();
     const origin = round.page.snapshot().origin || readWorkbenchText("workbench.browser.step.blank-page");
     switch (action.what) {
-      case "pointer": return await pointer(round, session, action, sent);
+      case "pointer": if (action.node === undefined) round.assertPlace(); return await pointer(round, session, action, sent);
+      case "drag": return await drag(round, session, action, origin, sent);
+      case "hover": {
+        const summary = words(await surfacePoint(session, action.x, action.y), action, "workbench.browser.step.hover-label", "workbench.browser.step.hover-point", origin);
+        await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: action.x, y: action.y, button: "none", buttons: 0 }, () => { round.assertPlace(); round.mark(summary, action); sent(); });
+        await round.settle(); return;
+      }
+      case "scroll":
+        // Where it scrolls is a place too, but whatever is under it scrolls: a page can be read on from one look.
+        await session.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: action.x, y: action.y, button: "none", buttons: 0, deltaX: action.dx, deltaY: action.dy }, () => {
+          round.mark(readWorkbenchText("workbench.browser.step.scroll", undefined, textArgs({ origin })), action); round.page.scrolled(); sent();
+        });
+        await round.settle(); return;
       case "key": return await key(round, session, action.keys, sent);
       case "text": {
         await withSurfaceField(session, field => {
@@ -112,7 +146,7 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
           return session.send("Input.insertText", { text: action.text }, () => {
             round.mark(field.label
               ? readWorkbenchText("workbench.browser.step.type-field", undefined, textArgs({ origin, field: field.label, count: [...action.text].length }))
-              : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: [...action.text].length })), null); sent();
+              : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: [...action.text].length })), null); round.page.typedInto(); sent();
           });
         });
         round.assertCurrent(); return;
@@ -128,12 +162,10 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         }
         await round.settle(); return;
       }
-      case "scroll": {
-        const { x, y, dx, dy } = action;
-        // Whatever scrolls under that point does, in the page or in a frame of it, as it does under the person's own wheel.
-        await session.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy }, () => { round.mark(readWorkbenchText("workbench.browser.step.scroll", undefined, textArgs({ origin })), null); sent(); });
+      case "viewport":
+        round.mark(readWorkbenchText(action.mobile ? "workbench.browser.step.width-phone" : "workbench.browser.step.width", undefined, textArgs({ origin, width: String(action.width) })), null);
+        await round.page.layOut(action, session.assertCurrent);
         await round.settle(); return;
-      }
       case "wait":
         round.mark(readWorkbenchText("workbench.browser.step.wait", undefined, textArgs({ seconds: String(Math.round(Math.min(action.ms, 10_000) / 100) / 10) })), null);
         await wait(session, Math.max(0, Math.min(action.ms, 10_000))); return;

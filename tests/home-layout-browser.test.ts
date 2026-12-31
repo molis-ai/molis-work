@@ -772,7 +772,7 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
 
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
   const win = Object.assign(new EventTarget(), {
-    location: loc, history: { replaceState() {}, pushState() {} },
+    location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {},
     molisReflow: (_list: unknown, change: () => void) => change(),
     requestAnimationFrame: (cb: () => void) => { cb(); return 1; },
     cancelAnimationFrame() {},
@@ -833,12 +833,12 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     requestAnimationFrame: win.requestAnimationFrame,
     cancelAnimationFrame: win.cancelAnimationFrame,
     t: textFn,
-    molisWorkRequest: {
+    molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), {
       show: (el: CellEl, _error: unknown, fallback?: string) => {
         el.textContent = fallback ?? "failed";
         shownErrors.push({ el, fallback });
       },
-    },
+    }),
     molisText: {
       locale: () => "en",
       text: (ref: { key?: string } | string) => typeof ref === "string" ? ref : ref.key ?? "",
@@ -1068,7 +1068,7 @@ test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather tha
     close() { this.open = false; }
   }
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
-  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} } });
+  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {} });
   const doc = Object.assign(new EventTarget(), {
     documentElement: new PeekEl("html", null), hidden: false, activeElement: null, location: loc, defaultView: win, body: null as PeekEl | null,
     querySelector: () => null, querySelectorAll: () => [],
@@ -1108,7 +1108,7 @@ test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather tha
     CustomEvent, Event, AbortController, AbortSignal, DOMException, URL, URLSearchParams, crypto,
     CSS: { escape: (v: string) => v }, getSelection: () => ({ isCollapsed: true }),
     t: Object.assign((k: string) => k, { text: (k: string) => k }),
-    molisWorkRequest: { show: (el: PeekEl, _e: unknown, fb?: string) => { el.textContent = fb ?? "failed"; } },
+    molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), { show: (el: PeekEl, _e: unknown, fb?: string) => { el.textContent = fb ?? "failed"; } }),
     molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
     queueMicrotask, setTimeout, clearTimeout, console,
   });

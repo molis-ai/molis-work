@@ -89,7 +89,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   }
 
   async function load({ signal = scope.signal, show }: { signal?: AbortSignal; show?: string } = {}): Promise<boolean> {
-    const turn = ++reads, current = () => turn === reads && !signal.aborted && !scope.signal.aborted;
+    const turn = ++reads, current = () => turn === reads && !signal.aborted && !scope.signal.aborted, before = { known, pressed };
     clearTimeout(timer);
     try {
       const view = await page.call<IssuesView>("work-brief.issues.list", {});
@@ -98,15 +98,17 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (!state.more.length) state.cursor = view.issues.next_cursor;
       if (!view.rhythms.length && !state.draft) state.draft = firstDraft();
       const rhythm = show && view.rhythms.some(one => one.rhythm_id === show) ? show : undefined;
-      if (rhythm) state.fold = rhythm; else if (show) { state.shown = show; state.ready = null; }
+      // One the person turned to, from a link: it is looked at now, whatever else waits.
+      const opened = rhythm ? undefined : show;
+      if (rhythm) state.fold = rhythm; else if (opened) { state.shown = opened; passed(id => id === opened); }
       const all = entries(), newest = newestOf(all)?.id ?? null;
       // One the person pressed for is turned to as it comes. One that came by itself, or while they type, waits: also one that was not written says so there.
       const came = known !== undefined && newest !== known && newest !== null, busy = typing();
-      if (came && (known === null || !busy && (state.asked || pressed === newest))) { state.shown = null; pressed = null; }
-      else if (came && !show) { state.shown ??= known ?? null; offer(newest, all); }
+      if (came && !opened && (known === null || !busy && (state.asked || pressed === newest))) { state.shown = null; pressed = null; }
+      else if (came) { if (!opened) state.shown ??= known ?? null; if (newest !== opened) offer(newest, all); }
       // Of two that were written at once, one can come to nothing behind the other. All there are count, not only those as far back as the page goes.
       const lost = view.runs.flatMap(run => run.state === "failed" ? [run.run_id] : []);
-      if (told && !show) for (const id of lost) if (!told.has(id) && id !== newest && all.some(one => one.id === id)) offer(id, all);
+      if (told) for (const id of lost) if (!told.has(id) && id !== newest && id !== opened && all.some(one => one.id === id)) offer(id, all);
       told = new Set(lost);
       passed(id => !all.some(one => one.id === id));
       const turned = came && state.shown === null;
@@ -133,6 +135,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (!current() || isAbort(error)) return false;
       // What is on the page stays; only a first read that fails has nothing else to show.
       if (!state.view) state.error = error;
+      // The text of the one to turn to did not come: the page stays with the one it has, and turns to the other when that is read.
+      const front = entries().find(one => one.id !== null && one.id === state.shown) ?? newestOf(entries()), kept = state.brief?.brief?.brief_id;
+      if (front?.is === "issue" && kept && kept !== front.id && entries().some(one => one.id === kept)) { state.shown = kept; ({ known, pressed } = before); }
       page.render();
       if (state.view) page.failure(error);
       return false;
@@ -346,7 +351,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     page.run(async () => {
       try { await page.call("work-brief.briefs.edit", { brief_id: at.dataset.wiBrief, claim_id: id, text }); }
       catch (error) { state.typed.set(id, text); page.render(); throw error; }
-      state.brief = null;
+      // As it is kept now, until it is read again.
+      const version = state.brief?.version;
+      if (version) state.brief = { ...state.brief!, version: { ...version, claims: version.claims.map(one => one.claim_id === id ? { ...one, text } : one) } };
       await load();
     });
   });

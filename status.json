@@ -1,6 +1,6 @@
 {
-  "revision": "9757e013faea8cc49569df69858d93e593c35401",
-  "generatedAt": "2026-12-31T18:06:17Z",
+  "revision": "9db0d22db43fde2c30263acc33d26bde5b41dfdb",
+  "generatedAt": "2026-12-31T18:24:54Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -9161,7 +9161,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/9757e013faea8cc49569df69858d93e593c35401/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9db0d22db43fde2c30263acc33d26bde5b41dfdb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10202,6 +10202,10 @@
     {
       "number": 4867,
       "title": "首次使用行业观察时，跳过选题就留空，选了才准备首条消息"
+    },
+    {
+      "number": 4868,
+      "title": "行业观察按本人关注点写，明确要求时才给观点或排序"
     }
   ]
 }

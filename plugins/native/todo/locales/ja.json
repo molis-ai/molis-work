@@ -413,6 +413,7 @@
     "todo.wait.what-placeholder": "待っている内容（例：予算の確認）",
     "todo.work.review": "確認する",
     "todo.work.answer": "回答する",
+    "todo.work.refresh-failed": "アシスタントの作業を更新できませんでした：",
     "todo.source.manual-line": "{when} に手動で追加",
     "todo.link.add": "ToDo を関連付ける",
     "todo.link.search": "ToDo を検索",

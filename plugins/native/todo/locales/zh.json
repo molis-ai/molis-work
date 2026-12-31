@@ -393,6 +393,7 @@
     "todo.wait.what-placeholder": "等待事项，例如：确认预算",
     "todo.work.review": "前往确认",
     "todo.work.answer": "前往回答",
+    "todo.work.refresh-failed": "助理工作刷新失败：",
     "todo.source.manual-line": "由你于 {when} 手动添加",
     "todo.link.add": "关联待办",
     "todo.link.search": "搜索待办",

@@ -1,7 +1,8 @@
 import type { BrowserPageCapture, BrowserPicture } from "@molis-ai/molis-work-contracts/services/browser";
 import type { SideShown } from "../reviews.js";
-import { bindBrowserReviews, bindSites, createBrowserView, setSite } from "./chrome.js";
+import { atRest, bindBrowserReviews, bindSites, createBrowserView, setSite } from "./chrome.js";
 import { bindPageInput } from "./input.js";
+import { bindPages } from "./pages.js";
 import { createBrowserSocket, createFrameDrawer, type BrowserSession } from "./transport.js";
 
 export { bindPageInput };
@@ -110,13 +111,12 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
     await givePageToAssistant(session);
     return;
   }
+  if (action === "page-back") {
+    session.pageBack();
+    return;
+  }
   if (action === "takeover" || action === "handback") {
     sendRaw({ type: action });
-    document.dispatchEvent(
-      new CustomEvent("molis:side-browser-control", {
-        detail: { action, project_id: session.projectId, session_id: session.state?.control?.work_id || null },
-      }),
-    );
     if (action === "handback")
       window.molisAnnounce?.(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
     return;
@@ -209,7 +209,15 @@ function bindBrowserDom(
     chrome.picker.hidden = true;
     session.submittedAddress = null;
   });
-  chrome.address.addEventListener("focus", () => chrome.address.select());
+  // At it, the person has the whole address; when they leave it unsent, it says again where the page is.
+  chrome.address.addEventListener("focus", () => {
+    if (chrome.picker.hidden && chrome.address.value === atRest(session.state?.url ?? "")) chrome.address.value = session.state?.url ?? "";
+    chrome.address.select();
+  });
+  chrome.bar.addEventListener("focusout", (event) => {
+    if (chrome.bar.contains((event as FocusEvent).relatedTarget as Node | null) || !chrome.picker.hidden) return;
+    if (chrome.address.value === session.state?.url) chrome.address.value = atRest(session.state.url);
+  });
   chrome.address.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && session.state) {
       chrome.address.value = session.state.url || "";
@@ -247,9 +255,12 @@ export function mountBrowser() {
   const routePrefix = document.body.dataset.routePrefix || "/projects/" + encodeURIComponent(projectId);
   let shown = false;
   const visible = () => shown && document.visibilityState === "visible";
+  let lastViewport: { width: number; height: number; dpr: number } | undefined;
   const viewport = () => {
+    // While the pages stand side by side there is no room of one page's to measure.
+    if (lastViewport && !chrome.view.clientWidth) return lastViewport;
     const rect = chrome.view.getBoundingClientRect();
-    return {
+    return lastViewport = {
       width: Math.max(240, Math.floor(rect.width)),
       height: Math.max(200, Math.floor(rect.height)),
       dpr: Math.min(2, Math.max(1, devicePixelRatio || 1)),
@@ -266,7 +277,7 @@ export function mountBrowser() {
     sendRaw: () => {},
     navigate: () => {},
     post: <T>(path: string, body: unknown) =>
-      molisWorkRequest<T>("/projects/" + encodeURIComponent(projectId) + "/api/browser/" + path, {
+      molisWorkRequest<T>("/projects/" + encodeURIComponent(projectId) + "/api/browser/" + path + ofPage(), {
         body: body || {},
         fallback: globalThis.t.text("workbench.side-panel-browser.that-did-not-finish"),
       }),
@@ -274,25 +285,44 @@ export function mountBrowser() {
     decide: async () => {},
     renderSites: async () => {},
     toggleSites: async () => {},
+    pageBack: () => {},
   };
   const current = () => session.state;
+  // The page as the server names it, which is the one on show: what is asked of it says so.
+  const ofPage = () => (session.state?.conversation_id ? "?conversation=" + encodeURIComponent(session.state.conversation_id) : "");
   const fail = chrome.showError;
-  const { follow, watchReview, decide } = bindBrowserReviews({
+  const { follow, watchReview, decide, quietly, recheck } = bindBrowserReviews({
     routePrefix,
     approval,
     visible,
     current,
+    session: () => pages.session,
     fail,
   });
   const { renderSites, toggle } = bindSites(sitesBox, current, fail);
   let ws: ReturnType<typeof createBrowserSocket>;
+  /** The page on show has been drawn: until then a click would land on something the person has not seen. */
+  let painted = false;
+  const pages = bindPages({
+    root,
+    projectId,
+    show(_page, arrived) {
+      if (arrived) quietly();
+      ws?.turn();
+    },
+    listed() {
+      if (session.state) chrome.renderControl(session.state);
+      recheck();
+    },
+  });
+  chrome.placed(() => pages.place);
   const { copied, lifted, invalidateCopy, focusPage } = bindPageInput({
     root,
     canvas,
     view: chrome.view,
     cover: chrome.cover,
     keys,
-    current,
+    current: () => (painted ? session.state : null),
     connected: () => ws.isConnected(),
     sendRaw: (msg) => ws.sendRaw(msg),
     fail,
@@ -301,11 +331,23 @@ export function mountBrowser() {
       return new File([Uint8Array.from(atob(bytes_base64), (char) => char.charCodeAt(0))], name, { type: mime });
     },
   });
+  const frames = createFrameDrawer(canvas, () => {
+    painted = true;
+    chrome.view.removeAttribute("data-turning");
+  });
   ws = createBrowserSocket({
     root,
     projectId,
     session,
-    drawFrame: createFrameDrawer(canvas),
+    page: () => pages.now,
+    pages: (list) => pages.heard(list),
+    turning() {
+      painted = false;
+      chrome.view.setAttribute("data-turning", "");
+      if (document.activeElement === keys) keys.blur();
+      frames.clear();
+    },
+    drawFrame: frames.draw,
     viewport,
     visible,
     isShown: () => shown,
@@ -322,6 +364,8 @@ export function mountBrowser() {
   session.decide = decide;
   session.renderSites = renderSites;
   session.toggleSites = toggle;
+  session.pageBack = pages.back;
+  pages.follow();
 
   document.addEventListener("visibilitychange", ws.syncVisible);
   ws.connect();
@@ -329,10 +373,12 @@ export function mountBrowser() {
     const now = detail.open !== false,
       came = now && !shown;
     shown = now;
+    // An address the person opens goes to their own page, whatever AI is doing on another.
+    if (now && detail?.target?.url) pages.own();
     if (came) {
       ws.connect();
       ws.attach();
-    }
+    } else if (!now) pages.closed();
     if (now && detail?.target?.url) ws.navigate(detail.target.url);
     ws.syncVisible();
   });

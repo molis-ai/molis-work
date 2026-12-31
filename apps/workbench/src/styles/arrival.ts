@@ -522,7 +522,7 @@ export const LOGIN_ENTRY_STYLES = `
     from { opacity: 0; transform: translateY(.38em); }
   }
   @keyframes login-divide { from { transform: scaleY(0); } }
-  .login-moving .login-field > span, .login-moving .account-form > button[type=submit] svg { transition: transform var(--dur-move) var(--ease-quint); }
+  .login-moving .account-form > button[type=submit] svg { transition: transform var(--dur-move) var(--ease-quint); }
   .login-moving .account-form > button[type=submit]:hover svg { transform: translateX(3px); }
 }
 
@@ -557,23 +557,10 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form [data-resend]:disabled { color: var(--muted); opacity: 1; }
 .login-sheet .account-form .account-back { align-self: center; font-size: 12px; color: var(--muted); font-weight: 400; }
 .login-sheet .account-form .account-back:hover { color: var(--ink); text-decoration: underline; }
-.login-sheet .login-field { position: relative; min-width: 0; display: flex; align-items: center; }
-.login-password .login-field { flex: 1 1 auto; }
 .login-sheet .mw-input-group {
   padding: 0; min-height: 0; background: transparent; border-color: var(--control-border); border-radius: 9px; box-shadow: none;
 }
 .login-sheet .mw-input-group:not(:has([aria-invalid="true"])):focus-within { ${FIELD_FOCUS}; }
-.login-sheet .login-field > span {
-  position: absolute; left: 15px; color: var(--muted); font-size: 14px; font-weight: inherit;
-  line-height: 18px; transform-origin: left center; transform: var(--login-label-transform, none); pointer-events: none;
-}
-.login-sheet .login-field:has(> .mw-input:not(:placeholder-shown)) {
-  --login-label-transform: translateY(-9px) scale(.79);
-}
-.login-sheet .login-field .mw-input { min-width: 0; padding-inline: 15px 10px; background: transparent; }
-.login-sheet .login-field .mw-input:not(:placeholder-shown) { padding-top: 14px; }
-.login-sheet .login-password { padding-right: 14px; }
-.login-password .account-back { flex: none; }
 .login-methods { margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px 18px; }
 .login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))) { display: none; }
 .login-methods[data-social-only="true"] > span { display: none; }

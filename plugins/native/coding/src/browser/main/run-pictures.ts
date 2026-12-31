@@ -21,11 +21,17 @@ export function sentPictures(page: Page, node: HTMLElement, run: RunView) {
 }
 
 /** The pictures a round took of pages. Read from the platform itself: they are the person's, and nothing of the plugin's own ever holds them. */
-export function roundPictures({ host, lifetime, s }: Page, block: HTMLElement, run: RunView): HTMLElement | null {
+export function roundPictures({ host, lifetime, s }: Page, block: HTMLElement, run: RunView): HTMLElement[] {
   const { runtimeId: runtime, runtimeSessionId: session } = s;
-  return takenPictures(block, run.pictures ?? [], async ({ picture_id }) => {
+  const pictures = run.pictures ?? [], stepOf = new Map(pictures.map(({ picture_id, call_id }) => [picture_id, run.activity.find(step => step.call_id === call_id)?.sequence]));
+  /** The round changed the project's files after the one and before the other. */
+  const changedBetween = (before: { picture_id: string }, after: { picture_id: string }) => {
+    const from = stepOf.get(before.picture_id), to = stepOf.get(after.picture_id);
+    return from !== undefined && to !== undefined && Boolean(run.turn_changes?.some(change => change.sequence > from && change.sequence < to));
+  };
+  return takenPictures(block, pictures, async ({ picture_id }) => {
     if (!runtime || !session) return null;
     const at = new URLSearchParams({ runtime, session, run: run.ref.run_id, picture: picture_id });
     return pluginRequest({ pluginRoute: path => host.pluginRoute(path), route: path => host.route(path) }, { scope: lifetime, fallback: "" })<PictureData>("GET", `${PLUGIN_RUN_PICTURE_PATH}?${at}`, undefined, s.viewSignal);
-  });
+  }, changedBetween);
 }

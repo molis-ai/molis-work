@@ -131,6 +131,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
+  // What came to a session of another AI tool in a project the person follows: which session, how many messages and from where to where in its
+  // record. The tool's words are never in it.
+  { owner: "service:sessions", fact: "sessions.news", entries: ["background"], state: "complete" },
   // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
   // A second check of the same Home and client while one runs joins it (`checkCli`): the client runs once and this fact is recorded once,
   // under the caller that started it; each joining call is still its own `action.call` at the action exit.

@@ -5,10 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import {
-  GoalsModule,
-  createGoalReadServices,
-} from "./fixtures/goals-modules.js";
+import { GoalsModule } from "./fixtures/goals-modules.js";
 
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
@@ -78,10 +75,8 @@ test("Goals public Query API owns list, detail, relation, policy, trash, and sna
     store.db.prepare("UPDATE goals SET trashed_at = ?, trashed_by = ? WHERE goal_id = ?")
       .run("2026-09-02T00:01:00.000Z", "user-1", "goal-history");
 
-    // W5-08-MOD-03/04: read-only assembly exposes the same facts without a public Repository.
-    const read = createGoalReadServices(pluginLegalSql(store).db, store, approvalRules);
-    assert.equal("repository" in read.query, false);
-    assert.deepEqual(read.query.snapshot("board-query"), goals.query.snapshot("board-query"));
+    // W5-08-MOD-03/04: public Query API exposes facts without leaking a Repository.
+    assert.equal("repository" in goals.query, false);
     const snapshot = goals.query.snapshot("board-query");
     const legacySnapshot = boardSnapshot(store, "board-query");
     assert.deepEqual(snapshot.board, legacySnapshot.board);

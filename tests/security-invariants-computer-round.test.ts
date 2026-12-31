@@ -363,3 +363,76 @@ for (const withdrawal of ["switch", "grant"] as const) test(`turning computer us
   f.desk.panicStop();
   await assert.rejects(f.open(context()), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
 });
+
+test("S-surface-computer-round those who wait have the computer in the order they came, and one that failed to begin does not hold up the rest", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), [first, second, third, late] = [context(), context(), context(), context()], ends: string[] = [];
+  await f.open(first);
+  const wait = (name: string, who: ReturnType<typeof context>) => { const off = f.surface.onWaitChanged!(() => undefined, who.control); return () => { ends.push(name); off(); }; };
+  const over2 = wait("second", second), over3 = wait("third", third);
+  assert.deepEqual([f.surface.waitsFor!(second.control), f.surface.waitsFor!(third.control), f.surface.waitsFor!(first.control)], ["turn", "turn", null]);
+  assert.equal(f.desk.state().queue.length, 2);
+  await f.surface.release!(first.control, "completed");
+  assert.deepEqual([f.surface.waitsFor!(second.control), f.surface.waitsFor!(third.control), f.surface.waitsFor!(late.control)], [null, "turn", "turn"], "free, it is still the next one's");
+  over2();
+  assert.deepEqual([f.surface.waitsFor!(second.control), f.surface.waitsFor!(third.control)], [null, "turn"], "its look is on the way");
+  await assert.rejects(observeSurface(f.surface, "screenshot", late.control), { code: "computer.person_present", text_key: "workbench.computer.error.busy" });
+  const now = Date.now; t.mock.method(Date, "now", () => now() + 15_000);
+  assert.equal(f.surface.waitsFor!(third.control), null, "the one before never began");
+  over3(); await f.open(third);
+  assert.deepEqual([f.desk.state().queue, f.surface.waitsFor!(late.control)], [[], "turn"]);
+});
+
+test("S-surface-computer-round two that come to a free computer at once: the second waits for the first, whose look has not begun", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), [first, second] = [context(), context()];
+  f.surface.turned!(first.control, false); f.surface.turned!(second.control, false);
+  assert.deepEqual([f.surface.waitsFor!(first.control), f.surface.waitsFor!(second.control)], [null, "turn"]);
+  await f.open(first);
+  assert.equal(f.surface.waitsFor!(second.control), "turn");
+  await f.surface.release!(first.control, "completed");
+  assert.equal(f.surface.waitsFor!(second.control), null);
+});
+
+test("S-surface-computer-round a round at something else for a minute gives the computer to the next that waits; thinking and waiting for an answer do not count, and nobody waiting takes nothing", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), next = context(), now = Date.now; let ahead = 0;
+  t.mock.method(Date, "now", () => now() + ahead);
+  const record = await f.open(holder), seen = await surfaceTarget(f.surface, holder.control);
+  const over = f.surface.onWaitChanged!(() => undefined, next.control);
+  ahead += 300_000;
+  assert.equal(f.surface.waitsFor!(next.control), "turn", "its last step was on the computer, however long ago");
+  f.surface.turned!(holder.control, true); ahead += 59_000; f.surface.turned!(holder.control, true);
+  assert.equal(f.surface.waitsFor!(next.control), "turn");
+  f.surface.turned!(holder.control, false); ahead += 59_000;
+  assert.equal(f.surface.waitsFor!(next.control), "turn", "it came back");
+  f.surface.turned!(holder.control, true); ahead += 60_000;
+  assert.equal(f.surface.waitsFor!(next.control), null);
+  assert.equal(f.desk.state().record_id, record, "it keeps the computer until the next one really looks");
+  over(); await f.open(next);
+  assert.equal(f.records.get(record)!.outcome, "yielded", "nobody stopped it");
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, holder.control, seen), (error: unknown) => isHostSurfaceRefusal(error), "what it saw is void");
+  assert.equal(f.surface.waitsFor!(holder.control), "turn");
+  // With nobody waiting it may be away as long as it likes.
+  f.surface.turned!(next.control, true); ahead += 600_000;
+  await observeSurface(f.surface, "screenshot", next.control);
+});
+
+test("S-surface-computer-round the person lets one that waits go first or do without, and what they hold themselves stays theirs until they hand it back", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), early = context(), later = context();
+  await f.open(holder);
+  f.surface.onWaitChanged!(() => undefined, early.control);
+  const off = f.surface.onWaitChanged!(() => undefined, later.control), idOf = (at: number) => f.desk.state().queue[at]!.id;
+  f.desk.takeOver();
+  const held = f.surface.onWaitChanged!(() => undefined, holder.control);
+  f.desk.first(idOf(1));
+  assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["person", "person", "person"]);
+  assert.equal(f.desk.state().control.mode, "taken-over");
+  f.desk.handBack();
+  assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["turn", "turn", null]);
+  assert.equal(f.desk.state().queue.length, 3, "the one that had it waits like the others");
+  off(); await f.open(later);
+  f.desk.skip(idOf(0));
+  assert.deepEqual([f.surface.declined!(early.control), f.surface.declined!(holder.control), f.desk.state().queue.length], [true, false, 1]);
+  assert.throws(() => f.desk.skip("gone"), { text_key: "workbench.computer.error.not-waiting" });
+  // Now, not once the round is through: the person asked for it.
+  f.desk.first(idOf(0));
+  assert.equal(f.surface.waitsFor!(holder.control), null); held();
+});

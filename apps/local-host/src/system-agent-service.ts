@@ -152,7 +152,9 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // The side panel's browser and the desktop desk, when the server that owns them registered them for this Host
         // (specs/archive/side-panel P5, specs/computer-use).
         surfaces: {
-          driverFor: owner => browserSurfacesFor(localHost)?.driverFor(owner) ?? null,
+          driverFor: (owner, conversation) => browserSurfacesFor(localHost)?.driverFor(owner, conversation) ?? null,
+          personPage: owner => browserSurfacesFor(localHost)?.personPage?.(owner) ?? null,
+          conversationOver: async (owner, conversation) => { await browserSurfacesFor(localHost)?.conversationOver?.(owner, conversation); },
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
@@ -204,8 +206,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     const unregisterSessions = registerAgentSessionsProjectDeletion({ homeDirectory: storageHome, agentHost: service.agentHost,
       ready: () => service.ready, started: () => service.started, executes: () => owner.withCatalog !== undefined,
       alive: () => !disposed && localHost.lifecycle() === "running" });
-    // What the person follows from other tools stands on this runtime's boards; it is looked at again once the runtime runs.
-    void service.started.then(() => { if (!disposed) return localHost.sessions?.service.follows.connect(); }).catch(() => undefined);
+    // Sessions of other tools the person put on a board stand on this runtime's boards; it is looked at again once the runtime runs.
+    void service.started.then(() => { if (!disposed) return localHost.sessions?.service.pins.connect(); }).catch(() => undefined);
     // The Studio's builder runs on this same Agent Host (spec §5.5 pillar one); its actions find it here while this service runs.
     // The Studio's sandbox belongs to the process that runs the Home: taking it here removes what an earlier run left (spec §5.5 pillar three).
     const studioSandbox = pluginStudioSandboxFor(storageHome), handedOut = () => localHost.assistantStore!();
@@ -222,7 +224,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     let closing: Promise<void> | undefined;
     service.dispose = () => closing ??= (async () => {
       disposed = true;
-      localHost.sessions?.service.follows.disconnect();
+      localHost.sessions?.service.pins.disconnect();
       unregisterStudio();
       unregisterSessions();
       memory.stopBusiness();

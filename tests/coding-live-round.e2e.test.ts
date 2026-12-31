@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mkdir, writeFile } from "node:fs/promises";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/conversation-execution-ui CUI-01, CUI-05: the conversation grows over the platform's stream, and a long one is read back without a jump.
@@ -218,4 +220,56 @@ test("the screenshots a round took show under its reply: three, the rest behind 
   assert.deepEqual([await page.evaluate(`${buttons}.length`), asked.toSorted()], [5, ["p1", "p2", "p3", "p4", "p5"]]);
   await page.evaluate(`${buttons}[0].click()`);
   await page.waitFor(`document.querySelector('dialog.mw-picture[open] img')?.src===${thumbs}[0].src`, 15_000);
+});
+
+/** A sign-up page drawn at a width, as a screenshot of it would come: `full` marks the session nobody may pick, `cut` lets the button run off the screen. */
+const signup = (width: number, height: number, full: boolean, cut: boolean) => `(()=>{const c=document.createElement("canvas");c.width=${width};c.height=${height};const g=c.getContext("2d"),w=${width},phone=w<700,m=phone?24:96;
+  g.fillStyle="#fff";g.fillRect(0,0,w,${height});const top=phone?230:300,sky=g.createLinearGradient(0,0,0,top);sky.addColorStop(0,"#1c3056");sky.addColorStop(1,"#3b5a86");g.fillStyle=sky;g.fillRect(0,0,w,top);
+  g.fillStyle="#fff";g.font="600 "+(phone?30:52)+"px sans-serif";g.fillText("河岸放映会",m,top-(phone?70:96));g.font=(phone?16:24)+"px sans-serif";g.fillText("周六 · 选一个场次",m,top-(phone?36:48));
+  ["14:00","17:30","20:00"].forEach((time,i)=>{const y=top+(phone?28:56)+i*(phone?92:104);g.strokeStyle="#d5dae2";g.lineWidth=2;g.strokeRect(m,y,w-m*2,phone?72:80);const off=i===0&&${full};g.fillStyle=off?"#a7adb8":"#16181d";g.font="600 "+(phone?20:26)+"px sans-serif";g.fillText(time,m+20,y+(phone?44:50));g.fillText(off?"已满":"剩 "+(i*7+4),w-m-(phone?70:100),y+(phone?44:50));});
+  const y=${height}-(phone?120:140),x=${cut}?w-90:m;g.fillStyle="#1f6f4a";g.fillRect(x,y,phone?w-m*2:260,phone?56:64);g.fillStyle="#fff";g.font="600 "+(phone?20:24)+"px sans-serif";g.fillText("报名",x+30,y+(phone?36:41));return c.toDataURL("image/png").split(",")[1];})()`;
+
+test("the page a round checked stands at the end of it as it looks now, at each width; one that changed shows before and after in the same place", { timeout: 240_000 }, async t => {
+  const opened = await openSession(t, response => { response.end(delta("改好了：满员的场次点不了，手机上「报名」也回到屏幕里。") + CLOSE); }, true); if (!opened) return;
+  const { page, ask, ended } = opened, runId = await ask("满员的场次别让人再选，手机上也要看得清"); await ended(runId);
+  assert.ok(page.localHost);
+  const adapter = ensureSystemAgentService(page.localHost, page.homeDirectory).agentHost.adapter("prologue"), read = adapter.read.bind(adapter), asked: string[] = [];
+  const drawn: Record<string, string> = {};
+  for (const [id, width, height, full, cut] of [["d1", 1280, 800, false, false], ["d2", 1280, 800, true, false], ["m1", 780, 1688, true, true], ["m2", 780, 1688, true, false]] as const) drawn[id] = await page.evaluate(signup(width, height, full, cut));
+  const picture = (id: string, width?: number) => ({ picture_id: id, call_id: "look-" + id, media_type: "image/png", site: "http://localhost:4310", at: "2026-12-30T00:00:00.000Z",
+    ...(width ? { view: { width, ...(width === 390 ? { phone: true as const } : {}), page: "signup" } } : {}) });
+  // Two looks at the desktop with a change of the files between them, then two at the phone with none; and one picture at the person's own width.
+  const pictures = [picture("d1", 1280), picture("d2", 1280), picture("m1", 390), picture("m2", 390), picture("own")];
+  const steps = ["d1", "d2", "m1", "m2"].map((id, index) => ({ call_id: "look-" + id, name: "surface-observe", target: "", state: "completed" as const, summary: "", at: null, sequence: 10 + index * 10 }));
+  t.mock.method(adapter, "read", async (ref: AgentRunRef) => {
+    const view = await read(ref);
+    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, ...steps], turn_changes: [{ turn: 1, sequence: 15, at: null, files: [{ path: "src/signup.tsx", byte_length: 1, digest: "x", checkpoint_id: "c", file_number: 1 }] }] };
+  });
+  adapter.readPicture = async (_ref, id) => { asked.push(id); return { media_type: "image/png", bytes: new Uint8Array(Buffer.from(drawn[id] ?? ONE_PIXEL, "base64")) }; };
+  const keep = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    await mkdir(reviewEvidenceUrl(), { recursive: true });
+    await writeFile(reviewEvidenceUrl(name + ".png"), Buffer.from((await page.owner.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, page.owner.sessionId)).data, "base64"));
+  };
+  await page.comeBack();
+  const views = `document.querySelector('[data-run="${runId}"] > [data-taken-views]')`, shots = `[...${views}.querySelectorAll('figure')]`, loaded = `${shots}.every(one=>one.querySelector('img')?.naturalWidth>0)`;
+  await page.waitFor(`${views} && ${shots}.length===2 && ${loaded}`, 30_000);
+  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('figcaption').innerText.split(/\\s*\\n\\s*/u).join(" "))`), ["电脑 1280 看了 2 遍", "手机 390 看了 2 遍"]);
+  assert.deepEqual(asked.toSorted(), ["d2", "m2", "own"], "only what shows is read");
+  assert.equal(await page.evaluate(`${views}.nextElementSibling.matches('[data-taken-pictures]') && ${views}.nextElementSibling.querySelectorAll('li:not([hidden])').length`), 1, "a picture at another width stays a thumbnail");
+  await keep("coding-page-views");
+  await page.evaluate(`${shots}[0].querySelector('button').click()`);
+  await page.waitFor(`${views}.querySelector('[data-views-close]') && ${shots}.length===2 && ${loaded}`, 15_000);
+  assert.deepEqual(await page.evaluate(`[${views}.querySelector('.mw-views__head b').textContent,...${shots}.map(one=>one.querySelector('figcaption').innerText.trim())]`), ["电脑 1280", "改前", "改后"]);
+  assert.equal(await page.evaluate(`document.activeElement===${views}.querySelector('[data-views-close]')`), true);
+  await keep("coding-page-compare");
+  await page.afterAStateRead();
+  assert.equal(await page.evaluate(`!!${views}.querySelector('[data-views-close]')`), true, "drawn again, it stays open");
+  await page.evaluate(`${views}.querySelector('[data-views-close]').click()`);
+  await page.waitFor(`${shots}.length===2 && !${views}.querySelector('[data-views-close]')`, 15_000);
+  assert.equal(await page.evaluate(`document.activeElement===${shots}[0].querySelector('button')`), true, "the keyboard is back where it was");
+  // Nothing changed between the two looks at the phone, so there is no before and after to show: it opens larger.
+  await page.evaluate(`${shots}[1].querySelector('button').click()`);
+  await page.waitFor(`document.querySelector('dialog.mw-picture[open] img')?.src===${shots}[1].querySelector('img').src`, 15_000);
+  assert.equal(asked.length, new Set(asked).size, "each picture is read once");
 });

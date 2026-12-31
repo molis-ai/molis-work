@@ -105,7 +105,7 @@ function triedWords(tried: ChecksScreen["tried"], of: string): string {
     : last.exit_code === undefined ? word("workbench.checks.last.failed") : word(tried.when === "before-step" ? "workbench.checks.tried.let-by" : "workbench.checks.tried.failed", { code: last.exit_code });
   return `<span class="checks-said" role="status" data-checks-tried data-tone="${last.state === "passed" || last.state === "stopped-step" ? "success" : "danger"}">${escapeHtml(said)}</span>`;
 }
-const tryButton = (screen: ChecksScreen, of: string) => screen.tried?.of === of && !screen.tried.last ? "" : renderButton({ label: word("workbench.checks.try"), variant: "secondary", disabled: screen.busy || Boolean(screen.tried && !screen.tried.last), attrs: act("try", of) });
+const tryButton = (screen: ChecksScreen, of: string) => screen.view.folder.read_only || screen.tried?.of === of && !screen.tried.last ? "" : renderButton({ label: word("workbench.checks.try"), variant: "secondary", disabled: screen.busy || Boolean(screen.tried && !screen.tried.last), attrs: act("try", of) });
 
 const choices = (name: string, label: string, items: readonly (readonly [value: string, label: string])[], chosen: string) =>
   `<div class="checks-choices" role="radiogroup" aria-label="${escapeHtml(label)}">${items.map(([value, said]) => renderChoice({ role: "radio", label: said, selected: value === chosen, attrs: { ...act("choose", `${name}=${value}`), tabindex: value === chosen ? 0 : -1 } })).join("")}</div>`;
@@ -177,13 +177,13 @@ function changesOf(was: AgentCheckInput, now: AgentCheckRow): readonly (readonly
  * The one question about a repository's checks, in the settings and in a conversation: every command in full, and nothing runs until it is answered.
  * `look`: there is a list to go through them one by one.
  */
-export function renderRepositoryAsk(input: { readonly rows: readonly AgentCheckRow[]; readonly scripts?: string; readonly busy: boolean; readonly look: boolean; readonly refused?: string }): string {
+export function renderRepositoryAsk(input: { readonly rows: readonly AgentCheckRow[]; readonly scripts?: string; readonly busy: boolean; readonly look: boolean; readonly sandboxed?: boolean; readonly refused?: string }): string {
   const { rows, scripts, busy } = input, changed = rows.filter(row => row.was !== undefined), fresh = rows.filter(row => row.was === undefined), only = !fresh.length;
   const title = only ? changed.length === 1 ? word(changed[0]!.was!.command === changed[0]!.command ? "workbench.checks.ask.changed-one-set" : "workbench.checks.ask.changed-one", { name: changed[0]!.display_name }) : word("workbench.checks.ask.changed", { count: changed.length }) : word("workbench.checks.ask.new", { count: rows.length });
   const difference = (row: AgentCheckRow) => row.was === undefined ? asked(row, scripts) : `<li><div class="checks-asked">${named(row)}<span>${escapeHtml(whenWords(row))}</span><i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>
     ${row.was.command === row.command ? command(row.command) : `<div class="checks-code" translate="no"><del>${escapeHtml(row.was.command)}</del><ins>${escapeHtml(row.command)}</ins></div>`}
     ${changesOf(row.was, row).length ? `<dl class="checks-changes">${changesOf(row.was, row).map(([name, before, after]) => `<dt>${escapeHtml(name)}</dt><dd><del>${escapeHtml(before)}</del> <ins>${escapeHtml(after)}</ins></dd>`).join("")}</dl>` : ""}${looseOf(row)}${scripts === row.check_id ? scriptsOf(row) : ""}</li>`;
-  return `<section class="checks-ask" data-checks-ask aria-labelledby="checks-ask-title"><header data-framed-area-head><h3 id="checks-ask-title">${escapeHtml(title)}</h3><p>${text(only ? "workbench.checks.ask.changed-note" : "workbench.checks.ask.new-note")}</p></header>
+  return `<section class="checks-ask" data-checks-ask aria-labelledby="checks-ask-title"><header data-framed-area-head><h3 id="checks-ask-title">${escapeHtml(title)}</h3><p>${text(only ? "workbench.checks.ask.changed-note" : "workbench.checks.ask.new-note")}</p>${input.sandboxed === false ? renderNote({ text: word("workbench.checks.no-sandbox"), tone: "warning" }) : ""}</header>
     <ul data-framed-scroll tabindex="-1">${[...changed, ...fresh].map(difference).join("")}</ul>${input.refused ? `<p class="mw-field__error" role="alert">${escapeHtml(input.refused)}</p>` : ""}
     <div class="checks-actions" data-framed-area-foot>${renderButton({ label: word(only ? "workbench.checks.ask.run-new" : rows.length === 1 ? "workbench.checks.ask.on-one" : "workbench.checks.ask.on-all"), variant: "primary", disabled: busy, attrs: { ...act("decide", "all"), "data-framed-control": "decide:all" } })}
       ${only || rows.length === 1 || !input.look ? "" : renderButton({ label: word("workbench.checks.ask.look"), variant: "secondary", disabled: busy, attrs: { ...act("decide", "some"), "data-framed-control": "decide:some" } })}

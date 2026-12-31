@@ -1,3 +1,4 @@
+import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { submittedOpening } from "./prologue-session-index.js";
 import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -185,6 +186,12 @@ export class PrologueRunStore {
       const record = this.#runs.get(run);
       if (!record) return;
       record.state.pictures = [...record.state.pictures ?? [], picture];
+      this.publish(run);
+    });
+    runtime.listenSurfaceWaits?.((run, waiting) => {
+      const record = this.#runs.get(run);
+      if (!record) return;
+      if (waiting) record.state.surface_wait = waiting; else delete record.state.surface_wait;
       this.publish(run);
     });
     runtime.listenChecks?.((run, checks) => {
@@ -503,6 +510,7 @@ export class PrologueRunStore {
       }])],
       activity: [...record.state.activity],
       ...(record.state.pictures ? { pictures: record.state.pictures } : {}),
+      ...(record.state.surface_wait || record.view.surface_wait ? { surface_wait: record.state.surface_wait } : {}),
       ...(record.state.checks ? { checks: record.state.checks } : {}),
       command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,
@@ -542,7 +550,7 @@ export class PrologueRunStore {
     } catch (error) {
       const record = this.#runs.get(run.run_id);
       if (record) {
-        const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
+        const rawDetail = `effect_id=${event.effectRef.id}: ${errorMessage(error)}`;
         // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
         const detail = rawDetail.slice(0, ACTIVITY_PREVIEW_CHARS);
         record.state.activity.push({

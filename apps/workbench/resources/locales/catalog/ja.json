@@ -2860,6 +2860,8 @@
     "workbench.catalog-board.ws.state-skipped": "スキップ",
     "workbench.catalog-board.ws.state-queued": "順番待ち",
     "workbench.catalog-board.ws.minutes": "{n} 分",
+    "workbench.catalog-board.ws.fresh": "新着 {n} 件",
+    "workbench.catalog-board.ws.task-followed": "申込一覧の書き出しの文字化けを再現",
     "workbench.catalog-board.ws.finished": "{n} 件完了",
     "workbench.catalog-board.ws.task-notice": "会場の通知を確認",
     "workbench.catalog-board.ws.task-guide": "入場案内を修正",

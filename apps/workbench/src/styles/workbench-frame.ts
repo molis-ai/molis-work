@@ -520,8 +520,7 @@ ${STRIP_BUTTON}[hidden]{display:none}
 /* Menus that open from the titlebar: a search field on top, sections, a row's place and its "open beside", the keys at the foot. */
 .mw-menu.tab-menu[hidden]{display:none}
 .mw-menu.tab-menu{--ops-btn:var(--control-h,32px);width:320px;max-width:calc(100vw - 16px);max-height:min(70dvh,560px);overflow:auto;overscroll-behavior:contain}
-.tab-menu-head{padding:6px 12px 4px;font-size:12px;font-weight:600}
-.tab-menu-head,.tab-menu-foot{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab-menu-foot{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The search field is the grouped field (mw-input-group); in a menu it sits at the top, over the rows. */
 .tab-menu-find{margin:0 0 6px}
 .tab-menu-find .mw-input{flex:1}
@@ -532,11 +531,10 @@ ${STRIP_BUTTON}[hidden]{display:none}
 .tab-menu-row{position:relative;display:flex;align-items:center}
 /* A row's place keeps the column of the shortcuts below it, at their size; "open beside" covers it on hover or keyboard focus
    instead of pushing it. The button is the switcher row's (.plugin-rail-ops > .mw-btn): the floor's size, arriving the same way. */
-.tab-menu-where,.tab-menu-note{flex:none;margin-left:auto;padding-left:8px;color:var(--muted);font-size:12px;white-space:nowrap;transition:opacity ${EASE}}
-.tab-menu-note{color:var(--amber)}
+.tab-menu-where{flex:none;margin-left:auto;padding-left:8px;color:var(--muted);font-size:12px;white-space:nowrap;transition:opacity ${EASE}}
 .tab-menu-row>.tab-menu-beside{position:absolute;right:4px;top:50%;width:var(--ops-btn);min-width:var(--ops-btn);height:var(--ops-btn);min-height:var(--ops-btn);margin-top:calc(var(--ops-btn) / -2);padding:0;opacity:0;transform:translateX(8px) scale(.92);transition:opacity ${EASE},transform var(--dur-move) var(--ease-quint),background-color ${EASE},color ${EASE}}
 .tab-menu-row:is(:hover,:has(:focus-visible))>.tab-menu-beside{opacity:1;transform:none}
-.tab-menu-row:is(:hover,:has(:focus-visible)) :is(.tab-menu-where,.tab-menu-note){opacity:0}
+.tab-menu-row:is(:hover,:has(:focus-visible)) .tab-menu-where{opacity:0}
 .tab-menu-foot{margin-top:4px;padding:8px 12px 4px;box-shadow:inset 0 1px 0 var(--line);color:var(--muted);font-size:12px}
 /* A tab whose record is gone is struck through and still opens, so it keeps a readable ink; a plugin that did not start carries the amber point. */
 ${W} .tab-item[data-tab-state="gone"] .tab-item-name{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--ink-soft)}
@@ -553,7 +551,7 @@ ${STRIP_BUTTON}{height:44px;min-width:44px}
 .tab-menu .mw-menu__item{min-height:44px}
 .tab-menu-row>.tab-menu-beside{position:static;flex:none;margin:0 4px 0 2px;opacity:1;transform:none}
 .tab-menu-row>.mw-menu__item{flex:1;min-width:0}
-.tab-menu-row:is(:hover,:has(:focus-visible)) :is(.tab-menu-where,.tab-menu-note){opacity:1}
+.tab-menu-row:is(:hover,:has(:focus-visible)) .tab-menu-where{opacity:1}
 }
 @media (max-width:760px){
 /* The menus take the phone's width, less the gutters, so the search prompt reads whole. */
@@ -561,7 +559,7 @@ ${STRIP_BUTTON}{height:44px;min-width:44px}
 }
 @media (prefers-reduced-motion:reduce){
 ${PINNED_GROWN} .tab-item-name{animation:none}
-${STRIP_BUTTON},.tab-menu-row>.tab-menu-beside,.tab-menu-where,.tab-menu-note{transition:none}
+${STRIP_BUTTON},.tab-menu-row>.tab-menu-beside,.tab-menu-where{transition:none}
 }
 `;
 })();

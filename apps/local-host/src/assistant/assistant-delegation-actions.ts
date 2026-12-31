@@ -1,6 +1,6 @@
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput, type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope, type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput, type AgentDelegationWorkChoice, type AgentDelegationActionChoice, type AgentDelegationCandidate, type AgentDelegationOperationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import { assistantWorkPermission, assistantErrors, unavailableWords, type AssistantStore, type StoredWork, workReference, assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope, actionKey } from "@molis-ai/molis-work-service-assistant";
@@ -200,7 +200,10 @@ class CandidateTargets {
   async read(host: HostPersonEntry, context: ActionCallContext, work: StoredWork): Promise<void> {
     const project = workReference(work), client = host.actionClient(project, false);
     for (const [reader, rows] of this.#read) {
-      const subjects = [...new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }])).values()];
+      const subjects = [...new Map(rows.map(({ kind, id }) => {
+        const subject = { kind, id };
+        return [actionSubjectKey(subject), subject] as const;
+      })).values()];
       const fields = [...new Set(rows.map(row => row.field))];
       const properties = reader.action.input_schema.properties;
       const schema = isRecord(properties) && properties.subjects;
@@ -216,7 +219,7 @@ class CandidateTargets {
         for (const item of output.items) values.set(JSON.stringify([item.subject.kind, item.subject.id]), item);
       }
       for (const row of rows) {
-        const item = values.get(JSON.stringify([row.kind, row.id])), title = item?.values?.[row.field];
+        const item = values.get(actionSubjectKey(row)), title = item?.values?.[row.field];
         if (item?.state === "ok" && typeof title === "string" && title.trim()) row.assign(title);
       }
     }

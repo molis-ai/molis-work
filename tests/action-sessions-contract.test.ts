@@ -60,9 +60,10 @@ const scope: ExternalSessionScopeView = { project_ai_reads: [permit], scope_revi
 
 test("SRB-11: Sessions declares these actions, and control is a permission and an audience apart from reading", () => {
   assert.deepEqual(definitions.map(reference), ["sessions.list", "sessions.history.read", "sessions.text.search", "sessions.history.authorize", "sessions.scope.read", "sessions.scope.set", "sessions.project_ai_read.set", "sessions.discovery.run",
-    "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages",
+    "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.project_subject.read", "sessions.overview", "sessions.tool.search", "sessions.connector.usages",
     "sessions.control.read", "sessions.control.open", "sessions.control.send", "sessions.control.message.check", "sessions.control.stop",
-    "sessions.handoff.read", "sessions.handoff.prepare", "sessions.handoff.begin", "sessions.handoff.settle", "sessions.handoff.retry", "sessions.handoff.cancel", "sessions.follow.read", "sessions.follow.set", "sessions.directory.list"]);
+    "sessions.handoff.read", "sessions.handoff.prepare", "sessions.handoff.begin", "sessions.handoff.settle", "sessions.handoff.retry", "sessions.handoff.cancel", "sessions.follow.read", "sessions.follow.set", "sessions.follow.running", "sessions.follow.stop", "sessions.follow.skip", "sessions.follow.seen",
+    "sessions.board.read", "sessions.board.set", "sessions.directory.list"]);
   assert.equal(SESSIONS_PROVIDER_ID, "system.sessions");
   assert.deepEqual([...SESSIONS_PERMISSIONS], ["sessions:read", "sessions:history", "sessions:manage", "sessions:control"]);
   for (const definition of definitions) {
@@ -77,13 +78,25 @@ test("SRB-11: Sessions declares these actions, and control is a permission and a
   }
 });
 
-test("the actions pass the platform's declaration rules, every schema compiles, and all are Home actions", () => {
+test("the actions pass the platform's declaration rules, every schema compiles, and only what one project is shown by others is a project's", () => {
   assert.deepEqual(inspectActionDeclarations(definitions, undefined), []);
   for (const definition of definitions) {
     compileActionSchema(definition.action.input_schema);
     compileActionSchema(output(definition)!);
-    assert.equal(definition.action.scope, "home", reference(definition));
   }
+  // Following is a project's, and the brief, the Automatic page and a conversation's references ask within one; everything else reads the whole computer's sessions.
+  assert.deepEqual(definitions.filter(({ action }) => action.scope !== "home").map(reference), ["sessions.project_subject.read", "sessions.overview", "sessions.follow.read", "sessions.follow.set", "sessions.follow.running", "sessions.follow.stop"]);
+});
+
+test("115-12: only the person begins, narrows or widens following; the Automatic page may end it and an Agent learns no more than that it runs", () => {
+  for (const definition of [sessionsActions.followRead, sessionsActions.followSet, sessionsActions.followSkip, sessionsActions.followSeen, sessionsActions.boardRead, sessionsActions.boardSet]) {
+    assert.deepEqual([...definition.action.audiences], ["user"], reference(definition));
+    assert.deepEqual([...definition.action.permissions], [definition.operation === "command" ? "sessions:manage" : "sessions:read"], reference(definition));
+  }
+  assert.deepEqual([...sessionsActions.followStop.action.audiences], ["user", "workflow"]);
+  assert.deepEqual(Object.keys(sessionsActions.followStop.action.input_schema.properties ?? {}), [], "ending it takes no choice, so it cannot be turned into a beginning");
+  assert.deepEqual([...sessionsActions.projectSubject.action.audiences], ["agent", "workflow"]);
+  assert.equal(sessionsActions.followRunning.action.effect, "read");
 });
 
 test("SRB-12: reading is a concurrent read: it neither writes nor waits in the Home's queue", () => {
@@ -342,7 +355,7 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["project_required", "sessions.project_required", "invalid"], ["project_unavailable", "sessions.project_unavailable", "invalid"],
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
     ["material_too_large", "sessions.material_too_large", "too_large"], ["open_elsewhere", "sessions.open_elsewhere", "conflict"],
-    ["control_unavailable", "sessions.control_unavailable", "unavailable"], ["control_changed", "sessions.control_changed", "conflict"], ["handoff_unprepared", "sessions.handoff_unprepared", "unavailable"], ["follow_unavailable", "sessions.follow_unavailable", "unavailable"],
+    ["control_unavailable", "sessions.control_unavailable", "unavailable"], ["control_changed", "sessions.control_changed", "conflict"], ["handoff_unprepared", "sessions.handoff_unprepared", "unavailable"], ["board_unavailable", "sessions.board_unavailable", "unavailable"],
   ]);
   const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { key: "" }, { next_step: "open_project_ai_read" });
   assert.deepEqual(details, { next_step: "open_project_ai_read" });

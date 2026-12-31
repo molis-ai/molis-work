@@ -423,6 +423,8 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
   .coding-identity-copy { flex-wrap:nowrap; align-items:center; gap:6px; }
   .coding-head-actions { gap:2px; }
   .coding-title,.coding-home-back,.coding-head-actions .mw-btn { display:inline-flex; align-items:center; justify-content:center; width:var(--compact-h); min-width:var(--compact-h); height:var(--compact-h); padding:0; color:var(--muted); border:0; box-shadow:none; cursor:pointer; }
+  .coding-head-actions .coding-results-toggle { width:auto; gap:4px; padding:0 6px; }
+  .coding-head-actions .coding-results-toggle:has(.coding-results-count[hidden]) { width:var(--compact-h); padding:0; }
   .coding-home-back svg:first-child,.coding-title>span { display:none; }
   .coding-home-back svg+svg,.coding-title>svg,.coding-welcome button svg { display:block; flex:none; width:14px; height:14px; }
   .coding-input .mw-composer__start:has([data-composer-control=look-only]:only-child) {
@@ -469,7 +471,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 
 /* Results: its glyph and how many there are; its name is read out and shown on hover. */
 .coding-head-actions .coding-results-toggle { height:var(--compact-h); min-height:var(--compact-h); padding:0 8px; gap:6px; font-size:12px; color:var(--ink-soft); }
-.coding-head-actions .coding-results-toggle svg { width:16px; height:16px; }
+.coding-head-actions .coding-results-toggle svg { width:16px; height:16px; flex:none; }
 
 /* Change reader: a compact index of writes, folded hunks, and comments docked below. */
 .coding-change { display:flex; flex-direction:column; min-height:100%; font-size:13px; color:var(--ink); }

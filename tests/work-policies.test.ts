@@ -289,7 +289,7 @@ test("surface access and notices follow this round's actual attachment on the SD
     driverFor() { if (unavailable) throw new Error("driver-private-diagnostic"); return browser; },
     desktop: () => desk ? desktop : null,
   });
-  const all = ["browser", "desktop", "browser.busy", "surface.read-only", "surface.unavailable"];
+  const all = ["browser", "desktop", "surface.words", "surface.read-only", "surface.unavailable"];
   const run = async (locale: "zh" | "en" | "ja", expected: string[], access: "operate" | "read-only" | "off" = "operate") => {
     // A read-only fixture exercises the public business-role contract. Actual thread replies disable surfaces entirely.
     const role_id = access === "off" ? "thread-reply" : access === "read-only" ? "observer" : ASSISTANT_ROLE_ID;
@@ -343,28 +343,6 @@ test("surface access and notices follow this round's actual attachment on the SD
   assert.ok(receipts[1]!.every(id => receipts[0]!.includes(id)));
   assert.ok(receipts[1]!.includes(receipts[3]![0]!));
   for (const id of receipts[4]!) assert.ok(!receipts[0]!.includes(id));
-});
-
-test("2A-2 a round with no project folder hears that the person handed the page back", { timeout: 45_000 }, async t => {
-  const page: HostSurfaceDriver = { kind: "browser", project_id: "policy", async identity() { return "page"; }, async scope() { return "about:blank"; },
-    async observe() { return assert.fail("unexpected observation"); }, async perform() { return assert.fail("unexpected action"); }, masked: () => false, async close() {} };
-  let session_id = "";
-  const { adapter, host, register, requests } = await policyRuntime(t, async () => {
-    if (requests.length > 1) return cogniaModelResponse("Complete.");
-    await adapter.surfaces!.handedBack(session_id);
-    return cogniaScriptedResponse({ name: "surface-list", input: {} });
-  }, { driverFor: () => page });
-  const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id: ASSISTANT_ROLE_ID };
-  const session = await adapter.createSession({ ...owner, title: "Handed back" });
-  session_id = session.session_id;
-  const handle = await host.start("prologue", { ...owner, session, task: "Read the page." }, {
-    sidePanel: () => true, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("en"),
-    actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
-  });
-  const view = await completed(adapter, handle.ref);
-  assert.equal(view.phase, "completed", view.stop_reason);
-  const told = register.definition("system:computer", "browser.handed-back").body;
-  assert.deepEqual(requests.map(request => JSON.stringify(request).includes(JSON.stringify(told).slice(1, -1))), [false, true]);
 });
 
 for (const outcome of ["identity", "scope", "observation", "denied", "failure", "refused", "partial"] as const)

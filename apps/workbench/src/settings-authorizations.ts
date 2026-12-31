@@ -1,6 +1,7 @@
 import { escapeHtml, icon, renderButton, renderCheckbox, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText, renderInput, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AUTHORIZATION_OWNER_WORD } from "./settings-view.js";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 
 /**
@@ -88,21 +89,6 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 @media(max-width:640px){.up-ways{grid-template-columns:minmax(0,1fr)}.up-ways-mid{transform:rotate(90deg)}}
 `;
 
-const OWNER_WORD = {
-  "work-delegation": "workbench.authorization.work-delegation",
-  "desktop-app": "workbench.authorization.desktop-app",
-  command: "workbench.authorization.command",
-  browser: "workbench.authorization.browser",
-  "mcp-client": "workbench.authorization.mcp-client",
-  "assistant-policy": "workbench.authorization.assistant-policy",
-  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
-  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
-  "voice-transcription": "workbench.authorization.voice-transcription",
-  "unattended-work": "workbench.authorization.unattended-work",
-  "plugin-handover": "workbench.authorization.plugin-handover",
-  "trial-renewal": "workbench.authorization.trial-renewal",
-} as const;
-
 /**
  * 「命令执行」 (batch 105, the person's decision of 2026-12-15 ②, specimen 甲 in docs/design/batch-review-105-1b): the selected space's
  * command tier, what each tier does, and whether this computer's system sandbox is there. Drawn once; the client fills in the state
@@ -125,7 +111,7 @@ function renderCommandTierSection(): string {
     <div class="mw-settings-section__block up-tier-facts">
       <p class="up-tier-facts__lead" data-authorization-tier-preview>${text("workbench.authorization.command-tier-preview")}</p>
       <div class="up-tier-facts__cols">
-        <div class="up-tier-facts__can"><h3>${text("workbench.authorization.command-tier-can")}</h3>${facts("check", ["workbench.authorization.command-tier-can-files", "workbench.authorization.command-tier-can-offline", "workbench.authorization.command-tier-can-download", "workbench.authorization.command-tier-can-no-secrets"])}</div>
+        <div class="up-tier-facts__can"><h3>${text("workbench.authorization.command-tier-can")}</h3>${facts("check", ["workbench.authorization.command-tier-can-files", "workbench.authorization.command-tier-can-offline", "workbench.authorization.command-tier-can-download", "workbench.authorization.command-tier-can-local-page", "workbench.authorization.command-tier-can-no-secrets"])}</div>
         <div><h3>${text("workbench.authorization.command-tier-ask")}</h3>${facts("question", ["workbench.authorization.command-tier-ask-network", "workbench.authorization.command-tier-ask-outside", "workbench.authorization.command-tier-ask-unsandboxed", "workbench.authorization.command-tier-ask-outward"])}</div>
       </div>
     </div>
@@ -223,7 +209,7 @@ export function renderAuthorizationSettings(
         ${option("approve", uiText.text("workbench.authorization.origin-approve"))}
         ${option("deny", uiText.text("workbench.authorization.origin-deny"))}
       </select>
-      <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(uiText.text("workbench.authorization.owner"))}">${option("", uiText.text("workbench.authorization.all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, uiText.text(OWNER_WORD[owner]))).join("")}</select>
+      <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(uiText.text("workbench.authorization.owner"))}">${option("", uiText.text("workbench.authorization.all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, uiText.text(AUTHORIZATION_OWNER_WORD[owner]))).join("")}</select>
       <select class="mw-select authorization-client" data-authorization-client aria-label="${escapeHtml(uiText.text("workbench.authorization.client"))}">${option("", uiText.text("workbench.authorization.all-clients"))}</select>
       ${renderButton({ variant: "ghost", icon: "refresh", iconOnly: true, label: uiText.text("workbench.authorization.refresh"), attrs: { "data-authorization-reload": true } })}
     </div>

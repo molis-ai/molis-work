@@ -1,5 +1,5 @@
 import {
-  wasSetOffByItself,
+  asksNobody, wasSetOffByItself,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionReference,
   type ActionRegistryPort, type ActionView, type ActionMetadata, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -37,7 +37,7 @@ function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
 function workflowIrreversibleRefusal(context: ActionCallContext, { effect, deletes }: Pick<ActionMetadata, "effect" | "deletes">): ActionAvailability | undefined {
   // One that can be got back is an ordinary change of an AI in the person's conversation, also where a plugin does it for that AI (decision 143).
   const got_back = deletes && context.delegated_by !== undefined && context.delegated_audience === "agent" && context.judgment_use === undefined
-    && context.delegated_asks_person === true && !wasSetOffByItself(context.pieces_of_work);
+    && context.delegated_asks_person === true && !wasSetOffByItself(context.pieces_of_work) && !asksNobody(context.pieces_of_work);
   if (effect === "destructive" || deletes && !got_back) return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate deletion", text_key: "workbench.kernel.error.workflow-delete" };
   if (effect === "external_send") return { available: false, code: "actions.person_required", reason: "A workflow does not send by itself", text_key: "workbench.kernel.error.workflow-send" };
   return undefined;

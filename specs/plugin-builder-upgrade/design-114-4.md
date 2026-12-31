@@ -393,9 +393,9 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 ### 5.4 要跟着改和要删的
 
-- **已改（定案）**：决定 70 ④、71 ④、146 ⑨ 加注，决定 150；`batches/114.md` 的对应几行；总规范 §5.5、第 105 条；`CALL-CHAINS.md`、`CONTRACT-CHANGES.md`、`PLUGIN-PLATFORM.md`、`POLICY.md` 和 `apps/local-host/README.md` 里「升级就是新插件」的说法；审查 Skill 第五分册的两句，不先改，② ③ 会被拿旧口径判错。
+- **已改（定案）**：决定 70 ④、71 ④、146 ⑨ 加注，决定 150；`batches/114.md` 的对应几行；总规范 §5.5、第 105 条；`CALL-CHAINS.md`、`CONTRACT-CHANGES.md`、`PLUGIN-PLATFORM.md`、`POLICY.md`、`development-workflow.md`、`apps/local-host/README.md` 和路线图的条目说明里「升级就是新插件」的说法；审查 Skill 第五分册的两句，不先改，② ③ 会被拿旧口径判错。
 - **手册和技能**：`elements.md` 的抄法（见 6 的 ⓪）、`PLUGIN-DEVELOPMENT.md` 的「Replacing an installed plugin」、`THIRD-PARTY-PLUGINS.md`、`HOME-DATA.md` 和 `SSOT-MATRIX.md`（三张新表）、随包章节 `skill-sources.json`、各包 README。
-- **两处代码注释**（② 顺手改）：`plugin-core-specs.ts` 和 `declaration-problems.ts` 里「升级就是新插件」的说法。
+- **三处代码注释**（② 顺手改）：`plugin-core-specs.ts`、`declaration-problems.ts` 和 `tests/security-invariants-sync-discovery.test.ts` 里「升级就是新插件」的说法。
 - **要删的旧代码**：`rehearse` 的空库路径；`outOfSight` 只看「变空了」的比法，和它在 `renewTrial` 里的用处，一起换成逐条比；`renewTrial` 里自己的等待循环。
 - **留着的**：`supersedes` 和 `services.predecessor`，给别处发来的、用新编号升级的插件用。
 - 做完以后，长期有效的规矩进手册和安全规则，这份方案随 `specs/plugin-builder-upgrade` 一起归档。

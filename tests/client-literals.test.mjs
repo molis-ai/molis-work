@@ -237,7 +237,7 @@ test('compacting installed and page selectors preserves attribute names and valu
   const elements = new Map(selectors.map((selector, index) => [selector, { index }]));
   for (const read of [context.draw, installed.default]) {
     assert.deepEqual(Array.from(read(s => elements.get(s))), [...elements.values()]);
-    assert.ok(read(null).every(item => item === undefined));
+    assert.deepEqual(Array.from(read(null)), selectors.map(() => undefined));
   }
   for (const [source, built] of [[page, script], [plugin, module]]) {
     const baseline = transformSync(source, { minify: true, target: 'es2022' }).code;

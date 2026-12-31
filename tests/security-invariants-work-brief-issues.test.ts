@@ -7,7 +7,6 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, defineArtifactPreviewAction, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, readsWithout, tellsOf, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
-import { connectorRecordActions } from "@molis-ai/molis-work-service-connectors";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
@@ -15,7 +14,7 @@ import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
-import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE_SQL, overviewReadAction, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE_SQL, overviewReadAction, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
@@ -24,6 +23,7 @@ import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
 import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { PRIVATE_READS, type PrivateRead } from "../plugins/native/work-brief/dist/model.js";
 import gmail from "../plugins/official-integrations/catalog/dist/services/gmail/actions.js";
+import { gmailIntegrationManifest } from "../plugins/official-integrations/catalog/dist/services/gmail/index.js";
 import outlook from "../plugins/official-integrations/catalog/dist/services/outlook/actions.js";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -206,7 +206,7 @@ test("C-11 each kind the person can leave alone is refused to every action that 
     // All of Coding's is of its conversations. A title is the conversation's too.
     "sessions:history": [...coding, ...named(agentReads(Object.values(sessionsActions) as ActionDefinition[]), "sessions.list", "sessions.project_subject.read", "sessions.history.read")],
     "workspace:read": [...named(coding, "coding.changesets.read", "coding.excerpts.read"), ...named(of(GIT_PLUGIN_ID), "git.state", "git.results", "git.operations", "git.summary"), ...named(of(DIFF_PLUGIN_ID), "diff.state")],
-    "feed:read": [...of(FEED_PLUGIN_ID), ...named(of(INBOX_PLUGIN_ID), "inbox.subject.read", "inbox.search.entries", "inbox.events"), ...named(mail, "gmail.message.search", "gmail.thread.read", "outlook.message.search", "outlook.thread.read"), connectorRecordActions.read as ActionDefinition],
+    "feed:read": [...of(FEED_PLUGIN_ID), ...named(of(INBOX_PLUGIN_ID), "inbox.subject.read", "inbox.search.entries", "inbox.events"), ...named(mail, "gmail.message.search", "gmail.thread.read", "outlook.message.search", "outlook.thread.read")],
     "connections:use": mail,
     "work-records:read": [],
   };
@@ -215,6 +215,7 @@ test("C-11 each kind the person can leave alone is refused to every action that 
     assert.ok(readsWithout({ reads_without: [permission] }, action), `${capability_id} tells of ${permission}`);
     assert.ok(!readsWithout({}, action));
   }
+  assert.ok(readsWithout({ reads_without: ["feed:read"] }, { permissions: [], tells_of: (gmailIntegrationManifest as PluginManifest).connection_services![0]!.tells_of }), "and so says the service of its accounts");
   // The library and the list of what goes on in every project have no permission of their own for these: they go by what the plugin says there.
   const made = (plugin: string) => shippedOwnerManifest(plugin)!, preview = (plugin: string) => made(plugin).artifacts.produces.map(type => made(plugin).actions!.find(one => one.capability_id === type.preview!.capability_id)!);
   for (const [permission, actions] of [["sessions:history", [...preview(CODING_PLUGIN_ID), ...made(CODING_PLUGIN_ID).actions!.filter(({ action }) => action.output_type === "molis.background-tasks.collection.v1")]], ["workspace:read", preview(CODING_PLUGIN_ID)], ["feed:read", preview(FEED_PLUGIN_ID)]] as const) {

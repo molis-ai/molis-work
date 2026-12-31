@@ -54,6 +54,16 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
   };
   await report(false);
 
+  // A finished step still offers an estimate. Open and cancel it without changing the plan.
+  const finished = `${card}.querySelector('[data-step="step-1"]')`;
+  const estimate = `${finished}.querySelector('.coding-plan-tools button:not([data-step-change])')`;
+  await frame.evaluate(`${finished}.querySelector('.coding-plan-title').focus()`);
+  assert.equal(await frame.evaluate(`${estimate}.getBoundingClientRect().height`), 28);
+  await frame.evaluate(`${estimate}.click()`);
+  assert.deepEqual(await frame.evaluate(`Array.from(${card}.querySelectorAll('.coding-plan-form-actions button'), b => b.getBoundingClientRect().height)`), [28, 28]);
+  await frame.click(".coding-plan-form-actions button[type=button]");
+  await frame.waitFor(`!${card}.querySelector('.coding-plan-form')`);
+
   // A step of the person's own, put in at the end of the list while the round runs, and taken on by them in the same place.
   const last = `${card}.querySelector('[data-step="user-1"]')`, write = (selector: string, words: string) =>
     frame.evaluate(`(()=>{const form=${card}.querySelector('${selector}');form.querySelector('textarea').value=${JSON.stringify(words)};form.requestSubmit();})()`);

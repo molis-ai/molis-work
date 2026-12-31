@@ -112,11 +112,12 @@ const MODEL_SETTINGS_BODY = `
 [data-model-rows]:not(:empty) + .model-field-hint { display:none; }
 .model-row { min-width:0; gap:8px; }
 .model-row + .model-row { margin-top:10px; }
-.model-row-id { flex:1 1 60px; min-width:0; }
+/* Keep the ID level with its actions even where narrow settings pages make ordinary fields taller. */
+.model-settings-document .model-row > .mw-input.model-row-id { flex:1 1 60px; min-width:0; min-height:var(--compact-h); }
 .model-badge { font-size:12px; color:var(--muted); }
 .model-list-actions { gap:4px 18px; margin-top:6px; }
 .model-list-actions .mw-btn { padding-inline:0; font-weight:500; }
-.model-row > .mw-btn { align-self:stretch; height:auto; min-width:32px; padding-inline:8px; border:0; background:transparent; box-shadow:none; color:var(--ink-soft); }
+.model-row > .mw-btn { align-self:center; min-width:var(--compact-h); padding-inline:8px; border-color:transparent; background:transparent; box-shadow:none; color:var(--ink-soft); }
 .model-row > .mw-btn:is(:hover,[aria-expanded=true]) { color:var(--ink); background:var(--nav-hover); }
 .model-options { flex:1 0 100%; min-width:0; margin-block:4px; padding:16px; background:var(--surface-soft); border-radius:var(--r-row); }
 .model-options [data-model-price] { margin:14px 0 0; border-top:1px solid var(--line); }
@@ -132,7 +133,6 @@ const MODEL_SETTINGS_BODY = `
 @media (max-width:760px), (pointer:coarse) {
   /* The shared switch extends its touch target 4px past either side of the track. */
   .model-row .mw-switch { margin-inline-end:4px; }
-  .model-row > .mw-btn,.model-row-id { min-height:var(--compact-h); }
 }
 @container model-list (max-width:429px) {
   .model-row { gap:4px; }

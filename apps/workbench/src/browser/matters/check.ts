@@ -12,7 +12,8 @@ const CALM_MS = 600;
 /** 「检查事项关联」 (122-3 ⑥): the person has an assistant read what is in their matters and compare it. The page says which one it is at, and what came of it. */
 export function createMatterCheck(host: MattersHost, relations: ReturnType<typeof createRelationReader>, away: Pick<AwayMatters, "count" | "joinedBy" | "nameOf">, changed: () => void) {
   let going: { readonly stop: AbortController; at: string; index: number; of: number } | undefined, done: { readonly at: string; readonly result: RelationsCheckResult } | undefined, turned = 0;
-  const open = () => host.view.read().mainline.groups.reduce((sum, group) => sum + group.items.length, 0);
+  /** What the check reads: a matter its own plugin calls done is not among them. */
+  const open = () => { const { mainline, counts } = host.view.read(); return mainline.groups.reduce((sum, group) => sum + group.items.filter(item => !counts.done?.includes(item.item_id)).length, 0); };
   const again = { do: "check", label: t.text("workbench.matters.check-again") } as const;
   const listed = (titles: readonly string[]) => titles.length > 3 ? t.text("workbench.matters.across-count", { n: titles.length }) : listArg(titles.map(title => t.text("workbench.matters.away-title", { title })));
   /** In the personal space the open projects joined to it are read as well, and those that are not open are left. */

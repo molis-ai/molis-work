@@ -12,7 +12,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "studio"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "mainline", "studio"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
 /** Sets a round of everything leaves out, because one question of theirs takes as long as a whole set of the others: they are done when they are asked for. */
 export const EVALUATION_SETS_APART: ReadonlySet<EvaluationSetId> = new Set(["studio"]);
@@ -187,6 +187,8 @@ export interface EvaluationAnswer {
   readonly earlier?: readonly { readonly ended: EvaluationAnswerEnd; readonly learned: boolean }[];
   /** Looking for memories for a round failed, so that none given does not mean none was found to help. */
   readonly recall_failed?: true;
+  /** Whether the conversation stays among the person's work, to go on with (`WorkEvent.left_open`). Absent: the question does not look at it, or the model did not say. */
+  readonly left_open?: boolean;
   /**
    * From the person's first message until the Assistant stopped, as they would have waited. The work's records (`usage.elapsed_ms`) begin only
    * with the round, after what was done to prepare it. Absent: the environment did not say.

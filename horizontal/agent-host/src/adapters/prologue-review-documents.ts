@@ -9,6 +9,7 @@ import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-app
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reviewField, reviewText } from "../review-decisions.js";
@@ -63,6 +64,12 @@ const jsonObject = (input: string, message: string) => {
   return args;
 };
 
+/** The view a card is drawn from, with the words the Host has for the action where its contract names none. What is held and checked stays the original. */
+const inWords = ({ options }: ReviewDeps, view: ActionView): ActionView => {
+  const title_text = view.action.title_text ?? options.actionTitle?.(view);
+  return title_text === view.action.title_text ? view : { ...view, action: { ...view.action, title_text } };
+};
+
 /** A change through the business gateway, a catalog action, or an MCP call: the card from the round's frozen tools. */
 async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, subject: { name: string; input?: unknown }): Promise<Card | undefined> {
   if (isGatewayChange(subject.name)) {
@@ -80,7 +87,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
       fields: [reviewField("exact-arguments", { value: subject.input, format: "exact" })] };
     const selected = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if (!selected) throw agentErrors.review_unreadable("Cannot read original action review authority", { key: "workbench.agent-review.unreadable" });
-    return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
+    return gatewayReview(subject.input, inWords(deps, selected.view), subject.name, selected.control.accountSelection);
   }
   if (subject.name.startsWith(ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw agentErrors.review_unreadable("Action arguments unavailable", { key: "workbench.agent-review.unreadable" });
@@ -90,7 +97,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && sameActionReference(actionReferenceOf(held.view), selected))
-      return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
+      return actionToolReview(inWords(deps, held.view), subject.name, args, held.control.accountSelection);
     return { kind: "tool-operation", tool: subject.name, summary_text: [effect.proposal.summary], fields: [
       reviewField("capability", { value: selected.capability_id }),
       reviewField("provider", { value: selected.provider_id }), reviewField("arguments", { value: JSON.stringify(args, null, 2) }),

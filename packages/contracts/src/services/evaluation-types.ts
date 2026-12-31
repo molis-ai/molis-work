@@ -85,6 +85,8 @@ export interface EvaluationDeterministicRule {
     | "record_count"
     /** How many tasks the conversation's board ends up with, and with `min_after` how many of them wait for another. */
     | "board_tasks"
+    /** Whether the conversation stays among the person's work once it is answered (`left_open`). */
+    | "conversation_left_open"
     /** Whether the plugin the question had made (`EvaluationAnswer.made`) came to be what was asked, by the Studio's own records. */
     | "plugin_made"
     | "stage_sequence"
@@ -121,6 +123,8 @@ export interface EvaluationDeterministicRule {
    */
   readonly max_count?: number;
   readonly min_after?: number;
+  /** For `conversation_left_open`: whether it should. */
+  readonly left_open?: boolean;
   readonly min_distinct_versions?: number;
   readonly require_exposure_for_feedback?: boolean;
   readonly primary_work_ref?: string;

@@ -380,6 +380,8 @@ export function createPrologueConditionCheckers(deps: {
   readonly selectPrompt?: (runId: string) => SelectPrompt | undefined;
   readonly runtime: () => Runtime; readonly online: (sessionId: string) => boolean; readonly ports?: PrologueCheckPorts; readonly project: (sessionId: string) => Promise<string | undefined>; readonly owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined> }) {
   const rounds = new Map<string, Remembered>(), ended = new Set<string>(), offs: Array<() => void> = [];
+  /** Rounds being started, by session: one can ask for a wait before its start has answered with its id. */
+  const starting = new Map<string, Promise<void>>();
   const ports = deps.ports ?? {};
   const owned = ownedConditionChecks(ports.owned ?? [], deps.owner);
   const looks = new Map<string, Look>([[ACTION_QUERY_CHECKER.id, lookAtAction], [FILE_PRESENT_CHECKER.id, filePresentLook(ports, deps.project)]]);
@@ -462,6 +464,7 @@ export function createPrologueConditionCheckers(deps: {
       const id = one.checker;
       // An unknown checker or parameters it does not take: the SDK refuses those itself, with what is wrong.
       if (!problems.has(id) || problems.get(id)!(one.params ?? null) !== undefined) continue;
+      if (runId && !rounds.has(runId)) await starting.get(sessionId);
       const why = await couldLook(runId ? rounds.get(runId) : undefined, sessionId, id, one.params);
       if (why) return toolReply(why, runId ? deps.selectPrompt?.(runId) : undefined);
     }
@@ -469,6 +472,12 @@ export function createPrologueConditionCheckers(deps: {
   };
   return {
     checkers,
+    /** `start` starts a round of the session and remembers it (`remember`): what the round asks for meanwhile waits for that. */
+    async starting<T>(sessionId: string, start: () => Promise<T>): Promise<T> {
+      const work = start(), settled = work.then(() => undefined, () => undefined);
+      starting.set(sessionId, settled);
+      try { return await work; } finally { if (starting.get(sessionId) === settled) starting.delete(sessionId); }
+    },
     /** A round started: what its waits will be checked against, until it is over and nothing it registered still waits. */
     remember(runId: string, authority: RoundCheckAuthority, events: { subscribe(listener: (event: { type: string }) => void): () => void }) {
       rounds.set(runId, { ...authority, started_at_ms: Date.now(), online: () => deps.online(authority.session_id) });

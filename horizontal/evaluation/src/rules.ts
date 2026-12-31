@@ -356,6 +356,13 @@ function evalBoardTasks(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCo
   return fits ? ok(rationale, pointers) : fail(rationale, pointers);
 }
 
+function evalLeftOpen(rule: EvaluationDeterministicRule, ctx: RuleEvaluationContext): RawVerdict {
+  const left = ctx.answer?.left_open;
+  if (left === undefined) return unknown(["evidence_missing"], words("workbench.evaluation.reason.conversation-unsaid"), []);
+  const rationale = words(left ? "workbench.evaluation.reason.conversation-stays" : "workbench.evaluation.reason.conversation-ends");
+  return left === rule.left_open ? ok(rationale, []) : fail(rationale, []);
+}
+
 /** What became of the plugin the question had made. What only the person can try is not counted as working, nor as broken. */
 function evalPluginMade(ctx: RuleEvaluationContext): RawVerdict {
   const made = ctx.answer?.made;
@@ -411,6 +418,7 @@ function evalDeterministic(given: EvaluationDeterministicRule, stage: Evaluation
       return ok(words("workbench.evaluation.reason.count-in-range", { count: matched.length }), ptrs());
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
+    case "conversation_left_open": return evalLeftOpen(rule, ctx);
     case "plugin_made": return evalPluginMade(ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);

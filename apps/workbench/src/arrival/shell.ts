@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { lazyClientScript } from "../client-script.js";
 import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, renderStateRing, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
@@ -47,10 +48,7 @@ export const CHOOSER_CLIENT_SCRIPT = readFileSync(new URL("../../dist/chooser-cl
  * served once as `/assets/molis-work-chooser-search.js` and fetched on the first press of 「找」 (⌘K), so the project list's
  * own document, read on every visit, does not carry it (user 2026-11-12). The dialog's markup and the plugin directory stay in the page.
  */
-let chooserSearchClient: string | undefined;
-export function renderMolisWorkChooserSearchClientScript(): string {
-  return chooserSearchClient ??= readFileSync(new URL("../../dist/chooser-search.js", import.meta.url), "utf8");
-}
+export const renderMolisWorkChooserSearchClientScript = lazyClientScript("../../dist/chooser-search.js", import.meta.url);
 
 /**
  * The frame every arrival screen shares: a titlebar, a stage and the resident bottom bar on the desk. A screen is

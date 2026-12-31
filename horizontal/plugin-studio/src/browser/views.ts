@@ -1,10 +1,12 @@
+import { type AgentRunView, agentRoundOver, stoppedByPerson } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { format, listArg, renderCollapsible, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioDraft } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
-import { against, connected, doesSomething, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen } from "./facts.js";
+import { against, asked, connected, doesSomething, foundWrong, latestRound, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -86,7 +88,7 @@ function useLine(use: StudioUse, from: StudioUses["from"], asking: boolean): str
   const lacks = missing(use), on = from !== "plan" && use.state !== "planned" && use.state !== "off" && !lacks;
   const whose = use.reason === undefined ? use.provider : use.provider ?? use.title;
   const mark = lacks ? glyph("circle-alert") : on ? `<span class="as-pop">${glyph("check")}</span>` : glyph(USE_ICONS[use.id] ?? (use.kind === "action" ? "workflow" : "shield"));
-  return line(`use:${use.kind}:${use.id}`, mark, `${esc(nameOf(use))}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : use.joins ? `<span class="as-why">${esc(t("plugin-builder.page.uses.joins"))}</span>` : ""}`,
+  return line(`use:${use.kind}:${use.id}`, mark, `${esc(nameOf(use))}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(lacks && use.needed ? t("plugin-builder.page.uses.missing-needed") : use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : use.joins ? `<span class="as-why">${esc(t("plugin-builder.page.uses.joins"))}</span>` : ""}`,
     lacks && use.settings ? linkTo(use.settings, t("plugin-builder.page.uses.connect")) : asking && use.asked && from !== "installed" ? `<span data-asks>${esc(t("plugin-builder.page.uses.asks"))}</span>` : "", on);
 }
 /** In words of the plan's, of the package's or of the action's own; what this computer gives has the page's, and nobody is shown an id. */
@@ -191,6 +193,12 @@ function lookAtView({ installed, qa }: StudioFacts, { onTrial }: PanelState): st
   return !all.length ? "" : `<div ${key("look")}>${heading(t("plugin-builder.page.look"))}${all.map(one => `<div class="as-look" ${key(`look:${one.requirement_id}`)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(one.expected)}</span><span class="as-buttons">${answer(one.requirement_id, "right")}${answer(one.requirement_id, "wrong")}</span></div>`).join("")}</div>`;
 }
 
+/** What they found wrong in what they are trying, until another version is there: its answer is to have it changed. */
+function fixView({ qa }: StudioFacts, { working, busy }: PanelState): string {
+  const wrong = foundWrong(qa);
+  return !wrong.length || working || busy === "sheet" ? "" : `<div ${key("fix")}><ul class="as-lines">${wrong.map(one => requirementLine(one, qa.version)).join("")}</ul>${buttons(press("fix", t("plugin-builder.page.update.mend"), { variant: "primary", size: "md", loading: busy === "fix" }))}</div>`;
+}
+
 /** A better version is made and the one in use is not it: why, and the press that puts it in. */
 function waitingView({ installed }: StudioFacts, { working, busy }: PanelState): string {
   if (!installed || installed.current || working || busy === "sheet") return "";
@@ -215,7 +223,9 @@ function tablesView({ installed }: StudioFacts, { working, busy }: PanelState): 
 
 /** For whoever wants to see how: the way it was chosen, what it uses, what was tried, what it was before. Nothing where there is nothing yet. */
 function detailsView(facts: StudioFacts, stage: StudioStage): string {
-  const { plan, qa, builds, uses } = facts, option = plan.plan?.options.find(one => one.id === plan.chosen.option), earlier = builds.slice(1);
+  const { plan, qa, builds, uses } = facts, option = plan.plan?.options.find(one => one.id === plan.chosen.option),
+    // The latest that worked is no earlier one, except where the source has gone on from it and does not work: then it is what there is to go back to.
+    earlier = builds.slice(qa.previous ? 0 : 1);
   const body = (option ? `${heading(t("plugin-builder.page.details.way"))}<p class="as-line">${esc(option.title)}<span class="as-why">${esc(option.why)}</span></p>` : "")
     + (stage === "make" || stage === "pick" || uses?.from === "plan" ? "" : usesView(uses, facts.installed ? { link: `<a href="${esc(`/settings/plugins?plugin=${facts.draft.plugin_uuid}`)}">${esc(t("plugin-builder.page.uses.manage"))}</a>` } : {}))
     + (!builds.length || stage === "make" ? "" : `${heading(t("plugin-builder.page.own.title"))}<p class="as-line">${esc(qa.look !== null ? t("plugin-builder.page.look.own", { asked: qa.look }) : qa.drawn.length ? t("plugin-builder.page.look.left", { count: qa.drawn.length }) : t("plugin-builder.page.look.board"))}</p>`)
@@ -234,6 +244,24 @@ export interface PanelState { readonly stage: StudioStage; readonly onTrial: str
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));
 
+/** What the person can do about each way a model's answer can fail: look at its settings, wait, or ask for something else. */
+const MODEL_STOPS: Readonly<Record<ModelProviderCheckReason, string>> = {
+  key_rejected: "plugin-builder.page.stopped.model", permission_denied: "plugin-builder.page.stopped.model", request_refused: "plugin-builder.page.stopped.model", keyless_remote: "plugin-builder.page.stopped.model", check_failed: "plugin-builder.page.stopped.model",
+  quota_exhausted: "plugin-builder.page.stopped.model-limit", rate_limited: "plugin-builder.page.stopped.model-limit",
+  provider_failed: "plugin-builder.page.stopped.model-away", unreachable: "plugin-builder.page.stopped.model-away", timed_out: "plugin-builder.page.stopped.model-away", response_invalid: "plugin-builder.page.stopped.model-away",
+  context_overflow: "plugin-builder.page.stopped.model-room", content_refused: "plugin-builder.page.stopped.model-refused", output_truncated: "plugin-builder.page.stopped.model-cut",
+};
+/** Why the last round is not going on, where that is not simply its end. It is told by its kind: `stop_reason` is written for developers. */
+export function stoppedWhy(facts: StudioFacts, live?: AgentRunView | null): string | null {
+  const latest = latestRound(facts, live);
+  if (asked(facts, live).length) return null;
+  if (facts.session?.recovery || facts.resting) return t("plugin-builder.page.stopped.cut-off");
+  if (facts.stopped && !working(facts, live)) return t("plugin-builder.page.stopped.by-you");
+  if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
+  if (stoppedByPerson(latest)) return t("plugin-builder.page.stopped.by-you");
+  return t(latest.model_failure ? MODEL_STOPS[latest.model_failure] : "plugin-builder.page.stopped.failed");
+}
+
 const buttons = (...all: string[]): string => `<div class="as-buttons">${all.join("")}</div>`;
 /**
  * What a screen is about, and the one thing to do there: it stands first and alone in full ink, and all else falls back behind it. While the
@@ -244,7 +272,7 @@ export function headView(facts: StudioFacts, state: PanelState): string {
   if (state.busy === "sheet") return standing(facts, state);
   // What it is going to be, and then what it is, stands with how it is with it, before anything that was said of it.
   const previous = facts.qa.previous && !state.working ? `<p class="as-note" ${key("previous")}>${esc(t("plugin-builder.page.ready.previous"))}</p>` : "";
-  return previous + standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts, state) : "") + madeView(facts) + agreedView(facts) : "");
+  return previous + standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts, state) : "") + (stage === "trial" || stage === "kept" ? fixView(facts, state) : "") + madeView(facts) + agreedView(facts) : "");
 }
 const wrongView = ({ qa }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, qa.version)).join("")}</ul>`; };
 function standing(facts: StudioFacts, state: PanelState): string {
@@ -268,7 +296,7 @@ function standing(facts: StudioFacts, state: PanelState): string {
         + (unchecked ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unchecked }))}</p>` : "")
         + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
     }
-    case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+    case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
     case "kept": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
   }
 }

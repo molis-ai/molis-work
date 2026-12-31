@@ -24,7 +24,7 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
     'export {bindMyWorkbench} from "./team-workbench.ts"; export {installTextForTest,t} from "@molis-ai/molis-work-plugin-sdk/ui";' },
     bundle: true, write: false, format: "iife", globalName: "Sharing" });
   const calls: Record<string, unknown>[] = [];
-  let locale = "zh", taken = false;
+  let locale = "zh", taken = false, unanswered = false;
   const packs = new Map<string, Record<string,string>>();
   for (const lang of ["zh", "en", "ja"]) {
     const raw = await readFile(new URL("../../resources/locales/" + lang + ".json", source), "utf8");
@@ -36,6 +36,7 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
       let text = "";
       for await (const chunk of req) text += chunk;
       calls.push(JSON.parse(text));
+      if (unanswered) { req.socket.destroy(); return; }
       res.end(JSON.stringify({text:"Visible only here",label:"Team model"}));
       return;
     }
@@ -75,7 +76,8 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
         const locale=${JSON.stringify(locale)},messages=${JSON.stringify(packs.get(locale))};
         Sharing.installTextForTest({locale,packs:[{format_version:1,owner:"workbench",locale,messages}]});
         globalThis.t=Sharing.t;
-        globalThis.molisWorkRequest=async (url,init)=> (await fetch(url,{...init,headers:{"x-role":document.body.dataset.role || "OWNER"},body:JSON.stringify(init.body)})).json();
+        globalThis.molisWorkRequest=Object.assign(async (url,init)=> (await fetch(url,{...init,headers:{"x-role":document.body.dataset.role || "OWNER"},body:JSON.stringify(init.body)})).json(),
+          {show(target,error){target.textContent="Shown: "+error.name;}});
         Sharing.bindProjectSharing(document.querySelector("details"));
       </script>`);
   }).listen(0,"127.0.0.1");
@@ -121,6 +123,19 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
       assert.equal(calls[2]?.projectId,"p");
       assert.equal(calls[2]?.source,"guidance");
       assert.equal(calls[2]?.prompt,"Summarize in private");
+      // With no answer the failure says itself, and asking the same again is the same request; another question is another.
+      const answered = "document.querySelector('fieldset details [role=status]').textContent";
+      unanswered=true;
+      await page.click("fieldset details button");
+      await page.wait(answered+"==='Shown: TypeError' && !document.querySelector('fieldset details button').disabled");
+      unanswered=false;
+      const lost=calls.length-1;
+      await page.click("fieldset details button");
+      await page.wait(answered+".includes('Visible only here')");
+      assert.notEqual(calls[lost]?.requestId,calls[2]?.requestId);
+      assert.equal(calls.at(-1)?.requestId,calls[lost]?.requestId);
+      assert.equal(calls.at(-1)?.source,"guidance");
+      const asked=calls.length;
 
       await page.evaluate(`document.body.replaceChildren(Sharing.projectInvitations("team",false,new AbortController().signal))`);
       await page.click("summary");
@@ -132,7 +147,7 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
         await page.click("dialog button[type=button]");
         await page.wait("!document.querySelector('dialog[open]') && !document.querySelector('fieldset').disabled");
       }
-      assert.equal(calls.length,3,"cancelling either invitation writes nothing");
+      assert.equal(calls.length,asked,"cancelling either invitation writes nothing");
 
       for (const role of ["OWNER","ADMIN","MEMBER"]) {
         await page.evaluate(`(() => {

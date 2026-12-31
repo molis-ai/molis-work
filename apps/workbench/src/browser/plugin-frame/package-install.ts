@@ -61,6 +61,8 @@ function drawInstallSheet(translate: Translate, owner: string, entry: Entry, isL
   const failureKey = entry.step === 2 ? "common.package-install.start-failed"
     : entry.code === "plugin.upgrade_required" && bodyTextKey === "workbench.installed.error.same-package" ? "workbench.installed.error.same-package"
     : Object.hasOwn(FAILURE_WORD, entry.code) ? FAILURE_WORD[entry.code as keyof typeof FAILURE_WORD]
+    // Nothing was being installed. What they try is as it was, if that was known at all.
+    : entry.keep !== undefined ? entry.kept ? "workbench.package-install-card.still-on-trial" : "common.error.unavailable"
     : "common.package-install.could-not-install-try-again";
   const failureText = entry.stage === "failed" ? translate(failureKey) : undefined;
   entry.area.redraw(packageInstallHtml(translate, owner, {

@@ -13331,7 +13331,6 @@
     "workbench.mainline.new-item-placeholder": "接下来要做什么？",
     "workbench.mainline.resume-draft": "继续填写",
     "workbench.mainline.light-kicker": "事项",
-    "workbench.mainline.switch-to": "切换过去",
     "workbench.mainline.item-type": "事项类型",
     "workbench.mainline.create": "添加",
     "workbench.mainline.create-as": "创建为 {kind}",

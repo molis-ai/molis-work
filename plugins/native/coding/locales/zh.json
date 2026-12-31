@@ -1711,7 +1711,7 @@
     "coding.fork.from-gone": "从另一段对话分出来，那段已经不在了",
     "coding.fork.earlier": "前面 {count} 轮，来自原来那段",
     "coding.fork.same-folder": "文件没动。两边用同一个文件夹。",
-    "coding.fork.own-folder": "这边用自己的文件夹 {folder}，两边互不影响。",
+    "coding.fork.own-folder": "这边用自己的文件夹，两边互不影响。",
     "coding.fork.apart": "两边用不同的文件夹，互不影响。",
     "coding.fork.folder-own": "用单独的文件夹",
     "coding.fork.folder-back": "换回原来的文件夹",

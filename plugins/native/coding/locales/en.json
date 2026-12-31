@@ -1987,7 +1987,7 @@
       }
     },
     "coding.fork.same-folder": "No files changed. Both use the same folder.",
-    "coding.fork.own-folder": "This one uses its own folder, {folder}. Neither affects the other.",
+    "coding.fork.own-folder": "This one has its own folder. Neither affects the other.",
     "coding.fork.apart": "Each uses a different folder. Neither affects the other.",
     "coding.fork.folder-own": "Use a separate folder",
     "coding.fork.folder-back": "Switch back to the original folder",

@@ -1856,7 +1856,7 @@
     "coding.fork.from-gone": "別の会話から分岐（元の会話は残っていません）",
     "coding.fork.earlier": "前の {count} ターン（元の会話）",
     "coding.fork.same-folder": "ファイルは変わっていません。同じフォルダーを使います。",
-    "coding.fork.own-folder": "こちらは専用フォルダー {folder} を使い、互いに影響しません。",
+    "coding.fork.own-folder": "こちらは専用フォルダーを使います。互いに影響しません。",
     "coding.fork.apart": "別々のフォルダーを使い、互いに影響しません。",
     "coding.fork.folder-own": "専用フォルダーを使う",
     "coding.fork.folder-back": "元のフォルダーに戻す",

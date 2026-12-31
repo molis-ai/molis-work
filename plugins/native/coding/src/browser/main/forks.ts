@@ -88,7 +88,7 @@ export function drawOrigin(page: Page, data: SessionData): void {
   place.dataset.drawn = key;
   const heading = from.session && !from.session.archived ? Object.assign(el("button", uiText.text("coding.fork.from", { title: title! }), "coding-fork-origin__of"), { type: "button" }) : el("strong", title ? uiText.text("coding.fork.from", { title }) : uiText.text("coding.fork.from-gone"));
   if (heading instanceof HTMLButtonElement) heading.dataset.codingForkOf = from.session!.session_id;
-  const note = el("p", own ? uiText.text("coding.fork.own-folder", { folder: folderName(s.worktree!.canonical_path) }) : uiText.text(from.apart ? "coding.fork.apart" : "coding.fork.same-folder"));
+  const note = el("p", own ? uiText.text("coding.fork.own-folder") : uiText.text(from.apart ? "coding.fork.apart" : "coding.fork.same-folder"));
   const action = document.createElement("template");
   // Once a round of its own is under way the folder is that round's; nothing is offered where there is nothing to be apart from.
   if (!busy && (own || !from.apart)) action.innerHTML = renderButton(own ? { label: uiText.text("coding.fork.folder-back"), variant: "ghost", size: "sm", attrs: { "data-coding-fork-folder": "back" } }

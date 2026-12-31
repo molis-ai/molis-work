@@ -15,6 +15,7 @@ import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { confirmWhenAsked } from "./fixtures/git-edit-drafts.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -230,11 +231,10 @@ test("115-5: where both would change one file the person says which way, over th
   const approve = "[data-host-review-slot] [data-agent-review-approve]";
   await c.page.wait(`document.querySelector(${JSON.stringify(approve)})?.checkVisibility({ visibilityProperty: true })`, { timeoutMs: 30_000 });
   await c.shot("fork-folder");
-  // One press is the decision on a card that has stood whole and still for half a second (S-47).
-  await new Promise(resolve => setTimeout(resolve, 900));
   await c.page.click(approve);
+  await confirmWhenAsked({ waitFor: (condition, timeoutMs) => c.page.wait(condition, { timeoutMs }), evaluate: expression => c.page.evaluate(expression), click: selector => c.page.click(selector) }, approve);
   await right.waitFor(`document.querySelector("[data-coding-turns] > [data-run] [data-kind=assistant]")?.textContent.includes("换成下拉框了")`, 40_000);
-  const origin = `document.querySelector("[data-coding-fork-origin]").textContent`, own = words("coding.fork.own-folder", { folder: "\u0000" }).split("\u0000")[0]!;
+  const origin = `document.querySelector("[data-coding-fork-origin]").textContent`, own = words("coding.fork.own-folder");
   await right.waitFor(`${origin}.includes(${JSON.stringify(own)})`, 20_000);
   assert.equal(await right.evaluate(`${asked}.hidden`), true);
   assert.equal(await left.evaluate(`document.querySelector("[data-coding-turns]").textContent.includes("下拉框")`), false);

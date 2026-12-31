@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PermissionCheckRequest } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -15,6 +16,8 @@ import { readStagedText, withContextJourneys, type ContextJourney } from "./cont
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { readPartitionReachSync } from "./partition-plugin-scope.js";
+import { projectAccessFor } from "./team-project-scope.js";
+import { teamPolicyDenied } from "./team-spaces.js";
 import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 
 export interface ArrangementHost {
@@ -60,6 +63,9 @@ const UNKEPT = "";
 export function hostArrangement(home: string, host: ArrangementHost): ActionProviderRegistration {
   /** Adopting closes the proposal: what the person accepted no longer changes under them. */
   const open = (journey: ContextJourney | null) => journey?.arrangement && journey.phase !== "adopting" && journey.phase !== "complete" ? journey : null;
+  const teamAllows = projectAccessFor(home);
+  const mayWrite = (projectId: string | null | undefined) => !teamAllows
+    || teamAllows({ scope: projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" }, effect: "local_write" } as PermissionCheckRequest);
   const recordOf = (journey: ContextJourney): ArrangementRecord => {
     const { target, proposal, replaced } = journey.arrangement!;
     // One just read has no label until the whole reading is done, and nothing can ask for it before that.
@@ -69,8 +75,17 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
   return arrangementProvider({
     home, locale: () => appearanceLocale().tag,
     // As with the person's earlier conversations (`conversationReader`): their own Assistant, speaking for one of its conversations.
-    held: caller => conversationReader(caller) === "assistant" && caller.acting_for?.kind === ASSISTANT_WORK_KIND ? { available: true }
-      : { available: false, code: "actions.forbidden", reason: "Only a conversation of the Assistant's arranges a space", text_key: "common.error.forbidden" },
+    held: caller => {
+      if (conversationReader(caller) !== "assistant" || caller.acting_for?.kind !== ASSISTANT_WORK_KIND) {
+        return { available: false, code: "actions.forbidden", reason: "Only a conversation of the Assistant's arranges a space", text_key: "common.error.forbidden" };
+      }
+      const id = host.arrangementOf(caller.acting_for.id);
+      const journey = id === undefined ? null : open(withContextJourneys(home, store => store.find(id)));
+      if (!mayWrite(id === undefined ? caller.project_id : journey && journey.arrangement!.target !== "new_project" ? journey.project_id : null)) {
+        return { available: false, code: "actions.forbidden", reason: "Read-only project members cannot arrange this space", text_key: "common.error.team-policy-denied" };
+      }
+      return { available: true };
+    },
     current: caller => {
       const work = caller.acting_for;
       if (work?.kind !== ASSISTANT_WORK_KIND) throw arrangementErrors.closed("Only a conversation arranges a space", { key: "common.error.conflict" });
@@ -78,16 +93,22 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
       if (id === undefined) {
         // Which space is the conversation's to say, never the call's: the one it is in.
         if (!caller.project_id) throw arrangementErrors.closed("This conversation is in no space to arrange", { key: "common.error.conflict" });
+        if (!mayWrite(caller.project_id)) throw teamPolicyDenied();
         const own = withContextJourneys(home, store => store.arrangingIn(caller.project_id!));
         return own ? recordOf(own) : { id: UNKEPT, target: caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project", project_id: caller.project_id, materials: [], proposal: null };
       }
       const journey = open(withContextJourneys(home, store => store.find(id)));
       if (!journey) throw arrangementErrors.closed("This conversation has no open arrangement", { key: "common.error.conflict" });
-      return recordOf(journey);
+      const record = recordOf(journey);
+      if (!mayWrite(record.project_id)) throw teamPolicyDenied();
+      return record;
     },
     changed: change_id => {
       const journey = open(withContextJourneys(home, store => store.proposedBy(change_id)));
-      return journey && recordOf(journey);
+      if (!journey) return null;
+      const record = recordOf(journey);
+      if (!mayWrite(record.project_id)) throw teamPolicyDenied();
+      return record;
     },
     plugins: () => openablePlugins(home).map(({ manifest: _manifest, ...plugin }) => plugin),
     packs: caller => host.packs(caller.locale ?? appearanceLocale().tag),
@@ -113,12 +134,15 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
       const reference = adoptedReferences(withContextJourneys(home, store => store.get(record.id))).find(one => one.label === label);
       return reference ? readStagedText(home, record.id, reference.text) : null;
     },
-    keepProposal: (record, proposal, replaced) => withContextJourneys(home, store => {
-      // The first proposal of a space's own conversation is what begins its round: one the person can look over, take or leave.
-      const journey = record.id === UNKEPT ? store.create(randomUUID(), record.project_id!) : store.get(record.id);
-      if (record.id === UNKEPT) journey.phase = "arranging";
-      journey.arrangement = { ...(journey.arrangement ?? { target: record.target }), proposal, replaced };
-      store.save(journey);
-    }),
+    keepProposal: (record, proposal, replaced) => {
+      if (!mayWrite(record.project_id)) throw teamPolicyDenied();
+      withContextJourneys(home, store => {
+        // The first proposal of a space's own conversation is what begins its round: one the person can look over, take or leave.
+        const journey = record.id === UNKEPT ? store.create(randomUUID(), record.project_id!) : store.get(record.id);
+        if (record.id === UNKEPT) journey.phase = "arranging";
+        journey.arrangement = { ...(journey.arrangement ?? { target: record.target }), proposal, replaced };
+        store.save(journey);
+      });
+    },
   });
 }

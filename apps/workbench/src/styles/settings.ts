@@ -349,16 +349,6 @@ export const SETTINGS_STYLES = `
   .project-settings-fold-body .guidance-page-header { padding: 0 0 16px; border: 0; justify-content: flex-start; }
   .project-settings-fold-body .guidance-page-header > div,
   .project-settings-fold-body .settings-heading { display: none; }
-  .project-settings-fold-body .guidance-document:has(.guidance-empty) .guidance-page-header { display: none; }
-  .project-settings-fold-body .guidance-layout { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .project-settings-fold-body .guidance-aside { padding-top: 0; position: static; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .project-settings-fold-body .guidance-aside section { padding: 0; border-top: 0; }
-  .project-settings-fold-body .guidance-empty { padding: 8px 0 8px; border: 0; text-align: left; }
-  .project-settings-fold-body .guidance-empty svg { display: none; }
-  .project-settings-fold-body .guidance-empty h2 { margin: 0; font-size: 15px; }
-  .project-settings-fold-body .guidance-empty p { margin: 8px 0 16px; max-width: none; }
-  .project-settings-fold-body .guidance-document:has(.guidance-empty) .guidance-aside,
-  .project-settings-fold-body .guidance-document:has(.guidance-empty) .guidance-history { display: none; }
   .project-settings-embed-pending { margin: 0; color: var(--muted); font-size: 13px; }
   .project-manager-create-form { grid-template-columns: minmax(0, 1fr); max-width: 420px; }
   .project-manager .project-manager-create-form .mw-btn { justify-self: start; }
@@ -377,7 +367,6 @@ export const SETTINGS_STYLES = `
     .project-manager-hero h1, .project-manager-hero h2 { font-size: 24px; }
     .project-manager-danger-actions button, .project-settings-fold > summary { min-height: var(--compact-h); }
     .project-manager-create-form input, .project-settings-identity input { font-size: 16px; }
-    .project-settings-fold-body .guidance-aside { grid-template-columns: 1fr; gap: 16px; }
   }
 `;
 

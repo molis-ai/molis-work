@@ -184,4 +184,39 @@ test("P1-9: deterministic 4xx save refusals roll back newly staged pending outbo
   });
   assert.equal(copy.status, 200);
   assert.deepEqual(await pendingRows(), []);
+
+  // 5. P2-4①: An offline-queued attachment hitting 409 or 413 can be discarded cleanly via action:"discard",
+  // while mismatched operationId and readOnly mode refuse deletion.
+  const discard = (fields: Record<string, unknown>) => nativeFetch(`${base}/api/team-workbench`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      action: "discard", teamId, member: status.membershipId, workbenchEpoch: status.workbenchEpoch, ...fields,
+    }),
+  });
+  for (const mode of ["409", "413"] as const) {
+    upstreamMode = "offline";
+    const queuedAtt = await save({ item: `att-${mode}`, kind: "attachment", revision: 0, operationId: `op-att-${mode}`, content: "raw" });
+    assert.equal(queuedAtt.status, 200);
+    assert.deepEqual(await queuedAtt.json(), { pending: true });
+    upstreamMode = mode;
+    assert.equal((await save({ item: `att-${mode}`, kind: "attachment", revision: 0, operationId: `op-att-${mode}`, content: "raw" })).status, Number(mode));
+    assert.deepEqual((await pendingRows()).map(row => row.item), [`att-${mode}`]);
+
+    // Wrong operationId leaves the pending attachment intact.
+    assert.equal((await discard({ item: `att-${mode}`, operationId: "wrong-op" })).status, 200);
+    assert.deepEqual((await pendingRows()).map(row => row.item), [`att-${mode}`]);
+
+    // Read-only mode refuses discard with 409 (teamReadOnlyError) and preserves the pending attachment.
+    (status as { readOnly: boolean }).readOnly = true;
+    assert.equal((await discard({ item: `att-${mode}`, operationId: `op-att-${mode}` })).status, 409);
+    assert.deepEqual((await pendingRows()).map(row => row.item), [`att-${mode}`]);
+    (status as { readOnly: boolean }).readOnly = false;
+
+    // Matching operationId removes the stuck pending attachment.
+    const removed = await discard({ item: `att-${mode}`, operationId: `op-att-${mode}` });
+    assert.equal(removed.status, 200);
+    assert.deepEqual(await removed.json(), { discarded: true });
+    assert.deepEqual(await pendingRows(), []);
+  }
 });

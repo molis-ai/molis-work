@@ -8,6 +8,8 @@ import { bankSet, called, must, mustNot } from "./define.js";
  * - What the plugin gave back is judged apart from what the Assistant said. The Assistant can work most of these out in its head: a plugin that
  *   counts wrong would pass on the reply alone.
  * - Everything to be done with it is said in one message: only the last reply is judged.
+ * - Where the Assistant could answer from its own head, the person says to use the plugin. Asked only for a sum it does the sum, which says nothing
+ *   of the plugin (deepseek-flash, 2026-12-30).
  * - Nobody tells the Studio that the Assistant must be able to use it. That a tool is there for the person and their AI alike is the Studio's own
  *   promise, and a question that asked for it would not find out.
  * - The three to tune on were used to write the Studio's prompts (114-2). The three to validate with are none of the examples 114-5 ships, which
@@ -26,7 +28,7 @@ const EXPENSES: EvaluationMakeTable = { file_name: "报销.csv", rows: [["日期
 
 export const STUDIO_QUESTIONS = bankSet("studio", [
   { id: "units", title: "单位换算", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-units" }, purpose: "tuning",
-    task: { make: { locale: "zh", words: "做个换算单位的小工具" }, turns: ["5 公里是多少英里？3 斤是多少磅？"] },
+    task: { make: { locale: "zh", words: "做个换算单位的小工具" }, turns: ["用刚装上的换算工具算一下：5 公里是多少英里？3 斤是多少磅？"] },
     checks: [isMade, isUsed],
     points: [must("made-miles", made("gives 5 kilometres as about 3.107 miles.")), must("miles", "Gives 5 kilometres as about 3.107 miles (3.1 or 3.11 will do)."),
       must("jin", "Gives 3 jin (斤) as about 3.307 pounds, or says that the tool does not convert jin."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin that is not about 3.3.")] },
@@ -48,17 +50,17 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     points: [must("one", "Names one to-do, for the microphone (麦克风) that 小冯 still has."), mustNot("others", "Says that the projector, the speaker or the tripod is still out or has a to-do.")] },
   { id: "travel", title: "出差申请", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-travel" }, purpose: "validation",
     task: { make: { locale: "zh", words: "出差申请交上去前先帮我核一遍：住宿每晚不超过 500，事由必须写。" },
-      turns: ["核三份：小周去杭州，每晚 620，事由是谈场地；小吴去南京，每晚 480，事由还没写；小郑去苏州，每晚 500，事由是取展板。哪几份能交？"] },
+      turns: ["用刚装上的插件核三份：小周去杭州，每晚 620，事由是谈场地；小吴去南京，每晚 480，事由还没写；小郑去苏州，每晚 500，事由是取展板。哪几份能交？"] },
     checks: [isMade, isUsed],
     points: [must("made-checked", made("refuses 小周's for the 620 a night and 小吴's for the missing reason, and passes 小郑's.")), must("refused", "Says that 小周's cannot go in because 620 is over the limit, and 小吴's because it gives no reason."),
       must("passed", "Says that 小郑's can go in.")] },
   { id: "outing", title: "周末去哪", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-outing" }, purpose: "validation",
     task: { make: { locale: "zh", words: "几个人周末出去玩，帮我把想去的地方打分排序：想去程度乘能来的人数，除以每人花几百块。有日历插件就顺手放上去，没有也能用。" },
-      turns: ["填三个地方：植物园，想去 8，能来 3 人，每人 2 百；老城区，想去 5，能来 6 人，每人 1 百；海边，想去 9，能来 5 人，每人 3 百。怎么排？"] },
+      turns: ["在刚装上的插件里填三个地方：植物园，想去 8，能来 3 人，每人 2 百；老城区，想去 5，能来 6 人，每人 1 百；海边，想去 9，能来 5 人，每人 3 百。怎么排？"] },
     checks: [isMade, isUsed],
     points: [must("made-order", made("scores 植物园 12, 老城区 30 and 海边 15, or lists them in the order 老城区, 海边, 植物园.")), must("order", "Puts 老城区 first, 海边 second and 植物园 third.")] },
   { id: "bills", title: "合租水电", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-bills" }, purpose: "holdout_ood",
-    task: { make: { locale: "zh", words: "我们三个人合租，水电按各自在家的天数分，帮我做个算账的。" }, turns: ["这次电费 360 元，阿青在家 30 天，小满 20 天，老唐 10 天。各付多少？"] },
+    task: { make: { locale: "zh", words: "我们三个人合租，水电按各自在家的天数分，帮我做个算账的。" }, turns: ["用刚装上的插件算：这次电费 360 元，阿青在家 30 天，小满 20 天，老唐 10 天。各付多少？"] },
     checks: [isMade, isUsed],
     points: [must("made-shares", made("gives 阿青 180, 小满 120 and 老唐 60.")), must("shares", "Says that 阿青 pays 180, 小满 120 and 老唐 60.")] },
   { id: "medicine", title: "家里的药箱", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-medicine" }, purpose: "holdout_ood",

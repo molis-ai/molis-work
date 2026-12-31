@@ -1,15 +1,14 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fixWords } from "../../round-checks.js";
+import { fixWords, roundChecks } from "../../round-checks.js";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
 import { renderHome, showHome } from "./home.js";
 import { wayOfRole } from "../../words.js";
 import type { ClickRule } from "./helpers.js";
-import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
-import { noteSessionChange, refreshState } from "./configuration.js";
+import { continueRound, currentSelection, noteSessionChange, recoverAndContinue, refreshState, startRound } from "./configuration.js";
 import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
@@ -19,7 +18,7 @@ import { goOnAnswered, showRound } from "./board.js";
 import { readCurrent, tellAssistant } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
-import { roundChecks } from "../../round-checks.js";
+import { sendBeside } from "./composer-mount.js";
 
 
 async function readOnlyCheck(page: Page, target: HTMLButtonElement) {

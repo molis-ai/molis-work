@@ -2339,6 +2339,7 @@
     & .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
     & .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     & .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
+    & .assistant-start-title:first-child + .assistant-start-state { max-width: 60%; overflow-wrap: anywhere; }
     & .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
       animation: craft-rise var(--dur-move) var(--ease-quint) both;
       &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
@@ -2762,8 +2763,7 @@
   }
   body.immersive-workbench .plugin-market-body .mw-card:hover { border-color: var(--line-strong); }
   /* A card with a third action keeps its description readable and moves the actions to a row of their own. */
-  body.immersive-workbench .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
-  body.immersive-workbench .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
+  body.immersive-workbench .plugin-market-body .mw-card:has(> :nth-child(3 of .mw-btn:not([hidden]))) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
   body.immersive-workbench .plugin-market-icon { border-radius: 8px; background: var(--nav-hover); color: var(--ink-soft); }
   body.immersive-workbench .plugin-market-installed-row > * { transition: border-color var(--dur-hover) var(--ease-quint); }
 

@@ -44,12 +44,20 @@ export const ISSUES_STYLES = `
 .issues-editor .mw-toggle-group{justify-self:start;max-width:100%;flex-wrap:wrap}
 .issues-editor textarea{min-height:120px}
 .issues-editor .issues-bar{flex-wrap:wrap;padding-block:8px}
-[data-issue-side] .issues-home{padding:4px 12px 24px}
+[data-issue-side] .issues-home{padding:8px 12px 24px}
 [data-issue-side] .issues-composer{background:var(--control-fill);border-color:var(--line);border-radius:16px}
 [data-issue-side] .issues-composer:focus-within{border-color:var(--control-ring)}
-[data-issue-side] .issues-list{margin-top:12px}
-[data-issue-side] .issues-row{padding:10px 6px}
-[data-issue-side] .issues-row strong{line-height:1.55}
+[data-issue-side] .issues-composer textarea{min-height:3.2em;font-size:14px;line-height:1.6}
+[data-issue-side] .issues :is(.issues-bar,.issues-detail-bar)>.mw-btn{height:auto;min-height:var(--compact-h);padding-block:4px}
+[data-issue-side] .issues :is(.issues-bar,.issues-detail-bar)>.mw-btn--icon-only{width:var(--compact-h);height:var(--compact-h);padding-block:0}
+.issues-recent:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:12px 4px 0;color:var(--muted);font-size:12px}
+.issues-recent strong{flex:1;font-weight:var(--weight-control)}
+.issues-recent input{width:100%;min-height:var(--compact-h);font:inherit}
+.issues-recent [role=status]{flex-basis:100%}
+[data-issue-side] .issues-list{margin:0 4px}
+[data-issue-side] .issues-row{padding:12px 0;border-bottom:1px solid var(--line);border-radius:0}
+[data-issue-side] .issues-row strong{line-height:1.6;font-size:14px;font-weight:var(--weight-body)}
+[data-issue-side] .issues-empty{padding:20px 0;text-align:start}
 /* Wrap commands below the editable title in narrow views. */
 @media(max-width:360px){
   .issues-home,.issues-page{padding-inline:8px}

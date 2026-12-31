@@ -1,7 +1,7 @@
 import { ActionError, RUN_MISSED_GRACE_MS, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { OFFSET_TIMESTAMP_FORMAT, isTimeZone, nextRecurrenceTimes, objectSchema as object, recurrenceProblem, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, isTimeZone, nextRecurrenceTimes, nullableSchema as nullable, objectSchema as object, recurrenceProblem, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 
 // The browser page and the manifest share this identity.
 export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
@@ -62,17 +62,20 @@ export const timing = {
   repeat: { ...recurrenceTimingSchema, title: "Repeats", title_text: { key: "schedule.form.repeat" }, description: "Run repeatedly by this rule. time_zone null follows the clock of the computer it runs on." },
 } as const;
 const subject = { ...listInput.properties.subject, description: "An object the task is about, such as a risk. The reference does not grant read access." } as const;
+/** Who makes the changes a task needs. The Assistant keeps the choice (`assistant.scheduled.arrange`); nothing of it is stored here. */
+export const handTo = object({ plugin_id: { ...id, description: "As schedule.takers.list gives it." }, folder: { ...id, description: "The workspace_id of one of its folders, needed when it has several." } }, ["plugin_id"]);
+export type ScheduleHand = InferActionInput<typeof handTo>;
 export const taskFields = {
   title: { type: "string", minLength: 1, pattern: "\\S", description: "What the person calls it." },
   instructions: { type: "string", minLength: 1, pattern: "\\S", title: "What to do then", title_text: { key: "schedule.form.instructions" }, description: "What the person wants done, in their own words. The Assistant gets it unchanged." },
   ...timing, subject,
+  hand_to: { ...nullable(handTo), title: "Who makes the changes", title_text: { key: "schedule.form.hand-to" }, description: "The plugin that makes the changes, when the person wants something changed at that time and not only looked up. Without it, or with null, the time only reads. The first time, the person is asked whether the Assistant's work may go there for good; until they let it, the time only reads." },
 } as const;
 export const createTaskInput = object({
   ...taskFields, request_id: { ...id, description: "Reuse this ID only to retry the same task creation. Use a new ID for a separate task." },
 }, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
 export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
-export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;
 
 export const wakeInput = object({ entry_key: text, due_at: text });
 

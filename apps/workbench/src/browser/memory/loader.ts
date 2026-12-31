@@ -17,6 +17,10 @@ globalThis.molisLookedMemories = (place, about, signal, opened) => {
   place.textContent = globalThis.t.text("workbench.memory-page.reading");
   void load().then(() => { if (!signal.aborted) globalThis.molisMemoryLooked!(place, about, signal, opened); }, error => { place.textContent = molisWorkRequest.text(error); });
 };
+globalThis.molisPastFound = (place, looked, openItem, signal) => {
+  place.textContent = globalThis.t.text("workbench.memory-page.reading");
+  void load().then(() => { if (!signal.aborted) globalThis.molisMemoryPast!(place, looked, openItem, signal); }, error => { place.textContent = molisWorkRequest.text(error); });
+};
 // A memory named in a conversation opens in the block beside it.
 document.addEventListener("click", event => { const named = (event.target as Element | null)?.closest?.<HTMLElement>("[data-memory-open]"); if (named) openSide({ view: "one", id: named.dataset.memoryOpen! }); });
 let last: SideTarget | undefined;

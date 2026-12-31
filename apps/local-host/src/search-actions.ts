@@ -7,7 +7,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions,
-  type SearchOpenRequest, type SearchQueryRequest, type SearchReferencesRequest, type SearchScope,
+  type SearchOpenRequest, type SearchQueryRequest, type SearchReferencesRequest,
 } from "@molis-ai/molis-work-contracts/services/search";
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -117,7 +117,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
   let closed = false;
-  const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); } });
+  const projectDeleted = (projectId: string) => { service.removeProject(projectId); knowledge.projectDeleted(projectId); };
+  const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectDeleted });
   const read = async (projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]) => {
     const reference = ports.project(projectId);
     if (!reference) return picked.map(() => null);
@@ -137,7 +138,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     clearProvider: (providerId, projectId) => { service.clearProvider(providerId, projectId); knowledge.changed(projectId); },
     providerChanged: provider => service.markRegistration(provider.provider_id, provider.project_id ?? null),
     projectClosed: projectId => { knowledge.projectClosed(projectId); },
-    projectDeleted: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); },
+    projectDeleted,
     confirmReferences: async (projectId, picked, kinds) => (await read(projectId, picked, kinds)).map(found => found !== null),
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
@@ -152,16 +153,13 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
 // ---- Search HTTP routes ----
 
 export async function handleSearchHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: (signal: AbortSignal) => BoundActionClient): Promise<boolean> {
-  const routes: Record<string, "query" | "open" | "status" | "references"> = { "/api/search/query": "query", "/api/search/open": "open", "/api/search/status": "status", "/api/search/references": "references" };
+  const routes: Record<string, "query" | "open" | "references"> = { "/api/search/query": "query", "/api/search/open": "open", "/api/search/references": "references" };
   const route = routes[url.pathname];
   if (!route) return false;
-  if (request.method !== (route === "status" ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   try {
     const client = actions(responseAbortSignal(response));
-    if (route === "status") {
-      const scope = url.searchParams.get("scope");
-      sendJson(response, 200, await client.invoke(searchActions.status, scope ? { scope: scope as SearchScope } : {}));
-    } else if (route === "references") {
+    if (route === "references") {
       const { kinds, query, limit } = await readBody(request);
       sendJson(response, 200, await client.invoke(searchActions.references, { kinds, query, ...(limit === undefined ? {} : { limit }) } as SearchReferencesRequest));
     } else if (route === "open") {

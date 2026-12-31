@@ -571,7 +571,7 @@ export function registerAgentHostCapabilities<Context>(
       if (!adapter.sessionsOf) throw agentErrors.capability_unavailable("Runtime keeps no list of sessions", { key: "common.error.invalid" });
       const { sessions, damaged } = await adapter.sessionsOf(owner), own = new Set(sessions.map(one => one.session_id)), scene = ports.agentHost(context).dispatches(owner), waiting = new Map(await Promise.all((await adapter.collaboration?.read(owner.project_id) ?? []).filter(view => own.has(view.session_id)).map(async view => [view.session_id, await scene?.seen(view) ?? view] as const)));
       const unread = (error: unknown) => tryUiText(error instanceof ActionError && error.text_key ? error.text_key : "workbench.agent-host.error.session-unreadable", error instanceof ActionError ? error.text_args : undefined) ?? "Session cannot be read";
-      const listed = await Promise.all(sessions.map(async (one): Promise<AgentSessionListed> => {
+      const listed = await Promise.all(sessions.map(async ({ owner: _own, ...one }): Promise<AgentSessionListed> => {
         if ("unreadable" in one) return { session_id: one.session_id, title: "", state: null, error: unread(one.unreadable), changed_at: one.changed_at };
         const session = { runtime_id: runtimeId, session_id: one.session_id };
         try {

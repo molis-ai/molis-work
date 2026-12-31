@@ -339,7 +339,6 @@ export const shelfProjectActions = {
     object({ reference: ARTIFACT_REFERENCE_SCHEMA, version: { type: "integer", minimum: 1 }, title: text }), [...read, "artifacts:read", "artifacts:write", "actions:invoke"]),
 };
 export const SHELF_PROJECT_ACTIONS: readonly ActionDefinition[] = Object.values(shelfProjectActions);
-export const SHELF_PROJECT_ACTION_PERMISSIONS = [...new Set(SHELF_PROJECT_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 export interface ShelfProjectActionPorts {
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };

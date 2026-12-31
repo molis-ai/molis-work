@@ -1,7 +1,7 @@
 import { type RelationsCheckResult, RELATIONS_COMPARING } from "@molis-ai/molis-work-contracts/services/relations";
 import { listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MatterCheckView } from "../../matters-parts.js";
-import { dayWords } from "../../matters-words.js";
+import { dayWords, sentences } from "../../matters-words.js";
 import { itemName } from "./model.js";
 import type { MattersHost } from "./ports.js";
 import type { AwayMatters } from "./away.js";
@@ -39,7 +39,7 @@ export function createMatterCheck(host: MattersHost, relations: ReturnType<typeo
       if (!done) return { state: "idle", ...about() };
       const { at, result: { checked, compared, found, unread, asleep = [], refused = [], withheld = [] } } = done, said = { when: dayWords(at), n: checked }, known = host.view.read();
       const named = unread.flatMap(({ item_id, project, title = known.resolved[item_id]?.state === "ok" ? itemName(known, item_id) : undefined }) => title === undefined ? [] : [project ? t.text("workbench.matters.across-named", { project: project.title, name: title }) : t.text("workbench.matters.read-in", { thing: title })]);
-      const left = [...(asleep.length ? [t.text("workbench.matters.across-asleep-then", { projects: listed(asleep.map(({ title }) => title)) })] : []), ...(refused.length ? [t.text("workbench.matters.across-refused", { projects: listed(refused.map(({ title }) => title)) })] : []), ...(withheld.length ? [t.text("workbench.matters.across-withheld", { projects: listed(withheld.map(({ title }) => title)) })] : [])].join("").trimStart();
+      const left = sentences([...(asleep.length ? [t.text("workbench.matters.across-asleep-then", { projects: listed(asleep.map(({ title }) => title)) })] : []), ...(refused.length ? [t.text("workbench.matters.across-refused", { projects: listed(refused.map(({ title }) => title)) })] : []), ...(withheld.length ? [t.text("workbench.matters.across-withheld", { projects: listed(withheld.map(({ title }) => title)) })] : [])]);
       // One whose name the page cannot read either is only counted.
       const names = listArg([...named, ...(named.length < unread.length ? [t.text("workbench.matters.check-unread-n", { n: unread.length - named.length })] : [])]);
       // What it found may be answered by now: then only that it was done is still so.

@@ -1,3 +1,5 @@
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { LingguangPage, Spark } from "./page.js";
 
 const uiText = globalThis.t;
@@ -19,6 +21,7 @@ async function convertSpark(page: LingguangPage, target: Element): Promise<void>
   const open = page.s.selected;
   if (!open) return;
   await page.save();
+  if (page.s.selected?.id !== open.id || !page.life.alive) return;
   const goal = Boolean(target.closest("[data-lingguang-to-goal]")), jelly = Boolean(target.closest("[data-lingguang-to-jelly]"));
   if (goal && typeof page.host.surfaceFor === "function" && !page.host.surfaceFor("goal")) return;
   page.s.fates.delete(open.id);
@@ -82,6 +85,16 @@ export function installCommands(page: LingguangPage): void {
     el.titleInput.select();
     page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
   };
+  const openInOtherPane = async () => {
+    const base = s.editorBase;
+    if (!base || s.composing || s.wantedId) return;
+    await page.save();
+    if (!page.life.alive || s.editorBase !== base || s.saveState !== "saved" || s.composing || s.wantedId) return;
+    const { host } = page, { id, title } = base.record;
+    const label = title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
+    if (host.side) host.openItem(host.pluginId, id, label);
+    else host.openBeside(host.pluginId, id, label);
+  };
   const readLink = async () => {
     await page.save();
     const url = await (page.host.pickMaterialText ? page.host.pickMaterialText() : page.askLink());
@@ -101,16 +114,20 @@ export function installCommands(page: LingguangPage): void {
   // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
   const commands: readonly (readonly [selector: string, run: (found: Element) => unknown])[] = [
     ["[data-lingguang-capture]", capture],
+    ["[data-lingguang-previous]", () => page.step(-1)],
+    ["[data-lingguang-next]", () => page.step(1)],
     ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly], [data-lingguang-to-other]", found => convertSpark(page, found)],
     ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
     ["[data-lingguang-read-link]", readLink],
     ["[data-lingguang-discard-current]", () => s.selected && discardSparks(page, [s.selected.id])],
     ["[data-lingguang-discard]", () => discardSparks(page, [...s.picks])],
     ["[data-lingguang-ask-toggle]", () => { const open = el.askForm.hidden; page.showAsk(open); if (open) el.askInput.focus(); }],
-    ["[data-lingguang-ask-bring]", async () => { await page.save(); page.handOver("suggest", ""); }],
+    ["[data-lingguang-ask-cancel]", () => page.showAsk(false)],
+    ["[data-lingguang-ask-bring]", () => page.handOver("suggest", "")],
     ["[data-lingguang-text]", () => page.closeBrainstorm()],
     ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
     ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
+    ["[data-lingguang-other-pane]", openInOtherPane],
     ["[data-lingguang-dispatch-current]", async button => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
     ["[data-lingguang-dispatch]", button => page.copySparks(button, [...s.picks])],
     ["[data-lingguang-back]", back],
@@ -125,11 +142,20 @@ export function installCommands(page: LingguangPage): void {
       const found = target.closest(selector);
       if (!found) continue;
       // One press, one spark: the pressed button waits until what it started is done.
-      try { await page.work.press(target.closest<HTMLButtonElement>("button"), () => page.work.track(async () => { await run(found); })); }
+      // The pager sets its own disabled state at either end. A busy button would restore the old state on return.
+      const button = target.closest("[data-lingguang-steps]") ? null : target.closest<HTMLButtonElement>("button");
+      try { await page.work.press(button, () => page.work.track(async () => { await run(found); })); }
       catch (error) { page.showFailure(error); }
       return;
     }
   });
+  const titleIme = createImeGuard();
+  titleIme.bind(el.titleInput, page.life.signal);
+  el.titleInput.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || titleIme.isActive(event)) return;
+    event.preventDefault();
+    el.bodyInput.focus();
+  }, { signal: page.life.signal });
   el.workspace.addEventListener("input", event => {
     if ((event.target as Element).closest("[data-lingguang-title], [data-lingguang-body]")) {
       page.queueSave();

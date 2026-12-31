@@ -315,12 +315,12 @@ test("RC-14: messages to an executor always supplement its waiting turn, includi
   assert.equal(exec.controls().length, before, "a refused choice sends nothing");
 });
 
-test("a browser handback starts the plugin that took the part with event data and no localized caption", async () => {
+test("an event a page sends for the person starts the plugin that took the part with its data and no localized caption", async () => {
   const { exec, service, caller, opened } = fixture(), work = await opened("核对页面");
   await service.send({ work_id: work.work_id, text: "DISPLAY_ONLY", request_id: randomUUID(), written_by: "page" },
-    { ...caller, page_event: { source: "browser-returned" } });
+    { ...caller, page_event: { source: "refresh-offer", title: "改价卡", outcome: { literal: "价格已经变了" } } });
   const start = exec.calls.find(call => call.role === "run.start")!.input as { task: string };
-  assert.ok(start.task.includes("browser-returned"));
+  assert.ok(start.task.includes("refresh-offer") && start.task.includes("改价卡"));
   assert.ok(!start.task.includes("DISPLAY_ONLY"));
 });
 
@@ -567,11 +567,11 @@ test("SAI-08/09: request recovery looks in the session of the plugin that took t
       return { accepted_run: ref };
     } };
   t.mock.method(f.host, "adapter", () => adapter);
-  assert.deepEqual(await f.service.checkSubtaskRequest(workId, requestId), { state: "applied", run: ref });
+  assert.deepEqual(await f.service.workSubtasks.checkRequest(workId, requestId), { state: "applied", run: ref });
   assert.equal(reads, 1);
   for (const field of ["actor_id", "project_id", "plugin_id", "install_id"] as const) {
     const before = owner; owner = { ...owner, [field]: "foreign" };
-    await assert.rejects(f.service.checkSubtaskRequest(workId, requestId), (error: unknown) => (error as { code?: string }).code === "assistant.scope");
+    await assert.rejects(f.service.workSubtasks.checkRequest(workId, requestId), (error: unknown) => (error as { code?: string }).code === "assistant.scope");
     assert.equal(reads, 1, "foreign history is never read"); owner = before;
   }
   f.service.continuations.close();

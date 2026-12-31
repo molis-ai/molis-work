@@ -161,7 +161,6 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }),
         ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
         selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id) }),
-      ...(deps.options.beforeCompaction ? { beforeCompaction: deps.options.beforeCompaction } : {}),
     } : {}),
     start: {
       protocol: input.model.protocol,

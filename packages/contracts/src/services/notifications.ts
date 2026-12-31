@@ -126,8 +126,10 @@ export interface PersonNotification extends NotificationKindRef {
   readonly asks?: readonly string[];
   /** This window may show its banner, once it has claimed it. */
   readonly banner: boolean;
-  /** It would, but for a quiet time that holds it back with this page in front. The system does not know the page: the window sees to it. */
+  /** It would, but for a quiet time that holds it back on every page now. */
   readonly held?: true;
+  /** Pages of the workbench rail on which a quiet time holds its banner back. The Host does not know which one is in front: the window sees to it. */
+  readonly quiet_on?: readonly string[];
 }
 
 /** What the badge counts: what interrupts the person, until it is seen, or done when it waits for them. */

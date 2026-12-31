@@ -51,7 +51,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const makeNode = (selector: string) => {
     const node = Object.assign(new EventTarget(), {
       selector,
-      hidden: selector === "[data-browser-live]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
+      hidden: selector === "[data-browser-live]" || selector === "[data-browser-pages]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
       disabled: false,
       checked: true,
       value: "",
@@ -144,6 +144,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
     },
     WebSocket: FakeWebSocket,
     ResizeObserver: class { observe() {} },
+    MutationObserver: class { observe() {} },
     molisWorkRequest: request,
     TextEncoder,
   });
@@ -151,7 +152,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const script = readFileSync(new URL("../apps/workbench/dist/side-panel.js", import.meta.url), "utf8");
   assert.match(script, /data-browser-live/u, "rendered side-browser markup must include data-browser-live");
   // Mount the live source bundle directly.
-  const entryBundle = browserModule("side-tools/browser/entry", realm);
+  const entryBundle = browserModule("side-tools/controls", realm);
   void entryBundle;
   const ws = sockets[0]!;
 

@@ -1,18 +1,18 @@
 import { SYSTEM_LIBRARY_WORDS } from "../system-action-words.js";
-import { type AgentSubagentConversation, agentHostNoticeText, isAgentPeerNotice, readReviewWords, isTerminalOrReconcilingAgentPhase, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, isAgentPeerNotice, readReviewWords, isTerminalOrReconcilingAgentPhase, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
-import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCard, AssistantSubtaskView, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantAskedFromHtml, assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { factualQuestion, drawReviewWords } from "@molis-ai/molis-work-service-agent-host";
+import { drawReviewWords } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml, thisTimeOnly } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
 import { assistantReviewDisplay, shownInQueue } from "@molis-ai/molis-work-service-assistant";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { isIrreversible, validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, isIrreversible, validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -118,12 +118,15 @@ const isView = (value: unknown): value is AssistantWorkView => Boolean(value) &&
  * Read by the Assistant's own page; the records themselves are unchanged.
  */
 export function drawAssistantReply(body: unknown, ports: { say: (text: string, values?: Record<string, string | number>) => string; drafts(workId: string): Record<string, InteractionValues>; card(card: AssistantCard): string }): void {
-  const view = body as { conversation?: AgentSubagentConversation; work_id?: string } | null;
-  const child = view?.conversation;
-  if (child) for (const question of child.questions) {
-    const owner = view?.work_id && factualQuestion(question, child.child.parent_run.session_id) ? view.work_id : undefined;
-    Object.assign(question, { html: agentQuestionHtml(question, ports.say, owner ? ports.drafts(owner)[question.pending_id] : undefined),
-      ...(owner && { shared_draft: true }) });
+  const drawAsked = <T extends Parameters<typeof assistantReviewDisplay>[0]>(asked: T, draw: (asked: T, say: typeof ports.say, display: ReturnType<typeof assistantReviewDisplay>) => string) => {
+    const display = assistantReviewDisplay(asked);
+    const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
+    Object.assign(asked, { html: drawReviewWords(words, () => draw(asked, ports.say, display)) });
+  };
+  if (isSubtaskView(body)) {
+    const drafts = ports.drafts(body.work_id);
+    for (const question of body.conversation.questions) Object.assign(question, { html: agentQuestionHtml(question, ports.say, question.shared_draft ? drafts[question.pending_id] : undefined) });
+    for (const review of body.reviews) drawAsked(review, assistantReviewHtml);
   }
   const drawCard = (card: AssistantCard) => Object.assign(card, { html: ports.card(card) });
   for (const candidate of [body, (body as { view?: unknown } | null)?.view]) {
@@ -141,11 +144,6 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (from) Object.assign(asked, { html: assistantAskedFromHtml({ work_id: from.work_id, title: from.title, ...(from.by ? { by: from.by.title } : {}) }) + (asked as T & { html: string }).html });
       };
       candidate.delegated_questions?.forEach(askedFrom);
-      const drawAsked = <T extends Parameters<typeof assistantReviewDisplay>[0]>(asked: T, draw: (asked: T, say: typeof ports.say, display: ReturnType<typeof assistantReviewDisplay>) => string) => {
-        const display = assistantReviewDisplay(asked);
-        const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
-        Object.assign(asked, { html: drawReviewWords(words, () => draw(asked, ports.say, display)) });
-      };
       for (const review of [...candidate.reviews, ...candidate.delegated_reviews ?? []]) drawAsked(review, assistantReviewHtml);
       candidate.delegated_reviews?.forEach(askedFrom);
       for (const write of candidate.unsettled_writes ?? []) drawAsked(write, assistantUnsettledHtml);
@@ -158,6 +156,8 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
   const card = isCard(body) ? body : (body as { card?: unknown } | null)?.card;
   if (isCard(card)) drawCard(card);
 }
+
+const isSubtaskView = (body: unknown): body is AssistantSubtaskView => Boolean(body && typeof body === "object" && "conversation" in body && "process" in body);
 
 /** Every page uses the same renderer. Object buttons index one snapshot's
  * object list, so a page without that list renders those names as text. `own`: the Assistant itself does this work, not a plugin. */
@@ -392,8 +392,8 @@ function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Ne
   // Stuck, it has just been told to say more or try another way: not the same words again. Nor where something of it turned out to be done: they would do that twice.
   if (last?.phase === "failed") return last.stuck || last.activity.some(item => item.settled === "completed") ? [] : [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
   if (last?.phase !== "completed") return [];
-  const made = new Set(last.made?.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
-  return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(JSON.stringify([object.subject.kind, object.subject.id]))).slice(0, OUTCOME_STEPS)
+  const made = new Set(last.made?.map(item => actionSubjectKey(item.subject)));
+  return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(actionSubjectKey(object.subject))).slice(0, OUTCOME_STEPS)
     .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.works-client.work-result"),
       ...(index ? { primary: false } : {}) }));
 }

@@ -41,8 +41,10 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a), `plugin_builder.build` and
   // `plugin_builder.package` (3b: the latest build as an install package; installing it is the install sheet's own action) use this catalog exit.
   // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
-  // `.continue`, `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is), its requirement list and QA
-  // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.browser.look`, `.browser.act`, `.browser.download`) and its sandbox
+  // `.continue`, `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is), its plan (`plugin_builder.plan.save`, `.get`,
+  // `.choose`), earlier builds and source (`plugin_builder.builds.list`, `.restore`, `plugin_builder.files.read`, `.attach`, `.given`, `plugin_builder.types.find`), what it uses
+  // (`plugin_builder.capabilities.find`, `plugin_builder.uses.read`), its requirement list and QA
+  // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.person`, `.browser.look`, `.browser.act`, `.browser.download`, `.watch`), the person's tables (`plugin_builder.tables.place`, `.move`) and its sandbox
   // (`plugin_builder.sandbox.test`, `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).
   // Author advisories are part of the build result.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own
@@ -114,7 +116,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
   // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object
-  // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
+  // it relates to (`notifySubjectOwner`) and the plugin whose time opened it (`notifyPlugin`), only while they run. The change is the work's own record above and the view it refreshes through
   // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
   { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
   // Portable person-settings sync channel (`apps/local-host/src/person-settings`, wired in `personal-config-sync.ts`): each change received and each
@@ -129,6 +131,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
+  // What came to a session of another AI tool in a project the person follows: which session, how many messages and from where to where in its
+  // record. The tool's words are never in it.
+  { owner: "service:sessions", fact: "sessions.news", entries: ["background"], state: "complete" },
   // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
   // A second check of the same Home and client while one runs joins it (`checkCli`): the client runs once and this fact is recorded once,
   // under the caller that started it; each joining call is still its own `action.call` at the action exit.

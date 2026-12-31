@@ -38,6 +38,7 @@ import {
   runtimePermits,
   stopPluginOnce,
   uninstallPluginOnce,
+  endPluginTrial,
   upgradePluginRecord,
   validateManifest,
   type RuntimeOptions,
@@ -69,7 +70,7 @@ export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from ".
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
 export { SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecord, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
 export {
-  MemoryPluginConsentLedger, PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
+  PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
 } from "./consent-ledger.js";
 export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
 export { assertConsentsDeclared, consentStands, consentSubject, declarationsNeedingConsent, preinstallConsents } from "./consent-ledger.js";
@@ -110,7 +111,7 @@ export type { HostEventInput, HostEventRecipient, PluginHostEventsLifecycle } fr
 export type { PluginActiveInstance, PluginHostLifecycle } from "./lifecycle.js";
 export { buildEventContract } from "./events.js";
 export type { PluginEventContract, PluginEventSubscription } from "./events.js";
-export { MemoryPluginEventsRepository, SqlitePluginEventsRepository, PLUGIN_EVENTS_SCHEMA_SQL } from "./event-repository.js";
+export { SqlitePluginEventsRepository, PLUGIN_EVENTS_SCHEMA_SQL } from "./event-repository.js";
 export type { PluginEventsDatabase } from "./event-repository.js";
 export { PLUGIN_ROUTE_PREFIX, PluginRouteRouter, pluginRouteMatcher, routeRefusal } from "./routes.js";
 export type { PluginRouteDispatchInput, PluginRouteMatch } from "./routes.js";
@@ -118,7 +119,7 @@ export { createPluginInputsClient, createPluginOutputsClient, portArtifactId } f
 export type { PluginWiringServicesInput } from "./services.js";
 export { PluginInputGraph } from "./wiring.js";
 export type { PluginArtifactReaderPort, PluginInputFailure, PluginWiringPeers } from "./wiring.js";
-export { MemoryPluginWiringRepository, SqlitePluginWiringRepository, PLUGIN_WIRING_SCHEMA_SQL } from "./wiring-repository.js";
+export { SqlitePluginWiringRepository, PLUGIN_WIRING_SCHEMA_SQL } from "./wiring-repository.js";
 export type { PluginWiringDatabase } from "./wiring-repository.js";
 export { PluginSupervisor } from "./supervisor.js";
 export type {
@@ -232,6 +233,10 @@ export class PluginRuntime implements PluginRuntimeApi {
   /** Explicit, user-confirmed content replacement for the same plugin UUID (Decision 70 / SLIM-14). */
   upgrade(given: Parameters<PluginRuntimeApi["upgrade"]>[0]): Promise<PluginLifecycleReceipt> {
     return upgradePluginRecord(this.state, given);
+  }
+
+  endTrial(...[installId, expected, assertCurrent]: Parameters<PluginRuntimeApi["endTrial"]>): Promise<PluginInstanceRecord> {
+    return endPluginTrial(this.state, installId, expected, assertCurrent);
   }
 
   holds(installId: string, permission: string): boolean {

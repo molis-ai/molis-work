@@ -16,7 +16,7 @@ import { installedPluginEntries, installedPluginManifest } from "./installed-sta
 import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./installed-stage-identity.js";
-import type { InstalledRelease } from "./installed-release.js";
+import type { InstalledPackageControl, InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { ensureProjectPlugins, refreshRunningProjectPlugins } from "./project-plugins.js";
@@ -86,7 +86,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
       // so the 「停用」 kept with it holds after a restart too.
       if (off && !catalog.projectPluginMembershipWithRevision(projectId).plugins.includes(pluginId)) {
         const access = await readCatalogAccess(home);
-        access.require("manageProjectPlugins");
+        access.require("manageProjectPlugins", { projectId });
         const current = catalog.projectPluginMembershipWithRevision(projectId);
         if (!current.plugins.includes(pluginId))
           catalog.setPartitionPlugins(projectId, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: true }], expected_revision: current.revision });
@@ -106,7 +106,7 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, compani
   return async (pluginId, newInstallation) => {
     const access = await readCatalogAccess(home);
     const change = await runner({ homeDirectory: home }, catalog => {
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
       if (!catalogProject(catalog, projectId)) return null;
       const current = catalog.projectPluginMembershipWithRevision(projectId);
       if (current.plugins.includes(pluginId)) {
@@ -137,11 +137,15 @@ function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((p
   return async pluginId => {
     const access = await readCatalogAccess(home);
     await runner({ homeDirectory: home }, catalog => {
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
       for (const { project_id: other } of catalog.listPartitions()) {
         if (other === projectId) continue;
+        if (!access.allows("manageProjectPlugins", { projectId: other })) continue;
         const current = catalog.projectPluginMembershipWithRevision(other);
-        if (current.plugins.includes(pluginId)) catalog.setPartitionPlugins(other, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: false }], expected_revision: current.revision });
+        if (current.plugins.includes(pluginId)) {
+          access.require("manageProjectPlugins", { projectId: other });
+          catalog.setPartitionPlugins(other, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: false }], expected_revision: current.revision });
+        }
       }
     });
   };
@@ -241,13 +245,14 @@ async function resolveProjectInstallReference(source: ProjectPluginHost, project
 }
 
 /** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
-export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void): Promise<void> {
+export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void,
+  trial?: InstalledPackageControl["trial"]): Promise<void> {
   const reference = await resolveProjectInstallReference(source, projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "Installation requires an open project", { text_key: "workbench.project.error.open-first" });
   const access = await readCatalogAccess(source.options.homeDirectory);
   const assertInstallCurrent = () => {
     assertCurrent?.();
-    access.require("manageProjectPlugins");
+    access.require("manageProjectPlugins", { projectId });
   };
   assertInstallCurrent();
   await source.host.withRuntime(reference, async runtime => {
@@ -258,7 +263,7 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     let enabledCompanions: readonly string[] = [];
     const enableHere = enableInPartition(source, projectId, added => { companions = true; enabledCompanions = added; }), onlyHere = leaveOtherPartitions(source, projectId);
     beforeInstall?.();
-    await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...trial === undefined ? {} : { trial }, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // Restoring a preinstalled package (or enabling preinstalled companions alongside an install) commits through a bare
     // instance without hitting partition cold-start consent recording. Fill any missing HELD_SERVICES build grants once
     // committed (`ifAbsent` guarded by live reachability never overwrites explicit user denies, C-09/C-11).
@@ -277,6 +282,16 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     // A companion it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
+  });
+}
+
+/** The person keeps what they were trying in the personal space: its record lets go of the trial where it runs. */
+export async function endTrialInProject(source: ProjectPluginHost, projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void> {
+  const reference = await resolveProjectInstallReference(source, projectId);
+  if (!reference) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
+  await source.host.withRuntime(reference, async runtime => {
+    const installed = await installedPluginsOf(source, reference, runtime);
+    await (await installed.platformOf(record.plugin_id, record.install_id)).runtime.endTrial(record.install_id, record, assertCurrent);
   });
 }
 
@@ -351,7 +366,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       const membership = await readPartitionMembership(source.options.homeDirectory,
         catalog => catalog.projectPluginMembership(projectId).plugins.includes(pluginId));
       if (membership.state !== "known" || !membership.value)
-        (await readCatalogAccess(source.options.homeDirectory)).require("manageProjectPlugins");
+        (await readCatalogAccess(source.options.homeDirectory)).require("manageProjectPlugins", { projectId });
     }
     input.assertCurrent?.();
     await installed.lifecycle(action, release, {});

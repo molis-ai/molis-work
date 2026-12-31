@@ -5,23 +5,24 @@ import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-wo
 import { addLocalDays, localDate, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
-import { renderForm, timingLabel, type Draft, type ScheduleState } from "./views.js";
+import { renderForm, takerOf, timingLabel, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 
 export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
 export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.created" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
-  | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
+  | "schedule.takers.list" | "schedule.tasks.let" | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };
 
 type CallAction = <O>(capability: ScheduleAction, input: unknown) => Promise<O>;
 type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void) => void;
 
 const timingOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat);
+const handOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.hand);
 const written = (draft: Omit<Draft, "opened">) =>
-  ({ title: draft.title, instructions: draft.instructions, timing: timingOf(draft) });
-const changed = (draft: Draft, before = draft.opened) =>
-  draft.title !== before.title || draft.instructions !== before.instructions || timingOf(draft) !== before.timing;
+  ({ title: draft.title, instructions: draft.instructions, timing: timingOf(draft), hand: handOf(draft) });
+const changed = (draft: Draft) => draft.title !== draft.opened.title || draft.instructions !== draft.opened.instructions ||
+  timingOf(draft) !== draft.opened.timing || handOf(draft) !== draft.opened.hand;
 const isoWeekday = (day: string): number => new Date(`${day}T12:00:00`).getDay() || 7;
 
 function draftOf(item: ScheduleItem | null): Draft {
@@ -30,6 +31,7 @@ function draftOf(item: ScheduleItem | null): Draft {
     id: item?.id ?? null, title: item?.title ?? "", instructions: item?.instructions ?? "", mode: at ? "once" : "repeat",
     date: at ? localDate(at) : tomorrow, time: at ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "09:00",
     repeat: item?.repeat ?? { rule: { unit: "week", every: 1, weekdays: [isoWeekday(tomorrow)] }, start: localDate(), time: "09:00", time_zone: null },
+    hand: { plugin_id: item?.hand_to?.plugin_id ?? "", folder: item?.hand_to?.folder ?? "" },
     error: null,
   };
   return { ...fields, opened: written(fields) };
@@ -38,23 +40,27 @@ function draftOf(item: ScheduleItem | null): Draft {
 /** The form as a sentence was read; what was not understood stays as the form has it, and the words are all there. */
 function draftFrom(text: string, read: ScheduleSentence | null): Draft {
   const draft = draftOf(null);
-  Object.assign(draft, { title: read?.title ?? "", instructions: read?.instructions ?? text }, read?.once ? { mode: "once", ...read.once } : read?.repeat ? { repeat: read.repeat } : {});
+  Object.assign(draft, { title: read?.title ?? "", instructions: read?.instructions ?? text, ...(read?.hand_to ? { hand: { plugin_id: read.hand_to.plugin_id, folder: "" } } : {}) }, read?.once ? { mode: "once", ...read.once } : read?.repeat ? { repeat: read.repeat } : {});
   return draft;
 }
 
-function validateAndBuildSaveInput(draft: Draft): { readonly ok: true; readonly input: Record<string, unknown> } | { readonly ok: false; readonly field?: string; readonly message?: string } {
+function validateAndBuildSaveInput(draft: Draft, state: Pick<ScheduleState, "takers">): { readonly ok: true; readonly input: Record<string, unknown> } | { readonly ok: false; readonly field?: string; readonly message?: string } {
   if (!draft.instructions.trim()) return { ok: false, field: "instructions", message: uiText.text("schedule.error.instructions-missing") };
   if (!draft.title.trim()) return { ok: false, field: "title", message: uiText.text("schedule.error.title-missing") };
   const at = new Date(`${draft.date}T${draft.time}`), { time } = draft.repeat;
   if (draft.mode === "once" && !(at.getTime() > Date.now())) return { ok: false, field: "date", message: uiText.text("schedule.error.time-past") };
   if (draft.mode === "repeat" && time === null) return { ok: false };
+  const { hand } = draft, to = takerOf(state, hand.plugin_id);
+  if (!draft.id && hand.plugin_id && (!to || to.problem)) return { ok: false, field: "hand", message: uiText.text("schedule.error.hand-unavailable") };
+  if (to && to.folders.length > 1 && !to.folders.some(one => one.workspace_id === hand.folder)) return { ok: false, field: "folder", message: uiText.text("schedule.error.hand-folder") };
   const before = draft.id ? draft.opened : null;
-  // An unchanged time is left out: sending it again would also turn a paused one on.
-  const timed = !before || before.timing !== timingOf(draft);
+  // An unchanged time is left out: sending it again would also turn a paused one on. So is an unchanged plugin.
+  const timed = !before || before.timing !== timingOf(draft), handed = before ? before.hand !== handOf(draft) : hand.plugin_id !== "";
   const input = {
     title: draft.title,
     instructions: draft.instructions,
     ...(!timed ? {} : draft.mode === "once" ? { at: at.toISOString() } : { repeat: { ...draft.repeat, time } }),
+    ...(!handed ? {} : { hand_to: hand.plugin_id ? { plugin_id: hand.plugin_id, ...(to && to.folders.length > 1 ? { folder: hand.folder } : {}) } : null }),
   };
   return { ok: true, input };
 }
@@ -97,23 +103,28 @@ function syncFormToState(
   draft.instructions = value("instructions") ?? draft.instructions;
   draft.date = value("date") || draft.date;
   draft.time = value("time") || draft.time;
+  const plugin_id = value("hand") ?? draft.hand.plugin_id;
+  draft.hand = { plugin_id, folder: plugin_id === draft.hand.plugin_id ? value("folder") ?? draft.hand.folder : "" };
 }
 
 /** Sentence intake, recurrence form editing, draft leave guards, and task save/create flows for Schedule. */
 export function createScheduleEditor(
   host: ScheduleHost,
-  main: HTMLElement,
   panel: HTMLElement,
   state: ScheduleState,
   run: (task: () => Promise<unknown> | unknown) => void,
   call: CallAction,
-  draw: (box: HTMLElement, html: string) => boolean,
+  draw: (box: HTMLElement, html: string, revision?: string) => boolean,
   showError: ShowError,
   paint: () => void,
   paintPanel: () => void,
   load: (more?: boolean, signal?: AbortSignal) => Promise<void>,
   recordLatest: (id: string, item: ScheduleItem | null) => void,
   inView: () => void,
+  /** Asks the person at once whether work may go to the plugin they chose, where they do not let it yet. */
+  askToLet: (item: ScheduleItem) => void,
+  /** Who can make changes, read once the form or a line needs it. */
+  readTakers: () => Promise<void>,
 ) {
   let editor: RecurrenceEditor | undefined;
   let editorLife: AbortController | undefined;
@@ -132,7 +143,7 @@ export function createScheduleEditor(
   const readForm = () => syncFormToState(panel, state, text => { unfinished = text; });
   /** True when nothing written would be lost, or the person says it may be. A sentence is kept for the next time the line is opened. */
   async function leaveForm(): Promise<boolean> {
-    if (panel.inert) return false;
+    if (panel.inert || state.sentence?.busy) return false;
     readForm();
     if (!state.draft || !changed(state.draft)) return true;
     return host.confirm({
@@ -140,19 +151,17 @@ export function createScheduleEditor(
       confirmLabel: uiText.text("schedule.leave.confirm"), cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger",
     });
   }
-  async function write(item: ScheduleItem | null, answer?: ScheduleSentence | null): Promise<void> {
+  async function write(item: ScheduleItem | null, answer?: ScheduleSentence): Promise<void> {
+    const { sentence, open } = state, text = sentence?.text, read = sentence?.read;
     if (item && !await leaveForm()) return;
-    if (state.draft) readForm();
-    const { draft: prior, sentence, open } = state, before = prior && written(prior), text = sentence?.text, read = sentence?.read;
-    const available = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
-    // A different editor or a completed save owns the panel now. Never turn it back into a new task.
-    if (state.draft !== prior || state.sentence !== sentence || state.open !== open || panel.inert || sentence?.read !== read) return;
-    readForm();
-    if (prior && before && changed(prior, before)) return;
+    // The page may have recovered the task or read another sentence while the form was being prepared.
+    const [available] = await Promise.all([host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false), readTakers()]);
+    if (sentence !== state.sentence || open !== state.open || state.draft || panel.inert || sentence?.read !== read || sentence?.busy && !answer) return;
     readable = available;
     if (!item && !sentence) pending = undefined;
-    const draft = sentence && !item ? draftFrom(sentence.text, sentence.text === text ? answer ?? null : null) : draftOf(item);
-    Object.assign(state, { draft, sentence: null }, item ? {} : { open: null, detail: null });
+    readForm();
+    const draft = sentence ? draftFrom(sentence.text, sentence.text === text ? answer ?? read ?? null : null) : draftOf(item);
+    Object.assign(state, { draft, sentence: null });
     paint();
     panel.querySelector<HTMLElement>("[name=instructions]")?.focus();
   }
@@ -164,7 +173,6 @@ export function createScheduleEditor(
     pending = undefined;
     Object.assign(state, { draft: null, open: null, detail: null, sentence: { text: unfinished, read: null, busy: false, error: null } });
     paint();
-    main.scrollTop = 0;
     panel.querySelector<HTMLElement>("[name=sentence]")?.focus();
   }
   async function readSentence(): Promise<void> {
@@ -175,28 +183,33 @@ export function createScheduleEditor(
     Object.assign(sentence, { busy: true, read: null, error: null });
     paintPanel();
     try {
-      const answer = await call<ScheduleSentence>("schedule.sentence.read", { text: sentence.text });
+      const [answer] = await Promise.all([call<ScheduleSentence>("schedule.sentence.read", { text: sentence.text }), readTakers()]);
       if (state.sentence !== sentence) return;
-      if (!answer.title || !answer.once && !answer.repeat) return await write(null, answer);
+      const to = takerOf(state, answer.hand_to?.plugin_id);
+      // Which of several folders is the person's to say, so that is said in the form.
+      if (!answer.title || !answer.once && !answer.repeat || answer.hand_to && (!to || to.problem || to.folders.length > 1)) return await write(null, answer);
       Object.assign(sentence, { busy: false, read: answer });
     } catch (error) {
-      if (isAbort(error)) return;
-      Object.assign(sentence, { busy: false, error });
+      Object.assign(sentence, { busy: false, error: isAbort(error) ? null : error });
     }
     if (state.sentence !== sentence) return;
     paintPanel();
     panel.querySelector<HTMLElement>('[data-schedule-act="yes"]')?.focus({ preventScroll: true });
   }
-  const byHand = () => state.sentence ? write(null, state.sentence.read) : undefined;
   // Check the receipt before validating a new time. The time that was accepted can have passed.
   async function recover(draft: Draft): Promise<boolean> {
     if (!pending) return false;
     const { request_id, sent } = pending;
-    const { item } = await call<{ item: ScheduleItem | null }>("schedule.tasks.created", { request_id });
+    const { item } = await call<{ item: ScheduleItem | null }>("schedule.tasks.created", { request_id }).catch((error: unknown) => {
+      // A refused hand-off removes the task. Keep the draft, but never re-create a missing task without another press.
+      if (codeOf(error) === "schedule.not_found") pending = undefined;
+      throw error;
+    });
     if (!item) return false;
     const edit = draftOf(item);
     if (sent.title !== draft.title) edit.title = draft.title;
     if (sent.instructions !== draft.instructions) edit.instructions = draft.instructions;
+    if (sent.hand !== handOf(draft)) edit.hand = draft.hand;
     if (sent.timing !== timingOf(draft)) {
       Object.assign(edit, { mode: draft.mode, date: draft.date, time: draft.time, repeat: draft.repeat });
     }
@@ -209,7 +222,7 @@ export function createScheduleEditor(
   function showSaved(item: ScheduleItem, draft: Draft | null = null) {
     recordLatest(item.id, item);
     state.items = [item, ...state.items.filter(row => row.id !== item.id)];
-    Object.assign(state, { draft, sentence: null, open: item.id, detail: item });
+    Object.assign(state, { draft, sentence: null, open: item.id, detail: item, selected: item.id, readError: null });
     paint();
     inView();
   }
@@ -217,19 +230,22 @@ export function createScheduleEditor(
   function added(item: ScheduleItem, replayed = false, draft: Draft | null = null) {
     pending = undefined;
     unfinished = "";
+    state.history = false;
+    state.expanded = null;
     showSaved(item, draft);
     if (draft) return;
-    if (replayed) host.showToast(uiText.text("schedule.new.recovered"));
-    else host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
+    if (replayed) { host.showToast(uiText.text("schedule.new.recovered")); return; }
+    host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
       await call("schedule.tasks.delete", { id: item.id });
       recordLatest(item.id, null);
       await load();
     }) });
+    askToLet(item);
   }
 
   async function submit(draft: Draft): Promise<void> {
     if (!draft.id && await recover(draft)) return;
-    const built = validateAndBuildSaveInput(draft);
+    const built = validateAndBuildSaveInput(draft, state);
     if (!built.ok) {
       if (built.field && built.message) {
         draft.invalid = built.field;
@@ -242,7 +258,7 @@ export function createScheduleEditor(
       pending ??= { request_id: crypto.randomUUID(), sent: fields };
       const { request_id, sent } = pending;
       // Either attempt could have landed if both replies were lost. Only unchanged fields are certain.
-      for (const key of ["title", "instructions", "timing"] as const) if (sent[key] !== fields[key]) delete sent[key];
+      for (const key of ["title", "instructions", "timing", "hand"] as const) if (sent[key] !== fields[key]) delete sent[key];
       try {
         const result = await call<{ item: ScheduleItem; replayed?: boolean }>("schedule.tasks.create", { ...built.input, request_id });
         added(result.item, result.replayed);
@@ -254,7 +270,7 @@ export function createScheduleEditor(
       return;
     }
     const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input });
-    if (state.draft === draft) showSaved(item);
+    if (state.draft === draft) { showSaved(item); askToLet(item); }
   }
 
   async function save() {
@@ -287,7 +303,8 @@ export function createScheduleEditor(
     } finally { if (state.sentence === sentence) panel.inert = false; }
   }
   function paintDraft(draft: Draft): void {
-    if (draw(panel, renderForm(draft))) {
+    // While a draft is open, its controls own the latest keystrokes and recurrence state.
+    if (draw(panel, renderForm(draft, state), draft.mode + draft.hand.plugin_id)) {
       const box = panel.querySelector<HTMLElement>("[data-schedule-recurrence]");
       clearEditor();
       if (box) [editor, editorLife] = mountDraftRecurrence(box, draft, readable, host, saveable);
@@ -296,5 +313,5 @@ export function createScheduleEditor(
     showError(panel.querySelector("[data-schedule-error]"), draft.error, uiText.text("schedule.error.save"), () => run(save));
     saveable();
   }
-  return [paintDraft, clearEditor, readForm, leaveForm, write, begin, readSentence, byHand, agree, save] as const;
+  return [paintDraft, clearEditor, readForm, leaveForm, write, begin, readSentence, agree, save] as const;
 }

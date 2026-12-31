@@ -4,7 +4,7 @@
 
 44B-0 随 #2262 合入，旧 Alchemist 随 #2279 删除，Shelf 与官方集成随 #2294 迁移，独立复核修复随 #2308 合入。44C 首轮合入提交为 `56a094ec0e`。截至 2026-11-27，个人同步全组合与附件回归的 PR 仍在审。[44B 移交](../post-anticorruption-roadmap/reference/batches/44b.md) · [44C 首轮 PR](https://github.com/molis-ai/molis-work/pull/2333) · [同步 PR](https://github.com/molis-ai/molis-work/pull/2260) · [认领板](https://github.com/molis-ai/molis-work/issues/1743) · [实施总纲](implementation-plan.md)
 
-需求维护：Claude / Antigravity；实现：Claude（本机）「44B｜主会话」。类型：底层与架构（主）、横向能力、产品线（Shelf、Feed、Inbox、Goals、Coding、Alchemist、官方集成）。前身：[插件同等地位收口](../plugin-equal-standing/spec.md)（第 44 批，及在途复核清扫 [#2258](https://github.com/molis-ai/molis-work/pull/2258)）；本需求把范围扩到**全仓所有特殊地位与特例接线**，并彻底清零插件形态特例。
+需求维护：Claude / Antigravity；实现：Claude（本机）「44B｜主会话」。类型：底层与架构（主）、横向能力、产品线（Shelf、Feed、Inbox、Goals、Coding、Alchemist、官方集成）。前身：[插件同等地位收口](../archive/plugin-equal-standing/spec.md)（第 44 批，及在途复核清扫 [#2258](https://github.com/molis-ai/molis-work/pull/2258)）；本需求把范围扩到**全仓所有特殊地位与特例接线**，并彻底清零插件形态特例。
 
 > **2026-11-22 合并终审基线校准（相对 `1d38f73928`）**：
 > - `text-stats` 已于 `#2243` 退役删除、`overview.lead` 已于 `#2240` 删除、`skill-scenes` 已于 `#2248` 修复，现役平等内置插件收敛为 **20 个**（不含收归平台的创作台 `#2239`、纯平台化后的 Shelf 与彻底删除的旧 Alchemist）。
@@ -210,7 +210,7 @@ PSD-04a 经一骏于 2026-11-26 确认。创作台作者可以在草稿中单独
 
 - `scripts/gates/platform-plugin-imports.mjs` 的白名单（Alchemist 5 个文件、Shelf 演示数据、创作台 8 个文件，#2239 后剩 Alchemist 与 Shelf）：清零。
 - `tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 与 `NATIVE_PLUGIN_HTTP_FILES`：D2 后清空。
-- 过期说明：`scripts/gates/assembly.mjs` 头注释说 Shelf 是 hybrid（已不是）；[插件同等地位收口](../plugin-equal-standing/spec.md) 第 119 行说双实例只给宿主装配（44 批已开放）；`plugin-registration.ts:231` 只点名 Shelf；`modules/artifacts/src/artifact-provider.ts:1` 说「直到外壳拿掉」（已拿掉）。
+- 过期说明：`scripts/gates/assembly.mjs` 头注释说 Shelf 是 hybrid（已不是）；[插件同等地位收口](../archive/plugin-equal-standing/spec.md) 第 119 行说双实例只给宿主装配（44 批已开放）；`plugin-registration.ts:231` 只点名 Shelf；`modules/artifacts/src/artifact-provider.ts:1` 说「直到外壳拿掉」（已拿掉）。
 
 ### 4.9 样例、组件板与注释（低优先）
 

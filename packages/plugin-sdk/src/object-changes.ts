@@ -1,4 +1,4 @@
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
@@ -8,7 +8,7 @@ import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plu
  */
 export class ObjectChanges {
   private readonly objects = new Map<string, { readonly subject: ActionSubject; readonly gone: boolean }>();
-  private note(kind: string, id: string, gone: boolean): void { this.objects.set(JSON.stringify([kind, id]), { subject: { kind, id }, gone }); }
+  private note(kind: string, id: string, gone: boolean): void { const subject = { kind, id }; this.objects.set(actionSubjectKey(subject), { subject, gone }); }
   changed(kind: string, id: string): void { this.note(kind, id, false); }
   gone(kind: string, id: string): void { this.note(kind, id, true); }
 

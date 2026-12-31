@@ -15,7 +15,7 @@ import { assistantErrors, assistantWords, reportedTask, scheduledMessage } from 
 import type { PersonActions } from "./assistant-executor.js";
 import { isMaterialExcerpt, methodKey, roundMaterialId, type ReadMaterial } from "./assistant-external-sessions.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
-import { describeReview, presentActivity, projectAssistantReview, projectUnsettledWrite, spokenTurns, stopInWords } from "./assistant-present.js";
+import { describeReview, presentActivity, presentChecks, projectAssistantReview, projectUnsettledWrite, spokenTurns, stopInWords } from "./assistant-present.js";
 import { identity } from "./assistant-relations.js";
 import { carriedBy, keptFromAi, ownerOf, pageEventText, pendingAssistantControl, readWorkSubject, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredRoundResult, StoredWork } from "./assistant-store.js";
@@ -363,8 +363,9 @@ function projectRoundView(
       const name = rest.method && labels?.get(methodKey(rest.method));
       return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
     }),
-    phase: view?.phase ?? "unknown", turns, activity: withLateAnswers(presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials), round.run_id, late),
-    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), ...(round.relations?.some(one => !one.answered) ? { relations: round.relations.flatMap(({ relation_id, answered }) => answered ? [] : [relation_id]) } : {}), awaiting_input: view?.awaiting_input ?? [],
+    phase: view?.phase ?? "unknown", turns, activity: withLateAnswers(presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials, view?.checks), round.run_id, late),
+    ...(presentChecks(view?.checks) ?? {}),
+    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(view?.surface_wait ? { surface_wait: view.surface_wait } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), ...(round.relations?.some(one => !one.answered) ? { relations: round.relations.flatMap(({ relation_id, answered }) => answered ? [] : [relation_id]) } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}), ...(view?.stop_category === "no-progress" ? { stuck: true as const } : {}),
     ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,

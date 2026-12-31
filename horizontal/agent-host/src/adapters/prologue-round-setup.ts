@@ -3,11 +3,11 @@ import type { SelectPrompt, Sent } from "../model-dispatch.js";
 import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveBatchChecks, Runtime } from "@prologue/sdk";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, WAIT_SESSION, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { resultReaders, STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
 import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
+import { ACTION_QUERY_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
 import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, WHOLE_GOAL, WRITES_SETTLED, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
@@ -49,10 +49,11 @@ const guides = new Map<string, Guide>([
   [READ_ROLE_PROMPT, { description: TOOL_PROMPTS.readRole }],
 ]);
 
-// The SDK owns board-wait itself. The Host contributes only these two parameter schemas.
+// The SDK owns board-wait itself. The Host contributes only these parameter schemas.
 const checks = new Map<string, Guide>([
   [ACTION_QUERY_CHECKER.id, WAIT_QUERY],
   [FILE_PRESENT_CHECKER.id, WAIT_FILE],
+  [EXTERNAL_SESSION_CHECKER.id, WAIT_SESSION],
 ]);
 
 // Provider-facing function names cannot contain the symbol tools' dot. The SDK preserves the
@@ -304,13 +305,13 @@ export function roundPanel(deps: RunDeps, input: PrologueStartInput, index: Sess
 /**
  * The side panel's browser and the computer, for this session only: their tools join the round and the round is told how to use
  * them. Only a round given the panel gets it (`roundPanel`); a round that may not operate only looks. Its first look takes the
- * page or the computer; while another live round holds it, that look is answered so.
+ * page or the computer; while another live round or the person has it, that look waits (`waitForSurface`).
  */
 export async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>, allowed: PrologueStartInput["side_panel"]): Promise<SurfaceAttachment> {
   const surfaceHost = deps.surfaces();
   if (!surfaceHost || !allowed) return emptySurfaceAttachment();
   return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
-    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, vision: input.model.vision === true, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
+    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, vision: input.model.vision === true, projectId: index.owner.project_id, selectPrompt: input.selectPrompt, conversation: index.conversation ?? index.ref.id })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;

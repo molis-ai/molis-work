@@ -9,14 +9,14 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentSurfaceWait, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryConversation, MemoryKept } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
-export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export { subtaskSegment, subtaskOfSegment, type AssistantSubtaskBinding, type AssistantSubtaskRef, type AssistantSubtaskCommand, type AssistantSubtaskReview, type AssistantSubtaskView, type AssistantRequestResult } from "./assistant-parts.js";
 export type { AssistantWorkCard, AssistantWorkCardItem } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
@@ -99,6 +99,8 @@ export interface AssistantSurfaceContext {
   /** What the person calls this surface, e.g. "Pages". */
   surface_title?: string;
   object?: AssistantObjectRef;
+  /** The AI conversation that stands open, by its Agent Host session: the browser panel shows that conversation's page beside it. */
+  conversation_id?: string;
   /** What stands open, by the id it is opened with, when that is not the object's: one day of a repeating entry, or something that is no object of its own. */
   open_id?: string;
   /** The object has edits not saved yet. */
@@ -190,14 +192,6 @@ export interface AssistantPageCardInput {
   work_id?: string;
   /** For a new work; defaults to the current project, or personal work outside one. */
   scope?: PartitionId;
-}
-
-export interface AssistantEffectDetail {
-  work_id: string;
-  /** The capability it ran, e.g. `notes.docs.update`; surfaces match on their own prefix. */
-  capability_id: string;
-  /** For work carried by a plugin's own session. */
-  session_id?: string | null;
 }
 
 /** An object a surface shows, by its owner's identity and version. */
@@ -310,6 +304,15 @@ export type AssistantExecutor =
       /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
       runtime_session_id?: string };
 
+/** A part that waits for its turn: what it will begin with, which no round of it shows yet, and what it waits for. */
+export interface AssistantPartInLine {
+  /** The person's own words it goes with, each as they wrote it. */
+  person_said?: readonly string[];
+  brief: string;
+  /** Another part is changing the same folder, and this one begins once that is over. `title`: absent where it is no part of this person's Assistant. Absent altogether: it waits for room. */
+  behind?: { title?: string };
+}
+
 /** Which of the two a part was with as the person opened it (`AssistantSubtaskBinding`). */
 export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; plugin_id: string };
 
@@ -361,6 +364,15 @@ export type AssistantCharacterRef = CharacterChoiceRef;
 export interface AssistantCharacter { ref: AssistantCharacterRef; title: string; character_id: string }
 
 /** One round the person started, with the run's own facts. */
+export interface AssistantRoundChecks {
+  /** `failed`: it did not pass. `not-run`: it could not say. `broke`: one before a step failed by itself, and the step went on. */
+  readonly amiss: readonly { readonly check_id: string; readonly name: string; readonly state: "failed" | "not-run" | "broke"; readonly reason?: import("./agent-host-checks.js").AgentCheckReason; readonly exit_code?: number; readonly output?: string }[];
+  /** The repository's that the person had not turned on by then: none of them ran. */
+  readonly unseen?: number;
+  /** What commands changed was not looked at, and why. */
+  readonly blind?: NonNullable<import("./agent-host-checks.js").AgentRoundChecks["blind"]>;
+}
+
 export interface AssistantRound {
   folder?: AssistantFolder;
   run_id: string;
@@ -390,9 +402,13 @@ export interface AssistantRound {
   pictures?: readonly AgentRunPicture[];
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
+  /** What the person's checks of the round's folder found amiss, or did not look at; nothing when all of them passed. */
+  checks?: AssistantRoundChecks;
   /** The relations between the person's matters this round told them of (`relations.find`): the page draws each as it stands now. */
   relations?: readonly string[];
   awaiting_input: readonly AgentPendingQuestion[];
+  /** What of the person's the round waits to use, and for whom (`AgentRunView.surface_wait`). */
+  surface_wait?: AgentSurfaceWait;
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after
@@ -952,6 +968,7 @@ export const assistantMethod = (skill_id: "project-materials" | "connecting-serv
 /** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */
 export interface FormattedReviewField { readonly label: AgentReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
 export type AssistantReviewField =
-  | { readonly label: AgentReviewWords; readonly value: AgentReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string }
+  | { readonly label: AgentReviewWords; readonly value: AgentReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string;
+      /** The value is a title alone: what that text says is asked for as the person opens it (`works/:id/reviews/:review/text`). */ readonly reads?: string }
   | FormattedReviewField;
 export interface AssistantReviewDisplay { readonly summary: AgentReviewWords; readonly fields: readonly AssistantReviewField[] }

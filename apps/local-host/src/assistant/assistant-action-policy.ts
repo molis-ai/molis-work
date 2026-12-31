@@ -1,4 +1,4 @@
-import { type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
@@ -145,6 +145,17 @@ interface ExecutorDelivery {
   tells?: ExecutorHanded["tells"];
 }
 
+/**
+ * Who set off the plugin's action that is running and asks for this: the person on that plugin's own page, or their Assistant in a conversation. Nobody the platform
+ * would take for them where another plugin, its Agent, an external tool, a workflow or a time that came stands behind it (C-11).
+ */
+export function whoSetIt(): SetBy | undefined {
+  const caller = currentPluginInvocation()?.caller;
+  if (!caller || caller.delegated_by !== undefined || caller.enclosing_plugins?.length || caller.answers_plugins?.length || caller.judgment_use) return undefined;
+  const work_id = caller.principal?.kind === "assistant" ? callingWork(caller) : null;
+  return work_id !== null ? { work_id } : pressedByPerson(caller) && caller.audience === "user" ? "person" : undefined;
+}
+
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };
 
 export function executorDelivery(caller?: HostPluginCaller) {
@@ -169,7 +180,7 @@ export function roundHanded(caller: ActionCallContext, { capability_id, install_
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
-  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...(handed.answers_plugins?.length ? { answers_plugins: handed.answers_plugins } : {}) }));
+  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...handed.given }));
   const used = { original: false, start: false };
   /** The executor's own installation behind this action, found again in the directory: another plugin's action takes nothing. */
   const installOf = async (definition: ActionDefinition, refusal: string) => {
@@ -279,9 +290,9 @@ export function assistantPersonActions(localHost: HostActionClients,
     } };
   };
   // Background task reports read one exact provider with the grants effective when that report arrives.
-  const freshPersonClient = (reference: LocalHostProjectReference): Pick<PersonActions, "invoke"> => {
+  const freshPersonClient = (reference: LocalHostProjectReference, given: Pick<ActionCallContext, "reads_without"> = {}): Pick<PersonActions, "invoke"> => {
     const client = localHost.actionClient(reference);
-    return { invoke: async (action, input) => client.invoke(await makeContext(reference), action, input) };
+    return { invoke: async (action, input) => client.invoke({ ...await makeContext(reference), ...given }, action, input) };
   };
   return { personContext, personClient, personBound, freshPersonClient };
 }

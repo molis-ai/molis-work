@@ -9,6 +9,8 @@ import { PrologueAgentAdapter, runViewVersion, type PrologueEvent, roundHandle, 
 import { agentRunPatch, applyAgentRunFrame, type AgentRunStreamFrame, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { createRoundState } from "../horizontal/agent-host/dist/adapters/prologue-node-kit.js";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_INSTALL_ID, studioDraftInstallId } from "@molis-ai/molis-work-plugin-studio";
 import { followPluginRun } from "../apps/local-host/dist/plugin-page-http.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
@@ -17,17 +19,17 @@ const turn = (n: number, text = `turn ${n}`) => ({ turn_id: `t${n}`, kind: "assi
 const step = (n: number, state = "started") => ({ call_id: `c${n}`, name: "read", target: "", state, summary: "read", at: null }) as AgentRunView["activity"][number];
 const view = (parts: Partial<AgentRunView>): AgentRunView => ({ ref: run, phase: "running", turns: [], activity: [], awaiting_input: [], ended_at: null, ...parts }) as unknown as AgentRunView;
 
-function page(over: Partial<typeof owner> = {}) {
+function page(over: Partial<Omit<typeof owner, "project_id">> & { project_id?: string | null } = {}) {
   const life = new AbortController();
   let checks = 0;
   return { life, checks: () => checks, page: { ...owner, ...over, signal: life.signal, async beforeEffect() { checks++; life.signal.throwIfAborted(); } } };
 }
 
-function fakeAdapter(first: AgentRunView) {
+function fakeAdapter(first: AgentRunView, sessionOwner: object = owner) {
   const listeners = new Set<(view: AgentRunView) => void>();
   let current = first;
   const adapter = {
-    readSession: async () => ({ owner, runs: [run] }),
+    readSession: async () => ({ owner: sessionOwner, runs: [run] }),
     observe: (_run: unknown, listener: (view: AgentRunView) => void) => { listeners.add(listener); listener(current); return () => listeners.delete(listener); },
   } as unknown as AgentRuntimeAdapter;
   return { adapter, publish(next: AgentRunView) { current = next; for (const listener of listeners) listener(next); }, listening: () => listeners.size };
@@ -361,6 +363,24 @@ test("a round of another plugin, installation, person or project is refused befo
   }
   const runs = fakeAdapter(view({})), { output } = response();
   await assert.rejects(followPluginRun(page().page, runs.adapter, session, { session_id: "s1", run_id: "elsewhere" }, output), isRefused);
+});
+
+const studio = { plugin_id: BUILDER_PLUGIN_ID, install_id: PLUGIN_STUDIO_INSTALL_ID, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID };
+const draft = { ...studio, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: studioDraftInstallId("draft-one") };
+test("the Studio's own page follows its drafts' conversations, and no plugin's page does", async () => {
+  const runs = fakeAdapter(view({ phase: "completed" }), draft), { output, frames } = response();
+  await followPluginRun(page(studio).page, runs.adapter, session, run, output);
+  assert.deepEqual(frames.map(frame => frame.type), ["view", "end"]);
+  for (const [asking, held] of [
+    [studio, { ...draft, plugin_id: "plugin-one" }], [studio, { ...draft, install_id: "install-one" }], [studio, { ...draft, install_id: PLUGIN_STUDIO_INSTALL_ID }],
+    [studio, { ...draft, project_id: "project-one" }], [studio, { ...draft, actor_id: "person-two" }],
+    [{ ...studio, install_id: "install-one" }, draft], [{ ...studio, plugin_id: "plugin-one" }, draft], [{}, draft],
+  ] as const) {
+    const runs = fakeAdapter(view({ phase: "completed" }), held), { output, frames } = response();
+    await assert.rejects(followPluginRun(page(asking).page, runs.adapter, session, run, output), (error: { code?: string }) => error.code === "actions.forbidden");
+    assert.deepEqual(frames, []);
+    assert.equal(runs.listening(), 0);
+  }
 });
 
 test("a withdrawn page ends the stream without end, and a slow page gets one frame with everything since its last", async () => {

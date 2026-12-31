@@ -15,6 +15,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { addPanel, cellHtml, editBar, figureHtml, overPage, variantOf, type AddView, type CellContent, type CellView, type EditBarView } from "./home/cells.js";
 import { goingHtml } from "./home/going.js";
+import { sessionsHtml, type SessionNews } from "./home/sessions.js";
 import { inkHtml, pictureHtml } from "./home/pieces.js";
 import type { ProposedChange, Standing } from "./home/proposal.js";
 import { rowOverrideKey, rowOverridesOf, widthOf } from "./home/layout.js";
@@ -112,6 +113,7 @@ const BLOCK_TITLES = {
   lede: "workbench.home.layout.block.lede",
   since: "workbench.home.recent",
   going: "workbench.home.layout.block.going",
+  sessions: "workbench.sessions.navigation-name",
   outline: "workbench.home.layout.block.outline",
 } as const satisfies Record<HomePlatformBlock, string>;
 
@@ -128,7 +130,7 @@ const pageHtml = (block: Extract<HomeBlock, { kind: "piece" }>, title: string): 
   "data-home-custom-block": block.id, "data-home-custom-asset": block.piece_id }, body: `<div class="home-custom-block__slot" data-home-custom-slot="${e(block.piece_id)}" data-home-custom-title="${e(title)}"></div>` });
 
 /** The default number of rows a block opens with, when the person has not set one (「自你上次来」 opens with fewer when nothing is new). */
-export const BLOCK_ROWS = { going: 5, since: 6, recent: 4, lede: 3, plugin: 5 } as const;
+export const BLOCK_ROWS = { going: 5, sessions: 5, since: 6, recent: 4, lede: 3, plugin: 5 } as const;
 
 /** A text block as the person wrote it: plain text, never markup (C-05). */
 export const textHtml = (body: string): string =>
@@ -250,6 +252,8 @@ export interface HomePageView {
   cells: CellView;
   /** What was handed over and has not ended, in the order it is shown. */
   going?: readonly BackgroundTaskRow[];
+  /** The outside sessions with something new in them, while the project is followed. */
+  sessions?: SessionNews;
   /** What can be put on the page, while it is being customized. */
   add?: Pick<AddView, "offers" | "picking" | "said">; unsaved?: boolean; undone?: boolean;
   /** Where the page's facts were read from is unfolded. */
@@ -344,13 +348,24 @@ function pageLede(data: SurfaceHomeDisplay): { owner: string; lede: SurfaceLede;
   return group && { owner: group.owner_plugin_id!, lede: group.plugin_card!.lede!, ...(group.plugin_card!.open ? { open: group.plugin_card!.open } : {}) };
 }
 const citedSources = (lede: SurfaceLede | undefined) => [...new Set(lede?.sentences.flatMap(sentence => sentence.sources ?? []) ?? [])];
-const openControl = (owner: string, target: NonNullable<SurfacePluginCard["open"]>, controls: Map<string, HomeControl>) => {
-  const id = controlKey(owner, "open");
-  controls.set(id, { owner_plugin_id: owner, target });
+const openControl = (owner: string, target: NonNullable<SurfacePluginCard["open"]>, controls: Map<string, HomeControl>, subject?: SurfaceItem["subject"]) => {
+  const id = controlKey(owner, subject ? `open:${subject.kind}:${subject.id}` : "open");
+  // What the lede names is not a row of the page: its owner proves it when it is opened.
+  controls.set(id, { owner_plugin_id: owner, target: subject ? { kind: "open_result", installation: target.installation, subject } : target });
   return id;
 };
+/** The newest of what the plugin writes at times the person set: which one, when, and how it begins. */
+function latestHtml({ lede: { latest }, owner, open }: NonNullable<ReturnType<typeof pageLede>>, controls: Map<string, HomeControl>): string {
+  if (!latest) return "";
+  const at = globalThis.format.date(latest.at, sameDay(latest.at) ? "time" : thisYear(latest.at) ? "month-day-time" : "datetime");
+  const inside = `<span>${say(latest.label)} <time datetime="${e(latest.at)}">${e(at)}</time></span>${latest.text ? `<strong>${e(latest.text)}</strong>` : ""}`;
+  return open ? `<button type="button" class="mw-first-page__latest" data-home-latest data-home-control="${e(openControl(owner, open, controls, latest.subject))}">${inside}${icon("chevron-right")}</button>` : `<p class="mw-first-page__latest" data-home-latest>${inside}</p>`;
+}
 
 function ledeHtml(page: NonNullable<ReturnType<typeof pageLede>>, numbers: ReadonlyMap<string, number>, view: HomePageView, controls: Map<string, HomeControl>): string {
+  return sentencesHtml(page, numbers, view, controls) + latestHtml(page, controls);
+}
+function sentencesHtml(page: NonNullable<ReturnType<typeof pageLede>>, numbers: ReadonlyMap<string, number>, view: HomePageView, controls: Map<string, HomeControl>): string {
   const { lede, owner, open } = page;
   if (!lede.sentences.length) {
     if (!lede.invite) return "";
@@ -465,8 +480,8 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const lede = pageLede(data), groups = new Set(data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const numbers = new Map(citedSources(lede?.lede).filter(source => groups.has(source)).map((source, index) => [source, index + 1]));
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
-  const inviting = Boolean(lede && !lede.lede.sentences.length && head);
-  const going = view.going ?? [], filled = Boolean(going.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  const inviting = Boolean(lede?.lede.invite && !lede.lede.sentences.length && head);
+  const going = view.going ?? [], filled = Boolean(going.length || view.sessions?.rows.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || lede?.lede.latest || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
   const proposal = view.cells.editing ? view.proposal : undefined, look: CellView = proposal ? { ...view.cells, editing: false, suggested: true } : view.cells;
   const blocks = proposal ? [...proposal.blocks] : homeBlocks(view.layout, [...groups]);
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
@@ -501,6 +516,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
       const title = block.name ?? layoutWord(BLOCK_TITLES[block.block]);
       if (block.block === "lede") return { title, bare: true, body: head || (filled ? factsLine(data, block.count) : "") };
       if (block.block === "going") return { title, body: goingHtml(going, title, block.count ?? BLOCK_ROWS.going, view.opened?.has("platform:going") ?? false), defaultRows: BLOCK_ROWS.going };
+      if (block.block === "sessions") return { title, body: view.sessions ? sessionsHtml(view.sessions, title, block.count ?? BLOCK_ROWS.sessions, view.opened?.has("platform:sessions") ?? false) : "", defaultRows: BLOCK_ROWS.sessions };
       if (!filled) return { title, body: "" };
       if (block.block === "since") return { title, ...sinceSection(data, view, controls, block.count, block.name) };
       return { title, body: block.block === "outline" ? outlineSections(data, byKey, controls, overrides, fix) : "" };
@@ -531,13 +547,13 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.
   const customizable = view.cells.editing || filled || isOwn || Boolean(view.layout);
   const margin = marginHtml(data, shown, view, controls, numbers, Boolean(lede));
-  const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls))}">${
+  const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls, lede.lede.subject))}">${
     say(lede.lede.label)}${icon("chevron-down")}</button>` : "";
   /** Everything that can stand on the page as it is called now, what was put away too, for whoever is asked to arrange it. */
   const standings = (): Standing[] => blocks.map(block => {
     const { title, body, piece } = content(block), group = block.kind === "plugin" ? data.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === block.plugin_id) : undefined;
     const waits = block.kind === "plugin" ? data.groups.flatMap(from => from.kind === "attention" ? from.items.filter(item => item.owner_plugin_id === block.plugin_id) : []).length : block.kind === "platform" && block.block === "going" ? going.filter(taskStopped).length : 0;
-    const things = group ? group.items.length + waits : block.kind === "platform" && block.block === "going" ? going.length : undefined;
+    const things = group ? group.items.length + waits : block.kind === "platform" && block.block === "going" ? going.length : block.kind === "platform" && block.block === "sessions" ? view.sessions?.rows.length : undefined;
     return { block, title, empty: !body, holds: [block.kind === "text" ? block.body : piece?.kind === "page" ? piece.asked : "", things === undefined ? "" : `${things} things, ${waits} waiting for the person`].filter(Boolean).join(" · ") };
   });
   /** What stands where and how wide: the page moves things to their places when this is not what it was. */

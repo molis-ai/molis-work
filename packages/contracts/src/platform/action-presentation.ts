@@ -1,3 +1,4 @@
+import { isRecord } from "./json.js";
 import type { OwnedTextRef, TextArgs, TextRef } from "./ui-surface-types.js";
 import { inputSchemaFor, ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, type ActionSubject, actionDotPathValue } from "./action-types-meta.js";
 import type { ActionDefinition, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
@@ -495,10 +496,15 @@ export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "
   return { ...rest, next_cursor: null, truncated: input.truncated === true, ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}) };
 }
 
+/** Stable key for one action subject. Keep kind and id separate even when either contains delimiters. */
+export function actionSubjectKey(subject: ActionSubject): string {
+  return JSON.stringify([subject.kind, subject.id]);
+}
+
 /** Each object once, in the order first named. */
 function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
   const seen = new Set<string>();
-  return subjects.filter(subject => { const key = JSON.stringify([subject.kind, subject.id]); if (seen.has(key)) return false; seen.add(key); return true; })
+  return subjects.filter(subject => { const key = actionSubjectKey(subject); if (seen.has(key)) return false; seen.add(key); return true; })
     .map(({ kind, id }) => ({ kind, id }));
 }
 
@@ -529,7 +535,7 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
     return typeof id === "string" && id ? { subject: { kind, id }, revision: action.result_subject.revision ? token(at(output, action.result_subject.revision)) : null } : null;
   }
   // Undeclared: the output itself, or its one nested record, when it carries an id and a version or revision.
-  const record = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) && typeof (value as Record<string, unknown>).id === "string" ? value as Record<string, unknown> : null;
+  const record = (value: unknown) => isRecord(value) && typeof value.id === "string" ? value : null;
   const nested = output && typeof output === "object" ? Object.values(output as Record<string, unknown>).map(record).filter(Boolean) : [];
   const found = record(output) ?? (nested.length === 1 ? nested[0]! : null);
   if (found) return { subject: { kind, id: String(found.id) }, revision: token(found.version ?? found.revision) };
@@ -560,7 +566,7 @@ export function actionInputRevision(
   input: unknown,
   expectedId: string,
 ): string | number | undefined {
-  if (!input || typeof input !== "object" || Array.isArray(input) || !expectedId) return undefined;
+  if (!isRecord(input) || !expectedId) return undefined;
   const at = actionDotPathValue;
   const rev = (value: unknown): string | number | undefined =>
     typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value ? value : undefined;
@@ -568,9 +574,8 @@ export function actionInputRevision(
     if (at(input, action.input_subject.id) !== expectedId) return undefined;
     return action.input_subject.expected_revision ? rev(at(input, action.input_subject.expected_revision)) : undefined;
   }
-  const record = input as Record<string, unknown>;
-  if (record.id !== expectedId) return undefined;
-  return rev(record.expected_revision ?? record.expected_version);
+  if (input.id !== expectedId) return undefined;
+  return rev(input.expected_revision ?? input.expected_version);
 }
 
 /** An action that reads one object's context by the shared subject protocol. */

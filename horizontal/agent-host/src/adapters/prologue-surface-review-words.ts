@@ -89,6 +89,8 @@ export async function describeBrowserAction(driver: DescribeDriver, action: stri
     case "text": return typedText(driver, typed);
     case "navigate": return followedBy("workbench.assistant-review.surface.navigate", typeof uiProposal?.action.url === "string" ? uiProposal.action.url : summary.replace(/^navigate to /u, ""));
     case "wait": return typeof uiProposal?.action.ms === "number" ? detail(reviewText("workbench.assistant-review.surface.wait-ms", { ms: String(uiProposal.action.ms) })) : waitDetail(summary);
+    // The same words as for a window of an app.
+    case "scroll": case "drag": case "hover": return describeDesktopAction(driver, action, summary, typed, uiProposal);
     case "upload": return followedBy("workbench.assistant-review.surface.upload-file", "/" + summary.replace(/^upload /u, ""));
     case "download": return followedBy("workbench.assistant-review.surface.download-file", "/" + summary.replace(/^download to /u, ""));
     default: return detail(summary);
@@ -139,9 +141,12 @@ export async function describeDesktopAction(driver: DescribeDriver, action: stri
 const ACTION_KEYS: Readonly<Record<"browser" | "desktop", Readonly<Record<string, Parameters<typeof reviewText>[0]>>>> = {
   browser: {
     download: "workbench.assistant-review.surface.browser.download",
+    drag: "workbench.assistant-review.surface.browser.drag",
+    hover: "workbench.assistant-review.surface.browser.hover",
     key: "workbench.assistant-review.surface.browser.key",
     navigate: "workbench.assistant-review.surface.browser.navigate",
     pointer: "workbench.assistant-review.surface.browser.pointer",
+    scroll: "workbench.assistant-review.surface.browser.scroll",
     text: "workbench.assistant-review.surface.browser.text",
     upload: "workbench.assistant-review.surface.browser.upload",
     wait: "workbench.assistant-review.surface.browser.wait",

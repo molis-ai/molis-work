@@ -5,7 +5,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, createPersonPageLook, homeBrowser, lazyBrowserHost, locateBrowser, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "@molis-ai/molis-work-service-assistant";
@@ -29,6 +29,7 @@ import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { partitionHeldUntil } from "./partition-platform-services.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { keepProjectLines } from "./project-lines.js";
 import { createLocalWebAssets } from "./web-assets.js";
@@ -38,6 +39,9 @@ import { createLocalOnboardingHttp, createLocalProjectPagesHttp } from "./web-pr
 import { createLocalProjectSettingsHttp, projectDeletionLabels, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { installationDiagnostics, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebServerOptions } from "./web-routing.js";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
+
+/** How often the sessions of followed projects are looked at. With nothing followed a round ends at once. */
+const SESSIONS_FOLLOW_EVERY_MS = 60_000;
 
 export interface LocalWebPlatform {
   withCatalog: LocalWebCatalogRunner;
@@ -77,7 +81,6 @@ export function createLocalWebComposition(
   registerOnboardingStagingCleanup(home, periodicTasks);
   return {
     PAGE_CSP, accountRegistration, appearance, withCatalog, workbenchRenderer, desktopRenderer: platform.desktopRenderer, installationDiagnostics: diagnostics,
-    desktopRuntimeAvailability: platform.cliAvailability,
     projectSettings, servePtyClient, serveWorkbenchAsset, handleArtifactNativePluginHttp, projectPagesHttp, handleOnboarding,
     /** Ends undo receipts from local control clients when this Web server closes. */
     contextualUndoLifetime: new AbortController(),
@@ -185,6 +188,8 @@ export function createWebStorageResources(options: {
   });
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   if (!fixture) keepProjectLines(localHost, home, periodic);
+  if (!fixture) periodic.every({ id: "sessions.follow", title: { key: "workbench.periodic-tasks.sessions-follow" }, owner: "sessions", intervalMs: SESSIONS_FOLLOW_EVERY_MS,
+    run: signal => localHost.sessions?.service.follows.check(signal, project => partitionHeldUntil(home, project) !== null) });
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease
@@ -199,11 +204,11 @@ export function createWebStorageResources(options: {
       return project ? { id: project.project_id, title: project.display_name, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
   }, localHost, cloud, Boolean(teamId), options.accountName && { name: options.accountName, own: space?.kind === "personal" });
-  const removeDiscussion = localHost.actionRegistry().registerProvider(discussionProvider(im.message));
+  const removeDiscussion = localHost.actionRegistry().registerProvider(discussionProvider(im));
   resources.push(["discussion", () => { removeDiscussion(); im.close(); }]);
   const browserHost = lazyBrowserHost(home, options.listening, () => homeBrowser(home));
   resources.push(["browser", () => browserHost.current()?.close()]);
-  const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
+  const sites = new BrowserSiteDecisions(home), drivers = new WeakMap<BrowserPage, HostSurfaceDriver>();
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost), options.endComputerRound);
   resources.push(["computer", () => computer.close()]);
   const voice = installVoiceInput(localHost, home, options.voiceHelper);
@@ -211,11 +216,25 @@ export function createWebStorageResources(options: {
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);
   const unregister = registerBrowserSurfaces(localHost, {
-    driverFor: async projectId => {
+    driverFor: async (projectId, conversation) => {
       if (!sites.enabled || !locateBrowser() || !await projectExists(projectId)) return null;
-      let driver = drivers.get(projectId);
-      if (!driver) drivers.set(projectId, driver = createBrowserSurfaceDriver(browserHost().page(projectId), origin => sites.blocked(origin), () => sites.enabled));
+      const page = browserHost().page(projectId, conversation);
+      let driver = drivers.get(page);
+      if (!driver) drivers.set(page, driver = createBrowserSurfaceDriver(page, origin => sites.blocked(origin), () => sites.enabled));
       return driver;
+    },
+    personPage(projectId) {
+      const page = sites.enabled ? browserHost.current()?.existingPage(projectId) : undefined;
+      if (!page?.opened) return null;
+      let look = drivers.get(page);
+      if (!look) drivers.set(page, look = createPersonPageLook(page, origin => sites.blocked(origin), () => sites.enabled));
+      return look;
+    },
+    async conversationOver(projectId, conversation) {
+      const page = browserHost.current()?.existingPage(projectId, conversation);
+      if (!page) return;
+      await drivers.get(page)?.close();
+      await browserHost.current()?.closePage(projectId, conversation);
     },
   });
   resources.push(["browser-surfaces", unregister]);

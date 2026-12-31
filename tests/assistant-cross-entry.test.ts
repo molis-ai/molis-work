@@ -96,8 +96,8 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.deepEqual([refused[0]!.ok, refused[0]!.code, refused[0]!.refused, refused[0]!.actor_id, refused[0]!.audience], [false, subject.missing.code, undefined, "web-user", "agent"]);
   assert.deepEqual(home.host.callLog!.find(refusedId.slice(0, 8)), home.host.callLog!.find(refusedId));
   assert.ok(isCrossEntryObject(network[3]));
-  // GATEWAY-MODEL-CODE-01: the last tool result must report the owner's refusal code.
-  // The keyed diagnostic belongs to the original action, never to the model's next turn.
+  // GATEWAY-MODEL-CODE-01: the last tool result must report the owner's refusal code and the sentence the person reads for it (decision 144).
+  // The developer's diagnostic belongs to the original action, never to the model's next turn.
   const messages = network[3].messages;
   assert.ok(Array.isArray(messages));
   const last = messages.at(-1);
@@ -109,15 +109,14 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const tool = request.content.find((block: unknown) => isCrossEntryObject(block) && block.type === "tool_use");
   assert.ok(isCrossEntryObject(tool) && tool.name === "change-capability" && typeof tool.id === "string");
   assert.equal(receipt.tool_use_id, tool.id);
-  assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}: ${subject.missing.kind}`);
-  // The model gets the code and its declared sort alone. Check the owner's actual diagnostic and the words shown to the person.
+  assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}: ${subject.missing.kind}. ${zh(subject.missing.text_key)}`);
+  // The plugin's own sentence, read with its own dictionary; never its key or its diagnostic.
   const person = await home.host.localPersonContext(project.reference), sent = JSON.stringify(network[3]);
   await assert.rejects(home.host.actionClient(project.reference).invoke(person, subject.delete, { id: "missing" }), error => {
     assert.ok(error instanceof ActionError);
     assert.deepEqual([error.code, error.text_key], [subject.missing.code, subject.missing.text_key]);
     assert.ok(!sent.includes(error.message));
     assert.ok(!sent.includes(subject.missing.text_key));
-    assert.ok(!sent.includes(zh(subject.missing.text_key)));
     return true;
   });
   assert.deepEqual(await subject.facts(home, project), facts, "the owner refusal leaves every persisted task unchanged");

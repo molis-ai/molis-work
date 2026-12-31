@@ -55,7 +55,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The active Scheme A on-demand help card, its trigger focus return, and skippable first-visit tips.",
   },
   assistant: {
-    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/browser-handback.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
+    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "The bottom Assistant: the Work it shows, the draft and the materials in its input, what waits on the person.",
   },
   "context-actions": {
@@ -146,6 +146,10 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/browser/side-tools/discussion/entry.ts"],
     state: "The project discussion: its room, topics and unread counts, and which topic is open.",
   },
+  "session-scope": {
+    files: ["apps/workbench/src/browser/sessions/scope-sheet.ts"],
+    state: "The sheet for what Molis may read of outside tools: the tools and folders as they were last saved, and the choices on it until they are.",
+  },
   "mainline-switcher": {
     files: [
       "apps/workbench/src/browser/mainline-switcher.ts",
@@ -192,6 +196,8 @@ export interface DomEventDeclaration {
   /** What it means, in a sentence. */
   readonly summary: string;
 }
+
+export const ASSISTANT_WENT_ON_EVENT = "molis:assistant-went-on";
 
 /**
  * Every page event, in name order. Who dispatches and who listens is not written down here: search the sources for the
@@ -335,8 +341,13 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:select-item", kind: "announcement", owner: "tab-workspace", on: "element",
-    detail: "{ itemId?, quiet?, view?, panel?, intent?, invalidate? }",
-    summary: "The workbench projects its current item or finite view selection onto one plugin surface; invalidate asks it to reread its own document without a business payload. quiet: a reopen the person did not ask for (a reload, Back), so an item that is gone is forgotten without a word. Dispatched on the surface root, not bubbling. A frame dispatch is cancelable: a plugin that handles the complete selection synchronously calls preventDefault to take responsibility for its reads, saves and navigation, so the frame does not also find and click a row. Claiming the request does not report success or cancel a business operation.",
+    detail: "{ itemId?, quiet?, view?, panel?, intent?, at?, invalidate? }",
+    summary: "The workbench projects its current item or finite view selection onto one plugin surface; invalidate asks it to reread its own document without a business payload. quiet: a reopen the person did not ask for (a reload, Back), so an item that is gone is forgotten without a word. at: the one place in the item that was asked for (the round something was said in). Dispatched on the surface root, not bubbling. A frame dispatch is cancelable: a plugin that handles the complete selection synchronously calls preventDefault to take responsibility for its reads, saves and navigation, so the frame does not also find and click a row. Claiming the request does not report success or cancel a business operation.",
+  },
+  {
+    name: "molis-work:sessions-scope-saved", kind: "announcement", owner: "session-scope", on: "document",
+    detail: "none",
+    summary: "The person saved what Molis may read of outside tools. A page open under the sheet that looks through those sessions (「以前的对话」) looks again.",
   },
   {
     name: "molis-work:settings-embed", kind: "announcement", owner: "settings-directory", on: "document",
@@ -467,6 +478,11 @@ export const DOM_EVENTS = [
     summary: "A surface changed an object the Assistant may be showing (Coding's session settings); the Assistant reads its Work again.",
   },
   {
+    name: ASSISTANT_WENT_ON_EVENT, kind: "request", owner: "assistant", on: "window",
+    detail: "{ work_id: string }; ASSISTANT_WENT_ON_EVENT (platform/dom-events)",
+    summary: "Another part of the page sent a continuation turn to an Assistant Work via /api/assistant/send; the Assistant reloads and polls if that Work is currently open.",
+  },
+  {
     name: "molis:authorization-changed", kind: "request", owner: "settings-directory", on: "window",
     detail: "none",
     summary: "A local authorization setting changed. Settings in this document re-read their owners; the event carries no authorization or result.",
@@ -557,11 +573,6 @@ export const DOM_EVENTS = [
     summary: "Select what the desktop shell just put on the Shelf: the list is read again and the last of item_ids is opened. A change made anywhere else reaches the Shelf as the platform's own refresh (`host.onRefresh`).",
   },
   {
-    name: "molis:side-browser-control", kind: "announcement", owner: "side-panel", on: "document",
-    detail: "{ action: takeover | handback, project_id, session_id }",
-    summary: "The person took the side panel's browser over from a Work, or handed it back; the Assistant tells the Work.",
-  },
-  {
     name: "molis:side-context-command", kind: "announcement", owner: "side-panel", on: "document",
     detail: "{ context_epoch, context: { plugin_id, pane_id, tab_id, view_id, object_ref, revision, unsaved }, command }",
     summary: "A mounted contextual side view asks its current stage owner to focus an anchor or prepare a comment. UI context carries no authority.",
@@ -573,8 +584,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:side-open", kind: "request", owner: "side-panel", on: "document", cancelable: true,
-    detail: "{ tab, view?, target?, focus?, follow? }",
-    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
+    detail: "{ tab, view?, target?, focus?, roomy?, follow? }",
+    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With roomy, for a view AI has come to work in, the column takes half the window while that block stays in front, unless the person set a width. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
   },
   {
     name: "molis:side-shown", kind: "announcement", owner: "side-panel", on: "document",

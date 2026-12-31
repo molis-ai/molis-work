@@ -41,7 +41,7 @@ import type { HostActionClient } from "./local-host-project-line.js";
 import type { ProjectJudgments } from "./judgment-uses.js";
 import type { ActionLocaleReaders } from "./action-words.js";
 import { LocalHost, type HostCapabilityHandler } from "./local-host.js";
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS, localOwnerContext, localWebActionContext } from "./local-web-actions.js";
 import { mainlinePresentations } from "./mainline-actions.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { createHostObservation, hostObservationPorts, type HostObservation } from "./observation-host.js";
@@ -314,7 +314,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       if (home) {
         this.connectorMcp = createConnectorMcpDirectory({ localHost: this, homeDirectory: home, permissions: this.permissions?.service });
         try { this.connectorMcp.sync(); } catch (error) { hostLog.warn("connections", "mcp_sync_failed", error); }
-        const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS);
+        const ownerContext = (ref: LocalHostProjectReference) => localOwnerContext(this, ref);
         ensureSystemAgentService(this, home, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory });
         bindHomeSide(this, home, options, () => ensureSystemAgentService(this, home));
         const services = { home, host: () => this.host, local: this, catalog: this.catalog, agents: () => this.agents, plugins: () => this.plugins, woken: this.dueWokenPartitions, ownerContext };

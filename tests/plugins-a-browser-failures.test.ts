@@ -187,6 +187,10 @@ class FakeElement extends FakeParentNode {
   getAttribute(name: string): string | null {
     return this.attrs.get(name.toLowerCase()) ?? null;
   }
+  toggleAttribute(name: string, force = !this.hasAttribute(name)) {
+    if (force) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return force;
+  }
   removeAttribute(name: string) {
     const key = name.toLowerCase();
     if (key === "class") this.classList.setFrom("");
@@ -507,7 +511,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   const root = doc.createElement("div");
   doc.body.append(root);
   const scope = makeScope();
-  let reads = 0, refreshes = 0;
+  let lists = 0, reads = 0, refreshes = 0;
   const structuredReadError = Object.assign(new Error("Service unavailable"), {
     code: "actions.unavailable", status: 503, callId: "wb-call-12345678", recovery: "retry",
   });
@@ -527,6 +531,11 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
     onRefresh: () => () => {},
     view: { surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
     invokeAction: async ({ capability_id }: { capability_id: string }) => {
+      if (capability_id === "work-brief.issues.list") {
+        lists += 1;
+        if (lists === 1) throw structuredReadError;
+        return { rhythms: [], reads: [], runs: [], missed: [], latest: [], issues: { items: [], next_cursor: null } };
+      }
       if (capability_id === "work-brief.briefs.get") {
         reads += 1;
         if (mode === "fail-read") throw structuredReadError;
@@ -544,15 +553,26 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mount(host);
   await flush();
 
+  // The page opens on the briefs written at set times; the main brief is one step from there. Either's read fails the same way.
+  const failedRead = (index: number) => {
+    assert.equal(showCalls.length, index + 1, "a read failure renders through molisWorkRequest.show");
+    assert.equal(showCalls[index]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+    assert.equal(typeof showCalls[index]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
+    assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[index]!.target), "the read failure is on the page before retry");
+  };
+  failedRead(0);
+  showCalls[0]!.steps!.retry!();
+  await flush();
+  assert.deepEqual([lists, reads], [2, 0]);
+  assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the page");
+  root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
+  await flush();
   assert.equal(reads, 1);
-  assert.equal(showCalls.length, 1, "initial read failure renders through molisWorkRequest.show");
-  assert.equal(showCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
-  assert.equal(typeof showCalls[0]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
-  assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[0]!.target), "the read failure is on the page before retry");
+  failedRead(1);
 
   // Retry succeeds and clears the failure alert.
   mode = "ok-read";
-  showCalls[0]!.steps!.retry!();
+  showCalls[1]!.steps!.retry!();
   await flush();
   assert.equal(reads, 2);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the brief view");
@@ -577,8 +597,8 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   await flush();
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
-  assert.equal(showCalls.length, 2);
-  assert.equal((showCalls[1]!.error as Error).message, "No response received. Check your connection and try again.");
+  assert.equal(showCalls.length, 3);
+  assert.equal((showCalls[2]!.error as Error).message, "No response received. Check your connection and try again.");
   scope.dispose();
 });
 

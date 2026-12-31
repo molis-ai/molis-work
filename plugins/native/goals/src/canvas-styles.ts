@@ -3,12 +3,12 @@ export const GOAL_CANVAS_STYLES = `
   .goals-stage-root { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
   .goals-stage-root > .goal-canvas-shell, .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
   /* The page's head: its name and tools, then the filter and the views, from 32px down. */
-  .goal-canvas-shell { --goal-toolbar-h: calc(56px + 2 * var(--control-h, 32px)); }
+  .goal-canvas-shell { --goal-toolbar-h: calc(44px + 2 * var(--control-h, 32px)); }
   .goal-canvas-shell [hidden] { display: none !important; }
   .goal-canvas-shell .goal-canvas-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; padding: 0; margin: 0; overflow: hidden; background: transparent; }
   .goal-canvas-shell .goal-kanban { position: absolute; inset: 0; display: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; background: var(--canvas); }
   /* Below the toolbar, not under it: no row scrolls through its buttons. */
-  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0 32px; padding-inline: var(--mw-wide-insets, var(--goal-axis, 24px)); }
+  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0 32px; padding-inline: var(--mw-document-insets, var(--goal-axis, 24px)); }
   .goal-canvas-shell[data-board-view="list"] .goal-stage-list { display: block; }
   .goal-canvas-shell[data-board-view="list"] { background: none; }
   .goal-canvas-shell[data-board-view="list"] > [data-goal-momentum] { display: none !important; }
@@ -48,39 +48,41 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-stage-list .tree-entry {
     display: grid;
     grid-template-columns: minmax(12rem, 1fr) minmax(6.25rem, .3fr) 4.75rem 8.5rem auto;
-    grid-template-rows: var(--goal-row-h, 34px);
+    grid-template-rows: var(--goal-row-h, 70px);
     column-gap: 12px;
     align-items: center;
     min-width: 0;
-    height: var(--goal-row-h, 34px);
-    min-height: var(--goal-row-h, 34px);
-    padding: 0 8px;
-    border-radius: 8px;
+    height: var(--goal-row-h, 70px);
+    min-height: var(--goal-row-h, 70px);
+    padding: 0;
+    border-block-end: 1px solid var(--line);
+    border-radius: 0;
     overflow: visible;
   }
   /* A phone has room for the title and its status: the progress, relations and creator columns step aside instead of running off the screen.
      The title comes first: a long status gives way at 45% and is read whole from its tooltip. */
   @container plugin-stage (max-width: 760px) {
-    body.immersive-workbench .goal-stage-list .tree-entry { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+    body.immersive-workbench .goal-stage-list .tree-entry { grid-template-columns: minmax(0, 1fr) min(7.4em, 38%); }
     body.immersive-workbench .goal-stage-list .tree-entry > :is(.tree-progress, .tree-relations, .tree-created-meta) { display: none !important; }
   }
   /* A narrow column on a wide window is the same: the right side kept open beside Goals (07-S1) or a split leaves the five
      columns their ~648px row plus the list's 48px padding short. Collapse below 720px so the row keeps the title and its status
      rather than sliding sideways; 640 left a gap where both the row and the names still overflowed. */
   @container goal-board (max-width: 720px) {
-    body.immersive-workbench .goal-stage-list .tree-entry { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+    body.immersive-workbench .goal-stage-list .tree-entry { grid-template-columns: minmax(0, 1fr) min(7.4em, 38%); }
     body.immersive-workbench .goal-stage-list .tree-entry > :is(.tree-progress, .tree-relations, .tree-created-meta) { display: none !important; }
   }
   /* The column names: the rows' own grid, drawn once above them. Two columns (a phone, a narrow column) need no names. */
   .goal-canvas-shell .tree-columns { display: none; }
   body.immersive-workbench .goal-stage-list .tree-columns {
     display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(6.25rem, .3fr) 4.75rem 8.5rem auto; column-gap: 12px; align-items: center;
-    height: 28px; margin-block-end: 2px; padding: 0 8px; border-block-end: 1px solid var(--line);
+    height: 32px; margin-block-end: 0; padding: 0; border-block-end: 1px solid var(--line);
     color: var(--muted); font-size: 11px; white-space: nowrap; user-select: none;
   }
   body.immersive-workbench .goal-stage-list .tree-columns > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  body.immersive-workbench .goal-stage-list .tree-columns > :first-child { padding-left: 32px; }
-  body.immersive-workbench .goal-stage-list .tree-columns > :last-child { min-width: calc(6em + 26px); text-align: right; }
+  body.immersive-workbench .goal-stage-list .tree-columns > :first-child { padding-left: var(--tree-name-inset, 36px); }
+  body.immersive-workbench .goal-stage-list .tree-columns > :last-child,
+  .goal-stage-list .tree-created-meta { width: 8.5rem; text-align: right; }
   /* The two-column rows have no names to show. These rules follow the base one above because a media or container query adds no
      specificity: placed before it, they lost the cascade and the names stayed, wider than the narrow list (VUX-40). The names'
      own grid needs ~660px of list content, so 720px of container leaves the list's 48px padding room before showing them. */
@@ -90,16 +92,21 @@ export const GOAL_CANVAS_STYLES = `
   @container goal-board (max-width: 720px) {
     body.immersive-workbench .goal-stage-list .tree-columns { display: none; }
   }
-  /* In its own list a Goal's name is plain words on the row: every row there is a Goal, so the owner's tile says nothing, the status
-     column already carries the state, and a capsule around each name made seventeen boxes of one list. The button that opens the
-     Goal lies over those words in the same cell, so the row is as tall as one line and the name sits on the state's line. */
-  .tree-presentation-name { display: grid; align-items: center; flex: 1; min-inline-size: 0; > * { grid-area: 1 / 1; min-inline-size: 0; } .mw-presentation { pointer-events: none; } }
-  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { display: flex; align-items: center; inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
+  /* One focus target covers both the visible title and the latest update. */
+  .tree-presentation-name { position: relative; display: grid; align-items: center; flex: 1; min-inline-size: 0; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .tree-presentation-name .mw-presentation { pointer-events: none; }
+  .tree-presentation-name .tree-node { position: absolute; inset-inline: 0; align-self: center; }
+  .goal-row-summary { color: var(--muted); font-size: 13px; line-height: 1.5; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  body.immersive-workbench .goal-stage-list .tree-entry.is-selected .mw-presentation__tag > strong { color: var(--accent-strong); }
+  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { display: flex; align-items: center; inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 15px; white-space: nowrap; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__owner { display: none; }
-  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { font-size: 15px; font-weight: var(--weight-title); flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-status { display: none; padding: 0; background: none; box-shadow: none; }
+  body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) .tree-guide { display: none; }
+  body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) .tree-leading { padding-left: 0; }
+  body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) .tree-columns { --tree-name-inset: 0px; }
   .goal-stage-list .tree-entry:hover { background: var(--nav-hover); }
-  .goal-stage-list .tree-entry.is-selected { background: var(--nav-active); }
+  .goal-stage-list .tree-entry.is-selected { background: transparent; }
   body.immersive-workbench .goal-stage-list .tree-leading {
     display: flex;
     align-items: center;
@@ -140,7 +147,7 @@ export const GOAL_CANVAS_STYLES = `
     background: color-mix(in srgb, var(--muted) 14%, var(--paper));
     box-shadow: inset 0 0 0 1px var(--line);
   }
-  .goal-stage-list .tree-created { min-width: 6em; color: var(--muted); font-size: 11px; text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .goal-stage-list .tree-created { min-width: 0; color: var(--muted); font-size: 12px; text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .goal-stage-list .tree-created.is-empty { visibility: hidden; }
   body.immersive-workbench .goal-stage-list .tree-node {
     display: flex;
@@ -148,8 +155,8 @@ export const GOAL_CANVAS_STYLES = `
     flex: 1;
     min-width: 0;
     width: 100%;
-    height: var(--goal-row-h, 34px);
-    min-height: var(--goal-row-h, 34px);
+    height: var(--goal-row-h, 70px);
+    min-height: var(--goal-row-h, 70px);
     padding: 0;
     border: 0;
     background: transparent;
@@ -157,7 +164,7 @@ export const GOAL_CANVAS_STYLES = `
     text-align: left;
     cursor: pointer;
   }
-  html[data-density="compact"] .goal-stage-list { --goal-row-h: 28px; }
+  html[data-density="compact"] .goal-stage-list { --goal-row-h: 56px; }
   .goal-stage-list .tree-title-line { grid-column: 1; min-width: 0; overflow: hidden; }
   .goal-stage-list .tree-title-line strong { display: block; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .goal-stage-list .directory-row-state {
@@ -237,8 +244,9 @@ export const GOAL_CANVAS_STYLES = `
     background: var(--paper);
     box-shadow: var(--surface-shadow);
   }
-  .goal-kanban-board { display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; flex: 1; min-height: 0; height: 100%; width: 100%; padding: calc(var(--goal-toolbar-h) + 20px) var(--goal-axis, 20px) 12px; }
+  .goal-kanban-board { display: flex; align-items: stretch; gap: 18px; box-sizing: border-box; min-width: 0; flex: 1; min-height: 0; height: 100%; width: 100%; padding: calc(var(--goal-toolbar-h) + 20px) var(--goal-axis, 20px) 12px; }
   .goal-kanban-column { flex: 1 1 0; width: auto; min-width: 0; height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; position: relative; background: transparent; border: 0; border-radius: 0; }
+  .goal-kanban-board:has([data-kanban-card]:not([hidden])) .goal-kanban-column:not(:has([data-kanban-card]:not([hidden]))) { display: none; }
   .goal-kanban-column > details { display: block; height: 100%; min-height: 0; overflow: hidden; }
   .goal-kanban-column > details > summary { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 400; letter-spacing: -.011em; color: var(--ink); list-style: none; cursor: default; pointer-events: none; user-select: none; }
   .goal-kanban-column > details > summary::-webkit-details-marker, .goal-kanban-column > details > summary::marker { display: none; }
@@ -256,13 +264,22 @@ export const GOAL_CANVAS_STYLES = `
   .goal-kanban-group-name { min-width: 0; white-space: nowrap; }
   .goal-kanban-count { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; flex: none; }
   .goal-kanban-empty { margin: 0; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: 12px; }
-  .goal-kanban-column [data-kanban-cards] { position: absolute; inset: 36px 0 0; flex: none; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px; }
-  .goal-kanban-card { transition: border-color var(--dur-hover), background-color var(--dur-hover); flex: none; display: grid; gap: 4px; min-width: 0; padding: 8px 8px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; text-align: left; cursor: pointer; }
-  .goal-kanban-card:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
-  .goal-kanban-card.is-selected { border-color: var(--ink); }
-  .goal-kanban-card strong { font-size: 13px; line-height: 1.3; font-weight: var(--weight-control, 500); letter-spacing: -.012em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .goal-kanban-card-outcome { color: color-mix(in srgb, var(--ink) 78%, var(--muted)); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .goal-kanban-card-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .goal-kanban-column [data-kanban-cards] { position: absolute; inset: 36px 0 0; flex: none; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0; padding: 0 0 8px; }
+  .goal-kanban-card { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; padding: 14px 0; color: var(--ink); border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; }
+  .goal-kanban-card:hover { background: var(--nav-hover); }
+  .goal-kanban-card.is-selected strong { color: var(--accent-strong); }
+  .goal-kanban-card strong, .goal-kanban-card-outcome { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .goal-kanban-card strong { font-size: 15px; line-height: 1.45; font-weight: var(--weight-title); }
+  .goal-kanban-card-outcome { color: var(--muted); font-size: 13px; line-height: 1.55; }
+  @container goal-board (min-width: 840px) {
+    .goal-kanban-card > strong, .goal-kanban-card-outcome { min-height: 2lh; }
+    .goal-kanban-card > strong { text-wrap: balance; }
+  }
+  .goal-kanban-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+  .goal-met { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .goal-kanban-card-meta .goal-met { margin-inline-start: auto; }
+  .goal-canvas-node .goal-met { grid-row: 3; grid-column: 2; align-self: end; justify-self: end; }
+  .goal-canvas-node:has(small) .goal-met { display: none; }
   .goal-kanban-card-meta small { min-width: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.immersive-workbench .goal-kanban-card .goal-status { display: inline-flex; align-items: center; gap: 4px; width: max-content; max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px; font-weight: 400; color: var(--mw-object-status-tone); }
   .goal-kanban-card:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
@@ -271,7 +288,8 @@ export const GOAL_CANVAS_STYLES = `
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { flex-direction: column; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; max-width: 100%; flex: none; width: 100%; height: auto; min-height: 100%; margin: 0; padding: 4px var(--goal-axis, 20px) 24px; background: transparent; border: 0; border-radius: 0; overflow-x: hidden; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column { flex: none; width: auto; min-width: 0; max-width: 100%; height: auto; overflow: visible; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { max-width: 100%; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details { display: block; height: auto; overflow: visible; }
+    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board:has([data-kanban-card]:not([hidden])) .goal-kanban-column:not(:has([data-kanban-card]:not([hidden]))) { display: none; }
+  .goal-kanban-column > details { display: block; height: auto; overflow: visible; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details[open] { padding-bottom: 4px; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-chevron { display: grid; transition: transform 130ms var(--ease-quint); transform-origin: 50% 50%; }
     @media (prefers-reduced-motion: reduce) { .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-chevron { transition: none; } }
@@ -320,7 +338,6 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-node:focus-visible, .goal-canvas-open:focus-visible, .goal-canvas-frame:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .goal-canvas-viewport.is-reject { background-color: color-mix(in srgb, var(--red) 6%, var(--canvas)); }
   .goal-canvas-node:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
-  .goal-canvas-node.is-selected { border-color: var(--ink); }
   .goal-canvas-node.is-complete { background: var(--paper); }
   .goal-canvas-node.is-expanded-node { visibility: hidden; }
   .goal-canvas-node strong { grid-column: 1 / -1; grid-row: 1; padding-right: 56px; font-size: 15px; line-height: 1.35; font-weight: var(--weight-control, 500); letter-spacing: -.018em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -339,33 +356,33 @@ export const GOAL_CANVAS_STYLES = `
   /* The board fills the pane (本人 12-18), so its toolbar does too: one start and end line for the toolbar and the columns, the
      axis's 20px floor, which is also where the list and canvas sit on a pane narrower than the wide measure. */
   .goal-canvas-shell[data-board-view="kanban"] { --goal-axis: 20px; }
-  .mw-page-head[data-goal-stage-chrome] { position: absolute; top: 32px; inset-inline: var(--mw-wide-insets, var(--goal-axis, 20px)); z-index: 20; pointer-events: none; }
-  .goal-canvas-shell[data-board-view="kanban"] .mw-page-head[data-goal-stage-chrome] { inset-inline: var(--goal-axis); }
+  .mw-page-head[data-goal-stage-chrome] { position: absolute; top: 16px; inset-inline: var(--mw-document-insets, var(--goal-axis, 20px)); z-index: 20; pointer-events: none; }
+  .goal-canvas-shell:not([data-board-view="list"]) .mw-page-head[data-goal-stage-chrome] { inset-inline: var(--goal-axis); }
   /* The heading and its rows span the canvas; only what can be pressed in them takes the pointer. */
   [data-goal-stage-chrome] :is(a, button, input, label, .mw-anchored-menu, .mw-popover, [popover]) { pointer-events: auto; }
   body.immersive-workbench [data-goal-stage-chrome] .tree-chrome,
   body.immersive-workbench [data-goal-stage-chrome] .tree-tools { width: max-content; min-width: 0; justify-content: flex-start; flex-wrap: nowrap; background: transparent; border: 0; padding: 0; }
-  body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { flex: none; }
+  body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { flex: none; gap: 20px; margin: 0; }
   body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { flex: none; }
-  /* The toolbar explains itself without guessing at icons (specs/archive/plugin-e2e-review §5.1): the view you are in is named,
-     the other two stay icons; the status filter is named when there is room. */
-  body.immersive-workbench .goal-board-switch > .mw-toggle { gap: 6px; }
-  body.immersive-workbench .goal-board-switch > .mw-toggle:not([aria-pressed="true"]) > .goal-board-switch-label { display: none; }
-  body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] { width: auto; padding: 0 10px 0 8px; grid-auto-flow: column; }
-  body.immersive-workbench .goal-board-switch-label { font-size: 12px; white-space: nowrap; }
+  [data-goal-stage-chrome] .mw-page-head__views { justify-content: space-between; }
+  body.immersive-workbench .goal-board-switch > .mw-toggle { gap: 6px; width: auto; min-width: 0; padding-inline: 0; grid-auto-flow: column; }
+  body.immersive-workbench .goal-board-switch-label { font-size: 14px; white-space: nowrap; }
+  @container plugin-stage (max-width: 480px) {
+    body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { gap: 14px; }
+    body.immersive-workbench .goal-board-switch .mw-toggle svg { display: none; }
+  }
   @container plugin-stage (min-width: 641px) {
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] { width: auto; padding: 0 10px 0 8px; gap: 6px; grid-auto-flow: column; }
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] > span { display: inline; font-size: 12px; }
   }
   @container plugin-stage (max-width: 520px) {
-    .mw-page-head[data-goal-stage-chrome] { top: 16px; }
     .goal-canvas-shell { --goal-toolbar-h: calc(40px + 2 * var(--control-h, 32px)); }
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] { width: 38px; min-width: 38px; }
   }
   @container plugin-stage (max-width: 760px) {
-    body.immersive-workbench .goal-stage-list { --goal-row-h: 46px; }
+    body.immersive-workbench .goal-stage-list { --goal-row-h: 72px; }
     body.immersive-workbench .goal-stage-list .tree-leading { padding-left: min(calc(var(--tree-depth, 0) * 10px), 20%); gap: 0; }
-    body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { width: 44px; height: 44px; }
+    body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { width: 24px; height: 44px; }
     body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { block-size: auto; padding-block: 0; }
     body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong,
     body.immersive-workbench .goal-stage-list .tree-title-line strong {
@@ -377,7 +394,7 @@ export const GOAL_CANVAS_STYLES = `
     /* The switch has 4px of padding above and below its 44px controls. */
     .goal-canvas-shell { --goal-toolbar-h: 148px; }
     body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { height: 52px; }
-    body.immersive-workbench .goal-stage-list { --goal-row-h: 44px; }
+    body.immersive-workbench .goal-stage-list { --goal-row-h: 72px; }
     /* Keep compact rows, but do not let their mouse-sized flex basis shrink the disclosure target. */
     body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { flex: none; width: 44px; height: 44px; }
     body.immersive-workbench .goal-stage-list .tree-relations :is(summary, .tree-dep),
@@ -387,7 +404,7 @@ export const GOAL_CANVAS_STYLES = `
   }
   [data-goal-stage-chrome] .tree-filter-control { position: relative; z-index: 1; }
   [data-goal-stage-chrome] [data-tree-filter-trigger] { position: relative; z-index: 1; pointer-events: auto; }
-  [data-goal-stage-chrome] .tree-filter { left: 0; right: auto; width: min(22rem, calc(100cqi - 40px)); max-width: calc(100cqi - 40px); }
+  [data-goal-stage-chrome] .tree-filter { left: auto; right: 0; width: min(22rem, calc(100cqi - 40px)); max-width: calc(100cqi - 40px); }
   .goal-canvas-shell[data-expanded="true"] [data-goal-stage-chrome] { visibility: hidden; }
   .goal-board-switch { position: static; }
   .goal-canvas-shell[data-expanded="true"] .goal-canvas-integrity, .goal-canvas-shell[data-expanded="true"] .goal-canvas-tools, .goal-canvas-shell[data-expanded="true"] .goal-board-switch { visibility: hidden; }

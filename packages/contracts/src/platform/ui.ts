@@ -3,13 +3,13 @@ import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
-import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
+import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
 import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
 export type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
-export type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
+export type { UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
 export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
 export type { UiDevicePreferences, UiEnvironmentProblem, UiEnvironmentSnapshot } from "./ui-core-types.js";
 export { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceBuiltin, type UiAppearanceChoice, type UiAppearanceSelection, type UiAppearanceSkin, type UiAppearanceView } from "./ui-core-types.js";
@@ -189,8 +189,12 @@ export interface UiPageView<Element = unknown> {
   };
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
-  /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
-  embed(element: Element, target: { surface: string; itemId: string; title?: string }): { ready: Promise<void>; dispose(): void };
+  /**
+   * The shell displays another current-project object inside this slot; its DOM and authority stay outside this page.
+   * `mark`, asked for by the person's press here, lets them hand over a look at it: the shell lays its own layer over the view, says who gets
+   * what they show, and answers once they have pressed a part or finished a drawing; null when they leave it.
+   */
+  embed(element: Element, target: UiEmbedTarget): { ready: Promise<void>; dispose(): void; mark(way: UiEmbedMarkWay, signal?: AbortSignal): Promise<UiEmbedMark | null> };
   /** Reserve this contribution's declared position. The trusted shell reads and draws the objects outside the plugin page. */
   surfaceSlot(element: Element, options: { slot_id: string; subjects: readonly ActionSubject[] }): { ready: Promise<void>; dispose(): void };
 }
@@ -257,6 +261,8 @@ export interface UiPageNetwork<Element = unknown> {
 export interface UiKeptMemoryAbout { readonly session_id: string; readonly scene: string; readonly since: string }
 /** Which of the memories the conversation's AI was given an answer rests on, by the ids its run names. */
 export interface UiLookedMemoryAbout { readonly session_id: string; readonly scene: string; readonly memory_ids: readonly string[] }
+/** Something of the page's whose name the person is changing, as its naming call named it (`PromptNamed`), and what it is called now. */
+export interface UiNamedMemoryAbout { readonly kind: string; readonly id: string; readonly name: string }
 /**
  * What the platform kept in the person's memory from an AI conversation of the page (116-4): `element` is an empty place the page keeps right under
  * its latest answer once that is over. The shell reads what was kept, says it there in one folded line and answers its buttons; the page learns
@@ -264,9 +270,12 @@ export interface UiLookedMemoryAbout { readonly session_id: string; readonly sce
  *
  * With `memory_ids`, `element` is an empty place behind the page's own line 「已查看 n 条记忆」, given while that line is open: the shell names
  * them there, each to be reworded, forgotten, given every time or kept out of this conversation.
+ *
+ * With `name`, `element` is an empty place under the field a name is changed in: where an AI gave that name by a naming habit of the person's, the
+ * shell says so there and leads to the habit; else nothing is there.
  */
 export interface UiPageMemory<Element = unknown> {
-  show(element: Element, about: UiKeptMemoryAbout | UiLookedMemoryAbout | null): void;
+  show(element: Element, about: UiKeptMemoryAbout | UiLookedMemoryAbout | UiNamedMemoryAbout | null): void;
 }
 
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */

@@ -17,7 +17,7 @@ import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PACKAGE_NOTE_KIND, packageNotePermissions, packageNotes, publishingBundle } from "./fixtures/code-package-publishing.js";
-import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -76,7 +76,9 @@ test("a document published to a project opens there, gets a new version, is save
   assert.equal(again.object.id, copy.object.id, "the same request makes one copy");
   assert.equal(copy.object.project_id, a.project_id);
   const about = await at(a).invoke(placementActions.describe, { object: copy.object });
-  assert.deepEqual(about.associations.map(link => [link.type, link.label, link.target.kind === "object" && link.target.object.id]), [["copied_from", "另存自个人空间的「方案」", here.reference_id]]);
+  const zh = pageTextForPacks("zh", chinesePagePacks());
+  assert.deepEqual(about.associations.map(link => [link.type, link.label, link.target.kind === "object" && link.target.object]),
+    [["copied_from", zh("workbench.index.saved-from-title", { title: "方案" }), { kind: PUSH_REFERENCE_KIND, id: here.reference_id, project_id: a.project_id }]]);
 
   assert.deepEqual(await me.invoke(publishingActions.withdraw, { version_uuid: second.publication.version.asset_uuid }), { withdrawn: [a.project_id], unfinished: [] });
   await assert.rejects(me.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });

@@ -156,7 +156,7 @@ export interface MolisWorkSettingsView {
   settings_frame?: SettingsFrame;
   settings_notice?: SettingsNotice;
   /** The project whose checks and hooks stand on this plugin's page (`settings_checks`), by its route prefix. */
-  settings_checks?: { readonly prefix: string };
+  settings_checks?: { readonly prefix: string; /** The folder to begin with and the check to open, where the address names them. */ readonly folder?: string; readonly open?: string };
   /** Settings views and forms declared by installed plugins. */
   dynamic_plugin_settings?: readonly DynamicPluginSettingsNavItem[];
   model_settings?: Omit<ModelSettingsModel, "primitives">;
@@ -230,3 +230,18 @@ export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry,
   /** What the service can be used for, read from its declarations (§13.7 ①B); absent for a service that declares no use. */
   readonly uses?: readonly ConnectorUse[];
 }
+
+export const AUTHORIZATION_OWNER_WORD = {
+  "work-delegation": "workbench.authorization.work-delegation",
+  "desktop-app": "workbench.authorization.desktop-app",
+  command: "workbench.authorization.command",
+  browser: "workbench.authorization.browser",
+  "mcp-client": "workbench.authorization.mcp-client",
+  "assistant-policy": "workbench.authorization.assistant-policy",
+  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
+  "voice-transcription": "workbench.authorization.voice-transcription",
+  "unattended-work": "workbench.authorization.unattended-work",
+  "plugin-handover": "workbench.authorization.plugin-handover",
+  "trial-renewal": "workbench.authorization.trial-renewal",
+} as const;

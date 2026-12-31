@@ -11,6 +11,60 @@ const node = (own: object = {}) => new Proxy({ dataset: {}, children: [], marks:
   toggleAttribute(this: any, name: string, on: boolean) { if (on) this.marks.add(name); else this.marks.delete(name); }, ...own } as any, { get: (target, key) => key in target ? target[key] : rest });
 const page = () => { const context = createContext({ document: { documentElement: { lang: "zh" }, createElement: () => node() }, window: {}, CSS: { escape: String } }); runInContext(pageTextScript("zh", "coding"), context); return context; };
 
+test("the draft names the session worktree separately from project files and never substitutes a missing folder", () => {
+  const { drawWelcome } = runInContext(codingModule("main/home"), page()) as { drawWelcome(page: object): void };
+  const main = { workspace_id: "main", canonical_path: "/code/main", display_name: "主项目", access: "write" };
+  const show = (workspaceId: string, worktree: { canonical_path: string } | null) => {
+    let html = "";
+    const turns = node({ querySelector: () => null, insertAdjacentHTML: (_where: string, value: string) => { html = value; } });
+    drawWelcome({ turns, input: { value: "修复搜索" }, root: node(), s: { intent: "execute", sessionOnShow: true, workspaceId, worktree,
+      state: { workspace: main, workspaces: [main] } } });
+    return html;
+  };
+  assert.match(show("main", null), /主项目/);
+  const selected = show("main", { canonical_path: "/code/feature" });
+  assert.match(selected, /工作树 · feature/);
+  assert.match(selected, /查看项目文件/);
+  assert.doesNotMatch(selected, /主项目/);
+  const lost = show("missing", null);
+  assert.doesNotMatch(lost, /主项目|本轮可以编辑文件/);
+  assert.match(lost, /原项目目录暂不可用/);
+});
+
+test("selecting a session closes its old reader but leaves one opened during refresh in place", async () => {
+  const { openCodingItem } = runInContext(codingModule("main/select"), page()) as { openCodingItem(page: object, id: string): Promise<void> };
+  const loading = Promise.withResolvers<void>();
+  const s = { current: "s", sessionOnShow: true, itemTicket: 0, reportTicket: 0, selectionTask: loading.promise, state: { sessions: [] } };
+  let reader = "previous";
+  const opening = openCodingItem({ s, host: {}, q: () => node(), root: node(), turns: node(),
+    refs: { changeReview: { close() { reader = ""; } } } }, "s");
+  const before = reader;
+  reader = "chosen while loading";
+  loading.resolve();
+  await opening;
+  assert.equal(reader, "chosen while loading");
+  assert.equal(before, "");
+});
+
+test("a delayed review read keeps checks refreshed while waiting and still reads a new verdict", async () => {
+  const context = page(), reply = Promise.withResolvers<unknown>(), rendered = Promise.withResolvers<string>();
+  context.molisWorkRequest = () => reply.promise;
+  const { mountFileReview } = runInContext(codingModule("main/file-review"), context) as { mountFileReview(page: object): (data: object) => void };
+  const run = { ref: { run_id: "r" }, phase: "completed", activity: [], checks: { runs: [], unseen: 1 } };
+  const state = { current: "s", allRuns: [run], olderViews: new Map([["r", run]]), windowRuns: [] };
+  const footer = node(), refs = node();
+  Object.defineProperty(footer, "innerHTML", { set: rendered.resolve });
+  const open = mountFileReview({ refs, s: state, host: { pluginRoute: (path: string) => path }, lifetime: node({ alive: true, visible: false }),
+    q: (selector: string) => selector === "[data-coding-verdict]" ? footer : node() });
+  open({ change: { run_id: "r", origin: { session_id: "s" }, applied: true, files: [{ review: { execution: "applied" } }] } });
+  refs.refreshFileChecks([{ ...run, checks: { runs: [{ when: "after-changes", check_id: "rules", display_name: "Page rules", files: ["cap.ts"], state: "failed", exit_code: 1 }] } }]);
+  reply.resolve({ runs: [{ ...run, file_review: { revision: 1, status: "accepted" } }] });
+  const html = await rendered.promise;
+  assert.match(html, /「Page rules」没过/);
+  assert.doesNotMatch(html, /等你看过/);
+  assert.match(html, /已验收/);
+});
+
 test("words another conversation's AI handed over are marked, and what the person typed is not", () => {
   const { turnNode } = runInContext(codingModule("main/run-turn"), page()) as { turnNode(page: unknown, block: unknown, turn: unknown, run: unknown, all: unknown[]): { marks: Set<string> } };
   const at = { host: { receipts: { line: () => null } }, turns: node(), s: { renderedText: new WeakMap(), current: "s" }, refs: { writerDirectories: { renderTurn: () => true }, inputReceipts: { act: () => rest } } };

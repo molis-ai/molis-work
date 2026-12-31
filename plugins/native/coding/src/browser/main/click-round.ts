@@ -1,6 +1,7 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fixWords } from "../../round-checks.js";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
@@ -99,7 +100,10 @@ function rename(page: Page, button: HTMLButtonElement) {
   field.value = before;
   field.setAttribute("aria-label", uiText.text("coding.session.name"));
   let open = true;
-  const close = () => { open = false; field.remove(); button.hidden = false; };
+  // What the name goes by, where an AI gave it by a habit of the person's: the platform says so there.
+  const habit = document.createElement("div");
+  habit.className = "coding-title-habit";
+  const close = () => { open = false; host.showKept(habit, null); habit.remove(); field.remove(); button.hidden = false; };
   const save = async () => {
     const title = field.value.trim();
     if (!open) return;
@@ -128,7 +132,8 @@ function rename(page: Page, button: HTMLButtonElement) {
   });
   lifetime.listen(field, "blur", () => void save());
   button.hidden = true;
-  button.after(field);
+  button.after(field, habit);
+  if (before) host.showKept(habit, { kind: "coding_session", id, name: before });
   field.focus();
   field.select();
 }
@@ -170,6 +175,10 @@ async function handleEnvAction(page: Page, target: HTMLButtonElement) {
     try { await refreshState(page); } finally { target.disabled = false; }
     return;
   }
+  if (kind === "open-browser") {
+    document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } }));
+    return;
+  }
   if (kind === "open-files") {
     document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", focus: true } }));
     return;
@@ -190,6 +199,12 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
   (row ?? section.querySelector<HTMLElement>("summary"))?.focus({ preventScroll: Boolean(!row) });
 }
 
+/** A check run after the round had ended told the AI nothing: what it found goes with the person's word to put it right. */
+function fixCheck(page: Page, target: HTMLButtonElement) {
+  const { codingFixRun, codingFixCheck = "" } = target.dataset, said = fixWords(page.s.allRuns.find(one => one.ref.run_id === codingFixRun)?.checks?.runs ?? [], codingFixCheck);
+  if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
+}
+
 export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
@@ -197,6 +212,7 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-rerun-checks]", rerunChecks],
   // Asked for in words the person sees in the conversation: which checks a project has is the AI's to find.
   ["[data-coding-run-check]", page => sendBeside(page, page.s.current, uiText.text("coding.round.run-check-prompt"), () => undefined).catch(error => status(page, { error }))],
+  ["[data-coding-fix-check]", fixCheck],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {
     page.q<HTMLDialogElement>("[data-coding-method-dialog]").close();

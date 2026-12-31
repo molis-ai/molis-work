@@ -8,6 +8,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
+  type MemoryNameGiven,
   MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions,
   type MemoryBoard, type MemoryCategory, type MemoryReaderCards,
 } from "@molis-ai/molis-work-contracts/services/memory";
@@ -16,7 +17,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   MEMORY_GATE_POLICY, MEMORY_GATE_VERSION,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type AssistantMemorySourceWork,
+  TAKE_BACK_MS, type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, tonight, type AssistantMemorySourceWork,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -29,13 +30,15 @@ import {
   controlledMemoryService, memoryCallService, memoryCaller,
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
 } from "./memory-effect.js";
+import { bindHabits } from "./memory-habits.js";
 import { dispatchMemoryHttp, memoryConversationSetAction, memoryConversationSkipAction, type MemoryHttpPorts } from "./memory-http.js";
-import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
+import { accountFromQueuedWork, learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
 import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader } from "./memory-session-binding.js";
+import { namesStanding } from "./names-given.js";
 import { memoryExtractor, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
 
 export { prologueMemoryBackend } from "./memory-effect.js";
@@ -76,6 +79,8 @@ interface MemoryHost {
   refreshProjects(): Promise<void>;
   /** What of these the Assistant and each plugin with an AI opens (谁能用, 谁会翻). */
   readerCards(categories: readonly MemoryCategory[]): MemoryReaderCards[];
+  /** The latest names that went by a memory, of things that still have them: in one project, or everywhere for the person's own pages. */
+  namesOf(memoryId: string, projectId?: string, signal?: AbortSignal): Promise<MemoryNameGiven[]>;
   /** The projects a memory can be used in, by name. The personal space is a choice of its own. */
   projectNames(): Promise<MemoryBoard["projects"]>;
   /** The person's own Characters, for whom a memory can be kept; null when they cannot be read just now. */
@@ -205,20 +210,22 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
       await refreshProjects();
-      if (task.payload.source_kind === "plugin-run") {
-        await pluginLearning.run(task);
-        // It is learned by now: a page that could not be told does not have it done again.
-        for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); }
+      if (task.payload.source_kind === "plugin-run" || task.payload.source_kind === "plugin-conversation") {
+        // Told however it ended, since one part of a long round can be kept where another failed: a page only reads again. It is learned by now, and
+        // a page that could not be told does not have it done again.
+        try { await pluginLearning.run(task); }
+        finally { for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); } }
         return;
       }
-      const outcome = await learnFromQueuedWork(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
+      const outcome = await (task.payload.source_kind === "matter" ? accountFromQueuedWork : learnFromQueuedWork)(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
         ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),
         ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
       logMemoryLearning(outcome);
-      const tell = told.get(task.key); told.delete(task.key);
-      if (outcome.learned.length) tell?.();
+      if (outcome.learned.length) told.get(task.key)?.();
+      told.delete(task.key);
     } catch (error) {
+      told.get(task.key)?.();
       // A failure can follow an earlier completed proposal; the same queue key remains the retry identity.
       hostLog.warn("memory", "learning_failed", error);
       throw error;
@@ -283,6 +290,8 @@ function memoryBackgroundWork(input: {
           current(); return current;
         } });
       hostLog.debug("memory", "learning_queued", { key: queued.key, state: queued.state, due_at: queued.due_at });
+      const { actor_id, work_id, session_id } = request, night = tonight(session_id, new Date());
+      if (!schedule.find(night.key)) await schedule.enqueue({ ...night, session_id, kind: LEARN_KIND, payload: { source_kind: "matter", actor_id, work_id }, max_attempts: 2 });
     },
   };
 }
@@ -369,7 +378,8 @@ function memoryActionBindings(input: {
     bindActionHandler(memoryActions.remove, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...params, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (params, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.change(caller(context), { ...params, action: "erase" }); }),
+      // However it ended, what it left to be done (the account beside it, one the person reworded) is seen to once its minute is over.
+      try { return await call.change(caller(context), { ...params, action: "erase" }); } finally { removeAfter(new Date(Date.now() + TAKE_BACK_MS).toISOString()); } }),
     bindActionHandler(memoryActions.forget, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       const forgetting = await call.forget(caller(context), params.memory_ids);
       removeAfter(forgetting.until);
@@ -505,6 +515,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     learnLater,
     refreshProjects,
     readerCards: categories => readReaderCards(ports.homeDirectory, permissions, categories),
+    namesOf: (memoryId, projectId, signal) => namesStanding({ home: ports.homeDirectory, localHost: ports.localHost, ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) }, service.namesBy(LOCAL_PERSON, memoryId, projectId), signal),
     projectNames: async () => (await Promise.all((await ports.projects?.() ?? []).filter(id => id !== PERSONAL_SPACE_PROJECT_ID)
       .map(async project_id => ({ project_id, display_name: await ports.projectTitle?.(project_id) ?? "" })))).filter(one => one.display_name),
     characters: () => {
@@ -523,6 +534,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       if (closed) return;
       ledger.close();
       closed = true;
+      unbindHabits();
       hosts.delete(ports.localHost);
     },
   };
@@ -532,6 +544,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
     ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork } : {}),
   });
+  const unbindHabits = bindHabits({ home: ports.homeDirectory, localHost: ports.localHost, service, refreshProjects, ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
   hosts.set(ports.localHost, { home: ports.homeDirectory, host, ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork, messageTaken: ports.assistantSources.messageTaken } : {}), settleUses: receipt => {
     if (closed) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
     projection.settleUses(receipt);

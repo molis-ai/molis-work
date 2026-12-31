@@ -1,5 +1,6 @@
 import type { UnwokenReport } from "./prologue-wakes.js";
 import { type ExactRef, type Runtime, isTerminalEventType, type TerminalRunState } from "@prologue/sdk";
+import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isPartStep } from "../dispatch/parts.js";
@@ -12,9 +13,9 @@ import type { RoundState } from "./prologue-node-kit.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
 import { addedByPerson, ENDED, isWorkPart, isWorkRoot, type Node, ROOT, toldToStop } from "./prologue-board-nodes.js";
 import { boardNode, boardRef, codeOf, createWorkWaits, helpersOf, roundsTogether, subagentReturn, type RoundsTogether } from "./prologue-work-waits.js";
-import { createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
+import { awaitedSessionOf, createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
 
-export { createPrologueWaits, createWorkWaits, followedJobOf, goesOnFrom, roundsTogether, subagentReturn, type RoundsTogether };
+export { awaitedSessionOf, createPrologueWaits, createWorkWaits, followedJobOf, goesOnFrom, roundsTogether, subagentReturn, type RoundsTogether };
 
 /** What the session holding this step handed out under it, to a helper or a role, that failed and was not put down. One a helper took over from a plan or from the person is that plan's. */
 export const handedOutUnder = (runtime: Runtime, graph: string, held: Node): Node[] => {
@@ -365,10 +366,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   const stepFailures: Array<{ kind: string; code: string | null; detail: string | null }> = [];
   const failed = (error: unknown, graph: string, node: string) => {
     stepFailures.push({ kind: "work-graph-step-end-failed", code: typeof codeOf(error) === "string" ? codeOf(error) as string : null,
-      detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error))}` });
+      detail: `step "${node}" of work graph ${graph}: ${errorMessage(error)}` });
     stepFailures.splice(0, Math.max(0, stepFailures.length - 50));
   };
-  const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts), unwoken), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
+  const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts), unwoken), jobs = createWorkJobs(runtime, ROOT, isWorkGraph, async graph => { const of = boards.owner(graph); return of?.kind === "conversation" ? sessionOf(of.session) : undefined; });
   const view = (graph: string, node: Node): AgentBoardCell => {
     const last = node.reports.at(-1), job = jobs.view(graph, node), attempt = node.attempts.at(-1);
     return { node_id: node.id, generation: node.generation, ...(attempt?.run ? { attempt_run: attempt.run.id } : {}),

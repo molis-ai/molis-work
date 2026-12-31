@@ -521,8 +521,7 @@ ${STRIP_BUTTON}[hidden]{display:none}
 /* Menus that open from the titlebar: a search field on top, sections, a row's place and its "open beside", the keys at the foot. */
 .mw-menu.tab-menu[hidden]{display:none}
 .mw-menu.tab-menu{--ops-btn:var(--control-h,32px);width:320px;max-width:calc(100vw - 16px);max-height:min(70dvh,560px);overflow:auto;overscroll-behavior:contain}
-.tab-menu-head{padding:6px 12px 4px;font-size:12px;font-weight:600}
-.tab-menu-head,.tab-menu-foot{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab-menu-foot{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The search field is the grouped field (mw-input-group); in a menu it sits at the top, over the rows. */
 .tab-menu-find{margin:0 0 6px}
 .tab-menu-find .mw-input{flex:1}
@@ -533,11 +532,10 @@ ${STRIP_BUTTON}[hidden]{display:none}
 .tab-menu-row{position:relative;display:flex;align-items:center}
 /* A row's place keeps the column of the shortcuts below it, at their size; "open beside" covers it on hover or keyboard focus
    instead of pushing it. The button is the switcher row's (.plugin-rail-ops > .mw-btn): the floor's size, arriving the same way. */
-.tab-menu-where,.tab-menu-note{flex:none;margin-left:auto;padding-left:8px;color:var(--muted);font-size:12px;white-space:nowrap;transition:opacity ${EASE}}
-.tab-menu-note{color:var(--amber)}
+.tab-menu-where{flex:none;margin-left:auto;padding-left:8px;color:var(--muted);font-size:12px;white-space:nowrap;transition:opacity ${EASE}}
 .tab-menu-row>.tab-menu-beside{position:absolute;right:4px;top:50%;width:var(--ops-btn);min-width:var(--ops-btn);height:var(--ops-btn);min-height:var(--ops-btn);margin-top:calc(var(--ops-btn) / -2);padding:0;opacity:0;transform:translateX(8px) scale(.92);transition:opacity ${EASE},transform var(--dur-move) var(--ease-quint),background-color ${EASE},color ${EASE}}
 .tab-menu-row:is(:hover,:has(:focus-visible))>.tab-menu-beside{opacity:1;transform:none}
-.tab-menu-row:is(:hover,:has(:focus-visible)) :is(.tab-menu-where,.tab-menu-note){opacity:0}
+.tab-menu-row:is(:hover,:has(:focus-visible)) .tab-menu-where{opacity:0}
 .tab-menu-foot{margin-top:4px;padding:8px 12px 4px;box-shadow:inset 0 1px 0 var(--line);color:var(--muted);font-size:12px}
 /* A tab whose record is gone is struck through and still opens, so it keeps a readable ink; a plugin that did not start carries the amber point. */
 ${W} .tab-item[data-tab-state="gone"] .tab-item-name{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--ink-soft)}
@@ -554,7 +552,7 @@ ${STRIP_BUTTON}{height:44px;min-width:44px}
 .tab-menu .mw-menu__item{min-height:44px}
 .tab-menu-row>.tab-menu-beside{position:static;flex:none;margin:0 4px 0 2px;opacity:1;transform:none}
 .tab-menu-row>.mw-menu__item{flex:1;min-width:0}
-.tab-menu-row:is(:hover,:has(:focus-visible)) :is(.tab-menu-where,.tab-menu-note){opacity:1}
+.tab-menu-row:is(:hover,:has(:focus-visible)) .tab-menu-where{opacity:1}
 }
 @media (max-width:760px){
 /* The menus take the phone's width, less the gutters, so the search prompt reads whole. */
@@ -562,7 +560,7 @@ ${STRIP_BUTTON}{height:44px;min-width:44px}
 }
 @media (prefers-reduced-motion:reduce){
 ${PINNED_GROWN} .tab-item-name{animation:none}
-${STRIP_BUTTON},.tab-menu-row>.tab-menu-beside,.tab-menu-where,.tab-menu-note{transition:none}
+${STRIP_BUTTON},.tab-menu-row>.tab-menu-beside,.tab-menu-where{transition:none}
 }
 `;
 })();
@@ -606,13 +604,26 @@ export const GLOBAL_SEARCH_CONTENT_STYLES = `
 
 /** The background tasks running or waiting, listed in their tab of the right side (side-panel.ts `.side-tasks`). */
 export const BACKGROUND_TASKS_STYLES = `
-.background-task{display:grid;gap:4px;padding:10px 8px;border-radius:9px;text-decoration:none;color:var(--ink)}
+.side-tasks-list h3{margin:6px 0 2px;color:var(--ink);font-size:15px;line-height:1.6}
+.side-tasks-list h3~h3{margin-top:16px;color:var(--muted);font-size:12px}
+.background-task{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px 10px;padding:12px 0;line-height:1.6;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.side-tasks-list h3+.background-task{border:0}
+.background-task::before{content:"";box-sizing:border-box;width:12px;height:12px;margin:5px 2px;border:1.5px solid var(--line-strong);border-top-color:var(--accent-strong);border-radius:50%}
+.background-task[data-tone]{--task-tone:var(--amber)}
+.background-task[data-tone=failed]{--task-tone:var(--red)}
+.background-task[data-tone]::before{content:"!";text-align:center;font:600 10px/12px var(--font);border:1px solid var(--task-tone);color:var(--task-tone);height:14px;width:14px;margin:4px 1px}
+.background-task[data-tone] .background-task-detail{color:var(--task-tone)}
+.background-task-head,.background-task>.background-task-detail{grid-column:2;overflow-wrap:anywhere}
+.background-task-head{flex-wrap:wrap}
+.background-task-open{grid-column:2;display:inline-flex;align-items:center;gap:4px;font-size:12px;min-height:var(--compact-h);color:var(--muted)}
+.background-task-open svg{flex:none;width:14px;height:14px}
+.background-task:hover .background-task-open{color:var(--ink)}
 .background-task:hover{background:var(--nav-hover)}
 .background-task-head,.background-task-command{display:flex;align-items:baseline;gap:8px}
-.background-task-title,.background-task-command code{flex:1;min-width:0;font-weight:500}
+.background-task-title,.background-task-command code{flex:1 1 9em;min-width:0;font-weight:500;overflow-wrap:anywhere}
 .background-task time,.background-task-detail,.background-task-command{font-size:12px;color:var(--muted)}
 .background-task time{white-space:nowrap}
 .background-task-detail{display:grid;gap:2px}
-.background-task-command{padding:0 8px;flex-wrap:wrap}
+.background-task-command{padding:0 0 8px 26px;flex-wrap:wrap}
 .background-task-detail[role=alert]:not(:empty){padding:0 8px;color:var(--red)}
 `;

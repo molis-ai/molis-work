@@ -3,7 +3,8 @@ import { STEADY_MS } from "./fixtures/steady-press.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test, { after, type TestContext } from "node:test";
@@ -16,7 +17,7 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
-import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { ExternalSessionFollowView, ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 
 let sharedSessionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
 async function getSessionsChrome(executable: string): Promise<ChromeHarness> {
@@ -170,6 +171,27 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   const shared = context;
   return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
 }
+
+test("a session found by what was said in it, on the page of past conversations, opens at that sentence", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, goto, evaluate, waitFor } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=memory`);
+  await waitFor("document.querySelector('[data-memory-act=past]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-memory-act=past]').click()");
+  await waitFor("document.querySelector('[data-past-find]')?.checkVisibility()");
+  await evaluate("(() => { const box = document.querySelector('[data-past-find]'); box.value = '预算复核'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await waitFor("document.querySelectorAll('[data-past-row]').length === 1 && document.querySelector('[data-past-row] b')?.textContent === '预算复核'");
+  assert.match(await evaluate<string>("document.querySelector('[data-past-row]').innerText"), /Claude Code/u);
+  await evaluate("document.querySelector('[data-past-row] > button').click()");
+  await waitFor("document.querySelector('[data-memory-act=past-go]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-memory-act=past-go]').click()");
+  // The sentence is the session's first, more than fifty before its end, where a session opens.
+  await waitFor(`(() => { const said = [...document.querySelectorAll(".mw-transcript__log > *")].find(one => one.textContent.includes("预算复核")), pane = said?.closest(".sessions-detail")?.getBoundingClientRect(), at = said?.getBoundingClientRect();
+    return !!at && at.height > 0 && at.bottom > pane.top && at.top < pane.bottom && said.checkVisibility(); })()`);
+});
 
 test("External AI sessions open below Memory with the project's sessions or all permitted personal history", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t);
@@ -714,6 +736,53 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   assert.equal(await evaluate("document.querySelector('.sessions-detail-title').textContent.includes('Fix contrast')"), true);
   await press("open");
   await waitFor("[...document.querySelectorAll('.mw-transcript [data-who=you]')].some(turn => turn.checkVisibility() && turn.textContent.includes('Check the light theme too'))");
+});
+
+test("coming back while the service cannot be reached keeps the list, the record and the handoff being written; a refusal clears them", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  await waitFor("document.querySelector('[data-handoff-task]') && !document.querySelector('.sessions-handoff-waiting')");
+  await evaluate("(() => { const box = document.querySelector('[data-handoff-task]'); box.value = 'Check the light theme too'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.__scope = "offline"; window.__scopeReads = 0;
+    window.fetch = async (input, init) => {
+      if (window.__scope === "on" || !new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith("/api/sessions/scope")) return original(input, init);
+      window.__scopeReads++;
+      if (window.__scope === "offline") throw new TypeError("Failed to fetch");
+      return Response.json({ error: "Not allowed", code: "actions.forbidden" }, { status: 403 });
+    };
+  })()`);
+  const state = () => evaluate(`(() => ({
+    rows: document.querySelectorAll('[data-sessions-body] [data-session-key]').length > 0,
+    record: document.querySelector('[data-sessions-detail]').textContent.includes('Updated contrast token cleanly'),
+    task: document.querySelector('[data-handoff-task]')?.value ?? null,
+    note: document.querySelector('[data-sessions-stale]').textContent.includes('以下是之前读到的内容'),
+  }))()`);
+  const kept = { rows: true, record: true, task: "Check the light theme too" };
+  await evaluate("window.dispatchEvent(new Event('focus'))");
+  await waitFor("document.querySelector('[data-sessions-stale] button')?.checkVisibility()");
+  assert.deepEqual(await state(), { ...kept, note: true });
+  assert.ok(await evaluate(`(() => { const pane = document.querySelector('[data-sessions-detail]').getBoundingClientRect(), page = document.querySelector('.sessions-surface').getBoundingClientRect(); return pane.height > 0 && pane.bottom <= page.bottom + 1; })()`), "the note takes its room from the page and pushes nothing out of it");
+  // Trying again while it is still away leaves the person on the button.
+  await evaluate("(() => { window.__scopeReads = 0; const again = document.querySelector('[data-sessions-stale] button'); again.focus(); again.click(); })()");
+  await waitFor("window.__scopeReads === 1");
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(await evaluate("document.activeElement?.closest('[data-sessions-stale]') !== null"), true);
+  await evaluate("(() => { window.__scope = 'on'; document.querySelector('[data-sessions-stale] button').click(); })()");
+  await waitFor("!document.querySelector('[data-sessions-stale] button') && document.querySelector('[data-sessions-body] [data-session-key]')");
+  assert.deepEqual(await state(), { ...kept, note: false });
+  await evaluate("(() => { window.__scope = 'refused'; window.dispatchEvent(new Event('focus')); })()");
+  await waitFor("!document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-detail] .mw-transcript')");
+  assert.deepEqual(await state(), { rows: false, record: false, task: null, note: false });
 });
 
 test("QEA-32: cloud scope A to B to save and off sends one account and reuses owner discovery", { timeout: 120_000 }, async t => {
@@ -1290,4 +1359,70 @@ test("SRB-21: failed draft save on dismiss offers close-without-saving escape so
   // Explicit local escape closes and removes the blocking modal without needing a network round trip.
   await click("[data-organize=close-unsaved]");
   await waitFor("!document.querySelector('[data-sessions-organizer]')");
+});
+
+test("115-12: following is turned on once for the project; what is new is counted in the list and on the home, opens where they left off, and is gone once seen", { timeout: 180_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx, { service } = home.host.sessions!;
+  const say = (role: "user" | "assistant", text: string) => appendFile(path.join(userHome, ".claude", "projects", "p1", "sess-alpha.jsonl"),
+    `${JSON.stringify({ type: role, uuid: randomUUID(), sessionId: "sess-alpha", cwd: alphaDir, timestamp: new Date().toISOString(), message: { role, content: text } })}\n`);
+  const post = async (route: string, body: object) => assert.ok((await home.request(`/projects/${alpha.project_id}/api/sessions/${route}`, { method: "POST", body })).ok, route);
+  const click = async (selector: string) => {
+    const control = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${control}?.checkVisibility() && !${control}.disabled`);
+    await evaluate(`${control}.click()`);
+  };
+  const text = (selector: string) => evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);
+  await post("scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] });
+  await service.waitForDiscoveryIdle();
+  const at = `/projects/${alpha.project_id}/?openPlugin=sessions`;
+
+  // Nothing is followed until they say so, and what the project's AI may read is said, and can be refused, before that.
+  await goto(at, 1200, 860);
+  await waitFor("document.querySelector('.sessions-offer')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('.sessions-new').length"), 0);
+  await click(".sessions-offer [data-follow-switch=ai]");
+  await click("[data-follow-on]");
+  await waitFor("document.querySelector('[data-follow-open]')?.checkVisibility() && !document.querySelector('.sessions-offer')");
+  const follow = async () => await (await home.request(`/projects/${alpha.project_id}/api/sessions/follow`, { method: "POST", body: {} })).json() as ExternalSessionFollowView;
+  const { following, project_ai_read } = await follow();
+  assert.deepEqual([following, project_ai_read], [true, false], "following is on, and the AI was kept out as they had it");
+
+  // What was there when following began is not new; what comes after is, on the list and on the home alike.
+  await service.follows.check();
+  await say("assistant", "名字里带表情就会错。"); await say("user", "给一份样例。");
+  await service.follows.check();
+  await goto(at, 1200, 860);
+  await waitFor("document.querySelectorAll('.sessions-new').length === 1");
+  const counted = await text(".sessions-new");
+  assert.match(counted!, /2/u);
+  await goto(`/projects/${alpha.project_id}/`, 1200, 860);
+  await waitFor("document.querySelector('[data-home-session]')?.checkVisibility()");
+  assert.equal(await text("[data-home-session] .home-going__end b"), counted);
+
+  // From the home it opens where they left off, above what came since; having been shown, that is not new any more.
+  await click("[data-home-session] [data-home-control]");
+  await waitFor("document.querySelector('.sessions-left-off')?.checkVisibility()");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-left-off], [data-left-off] ~ *')].map(node => ['名字里带表情就会错。', '给一份样例。'].filter(said => node.textContent.includes(said)).join()).filter(Boolean)"), ["名字里带表情就会错。", "给一份样例。"]);
+  await click("[data-sessions-back]");
+  await waitFor("document.querySelector('.sessions-row')?.checkVisibility() && !document.querySelector('.sessions-new')");
+
+  // One is left out, by itself; then all of it is stopped, and says since when.
+  await evaluate("document.querySelector('.sessions-row').click()");
+  await waitFor("document.querySelector('[data-sessions-detail] .sessions-menu')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-sessions-detail] .sessions-menu').open = true");
+  await click("[data-session-skip]");
+  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('不跟')");
+  assert.equal((await follow()).skipped, 1);
+  await click("[data-sessions-back]");
+  await click("[data-follow-open]");
+  await click("[data-follow-switch=following]");
+  await waitFor("document.querySelector('[data-follow-on]')?.checkVisibility() && !document.querySelector('[data-follow-open]')");
+  assert.equal((await follow()).following, false);
+  await say("assistant", "停了以后的话。");
+  await service.follows.check();
+  await goto(at, 1200, 860);
+  await waitFor("document.querySelector('.sessions-row')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('.sessions-new').length"), 0, "nothing is read once it is stopped");
 });

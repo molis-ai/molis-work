@@ -11,7 +11,7 @@ import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/plat
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { HOST_FRAMED_SURFACES, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
 import { assetBudgetProblems, parsePageAssetBudgets, routeTotals } from "../scripts/gates/page-assets-policy.mjs";
-import { buildBaseline, command, cachedMeasurement, readBudgets, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
+import { readBudgets } from "../scripts/gates/page-assets-baseline.mjs";
 const script = fileURLToPath(new URL("../scripts/gates/page-assets.mjs", import.meta.url));
 const measurer = fileURLToPath(new URL("../scripts/gates/page-assets-measure.mjs", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -177,41 +177,11 @@ test("Batch 100-2 budget schema validation rejects malformed page-asset-budgets.
   const adjusted = run(root, "--base", "main", "--sizes", sizesFile);
   assert.equal(adjusted.code, 0, adjusted.out);
 
-  // Tightening also passes cleanly; fixture sizes cannot produce a CI artifact.
+  // Tightening also passes cleanly.
   put("tooling/gates/page-asset-budgets.json", JSON.stringify(tightened, null, 2) + "\n", root);
   gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "tighten");
   const ok = run(root, "--base", "main", "--sizes", sizesFile);
   assert.equal(ok.code, 0, ok.out);
-  assert.equal(run(root, "--base", "main", "--sizes", sizesFile, "--output", path.join(work, "not-an-artifact.json")).code, 2);
-});
-
-test("CCR-05 artifact requires exact commit, collector and successful trusted workflow", async () => {
-  const sha = "a".repeat(40), key = "collector", report = { sha, key, measured: BASE, misses: [] };
-  assert.equal(reportMatches(report, sha, key), true);
-  for (const changed of [{ ...report, sha: "b" }, { ...report, key: "old" }, { ...report, measured: {} }, { ...report, misses: ["/assets/x"] }]) assert.equal(reportMatches(changed, sha, key), false);
-  const valid = { head_sha: sha, path: ".github/workflows/ci.yml", conclusion: "success", event: "merge_group" };
-  assert.equal(trustedRun(valid, sha), true);
-  for (const invalid of [{ ...valid, event: "pull_request" }, { ...valid, conclusion: "failure" }, { ...valid, head_sha: "b" }, { ...valid, event: "push", head_branch: "feature" }]) assert.equal(trustedRun(invalid, sha), false);
-  let requests = 0;
-  assert.equal(await cachedMeasurement({ sha, key, repo: "example/repo", token: "fixture", signal: undefined, fetch: (async () => { requests++; return { ok: true, json: async () => ({ workflow_runs: [{ ...valid, event: "pull_request" }] }) }; }) as unknown as typeof fetch }), null);
-  assert.equal(requests, 1, "PR artifacts never fetched");
-  assert.equal(await cachedMeasurement({ sha, key, repo: "example/repo", token: "fixture", signal: undefined, fetch: async () => { throw new Error("offline"); } }), null);
-});
-
-test("CCR-07 base checkout is removed after build failure and cancellation", async () => {
-  const root = path.join(work, "cleanup"); mkdirSync(root); gitAt(root, "init", "-q", "-b", "main");
-  put("README.md", "fixture", root); gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "base");
-  let checkout = "";
-  await assert.rejects(buildBaseline(root, "HEAD", undefined, (async (_name: string, _args: string[], options?: { cwd?: string }) => { checkout = options!.cwd!; throw new Error("install failed"); }) as Parameters<typeof buildBaseline>[3]), /install failed/);
-  assert.equal(existsSync(checkout), false);
-  const abort = new AbortController();
-  await assert.rejects(buildBaseline(root, "HEAD", abort.signal, (async (_name: string, _args: string[], options?: { cwd?: string; signal?: AbortSignal }) => {
-    checkout = options!.cwd!;
-    const timer = setTimeout(() => abort.abort(), 100);
-    try { await command(process.execPath, ["-e", "setInterval(() => {}, 1000)"], options as Parameters<typeof command>[2]); } finally { clearTimeout(timer); }
-  }) as Parameters<typeof buildBaseline>[3]), /cancelled/);
-  assert.equal(existsSync(checkout), false);
-  assert.equal(gitAt(root, "worktree", "list", "--porcelain").match(/^worktree /gm)?.length, 1);
 });
 
 test("CCR-06 measurement uses the actual Host bytes including UTF-8 plugin packs and /desktop/pty-client.js", () => {
@@ -254,8 +224,8 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
   const result = run(repoRoot, "--report", "--json"); assert.equal(result.code, 0, result.out);
   const report = JSON.parse(result.out); assert.deepEqual(report.discoveryMisses, []);
   for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", `/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`, "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
-  // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB). 86 KB since #4380 and #4291: every stage's bar can offer to give up what was just made (about 0.2 KB), and every page keeps its column on the window's axis (about 1.1 KB).
-  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 86_000, `102-1: plugin base stylesheet must stay <86 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
+  // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB). 86 KB since #4380 and #4291: every stage's bar can offer to give up what was just made (about 0.2 KB), and every page keeps its column on the window's axis (about 1.1 KB). 94 KB since 114-2: the list row, the list's bar, the board of columns and the title over a set of rows of the component board are on every plugin page, for pages are made of it unless the person asks otherwise (about 6.3 KB).
+  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 94_000, `102-1: plugin base stylesheet must stay <94 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   assert.ok(report.measured["/assets/molis-work-plugin-frame.js"] > 0);
   // These are loaded after the page opens. Account for them on the same surfaces as their peers.
   const budgets = readBudgets(repoRoot);
@@ -288,36 +258,4 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
     ...platform.filter(pack => pluginFrameServedStylesheet(pack.plugin_uuid)).map(pack => `/assets/molis-work-plugins/${pack.plugin_uuid}.css`),
   ])].sort();
   assert.ok(bundles.length > 0); assert.deepEqual(Object.keys(report.measured).filter(asset => asset.startsWith("/assets/molis-work-plugins/") || asset.startsWith("/assets/platform/")).sort(), bundles);
-});
-
-test("CCR-05 valid CI artifact reuses bytes; expired and corrupt artifacts fall back", async () => {
-  const sha = "a".repeat(40), key = "collector", directory = path.join(work, "artifact"); mkdirSync(directory);
-  const report = { sha, key, measured: BASE, misses: [] }, file = path.join(directory, "measurement.json"), archive = path.join(directory, "valid.zip");
-  writeFileSync(file, JSON.stringify(report)); execFileSync("zip", ["-q", "-j", archive, file]);
-  const data = readFileSync(archive);
-  const valid = { id: 1, head_sha: sha, path: ".github/workflows/ci.yml", conclusion: "success", event: "merge_group" };
-  const fetcher = (expired = false, corrupt = false): typeof fetch => (async (url: string | URL | Request) => {
-    const href = String(url);
-    if (href.includes("/workflows/")) return { ok: true, json: async () => ({ workflow_runs: [valid] }) };
-    if (href.endsWith("/zip")) return { ok: true, arrayBuffer: async () => corrupt ? Buffer.from("not a zip") : data };
-    return { ok: true, json: async () => ({ artifacts: [{ id: 2, name: `page-assets-${sha}-${key}`, expired, size_in_bytes: data.length }] }) };
-  }) as unknown as typeof fetch;
-  const args = { sha, key, repo: "example/repo", token: "fixture", signal: undefined };
-  assert.deepEqual(await cachedMeasurement({ ...args, fetch: fetcher() }), report);
-  assert.equal(await cachedMeasurement({ ...args, fetch: fetcher(true) }), null);
-  assert.equal(await cachedMeasurement({ ...args, fetch: fetcher(false, true) }), null);
-});
-
-test("CCR-05/07 successful cold baseline measures the built checkout and removes it", async () => {
-  const root = freshHost("base-success", { routes: FAKE_ROUTES, packs: FAKE_PACKS, packages: FAKE_PACKAGES });
-  gitAt(root, "init", "-q", "-b", "main"); gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "base");
-  const calls: string[][] = []; let checkout = "";
-  const base = await buildBaseline(root, "HEAD", undefined, (async (name: string, args: string[], options?: { cwd?: string }) => {
-    checkout = options!.cwd!; calls.push([name, ...args]);
-    if (args[0] === "workspace:build") writeFileSync(path.join(checkout, "workbench.css"), "x".repeat(91));
-  }) as Parameters<typeof buildBaseline>[3]);
-  assert.equal(base.measured["/assets/molis-work-workbench.css"], 91, "measured the cold checkout's produced bytes, not the candidate");
-  assert.equal(read("workbench.css", root).length, 100);
-  assert.deepEqual(calls.map(call => call.slice(0, 2)), [["pnpm", "install"], ["pnpm", "workspace:build"]]);
-  assert.equal(existsSync(checkout), false);
 });

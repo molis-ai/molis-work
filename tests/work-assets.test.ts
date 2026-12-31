@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
   ARTIFACT_PRODUCER, ArtifactsModule, artifactContentDigest, artifactContentSize, canonicalArtifactJson,
-  createArtifactsSchema, installArtifactReplicationJournal, libraryBodyOf, libraryBodyUuid,
+  artifactReplicationJournalSql, createArtifactsSchema, libraryBodyOf, libraryBodyUuid,
   type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
 import { PersonalSync } from "@molis-ai/molis-work-module-sync-replication";
@@ -299,7 +299,7 @@ test("restoring unavailable:// placeholders records unavailable_reason and never
   assert.deepEqual(sourceReg.withReplica(replica => replica.conflicts()), []);
 });
 
-test("installArtifactReplicationJournal seeds only portable library-kept lines, skipping unavailable:// placeholders", () => {
+test("artifactReplicationJournalSql marks only portable library-kept lines, skipping unavailable:// placeholders", () => {
   const db = openTestSqlite(":memory:");
   try {
     db.pragma("foreign_keys = ON");
@@ -308,6 +308,7 @@ test("installArtifactReplicationJournal seeds only portable library-kept lines, 
       CREATE TABLE marks (key TEXT NOT NULL);`);
     db.prepare("INSERT INTO project_root VALUES (?)").run("project-seed");
     createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
+    db.exec(artifactReplicationJournalSql(key => `INSERT INTO marks (key) VALUES (${key});`));
 
     const artifacts = new ArtifactsModule({
       db: db as unknown as ArtifactsSqliteDatabase,
@@ -332,14 +333,8 @@ test("installArtifactReplicationJournal seeds only portable library-kept lines, 
       origin: { kind: "imported", file_name: "b.md" }, title: "Placeholder", media_type: "text/markdown",
     });
 
-    const seeded: Array<[string, string]> = [];
-    installArtifactReplicationJournal(
-      db as unknown as ArtifactsSqliteDatabase,
-      key => `INSERT INTO marks (key) VALUES (${key});`,
-      (projectId, artifactId) => { seeded.push([projectId, artifactId]); },
-    );
-
-    assert.deepEqual(seeded, [["project-seed", "portable-line"]]);
+    const marked = (db.prepare("SELECT DISTINCT key FROM marks ORDER BY key").all() as { key: string }[]).map(row => row.key);
+    assert.deepEqual(marked, [JSON.stringify(["project-seed", "artifact", "portable-line"])]);
   } finally {
     db.close();
   }

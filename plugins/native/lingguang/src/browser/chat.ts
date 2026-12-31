@@ -1,18 +1,19 @@
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { askDialog, required, textCard, type ConversationPayload, type Failure, type LingguangPage, type Message, type Reading, type Spark } from "./page.js";
 
 const uiText = globalThis.t;
 
-export const HANDOVER_MESSAGE_LIMIT = 6;
+const HANDOVER_MESSAGE_LIMIT = 6;
 
 const roleName = (role: Message["role"]) => role === "assistant" ? uiText.text("lingguang.page.title") : uiText.text("lingguang.handover.me");
 
 function messageCard(message: Pick<Message, "role" | "body" | "truncated">): HTMLElement {
   const card = textCard(roleName(message.role), message.body, "lingguang-message");
   card.dataset.role = message.role;
+  if (message.role === "assistant") required(card, "strong").innerHTML = icon("sparkles") + uiText("lingguang.page.title");
   if (message.truncated) {
     const note = document.createElement("p");
     note.className = "lingguang-reply-note";
@@ -36,11 +37,22 @@ function createDraftCard(): { draft: HTMLElement; draftBody: HTMLParagraphElemen
  * Handing this spark to the Assistant: the spark itself and recent brainstorm messages.
  * A short conversation can fit in full. Submitting the form is the person's asking; “只带过去” leaves Send to them.
  */
-function handOverSpark(page: LingguangPage, purpose: string, text: string): void {
+async function handOverSpark(page: LingguangPage, purpose: string, text: string): Promise<void> {
   const { host, el, s } = page;
-  const open = s.selected;
-  if (!open) return;
-  const recent = s.shownMessages.slice(-HANDOVER_MESSAGE_LIMIT);
+  const base = s.editorBase, turn = s.askTurn;
+  if (!base) return;
+  const current = () => page.life.alive && s.askTurn === turn && s.editorBase === base && !s.wantedId && s.saveState === "saved" && !s.composing;
+  await page.save();
+  if (!current()) return;
+  const discussion = s.discussion;
+  if (discussion?.count && !s.recent) {
+    const result = await page.request<ConversationPayload>("GET", `${page.api}/conversations/${encodeURIComponent(discussion.id)}`);
+    if (!current() || s.discussion !== discussion) return;
+    const { spark_ids } = result.conversation;
+    if (spark_ids.length !== 1 || spark_ids[0] !== base.record.id) return;
+    s.recent = result.messages?.slice(-HANDOVER_MESSAGE_LIMIT);
+  }
+  const open = base.record, recent = s.recent ?? [];
   const name = open.title || uiText.text("lingguang.page.title");
   const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
   if (recent.length) {
@@ -49,13 +61,13 @@ function handOverSpark(page: LingguangPage, purpose: string, text: string): void
       text: recent.map(message => uiText.text("lingguang.handover.line", { who: roleName(message.role), text: message.body })).join("\n"),
     });
   }
+  page.showAsk(false);
   window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
     message_id: crypto.randomUUID(), purpose, source: { surface: host.pluginId, title: uiText.text("lingguang.page.title") },
     object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at },
     text, materials,
   } }));
-  page.showAsk(false);
-  el.askInput.value = "";
+  if (purpose === "delegate" && el.askInput.value.trim() === text) el.askInput.value = "";
 }
 
 async function copySparkItems(page: LingguangPage, button: Element, ids: readonly string[]): Promise<void> {
@@ -80,29 +92,80 @@ export function installChat(page: LingguangPage): void {
   let waiting: { readonly id: string; readonly cards: readonly HTMLElement[] } | null = null;
   /** What is written but not sent, by conversation. */
   const unsent = new Map<string, string>();
+  const stop = required<HTMLElement>(el.chatForm, "[data-lingguang-chat-stop]");
+  const submit = required<HTMLButtonElement>(el.chatForm, '[type="submit"]');
+  const sendState = () => {
+    const here = !!waiting && waiting.id === s.conversation?.id;
+    stop.hidden = !here;
+    submit.hidden = here;
+    submit.disabled = s.sending || !el.chatInput.value.trim();
+  };
   const showWords = () => {
     el.chatInput.value = unsent.get(s.conversation?.id ?? "") ?? "";
+    sendState();
     window.molisFit?.(el.chatInput);
   };
-  el.chatInput.addEventListener("input", () => { if (s.conversation) unsent.set(s.conversation.id, el.chatInput.value); });
+  el.chatInput.addEventListener("input", () => { if (s.conversation) unsent.set(s.conversation.id, el.chatInput.value); sendState(); });
   const renderMessages = (messages: readonly Message[] | undefined) => {
-    s.shownMessages = [...(messages || [])];
-    el.messagesEl.replaceChildren(...s.shownMessages.map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
+    const sparkIds = s.conversation?.spark_ids;
+    if (s.selected && s.conversation && sparkIds?.length === 1 && sparkIds[0] === s.selected.id) {
+      page.showDiscussion({ id: s.conversation.id, count: messages?.length ?? 0 });
+      s.recent = messages?.slice(-HANDOVER_MESSAGE_LIMIT);
+    }
+    if (el.askDialog.open) showAttachment();
+    el.messagesEl.replaceChildren(...(messages ?? []).map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
     talk()?.pin();
   };
   const renderContext = (sparks: readonly Spark[] | undefined) => {
     el.contextEl.replaceChildren(...(sparks || []).map(spark => textCard(spark.title, spark.body || "")));
   };
 
-  page.handOver = (purpose, text) => handOverSpark(page, purpose, text);
+  const sendAsk = required<HTMLButtonElement>(el.workbench, "[data-lingguang-ask-send]");
+  const bring = required<HTMLButtonElement>(el.workbench, "[data-lingguang-ask-bring]");
+  let pending: number | undefined;
+  const showActions = () => {
+    bring.disabled = pending === s.askTurn;
+    sendAsk.disabled = bring.disabled || !el.askInput.value.trim();
+  };
+  const showAttachment = () => {
+    const count = Math.min(s.discussion?.count ?? 0, HANDOVER_MESSAGE_LIMIT);
+    required(el.askForm, "[data-lingguang-ask-title]").textContent = el.titleInput.value || s.selected?.title || uiText.text("lingguang.untitled");
+    required(el.askForm, "[data-lingguang-ask-note]").textContent = count
+      ? uiText.text("lingguang.assistant.recent", { count }) : uiText.text("lingguang.assistant.note");
+  };
+  page.showAsk = open => {
+    ++s.askTurn;
+    el.askForm.hidden = !open;
+    el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      showAttachment();
+      showActions();
+      el.askDialog.showModal();
+    } else if (el.askDialog.open) el.askDialog.close();
+  };
+  el.askInput.addEventListener("input", showActions);
+  el.askDialog.addEventListener("cancel", () => page.showAsk(false));
+  page.handOver = async (purpose, text) => {
+    const turn = s.askTurn;
+    if (pending === turn) return;
+    pending = turn;
+    showActions();
+    try { await handOverSpark(page, purpose, text); }
+    catch (error) {
+      if (s.askTurn !== turn) return;
+      page.showAsk(false);
+      page.showFailure(error, s.saveState === "failed" ? uiText.text("lingguang.save.failed") : undefined);
+    } finally {
+      if (pending === turn) pending = undefined;
+      showActions();
+    }
+  };
   page.copySparks = (button, ids) => copySparkItems(page, button, ids);
   el.askForm.addEventListener("submit", async event => {
     event.preventDefault();
     const text = String(el.askInput.value || "").trim();
     if (!text) { el.askInput.focus(); return; }
-    try { await page.save(); }
-    catch (error) { page.showFailure(error, uiText.text("lingguang.save.failed")); return; }
-    handOverSpark(page, "delegate", text);
+    await page.handOver("delegate", text);
   });
   el.askForm.addEventListener("keydown", event => {
     if (event.key === "Escape") { page.showAsk(false); el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.focus(); }
@@ -118,10 +181,32 @@ export function installChat(page: LingguangPage): void {
   };
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
-    await page.save();
-    ids.forEach(id => s.fresh.delete(id));
-    const payload = await request<ConversationPayload>("POST", `${api}/conversations`, { spark_ids: ids });
     const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
+    if (!own) {
+      if (s.selected) {
+        if (s.conversation) s.conversation = null;
+        if (!await page.leaveEditing()) return;
+        if (!page.life.alive || s.wantedId || !ids.every(id => s.picks.has(id))) return;
+        const left = s.selected?.id, keptPicks = [...s.picks];
+        page.closeWorkspace();
+        for (const id of keptPicks) s.picks.add(id);
+        page.paintPicks();
+        if (left && !ids.includes(left)) void page.dropBlank(left);
+      } else if (s.conversation) {
+        s.conversation = null;
+      }
+    } else if (s.conversation && (el.workspace.hidden || el.workbench.getAttribute("data-expanded") === "false")) {
+      s.conversation = null;
+    }
+    const base = s.editorBase;
+    const current = () => page.life.alive && s.editorBase === base && !s.conversation && !s.wantedId
+      && (base ? s.saveState === "saved" && !s.composing : ids.every(id => s.picks.has(id)));
+    if (own) await page.save();
+    if (!current()) return;
+    const payload = await request<ConversationPayload>("POST", `${api}/conversations`, { spark_ids: ids });
+    if (!current()) return;
+    ids.forEach(id => s.fresh.delete(id));
+    page.rememberReading();
     s.conversation = payload.conversation;
     el.workbench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
@@ -132,14 +217,14 @@ export function installChat(page: LingguangPage): void {
     talk()?.resume();
     renderMessages(payload.messages);
     showWords();
-    el.chatInput.focus();
+    el.chatInput.focus({ preventScroll: true });
   };
   page.closeBrainstorm = () => {
-    if (!s.selected) return;
+    if (!s.selected || !s.conversation) return;
     s.conversation = null;
     page.showChat(false);
-    window.molisFit?.(el.bodyInput);
-    el.bodyInput.focus();
+    page.restoreReading();
+    el.bodyInput.focus({ preventScroll: true });
   };
 
   /*
@@ -151,7 +236,6 @@ export function installChat(page: LingguangPage): void {
   // The same words sent again to the same conversation are the same request: one key until it is saved, so a reply the Host already
   // saved (its answer lost on the way) is never asked for and saved a second time.
   let attempt: { readonly fingerprint: string; readonly key: string } | null = null;
-  const stop = required<HTMLElement>(el.chatForm, "[data-lingguang-chat-stop]");
   stop.addEventListener("click", () => controller?.abort());
   el.chatForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -159,8 +243,6 @@ export function installChat(page: LingguangPage): void {
     const conversationId = s.conversation.id, body = el.chatInput.value;
     if (!body.trim()) { el.chatInput.focus(); return; }
     s.sending = true;
-    const submit = el.chatForm.querySelector<HTMLButtonElement>('[type="submit"]');
-    if (submit) submit.hidden = true;
     page.showNote("", false);
     const { draft, draftBody } = createDraftCard();
     let reply = "";
@@ -171,9 +253,11 @@ export function installChat(page: LingguangPage): void {
     showWords();
     talk()?.toLatest();
     controller = new AbortController();
-    stop.hidden = false;
     const fingerprint = JSON.stringify([conversationId, body]);
     if (attempt?.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
+    const settleDraft = () => {
+      if (reply && window.molisStreamText) window.molisStreamText(draftBody, reply, { plain: true, reveal: false });
+    };
     try {
       const payload = await molisWorkRequest.stream<ConversationPayload | null>(host.pluginRoute(`${api}/conversations/${encodeURIComponent(conversationId)}/messages`), {
         body: { body }, key: attempt.key, signal: controller.signal, scope: page.life,
@@ -182,17 +266,22 @@ export function installChat(page: LingguangPage): void {
           reply += progress.text_delta;
           if (window.molisStreamText) window.molisStreamText(draftBody, reply, { plain: true, reveal: true });
           else draftBody.textContent = reply;
-          talk()?.pin();
+          if (s.conversation?.id === conversationId) talk()?.pin();
         },
       });
+      settleDraft();
       if (!payload) throw new Error(uiText.text("lingguang.chat.not-saved"));
       attempt = null;
       waiting = null;
-      if (s.conversation?.id !== conversationId) return;
+      if (s.conversation?.id !== conversationId) {
+        if (s.discussion?.id === conversationId) page.showDiscussion({ id: conversationId, count: payload.messages?.length ?? 0 });
+        return;
+      }
       s.conversation = payload.conversation;
       renderContext(el.views.hidden ? payload.sparks : []);
       renderMessages(payload.messages);
     } catch (error) {
+      settleDraft();
       waiting = null;
       asked.remove();
       draft.remove();
@@ -212,8 +301,7 @@ export function installChat(page: LingguangPage): void {
     } finally {
       s.sending = false;
       controller = null;
-      stop.hidden = true;
-      if (submit) submit.hidden = false;
+      sendState();
     }
   });
   // Enter sends and Shift+Enter starts a new line; the Enter that ends an input-method composition never sends.

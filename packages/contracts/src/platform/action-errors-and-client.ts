@@ -154,6 +154,11 @@ export function errorCode(error: unknown): string | undefined {
   return typeof code === "string" && code.length > 0 ? code : undefined;
 }
 
+/** Reads an error's message without assuming `error` is an `Error` instance. */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Whether `error` carries a string `code` starting with `prefix` (read by shape, never `instanceof`, so errors
  * constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC still match).

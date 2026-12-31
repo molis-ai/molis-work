@@ -5,7 +5,7 @@ import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
 import { COMPACTION_PAGE, COMPACTION_STRETCH } from "../run-prompts.js";
 import type { TrackTextRun } from "./prologue-inference.js";
-import { pushUniqueReceipt, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
+import { pushUniqueReceipt, sayStopping, stopControl, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -146,7 +146,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   const { started, session } = at;
   if (at.root) state.runRoots.set(started.run.ref.id, at.root.ref);
   try { await deps.index.update(input.session_id, saved => { saved.attempts[at.attemptIndex]!.run_id = started.run.ref.id; }); }
-  catch (error) { at.actionController.abort(); started.control.stop("cancelled"); throw error; }
+  catch (error) { at.actionController.abort(); stopControl(started.run, started.control, "cancelled"); throw error; }
   if (at.hasActions) state.actionControllers.set(started.run.ref.id, at.actionController);
   // A round is live until it ends: before its first model event it is still "prepared", and it hears a steer then too.
   state.sessionRuns.add(started.run.ref.id); state.runSessions.set(started.run.ref.id, session.ref.id); state.runRefs.set(started.run.ref.id, started.run.ref); at.surface.noteRun(started.run.ref.id);
@@ -268,7 +268,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     hostStop = { category, reason };
     at.onAborted();
     void at.surface.release("stopped").catch(() => undefined);
-    control.stop("stopped");
+    stopControl(started.run, control, "stopped");
     void deps.index.update(input.session_id, index => {
       Object.assign(index.attempts[at.attemptIndex]!, { stop_intent: "stopped", stop_reason: reason, stop_category: category });
     }).catch(() => undefined);
@@ -297,6 +297,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
       at.compactionConnection.pending = undefined;
     }
     observeSupplement(event);
+    if (event.type === "steer-applied" || event.type === "steer-withdrawn") at.surface.words?.over(event.steerId);
     at.reminders?.observe(event);
     deps.folderChecks?.observe(input.session_id, started.run.ref.id, event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
@@ -400,6 +401,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         at.onAborted();
         actionController.abort();
         void at.surface.release("stopped").catch(() => undefined);
+        sayStopping(started.run.ref.id);
         return started.run.cancel();
       },
     },
@@ -422,7 +424,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           try { await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; }); }
           catch (error) { throw stopNotSubmitted(error); }
           // The accepted Run owns its terminal settlement after this control invocation returns.
-          deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); control.stop(reason, replyOnly ? { replyOnly } : undefined); });
+          deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); stopControl(started.run, control, reason, replyOnly); });
         })().catch(error => { at.stopping.current = undefined; delete at.stopping.replyOnly; throw error; });
       },
       pause: () => control.pause(), resume: () => control.resume(),
@@ -441,7 +443,12 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         // taken by now, so a failed save costs only that.
         await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.switched_to = { provider_id: target.provider_id, model_id: target.model }; }).catch(() => undefined);
       },
-      steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
+      steer: async input => {
+        const taken = await deps.effects.untilInputReceipt(() => control.steer(input));
+        // Only the person's own words end a wait for the page: a note of the Host's is read whenever the round goes on.
+        if (input.source !== "app") at.surface.words?.accepted(taken.steerId);
+        return taken;
+      },
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
       subscribe(listener) {
         const controlSubscription = control.subscribe(listener), settledSubscription = deps.state.settledRuns.observe(started.run.ref.id, listener);

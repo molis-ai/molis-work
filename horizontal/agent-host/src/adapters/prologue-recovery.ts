@@ -20,6 +20,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { boardGoal, goalObjective, goalOf, wholeGoalNote } from "./prologue-goal.js";
 import { WHOLE_GOAL } from "../run-prompts.js";
@@ -253,6 +254,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
         ...(attempt.capability_words ? { capability_words: attempt.capability_words } : {}),
         ...(attempt.step_subjects ? { step_subjects: attempt.step_subjects } : {}),
+        ...(attempt.step_looks ? { step_looks: attempt.step_looks } : {}),
         ...(attempt.memories_answered ? { memories_answered: attempt.memories_answered } : {}),
         ...(attempt.pictures ? { pictures: attemptPictures(attempt.pictures) } : {}),
         ...(attempt.checks ? { checks: settledChecks(attempt.checks) } : {}),
@@ -389,14 +391,14 @@ async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["atte
 
 /** A check still running when the Host stopped has no result, and will have none. */
 const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
-/** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02). */
-const checksToTake = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...settledChecks(checks), runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}) })) });
+/** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02), and so does what is only kept to check it later. */
+const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}) })) });
 const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) && checks.runs.every(run => text(run?.run_id) && text(run.check_id) && text(run.display_name) && text(run.at) && AGENT_CHECK_MOMENTS.includes(run.when)
   && AGENT_CHECK_STATES.includes(run.state) && optional(run.reason, (reason: AgentCheckReason) => AGENT_CHECK_REASONS.includes(reason)) && Array.isArray(run.files) && run.files.every(text) && optional(run.exit_code, Number.isInteger));
 
 const optional = (value: unknown, holds: (value: never) => boolean) => value === undefined || holds(value as never), text = (value: unknown): value is string => typeof value === "string";
 /** A record of entries by call id, each as `holds` says. */
-const entries = (holds: (value: never) => boolean) => (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(one => holds(one as never));
+const entries = (holds: (value: never) => boolean) => (value: unknown) => isRecord(value) && Object.values(value).every(one => holds(one as never));
 const isFailure = (one: ToolFailureRecords[string] | null) => typeof one === "object" && one !== null && (one.reason === null || optional(one.reason, text)) && optional(one.code, text) && optional(one.kind, text)
   && optional(one.fields, (fields: NonNullable<ToolFailureRecords[string]["fields"]>) => Array.isArray(fields) && fields.every(field => text(field?.path) && text(field.rule)));
 const isSettledSteps = (steps: SettledStep[]) => Array.isArray(steps) && steps.every(step => text(step?.call_id) && text(step.settled?.at)

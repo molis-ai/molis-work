@@ -78,7 +78,7 @@ export interface MemoryCardReader {
 
 /**
  * How far a card opens to a reader: `full` hands over everything on it; `usual` what this reader is given without any card (a plugin's AI:
- * preferences, conventions and this project's facts); `none` nothing.
+ * preferences, conventions and this project's facts and experiences); `none` nothing.
  */
 export type MemoryCardAccess = "full" | "usual" | "none";
 
@@ -125,6 +125,8 @@ export interface MemoryReaderCards {
   opens: string[];
   /** The cards it does not open. */
   closed: string[];
+  /** Set for one with no AI of its own, whose prompts go by a card of the person's and nothing else: the names of those open to it. */
+  only?: string[];
 }
 /** 「整理过的」: what changed without the person, each with its way back, and the two that say the same or disagree. */
 export interface MemoryTidied {

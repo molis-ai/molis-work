@@ -33,10 +33,17 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
   runInNewContext(pageTextScriptForPacks("en", countPacks), page);
   assert.ok(page.t);
   for (const read of [t.text, page.t.text]) {
+    assert.equal(read("workbench.kit.tools-open", { open: 0, total: 1 }), "0 of 1 tool available");
+    assert.equal(read("workbench.kit.tools-open", { open: 1, total: 2 }), "1 of 2 tools available");
     assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 file");
     assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 files");
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
+    const history = { first: "Guide", then: "Form", of: 5 };
+    assert.equal(read("workbench.matters.habit-counted", { ...history, n: 1 }),
+      "Of the last 5 changes to “Guide”, 1 was followed by a change to “Form” within 30 minutes");
+    assert.equal(read("workbench.matters.habit-counted", { ...history, n: 4 }),
+      "Of the last 5 changes to “Guide”, 4 were followed by a change to “Form” within 30 minutes");
     for (const count of [0, 1, 2]) {
       assert.equal(read("inbox.client.resume-materials", { count }), count === 1
         ? "Continue editing the draft with 1 source" : `Continue editing the draft with ${count} sources`);
@@ -45,8 +52,9 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
       assert.equal(read("coding.home-background.n-unclaimed-steps", { n: count }), `${count} unclaimed step${suffix}`);
       assert.equal(read("coding.round.plan-left", { count }), `Turn ended with ${count} plan step${suffix} left`);
       assert.equal(read("coding.turns.show-earlier", { count }), `Show ${count} earlier turn${suffix}`);
-      assert.equal(read("plugin-builder.studio.build-has-errors", { count }), `The build reported ${count} error${suffix}. Fix ${count === 1 ? "it" : "them"} first, or still try installing.`);
-      assert.equal(read("plugin-builder.studio.preview-no-client", { count }), `Sandbox started with ${count} registered action${suffix}. Add src/client.ts to preview the interface.`);
+      const unseen = pagePack("plugin-builder", "en").messages["plugin-builder.page.ready.unseen"];
+      assert.ok(unseen && typeof unseen !== "string");
+      assert.equal(read("plugin-builder.page.ready.unseen", { count }), fillMessage(unseen.forms[count === 1 ? "one" : "other"]!, { count }));
       const pages = pagePack("workbench", "en").messages["workbench.assistant-attachments.pages"];
       assert.ok(pages && typeof pages !== "string");
       assert.equal(read("workbench.assistant-attachments.pages", { count }), fillMessage(pages.forms[count === 1 ? "one" : "other"]!, { count }));

@@ -93,7 +93,7 @@ test("the production learning Host queues original identities only, and respects
   let learningEnqueues = 0;
   t.mock.method(schedule, "enqueue", async (...args: Parameters<typeof enqueue>) => {
     const queued = await enqueue(...args);
-    if (args[0].kind === "memory.learn") {
+    if (args[0].kind === "memory.learn" && args[0].payload.source_kind !== "matter") {
       learningEnqueues++;
       savePrefs(memory.service, { ...person, consumer: "ui", person: true }, "personal", { learn_from_work: false });
       savePrefs(memory.service, { ...person, project_id: owner.project_id, consumer: "ui", person: true }, "project", { learn_from_work: false });

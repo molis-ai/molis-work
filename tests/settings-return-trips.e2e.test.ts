@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -171,20 +172,48 @@ test("DRT-05 a go with a draft key and a step answers ready with its carry once 
 });
 
 test("DRT-05 with platform credits on and nobody signed in, saving a service of one's own is no model for the page that asked; turning the credits off is", { timeout: 150_000 }, async t => {
+  // Stay offline: restoring the account must not by itself make a platform model available.
+  for (const key of ["MOLIS_WORK_SYNC_ORIGIN", "MOLIS_WORK_SYNC_LOCAL"]) {
+    const previous = process.env[key];
+    delete process.env[key];
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
   const at = await open(t, "single");
   if (!at) return;
   const { browser, standIn, source, go, went } = at;
-  await browser.evaluate(`fetch("/api/settings/models/managed", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ active_track: "managed" }) }).then(r => { if (!r.ok) throw new Error(String(r.status)); })`);
+  const signIn = () => {
+    const controller = new AbortController();
+    const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: controller.signal,
+      assertCurrent() { controller.signal.throwIfAborted(); },
+      async accessToken(): Promise<string> { throw new Error("No gateway in this test"); } };
+    t.after(bindManagedAccount(browser.homeDirectory, { lease, assertCurrent: lease.assertCurrent }));
+    return controller;
+  };
+  const setTrack = (track: "managed" | "byok") => browser.evaluate<number>(`fetch("/api/settings/models/managed", {
+    method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ active_track: ${JSON.stringify(track)} })
+  }).then(r => r.status)`);
+  const modelState = () => browser.evaluate(`fetch("/api/settings/models/managed").then(r => r.json()).then(({ managed, default_ready }) =>
+    ({ signedIn: managed.signed_in, track: managed.active_track, ready: default_ready }))`);
+  // This payer opted in earlier. The session expired, leaving their choice in the local Home.
+  const session = signIn();
+  assert.equal(await setTrack("managed"), 200);
+  session.abort();
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await saveFirstModel(browser, standIn.baseUrl);
   await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。未单独选择模型时仍使用平台模型'))", 20_000);
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting", "the page that asked is not told a model is there");
   assert.equal(await source.evaluate("window.went === undefined"), true);
-  // The switch is the person's: once they turn it off their own is the default, and the settings close onto the page.
-  await browser.evaluate("(() => { const box = document.querySelector('[data-managed-enabled]'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  assert.equal(await setTrack("byok"), 403);
+  assert.deepEqual(await modelState(), { signedIn: false, track: "managed", ready: false });
+  // Only that payer can turn their switch off. Their own service then becomes the default.
+  signIn();
+  assert.deepEqual(await modelState(), { signedIn: true, track: "managed", ready: false });
+  assert.equal(await source.evaluate("window.went === undefined"), true);
+  await browser.click("[data-managed-enabled]");
   await source.waitFor("window.went !== undefined", 20_000);
   assert.deepEqual(await went(source), { status: "ready", carry: CARRY });
+  assert.deepEqual(await modelState(), { signedIn: true, track: "byok", ready: true });
 });
 
 test("DRT-22 a page that ended its go gets nothing, nor does its next arrived(); the saved model stays in the settings", { timeout: 150_000 }, async t => {
@@ -370,7 +399,7 @@ test("DRT-20 the return slides in and out within the original line, keeping Send
 });
 
 async function checkInputWidths(browser: Browser, language: "zh" | "en") {
-  const dimensions = () => browser.evaluate<{ aligned: boolean; back: number; stay: number; input: number; misses: string[] }>(`(() => {
+  const dimensions = () => browser.evaluate<{ aligned: boolean; back: [number, number]; stay: [number, number]; input: number; misses: string[] }>(`(() => {
     const root = document.querySelector('[data-work-line-slot]');
     const box = s => root.querySelector(s).getBoundingClientRect();
     const holder = root.getBoundingClientRect(), bar = box('[data-settings-return-bar]'), composer = box('[data-assistant-island]');
@@ -382,18 +411,23 @@ async function checkInputWidths(browser: Browser, language: "zh" | "en") {
       return b.left < holder.left-1 || b.right > holder.right+1 || !root.querySelector(s).contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
     });
     return { aligned: Math.abs(holder.left-bar.left)<1 && Math.abs(holder.right-composer.right)<1 && (back.right<=stay.left+1 || back.bottom<=stay.top+1) && stay.right<=bar.right+1 && bar.right<composer.left,
-      back: back.width, stay: stay.width, input: box('.assistant-composer .mw-composer__input').width, misses };
+      back: [back.width, back.height], stay: [stay.width, stay.height], input: box('.assistant-composer .mw-composer__input').width, misses };
   })()`);
-  for (const theme of ["light", "dark"] as const) {
+  // A narrow desktop and a touch screen can have the same viewport. Check both at each width.
+  for (const theme of ["light", "dark"] as const) for (const touch of [true, false]) {
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, browser.sessionId);
+    await browser.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     await browser.evaluate(`document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)}`);
     const widths = language === "zh" ? [[1440, 960], [1024, 768], [800, 800], [460, 740], [390, 844], [375, 812], [320, 740]] : [[1440, 960], [1024, 768], [390, 844]];
     for (const [width, height] of widths) {
       await browser.setViewport(width, height);
       await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
       const m = await dimensions();
-      await shoot(browser, `return-input-${language}-${theme}-${width}`);
-      assert.ok(m.aligned && !m.misses.length && m.input >= 44, `fit and hit targets at ${width}: ${JSON.stringify(m)}`);
-      if (width <= 600) assert.ok(m.back >= 44 && m.stay >= 44, "both touch targets are independent");
+      const context = `${language}-${theme}-${width}-${touch ? "touch" : "mouse"}`;
+      await shoot(browser, `return-input-${context}`);
+      assert.ok(m.aligned && !m.misses.length && m.input >= 44, `fit and hit targets at ${context}: ${JSON.stringify(m)}`);
+      if (touch) assert.ok(Math.min(...m.back, ...m.stay) >= 44, `both touch targets are independent at ${context}: ${JSON.stringify(m)}`);
+      else assert.deepEqual(m.stay, [28, 28], `dismiss stays compact at ${context}`);
     }
   }
 }
@@ -815,6 +849,7 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   await source.evaluate("(({ elements }) => { elements.title.value = 'Morning status'; elements.instructions.value = 'Read the project'; })(document.querySelector('[data-schedule-form]'))");
   await source.click('[data-schedule-act="save"]');
   await source.waitFor("document.querySelector('[data-schedule-row]') && !document.querySelector('[data-schedule-form]')", 20_000);
+  await source.click('[data-schedule-act="close"]');
   await source.click(add);
   await source.waitFor(`document.querySelector('${link}')?.getClientRects().length > 0 && document.querySelector('${field}')`);
   await source.evaluate(`(() => {

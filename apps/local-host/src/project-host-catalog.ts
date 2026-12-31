@@ -13,7 +13,8 @@ import { createWebCatalogAccess } from "./web-routing.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
 import { prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { isPersonalSpace, personalSpaceTitle } from "./personal-space.js";
+import { spaceName } from "./personal-space.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { catalogCallGate } from "./home-storage-lifetime.js";
 import type { WorkspacePathCheck } from "./project-capabilities.js";
 
@@ -206,8 +207,8 @@ export class HostHomeCatalog {
   async partitions(): Promise<Array<{ project_id: string; display_name: string }>> {
     const home = this.planningHome;
     if (!home || !this.runner) return [];
-    const rows = await this.runner({ homeDirectory: home }, catalog => catalog.listPartitions());
-    return rows.map(row => ({ project_id: row.project_id, display_name: isPersonalSpace(row) ? personalSpaceTitle() : row.display_name }));
+    const rows = await this.runner({ homeDirectory: home }, catalog => visibleProjects(catalog.homeDirectory, catalog.listPartitions()));
+    return rows.map(row => ({ project_id: row.project_id, display_name: spaceName(row) }));
   }
 
   /** The catalog's projects that are not open now, the ones whose library is there; none without a catalog. */
@@ -215,7 +216,7 @@ export class HostHomeCatalog {
     const home = this.planningHome;
     if (!home || !this.runner) return [];
     const open = new Set(this.ports.host.projects().filter(project => project.state !== "closing").map(project => project.storage_key));
-    const rows = await this.runner({ homeDirectory: home }, catalog => catalog.listPartitions());
+    const rows = await this.runner({ homeDirectory: home }, catalog => visibleProjects(catalog.homeDirectory, catalog.listPartitions()));
     return rows.map(row => molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id }))
       .filter(reference => !open.has(reference.storage_key) && fs.existsSync(reference.storage_key));
   }

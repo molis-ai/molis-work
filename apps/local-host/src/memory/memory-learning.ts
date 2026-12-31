@@ -1,14 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
+import { isNonEmptyString } from "@molis-ai/molis-work-contracts/platform/json";
 import { requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceRef, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentRunView, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   memoryLearningActions, type MemoryLearningOwnedSource,
   type MemoryLearningRequest as PluginMemoryLearningRequest, type MemoryLearningTaskRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MemoryLearningRequest } from "@molis-ai/molis-work-service-memory";
+import { answered, memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MatterRound, type MemoryLearningRequest, tonight, typedIn } from "@molis-ai/molis-work-service-memory";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
@@ -76,6 +77,54 @@ export async function learnFromQueuedWork(task: Pick<AgentScheduledTask, "key" |
   } finally { binding.dispose(); }
 }
 
+/** All the person said in one conversation, read again from its owner. `current`: the conversation is still there and its owner's; each message a memory rests on is read once more by the runtime before it is written. */
+interface ConversationRead { caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> }
+
+/**
+ * One conversation at night: what took several rounds of it, each kept as one account. `owner` is what its source still has to allow, asked with
+ * every write; a message forgotten, or the conversation made incognito, since this began ends it too.
+ */
+async function accountForConversation(task_key: string, { caller: reader, rounds, current }: ConversationRead, input: {
+  service: MemoryService; ports: ConstructorParameters<typeof MemoryService>[0]; backend(control: AgentMemoryExecutionControl): MemoryBackendPort; signal?: AbortSignal;
+  owner: { assert_current(): void; beforeEffect?(): Promise<void>; bind(caller: MemoryCaller): ReturnType<typeof formationSourceBinding> };
+}): Promise<MemoryLearningResult> {
+  const usable = () => input.service.matterMessages(reader, rounds), first = usable();
+  if (!first.length) return NOTHING_TO_ACCOUNT;
+  const caller: MemoryCaller = { ...reader, said_at: saidAt(first), operation_id: task_key, ...(input.signal ? { signal: input.signal } : {}) }, said = first.map(one => one.text), binding = input.owner.bind(caller);
+  const assert_current = () => {
+    binding.assert_current(); input.owner.assert_current();
+    if (!input.service.worthLearning(caller, said) || usable().length !== first.length) throw memoryErrors.off("Source input or learning permission changed before write", { key: "workbench.memory.error.learning-changed" });
+  };
+  const beforeEffect = async () => {
+    await input.owner.beforeEffect?.();
+    if (!await current()) throw memoryErrors.forbidden("Source input changed before write", { key: "workbench.memory.error.learning-changed" });
+    assert_current();
+  };
+  try {
+    if (!input.service.worthLearning(caller, said)) return NOTHING_TO_ACCOUNT;
+    await beforeEffect();
+    const { learned, formation, recording_error } = await controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, { assert_current, beforeEffect }).accountForMatters(caller, rounds);
+    // Answered, the model is not asked again tonight: one account of several that was refused costs only itself.
+    if (recording_error || formation.outcome !== "skipped" && !answered(formation)) throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
+    return { ran: formation.extraction.calls > 0, reason: formation.extraction.calls ? "The conversation was looked at for what took several rounds." : "Nothing new to look at in this conversation.", learned, formation };
+  } finally { binding.dispose(); }
+}
+const NOTHING_TO_ACCOUNT: MemoryLearningResult = { ran: false, reason: "The conversation has nothing to learn from now; nothing was kept.", learned: [] };
+
+/** The Assistant's: the task names the conversation alone, and its words are read now. */
+export async function accountFromQueuedWork(task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, input: Omit<Parameters<typeof learnFromQueuedWork>[1], "assistantSources"> & {
+  assistantSources?: Pick<AssistantMemorySourcePort, "sourceWork" | "conversationSources">;
+}): Promise<MemoryLearningResult> {
+  const sources = input.assistantSources, { actor_id, work_id } = task.payload;
+  const read = sources && isNonEmptyString(actor_id, 200) && isNonEmptyString(work_id, 200) ? await sources.conversationSources(input.adapter, { actor_id, work_id, session_id: task.session_id }) : null;
+  if (!sources || !read) return NOTHING_TO_ACCOUNT;
+  const { project_id } = read.caller, gone = () => memoryErrors.forbidden("Work or learning authorization expired", { key: "workbench.memory.error.learning-changed" });
+  return accountForConversation(task.key, read, { service: input.service, ports: input.ports, backend: input.backend, owner: {
+    assert_current: () => { if (!input.alive() || sources.sourceWork(read.caller.actor_id, task.session_id)?.project_id !== project_id) throw gone(); },
+    beforeEffect: async () => { if (project_id && await input.projectExists?.(project_id).catch(() => null) !== true) throw gone(); },
+    bind: caller => formationSourceBinding(input.adapter, caller, undefined, sources.sourceWork) } });
+}
+
 /** Bind only the union selected by Memory; this is identity preparation, never an authorization snapshot. */
 export function formationSourceBinding(adapter: AgentRuntimeAdapter, caller: MemoryCaller,
   ownedCheck?: (sources: readonly MemoryLearningOwnedSource[]) => void, assistantSourceWork?: AssistantMemorySourceWork) {
@@ -104,17 +153,15 @@ export function formationSourceBinding(adapter: AgentRuntimeAdapter, caller: Mem
       for (const id of added) observed.add(id);
     }
     const nextOwned: MemoryLearningOwnedSource[] = [], nextAssistant: Array<{ session_id: string; project_id: string | null }> = [];
-    for (const [position, ref] of refs.entries()) {
-      const identity = identities[position]!;
-      const canonical = await lifecycle.read({ session_id: identity.session_id, runtime_id: adapter.descriptor.runtime_id });
+    for (const session_id of new Set(identities.map(identity => identity!.session_id))) {
+      const canonical = await lifecycle.read({ session_id, runtime_id: adapter.descriptor.runtime_id });
       assert_current();
       if (canonical.view.state !== "active") throw memoryErrors.forbidden("Memory source session is archived", { key: "workbench.memory.error.session-archived" });
-      const session = await adapter.readSessionStatus?.({ session_id: identity.session_id, runtime_id: adapter.descriptor.runtime_id });
+      const session = await adapter.readSessionStatus?.({ session_id, runtime_id: adapter.descriptor.runtime_id });
       if (!session || !isDeepStrictEqual(session.owner, canonical.owner) || session.owner.actor_id !== caller.actor_id || session.status.recovery) throw memoryErrors.forbidden("Cannot verify the formation session owner", { key: "common.error.forbidden" });
-      if (session.owner.plugin_id === ASSISTANT_PLUGIN_ID) nextAssistant.push({ session_id: identity.session_id,
-        project_id: session.owner.project_id });
+      if (session.owner.plugin_id === ASSISTANT_PLUGIN_ID) nextAssistant.push({ session_id, project_id: session.owner.project_id });
       else if (session.owner.plugin_id && session.owner.plugin_id === caller.plugin_id && session.owner.project_id === caller.project_id)
-        nextOwned.push(Object.freeze({ ...ref, session_id: identity.session_id }));
+        nextOwned.push(...refs.filter((_, position) => identities[position]!.session_id === session_id).map(ref => Object.freeze({ ...ref, session_id })));
       else throw memoryErrors.forbidden("Formation source does not belong to the current owner", { key: "common.error.forbidden" });
     }
     owned = Object.freeze([...owned, ...nextOwned.filter(next => !owned.some(old => old.event_id === next.event_id && old.version === next.version && old.session_id === next.session_id))]);
@@ -131,6 +178,8 @@ interface PluginLearningPayload {
   source_kind: "plugin-run"; owner: PluginLearningOwner; owner_action: ExactActionReference;
   session_id: string; run_id: string; sources: AgentMemorySourceRef[];
 }
+/** One whole conversation of a plugin's, at night. `run_id`: the round it was put up after; its owner is asked by a round, and only for the conversation. */
+type PluginConversationPayload = Omit<PluginLearningPayload, "source_kind" | "sources"> & { source_kind: "plugin-conversation" };
 interface PluginLearningPorts {
   localHost: HostActionDirectory & HostPluginReach & HostProjects; service: MemoryService; ports: MemoryServicePorts;
   adapter(): AgentRuntimeAdapter; store(): Promise<AgentMemoryCapability>; ready(): Promise<void>;
@@ -140,13 +189,13 @@ interface PluginLearningPorts {
 }
 
 const asObject = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-const shortString = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 const onlyKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key));
 const OWNER_KEYS = ["actor_id", "project_id", "plugin_id", "install_id", "installation_generation"];
 const keyForPluginLearning = (payload: Pick<PluginLearningPayload, "owner" | "session_id" | "run_id">) =>
   "memory-learn:plugin:" + JSON.stringify([payload.owner.install_id, payload.owner.installation_generation, payload.session_id, payload.run_id]);
+const keyForPluginConversation = (owner: PluginLearningOwner, session_id: string) => JSON.stringify([owner.install_id, owner.installation_generation, session_id]);
 const isLearningRunCapabilityId = (value: unknown): value is string =>
-  shortString(value) && (value === memoryLearningActions.run.capability_id || value.endsWith("." + memoryLearningActions.run.capability_id));
+  isNonEmptyString(value, 200) && (value === memoryLearningActions.run.capability_id || value.endsWith("." + memoryLearningActions.run.capability_id));
 
 function isMemoryLearningRunAction(action: ActionDefinition): boolean {
   const base = memoryLearningActions.run;
@@ -163,18 +212,23 @@ function isMemoryLearningRunAction(action: ActionDefinition): boolean {
 }
 
 /** Read the new durable boundary strictly; no callback, recipe, text or authorization snapshot is stored here. */
-function parsePluginLearningPayload(task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">): PluginLearningPayload {
-  const body = asObject(task.payload), owner = asObject(body?.owner), action = asObject(body?.owner_action);
-  if (!body || !onlyKeys(body, ["source_kind", "owner", "owner_action", "session_id", "run_id", "sources"]) || body.source_kind !== "plugin-run"
-    || !owner || !onlyKeys(owner, OWNER_KEYS) || !OWNER_KEYS.every(key => shortString(owner[key]))
-    || !action || !onlyKeys(action, ["capability_id", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id) || !shortString(action.provider_id) || !shortString(body.session_id) || !shortString(body.run_id) || body.session_id !== task.session_id
-    || !Array.isArray(body.sources) || !body.sources.length || body.sources.some(raw => {
+function parsePluginLearningPayload(task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">): PluginLearningPayload | PluginConversationPayload {
+  const body = asObject(task.payload), owner = asObject(body?.owner), action = asObject(body?.owner_action), whole = body?.source_kind === "plugin-conversation";
+  if (!body || !onlyKeys(body, ["source_kind", "owner", "owner_action", "session_id", "run_id", ...(whole ? [] : ["sources"])]) || !whole && body.source_kind !== "plugin-run"
+    || !owner || !onlyKeys(owner, OWNER_KEYS) || !OWNER_KEYS.every(key => isNonEmptyString(owner[key], 200))
+    || !action || !onlyKeys(action, ["capability_id", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id) || !isNonEmptyString(action.provider_id, 200) || !isNonEmptyString(body.session_id, 200) || !isNonEmptyString(body.run_id, 200) || body.session_id !== task.session_id
+    || !whole && (!Array.isArray(body.sources) || !body.sources.length || body.sources.some(raw => {
       const ref = asObject(raw); return !ref || !onlyKeys(ref, ["event_id", "version"]) || typeof ref.event_id !== "string" || !ref.event_id || ref.event_id.length > 1000 || ref.version !== "1";
-    })) throw memoryErrors.invalid("Invalid learning task source or installation reference", { key: "common.error.invalid" });
-  const result: PluginLearningPayload = { source_kind: "plugin-run", owner: { actor_id: owner.actor_id as string, project_id: owner.project_id as string,
+    }))) throw memoryErrors.invalid("Invalid learning task source or installation reference", { key: "common.error.invalid" });
+  const said = { owner: { actor_id: owner.actor_id as string, project_id: owner.project_id as string,
     plugin_id: owner.plugin_id as string, install_id: owner.install_id as string, installation_generation: owner.installation_generation as string },
-    owner_action: { capability_id: action.capability_id, provider_id: action.provider_id }, session_id: body.session_id, run_id: body.run_id,
-    sources: body.sources.map(raw => { const ref = raw as { event_id: string; version: string }; return { event_id: ref.event_id, version: ref.version }; }) };
+    owner_action: { capability_id: action.capability_id, provider_id: action.provider_id }, session_id: body.session_id, run_id: body.run_id };
+  if (whole) {
+    if (!task.key.startsWith(`memory-matter:${keyForPluginConversation(said.owner, said.session_id)}:`)) throw memoryErrors.invalid("Learning task operation identity mismatch", { key: "common.error.invalid" });
+    return { source_kind: "plugin-conversation", ...said };
+  }
+  const result: PluginLearningPayload = { source_kind: "plugin-run", ...said,
+    sources: (body.sources as unknown[]).map(raw => { const ref = raw as { event_id: string; version: string }; return { event_id: ref.event_id, version: ref.version }; }) };
   if (keyForPluginLearning(result) !== task.key || new Set(result.sources.map(source => source.event_id)).size !== result.sources.length)
     throw memoryErrors.invalid("Learning task operation identity mismatch", { key: "common.error.invalid" });
   return structuredClone(result);
@@ -218,22 +272,40 @@ async function pluginLearningOwner(input: PluginLearningPorts, context: ActionEx
     reference: { capability_id: definition.capability_id, provider_id: own.provider.provider_id } };
 }
 
+const isPluginConversation = (session: { owner: AgentSessionView["owner"]; status: { recovery?: unknown } } | undefined, owner: PluginLearningOwner): boolean =>
+  !!session && !session.status.recovery && session.owner.actor_id === owner.actor_id && session.owner.project_id === owner.project_id
+  && session.owner.plugin_id === owner.plugin_id && session.owner.install_id === owner.install_id;
+/** What the person said in one round of a plugin's that came to its end, and who learns from it. The words a round goes on from are the earlier round's, and are learned with that one. */
+function pluginRound(owner: PluginLearningOwner, session_id: string, run: AgentRunView): { caller: MemoryCaller; sources: AgentMemorySourceSnapshot[] } | undefined {
+  if (run.phase !== "completed" || run.ref.session_id !== session_id || !run.memory_spaces || !run.memory_scene || run.memory_scene === "assistant") return undefined;
+  const { original_input: _earlier, ...later } = run, sources = memoryInputSnapshots(owner.actor_id, [run.frozen.continued_from ? later : run]);
+  return !sources.length ? undefined : { sources, caller: { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
+    person: false, session_id, said_at: saidAt(sources), current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",
+    ...(run.frozen.character ? { character: { id: run.frozen.character.character_id, title: run.frozen.character.title } } : {}) } };
+}
 async function pluginLearningOriginals(adapter: AgentRuntimeAdapter, payload: Pick<PluginLearningPayload, "owner" | "session_id" | "run_id">) {
-  const { owner } = payload;
-  const session = await adapter.readSessionStatus?.({ runtime_id: adapter.descriptor.runtime_id, session_id: payload.session_id });
-  if (!session || session.status.recovery || session.owner.actor_id !== owner.actor_id || session.owner.project_id !== owner.project_id
-    || session.owner.plugin_id !== owner.plugin_id || session.owner.install_id !== owner.install_id) return null;
-  const run = await adapter.read({ session_id: payload.session_id, run_id: payload.run_id });
-  if (run.phase !== "completed" || run.ref.session_id !== payload.session_id || run.ref.run_id !== payload.run_id
-    || !run.memory_spaces || !run.memory_scene || run.memory_scene === "assistant") return null;
-  // The words a round goes on from are the earlier round's, and are learned with that one. What the person says while it goes on is this one's.
-  const { original_input: _earlier, ...later } = run;
-  const sources = memoryInputSnapshots(owner.actor_id, [run.frozen.continued_from ? later : run]);
-  if (!sources.length) return null;
-  const caller: MemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
-    person: false, session_id: payload.session_id, said_at: saidAt(sources), current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",
-    ...(run.frozen.character ? { character: { id: run.frozen.character.character_id, title: run.frozen.character.title } } : {}) };
-  return { caller, sources, said: sources.map(source => source.text) };
+  const { owner, session_id, run_id } = payload;
+  if (!isPluginConversation(await adapter.readSessionStatus?.({ runtime_id: adapter.descriptor.runtime_id, session_id }), owner)) return null;
+  const run = await adapter.read({ session_id, run_id }), round = run.ref.run_id === run_id ? pluginRound(owner, session_id, run) : undefined;
+  return round ? { ...round, said: round.sources.map(source => source.text) } : null;
+}
+async function pluginConversation(adapter: AgentRuntimeAdapter, { owner, session_id }: Pick<PluginConversationPayload, "owner" | "session_id">): Promise<ConversationRead | null> {
+  const runtime_id = adapter.descriptor.runtime_id;
+  const there = async () => isPluginConversation(await adapter.readSessionStatus?.({ runtime_id, session_id }), owner)
+    && await adapter.sessionLifecycle?.read({ runtime_id, session_id }).then(one => one.view.state === "active", () => false) === true;
+  const read = async () => {
+    if (!await there()) return undefined;
+    const rounds: MatterRound[] = [];
+    let caller: MemoryCaller | undefined;
+    for (const ref of (await adapter.readSession({ runtime_id, session_id })).runs) {
+      const run = await adapter.read(ref), round = pluginRound(owner, session_id, run), said = round ? [] : typedIn(owner.actor_id, [run]);
+      if (round) { rounds.push({ run_id: ref.run_id, sources: round.sources }); caller = round.caller; }
+      else if (said.length) rounds.push({ run_id: ref.run_id, sources: said, unfinished: true });
+    }
+    return caller && { caller, rounds };
+  };
+  const first = await read();
+  return first ? { ...first, current: there } : null;
 }
 
 function pluginLearningAuthority(input: PluginLearningPorts, context: ActionExecutionContext, owner: PluginLearningOwner) {
@@ -282,6 +354,9 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
     if (!schedule) throw memoryErrors.unavailable("Memory learning queue is unavailable", { key: "common.error.unavailable" });
     const task = await schedule.enqueue({ key, session_id: request.session_id, kind: "memory.learn", payload: { ...payload }, due_at: new Date().toISOString(), max_attempts: 2 },
       { signal: context.signal, beforeCommit: async () => { await beforeEffect(); return current; } });
+    const night = tonight(keyForPluginConversation(owner, request.session_id), new Date()), { sources: _sources, ...whole } = payload;
+    if (!schedule.find(night.key)) await schedule.enqueue({ ...night, session_id: request.session_id, kind: "memory.learn", payload: { ...whole, source_kind: "plugin-conversation" }, max_attempts: 2 },
+      { signal: context.signal, beforeCommit: async () => { await beforeEffect(); return current; } });
     return { outcome: "queued" as const, task_key: task.key };
   };
   const form = async (context: ActionExecutionContext, request: MemoryLearningTaskRequest) => {
@@ -293,6 +368,7 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
       || scope.installation_generation !== owner.installation_generation
       || scope.definition.capability_id !== payload.owner_action.capability_id
       || !isMemoryLearningRunAction(scope.definition)) throw memoryErrors.forbidden("Formation requires the active source owner call", { key: "common.error.forbidden" });
+    if (payload.source_kind === "plugin-conversation") return account(context, task.key, payload, scope);
     const assertCurrent = pluginLearningAuthority(input, context, owner), check = pluginLearningSourceCheck(context), original = await pluginLearningOriginals(input.adapter(), payload);
     if (!original || !isDeepStrictEqual(payload.sources, original.sources.map(({ event_id, version }) => ({ event_id, version }))))
       throw memoryErrors.forbidden("Original input for the learning task cannot be verified", { key: "workbench.memory.error.source-unavailable" });
@@ -317,6 +393,16 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
         throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation: result.formation, recording_error: result.recording_error });
       current(); return { outcome: result.formation?.outcome === "completed" ? "completed" as const : "skipped" as const };
     } finally { binding.dispose(); }
+  };
+  /** The same at night for the whole conversation, in the same call of its owner's. */
+  const account = async (context: ActionExecutionContext, task_key: string, payload: PluginConversationPayload, scope: NonNullable<ReturnType<typeof currentPluginAction>>) => {
+    const { owner, session_id } = payload, adapter = input.adapter(), assertCurrent = pluginLearningAuthority(input, context, owner), check = pluginLearningSourceCheck(context), read = await pluginConversation(adapter, payload);
+    if (!read) return { outcome: "skipped" as const };
+    const { ran } = await accountForConversation(task_key, read, { service: input.service, ports: input.ports, backend: control => prologueMemoryBackend(input.store, control), ...(context.signal ? { signal: context.signal } : {}), owner: {
+      assert_current: () => { assertCurrent(); requireSynchronous(scope.caller.assert_authority_current?.()); check([{ event_id: "", version: "1", session_id }]); },
+      beforeEffect: async () => { await context.beforeEffect(); if (await input.projectExists?.(owner.project_id) !== true) throw memoryErrors.forbidden("Source project is gone", { key: "workbench.memory.error.learning-changed" }); },
+      bind: caller => formationSourceBinding(adapter, caller, check, input.assistantSourceWork) } });
+    return { outcome: ran ? "completed" as const : "skipped" as const };
   };
   const run = async (task: AgentScheduledTask) => {
     const payload = parsePluginLearningPayload(task), { platform } = await pluginLearningPlatform(input, payload.owner, true);

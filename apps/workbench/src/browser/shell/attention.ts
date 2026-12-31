@@ -1,4 +1,5 @@
 import type { BackgroundTaskCommand } from "@molis-ai/molis-work-contracts/platform/actions";
+import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type {
   HomeBackgroundTaskRow,
@@ -6,6 +7,8 @@ import type {
   WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
+  taskStopped,
+  WORK_LINE_FAILED,
   placedWorkLineEvent,
   rankWorkLineEvents,
   toldOnce,
@@ -185,6 +188,8 @@ function appendBackgroundTaskRow(
   const row = el("a", undefined, "background-task");
   row.href = hrefForTask(task);
   row.dataset.state = task.state;
+  if (WORK_LINE_FAILED.has(task.state)) row.dataset.tone = "failed";
+  else if (taskStopped(task)) row.dataset.tone = "waiting";
   const head = el("span", undefined, "background-task-head");
   const title = el("span", task.title, "background-task-title");
   title.title = task.title;
@@ -203,6 +208,12 @@ function appendBackgroundTaskRow(
     detail.append(project);
   }
   row.append(head, detail);
+  if (task.open?.id) {
+    const label = task.asks?.length ? globalThis.t.text("workbench.attention.view-request")
+      : row.dataset.tone ? globalThis.t.text("workbench.attention.view-task") : globalThis.t.text("workbench.attention.view-progress");
+    const link = put(row, "span", "background-task-open", label);
+    link.insertAdjacentHTML("afterbegin", icon("chevron-right"));
+  }
   row.addEventListener("click", (event) => {
     if (
       task.project_id !== opts.projectId ||
@@ -223,7 +234,7 @@ function appendBackgroundTaskRow(
       attempt = commands.get(id);
     if (attempt?.state === "succeeded") continue;
     const line = el("div", undefined, "background-task-command");
-    const stop = el("button", globalThis.t.text("workbench.attention.stop"), "mw-btn mw-btn--ghost");
+    const stop = el("button", globalThis.t.text("workbench.attention.stop"), "mw-btn mw-btn--ghost mw-btn--sm");
     stop.type = "button";
     stop.disabled = attempt?.state === "pending";
     const feedback = el("div", "", "background-task-detail");
@@ -309,7 +320,7 @@ function createBackgroundTasksView(opts: {
       const problem = el("div", undefined, "mw-alert");
       problem.dataset.backgroundTasksProblem = "";
       problem.setAttribute("role", "status");
-      const retry = el("button", globalThis.t.text("common.control.retry"), "mw-btn mw-btn--ghost");
+      const retry = el("button", globalThis.t.text("common.control.retry"), "mw-btn mw-btn--ghost mw-btn--sm");
       retry.type = "button";
       retry.dataset.backgroundTasksRetry = "";
       retry.addEventListener("click", async () => {
@@ -323,7 +334,13 @@ function createBackgroundTasksView(opts: {
       problem.append(el("p", globalThis.t.text("workbench.attention.tasks-incomplete")), retry);
       list.append(problem);
     }
-    for (const task of tasks) appendBackgroundTaskRow(list, task, commands, rowOpts);
+    const needs = (task: HomeBackgroundTaskRow) => taskStopped(task) || WORK_LINE_FAILED.has(task.state);
+    for (const waiting of [true, false]) {
+      const group = tasks.filter(task => needs(task) === waiting);
+      if (!group.length) continue;
+      list.append(el("h3", globalThis.t.text(waiting ? "workbench.attention.needs-action" : "workbench.attention.in-progress")));
+      for (const task of group) appendBackgroundTaskRow(list, task, commands, rowOpts);
+    }
   };
   return {
     showTasks(result: HomeBackgroundTasksReadResult | null | undefined, sequence?: number) {
@@ -429,18 +446,16 @@ interface AttentionState {
   stream: ReturnType<typeof subscribeShellEvents> | null;
   lost: boolean;
   last: AttentionRead | undefined;
-  sent: string | undefined;
   patcher: LinePatcher;
   tasks: ReturnType<typeof createBackgroundTasksView>;
 }
 
-const attentionAddress = (s: AttentionState) => {
-  const surface =
-    document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset.workSurfaceOpen ??
-    "";
-  const scoped =
-    s.item && !lineIsWhole() ? "&item=" + encodeURIComponent(s.item) : "";
-  return s.route("/api/attention?surface=" + encodeURIComponent(surface) + scoped);
+/** The page in front is no part of it: moving to another plugin reads nothing again. `slice`: one provider's part of the line alone. */
+const attentionAddress = (s: AttentionState, slice: Readonly<Record<string, string>> = {}) => {
+  const query = Object.entries({ ...(s.item && !lineIsWhole() ? { item: s.item } : {}), ...slice })
+    .map(([name, value]) => name + "=" + encodeURIComponent(value))
+    .join("&");
+  return s.route("/api/attention" + (query && "?" + query));
 };
 
 const inReaderPartition = (s: AttentionState, id: string) =>
@@ -493,13 +508,11 @@ function createLinePatcher(s: AttentionState) {
           continue;
         const ac = (controller = new AbortController());
         const reply = await molisWorkRequest<AttentionRead>(
-          address +
-            "&line_source=" +
-            encodeURIComponent(frame.plugin_uuid) +
-            "&line_partition=" +
-            encodeURIComponent(frame.partition_id ?? "") +
-            "&line_at=" +
-            encodeURIComponent(base.line.read_at),
+          attentionAddress(s, {
+            line_source: frame.plugin_uuid,
+            line_partition: frame.partition_id ?? "",
+            line_at: base.line.read_at,
+          }),
           { signal: ac.signal },
         );
         if (ac.signal.aborted || document.hidden || address !== attentionAddress(s) || s.last !== base || !reply.line)
@@ -552,7 +565,6 @@ async function runAttentionRead(s: AttentionState, immediate = false) {
     return;
   }
   const cur = { addr, ac: new AbortController() };
-  s.sent = addr;
   s.patcher.abort();
   s.req = cur;
   s.again = false;
@@ -665,11 +677,6 @@ function bindAttentionStreamAndObservers(s: AttentionState) {
     void runAttentionRead(s, true);
   });
   document.addEventListener("visibilitychange", listen);
-  const rail = document.querySelector<HTMLElement>(".plugin-rail-items");
-  if (rail)
-    new MutationObserver(() => {
-      if (attentionAddress(s) !== s.sent) void runAttentionRead(s, true);
-    }).observe(rail, { subtree: true, attributes: true, attributeFilter: ["aria-current"], childList: true });
   const chooser = document.querySelector<HTMLElement>(".chooser");
   let selected = chooser?.dataset.selected;
   if (chooser) {
@@ -715,7 +722,6 @@ export const mountAttention = (host: {
     stream: null,
     lost: false,
     last: undefined,
-    sent: undefined,
     patcher: undefined!,
     tasks: undefined!,
   };

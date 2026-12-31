@@ -112,9 +112,14 @@ interface ExtensionCodeSpec {
   readonly methods?: readonly PluginMethodDefinition[];
 }
 
+/** Runs a plugin's `start()` as its activation's: until it settles, it may keep the activation's jobs (`HostSession.starting`, S-52). */
+type StartWindow = <T>(run: () => T) => T;
+
 interface Instance {
   readonly key: string;
   readonly context: PluginStartContext;
+  /** Every worker's `start()` runs in it: the first, and each one after a crash, an idle unload or a change of time zone. */
+  readonly starting: StartWindow;
   readonly deferred: boolean;
   firstLoadFailed?: (error: unknown) => Promise<void>;
   host?: ExtensionHost;
@@ -161,8 +166,10 @@ function loadsOnFirstUse(manifest: PluginManifest): boolean {
 }
 
 export interface HostPluginDefinition extends PluginDefinition {
+  /** Code in the ExtensionHost may be started more than once in one activation; `starting` is what each of those starts runs in. */
+  start(context: PluginStartContext, starting?: StartWindow): Promise<PluginContribution>;
   /** Only the Host opening a partition can register the Manifest in place of running the code. */
-  startOnFirstUse?(context: PluginStartContext, failed?: Instance["firstLoadFailed"]): Promise<PluginContribution>;
+  startOnFirstUse?(context: PluginStartContext, failed?: Instance["firstLoadFailed"], starting?: StartWindow): Promise<PluginContribution>;
 }
 
 type PartitionCodeDefinition = HostPluginDefinition & Pick<import("./plugin-platform.js").PartitionPluginEntry, "preparePartitionSync">;
@@ -193,9 +200,9 @@ function verifyEventTypes(manifest: PluginManifest, loaded: PluginDefinition): v
   if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) buildEventContract({ ...loaded, manifest });
 }
 
-async function startLoadedWorker(manifest: PluginManifest, loaded: PluginDefinition, context: PluginStartContext) {
+async function startLoadedWorker(manifest: PluginManifest, loaded: PluginDefinition, { context, starting }: Instance) {
   // P2: wrap lazy start() / restart() in the plugin's own text context so dictionary reads never drop or cross-read another plugin.
-  const started = await runWithPluginText(context, () => loaded.start(context));
+  const started = await runWithPluginText(context, () => starting(() => loaded.start(context)));
   if (!manifest.sync || !manifest.databases?.partition) return started;
   return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
 }
@@ -268,7 +275,7 @@ async function loadExtensionInstance(state: ExtensionCodeState, instance: Instan
     verifyEventTypes(state.manifest, loaded);
     instance.loaded = loaded;
     if (!state.held.has(instance)) state.held.set(instance, state.ports.hold?.(state.definition!, instance.context.install_id));
-    const contribution = await startLoadedWorker(state.manifest, loaded, instance.context);
+    const contribution = await startLoadedWorker(state.manifest, loaded, instance);
     const host = assertWorkerLive(state.manifest, instance);
     // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
     if (instance.deferred) assertContributionMatchesManifest(state.manifest, contribution);
@@ -472,11 +479,11 @@ async function preparePassiveSyncWorker(state: ExtensionCodeState): Promise<void
 }
 
 async function startExtensionInstance(
-  state: ExtensionCodeState, context: PluginStartContext, deferred: boolean, firstLoadFailed?: Instance["firstLoadFailed"],
+  state: ExtensionCodeState, context: PluginStartContext, deferred: boolean, starting: StartWindow = run => run(), firstLoadFailed?: Instance["firstLoadFailed"],
 ): Promise<PluginContribution> {
   const key = keyOfInstance(state, context.project_id);
   if (state.instances.has(key)) throw pluginErrors.state_invalid("Plugin instance already running", { key: "workbench.installed.error.already-running" });
-  const instance: Instance = { key: `${key}/${++serial}`, context, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
+  const instance: Instance = { key: `${key}/${++serial}`, context, starting, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
   state.instances.set(key, instance);
   try {
     if (deferred) {
@@ -547,8 +554,8 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         return state.passive.loaded.syncProjection(id, context);
       },
     } : {}),
-    start: context => startExtensionInstance(state, context, false),
-    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance["firstLoadFailed"]) => startExtensionInstance(state, context, true, failed) } : {}),
+    start: (context, starting) => startExtensionInstance(state, context, false, starting),
+    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance["firstLoadFailed"], starting?: StartWindow) => startExtensionInstance(state, context, true, starting, failed) } : {}),
     stop: context => stopExtensionInstance(state, context),
   };
   state.definition = definition;

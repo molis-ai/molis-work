@@ -109,6 +109,8 @@ export type AgentToolReviewField = {
   subject?: true;
   /** `value` is a text of this title that can be long: shown by the title and how it begins, and opened in full. */
   opens?: string;
+  /** `value` is only the title of a text this card does not keep: its owner is asked what it says as the person opens it here. Which one, for the conversation that asks. */
+  reads?: string;
 } & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
 
 export interface AgentToolOperationReviewDocument {
@@ -124,6 +126,8 @@ export interface AgentToolOperationReviewDocument {
   round_allow?: { app: string; label: string };
   /** The work could be done in any of these folders and nobody said which: the person picks one with their yes (`AgentReviewDecisionInput.folder`). `chosen` stands until they do. */
   folders?: { chosen: string; items: { workspace_id: string; name: string }[] };
+  /** Nothing goes there now, so a yes for this one time says nothing: only the lasting one is offered. */
+  lasting_only?: true;
 }
 
 export interface AgentMcpReviewDocument {
@@ -214,7 +218,8 @@ export interface AgentReviewRequest {
   run: AgentRunRef | null;
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
     /** A plugin hands a piece of its work to another one, outside any round: `operation_id` is what it knows that work by (S-agent-works). */
-    | { operation_id: string; kind: "hand-work"; session_id?: never; workspace_id?: never }
+    /** `asked_on`: the plugin on whose page the card stands, where the work is not that plugin's own to hand on: it keeps the times the Assistant will hand it on at. */
+    | { operation_id: string; kind: "hand-work"; asked_on?: string; session_id?: never; workspace_id?: never }
     /** Another tool, run from here on a session of the person's (`session_id`, its key), stands still for their word on one thing (S-sessions-control-person). */
     | { operation_id: string; kind: "external-session"; session_id: string; workspace_id?: never }
     | AgentPluginOperation;

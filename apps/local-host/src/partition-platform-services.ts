@@ -19,6 +19,7 @@ import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTab
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
 import { overviewRemindersRead, ownReminderMoved } from "./notifications/person-notices.js";
+import { namedThingGone } from "./memory/named-things.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
@@ -195,6 +196,7 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
  */
 export function partitionObjectsChanged(home: string, partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, what: { readonly gone?: boolean; readonly revision?: string } = {}): void {
   runningPartitionPlatformServices(home)?.objectsChanged(partitionId, pluginUuid, subjects, caller?.pieces_of_work ?? [], what);
+  if (what?.gone) for (const { kind, id } of subjects) namedThingGone(home, { by: pluginUuid, project_id: partitionId, kind, id });
 }
 
 /** As `registerPartitionDue`, for an entry that waits for an object to change. */

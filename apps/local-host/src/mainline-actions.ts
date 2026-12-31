@@ -1,8 +1,8 @@
 import {
-  ActionError, bindActionHandler, requireSynchronous,
+  ActionError, actionSubjectKey, bindActionHandler, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman, isDirectLocalPerson, isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { automaticActions, MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -22,7 +22,7 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { elsewhereAvailability, readElsewhere, type ElsewherePorts } from "./elsewhere.js";
+import { elsewhereAvailability, joinedNamesAvailability, readElsewhere, readJoinedNames, readJoinedProject, type ElsewherePorts } from "./elsewhere.js";
 import { joinedProjects, type JoinedProjectsPorts } from "./joined-projects.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
@@ -117,14 +117,19 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     { ...bindActionHandler(relationActions.check, (_input, caller) => checks.run(caller, clientFor(caller))), availability: checks.availability },
   ] : [];
   if (host && items && relations) bindRelationGate(host.homeDirectory, clientFor, items, relations);
-  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
+  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability },
+    { ...bindActionHandler(elsewhereActions.joined, (_input, caller) => readJoinedNames(elsewhere, caller)), availability: joinedNamesAvailability },
+    { ...bindActionHandler(elsewhereActions.project, (input, caller) => readJoinedProject(elsewhere, caller, input.subject_id)), availability: joinedNamesAvailability }] : [];
   const automaticHandlers = host ? [
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
       views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),
     bindActionHandler(automaticActions.stop, (input, caller) => stopAutomatic(caller, clientFor(caller), input)),
     bindActionHandler(automaticActions.hold, async (input, caller) => {
-      // What the person paused, nobody else lets go: an Agent, a workflow or a plugin by itself is refused, also when a plugin hands the call on (C-11).
-      if (caller.principal?.kind !== "human") throw new ActionError("actions.person_required", "Only the person pauses what runs by itself", { text_key: "common.error.forbidden" });
+      // What the person paused, nobody else lets go: only the person acting directly, or a plugin delegating the person's own call (`actions:delegate`, e.g. Schedule's page); a judgment, bare workflow, agent or plugin by itself is refused (C-11).
+      const directPerson = isDirectPerson(caller);
+      const delegatedPerson = caller.principal?.kind === "human" && caller.judgment_use === undefined
+        && caller.audience === "workflow" && caller.delegated_by !== undefined && caller.delegated_audience === "user";
+      if (!directPerson && !delegatedPerson) throw new ActionError("actions.person_required", "Only the person pauses what runs by itself", { text_key: "common.error.forbidden" });
       await caller.beforeEffect?.();
       requireSynchronous(caller.assert_authority_current?.());
       return { held_until: holdPartition(host.homeDirectory, caller.project_id!, input.until) };
@@ -283,7 +288,7 @@ export async function mainlinePresentations(
     const actionWords = resolveActionLibraryWords(directory, { projectReaders, locale });
     for (const { install, object, subject, action } of routes) {
       install.assertCurrent();
-      const read = answers.get(JSON.stringify([subject.kind, subject.id]))?.item;
+      const read = answers.get(actionSubjectKey(subject))?.item;
       if (!read || read.state !== "ok") continue;
       const status = object.status, raw = status && read.values?.[status.field];
       const ring = status && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]?.ring : undefined;

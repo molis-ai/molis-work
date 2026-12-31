@@ -5,6 +5,7 @@ import type {
 import { mergedInto } from "./facts.js";
 import type { MemoryForgetSoonApi } from "./forget-soon.js";
 import type { MemoryForgettingApi } from "./forgetting.js";
+import { careForEditedAccounts } from "./matters.js";
 import type { MemoryOperations, OperationRow } from "./operations.js";
 import { optSignal, type MemoryCaller } from "./support.js";
 import { isMemorySessionClearPlan, isSpaceClearPlan, saveTask, type BatchPlan } from "./tasks.js";
@@ -23,6 +24,7 @@ export function createMemoryResume(ports: {
   ledger: MemoryLedgerPort; operations: MemoryOperations;
   change(caller: MemoryCaller, request: MemoryChangeRequest): Promise<unknown>;
   eraseAgain(caller: MemoryCaller, memoryId: string): Promise<unknown>;
+  eraseMessages(caller: MemoryCaller, memoryId: string, messages: ReadonlySet<string>): Promise<unknown>;
   undo(caller: MemoryCaller, changeId: string): Promise<unknown>;
   clear(caller: MemoryCaller, spaces: MemorySpaces): Promise<{ complete: boolean }>;
   recordPaused(caller: MemoryCaller, operationId: string): Promise<{ complete: boolean }>;
@@ -112,6 +114,8 @@ export function createMemoryResume(ports: {
         return true;
       });
     }
+    // What the person changed of an account stays theirs, without the message they forgot.
+    result.failures.push(...await careForEditedAccounts(ledger, actor, (memory_id, messages) => { caller.signal?.throwIfAborted(); return ports.eraseMessages(person(randomUUID(), null), memory_id, messages); }));
     // An edit Prologue took just before the stop has no line in the log yet.
     if (ledger.tasks("operation", actor).some(row => Object.values((row.body as OperationRow).steps).some(step => step.phase === "pending" && step.memory_id)))
       await attempt(async () => { await ports.recordMissed(person(randomUUID(), null)); return null; });

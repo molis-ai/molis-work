@@ -84,8 +84,8 @@ function assistantTalk(f: Home) {
   const base = `/projects/${f.project.project_id}/api/assistant`;
   let work: string | undefined, session = "";
   return {
-    say: async (text: string) => {
-      const sent = await f.web.post<AssistantSendResult>(`${base}/send`, { scope: f.project.project_id, text, request_id: randomUUID(), ...(work ? { work_id: work } : {}) });
+    say: async (text: string, context?: object) => {
+      const sent = await f.web.post<AssistantSendResult>(`${base}/send`, { scope: f.project.project_id, text, request_id: randomUUID(), ...(work ? { work_id: work } : {}), ...(context ? { context } : {}) });
       work = sent.work.work_id; session = sent.work.session_id!;
       return { session_id: session, run_id: sent.run_id! };
     },
@@ -422,4 +422,34 @@ test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget fai
     lookups.assertCurrent();
     assert.deepEqual(checkedAfter, [], "revoked memory must not be recorded in shown");
   }
+});
+
+test("one kept for a plugin's work alone is brought by the runtime while the person is on that plugin's page, and answered in the look-up elsewhere", { timeout: 120_000 }, async t => {
+  const { f, sent, manager, round } = await scripted(t), text = "提交说明先写改了什么";
+  await manager().invoke(memoryActions.write, { text, kind: "convention", spaces: [f.project.project_id], card_id: CARDS[1]!, applies: { plugin_ids: [CODING] } });
+  const look = async (context?: object) => {
+    const talk = assistantTalk(f), view = await round({ say: words => talk.say(words, context) }, [open(CARDS[1]!)]);
+    assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
+    return [words(sent.at(-1)!).includes(text), answers(sent.at(-1)!).includes(text)];
+  };
+  assert.deepEqual(await look({ source: { surface: CODING, plugin_id: CODING, title: "Coding" }, captured_at: new Date().toISOString() }), [true, false], "the answer that stays in the conversation has not its words");
+  assert.deepEqual(await look(), [false, true]);
+});
+
+test("P1-14 always-referenced memories do not write memory_uses or advance looked_at/last_used after a turn", { timeout: 120_000 }, async t => {
+  const { f, sent, manager, keep, round } = await scripted(t), text = "动线上数据前先问我";
+  const alwaysId = await keep(text);
+  await manager().invoke(memoryActions.change, { memory_id: alwaysId, action: "always", always: true });
+  const readItem = async () => (await manager().invoke(memoryActions.list, {})).items.find(one => one.memory_id === alwaysId)!;
+  const before = await readItem();
+  assert.equal(before.last_used, null, "never actively opened before the turn");
+
+  const view = await round(assistantTalk(f), []);
+  assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
+  assert.ok(words(sent[0]!).includes(text), "always memory is injected at round start");
+  assert.deepEqual([view.memory_recalled?.injected.map(one => one.memory_id), view.memory_carried], [[alwaysId], undefined], "UI still treats it as this round's own");
+
+  const after = await readItem();
+  assert.equal(after.last_used, null, "always memory must not write a memory_uses receipt");
+  assert.equal(after.looked_at, before.looked_at, "always memory must not advance looked_at on turn completion");
 });

@@ -1,5 +1,5 @@
 import { commandLine } from "./prologue-common.js";
-import { roundMaterialReads, type CapabilityWords, type StepSubjects } from "./prologue-stream-helpers.js";
+import { roundMaterialReads, type CapabilityWords, type StepLooks, type StepSubjects } from "./prologue-stream-helpers.js";
 import type {
   AgentFrozenStart,
   AgentRunOffer,
@@ -78,6 +78,8 @@ export interface PrologueStreamState {
   command_calls: string[];
   tool_previews?: AgentRunView["tool_previews"];
   command_preview?: AgentRunView["command_preview"];
+  /** What the round waits for before its next look; the Host says so, no event of the runtime's. */
+  surface_wait?: AgentRunView["surface_wait"];
   /** What the round took of a page for the person, oldest first. */
   pictures?: AgentRunView["pictures"];
   checks?: AgentRunView["checks"];
@@ -129,6 +131,7 @@ export interface PrologueStreamState {
   /** The round's own record, which the gateway adds to while it runs. */
   capability_words?: CapabilityWords;
   step_subjects?: StepSubjects;
+  step_looks?: StepLooks;
   /** Memories a look-up of the round answered with itself (`AgentMemoryRecallFact.answered`). */
   memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   skill_reads: AgentRunSkillRead[];
@@ -258,6 +261,7 @@ export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
   readonly capability_words?: CapabilityWords;
   readonly step_subjects?: StepSubjects;
+  readonly step_looks?: StepLooks;
   readonly memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   readonly pictures?: AgentRunView["pictures"];
   readonly checks?: AgentRunView["checks"];
@@ -276,6 +280,7 @@ export function runStreamState(desk: RoundDesk, frozen?: Pick<AgentFrozenStart, 
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (desk.capability_words) state.capability_words = desk.capability_words;
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;
+  if (desk.step_looks) state.step_looks = desk.step_looks;
   if (desk.memories_answered) state.memories_answered = desk.memories_answered;
   if (desk.pictures?.length) state.pictures = desk.pictures;
   if (desk.checks) state.checks = desk.checks;

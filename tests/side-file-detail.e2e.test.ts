@@ -31,12 +31,23 @@ test("opening the same presentation in its own tool leaves a single readable det
   const preview = "document.querySelector('[data-side-files-preview]')";
   const owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
   const frame = `document.querySelector('${owner}')`;
+  assert.equal(await b.evaluate("document.querySelector('[data-side-block=files] [data-side-switch]').getBoundingClientRect().height"), 28);
   await b.click(row(first));
   await b.waitFor(`${preview}.innerText.includes('PPTX') && ${width} === 320`);
   assert.doesNotMatch(await b.evaluate<string>(`${preview}.innerText`), /application\/|octet-stream/u);
+  await b.waitFor(`${preview}.innerText.includes('West gallery opens in March')`);
   await captureIndex(b, "side-file-available");
+  await b.click("[data-file-zoom]");
+  await b.waitFor("document.querySelector('.side-page-zoom:modal')?.innerText.includes('West gallery opens in March')");
+  await b.click("[data-file-close]");
+  await b.click("[data-file-next]");
+  await b.waitFor(`${preview}.innerText.includes('Education programme')`);
   await b.click("[data-side-files-action=open]");
   const shelf = await pluginFrameBrowser(t, b, undefined, owner);
+  await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('Education programme')");
+  assert.equal(await shelf.evaluate("document.querySelector('[data-shelf-page]').innerText"), "2 / 2");
+  assert.deepEqual(await shelf.evaluate("Array.from(document.querySelectorAll('.shelf-tabs button'), el => el.getBoundingClientRect().height)"), [28, 28, 28, 28]);
+  await shelf.click("[data-shelf-prev]");
   await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
   await b.waitFor(`!${preview}.checkVisibility() && ${frame}.checkVisibility()`);
   assert.equal(await b.evaluate(width), 320);
@@ -70,10 +81,12 @@ test("opening the same presentation in its own tool leaves a single readable det
   await b.waitFor(`!${destinations}`);
   await openSideTool(b, "files");
   await b.waitFor(`${preview}.checkVisibility() && !${frame}.checkVisibility()`);
+  await b.waitFor(`${preview}.innerText.includes('Education programme')`);
   await b.click("[data-side-files-action=back]");
   await b.waitFor(`!${preview}.checkVisibility() && ${width} === ${chosen}`);
   await b.click(row(second));
   await b.waitFor(`${preview}.checkVisibility() && ${preview}.innerText.includes('PPTX')`);
+  await b.waitFor(`${preview}.innerText.includes('East gallery opens in April')`);
   assert.ok(await b.evaluate(`!${frame}.checkVisibility()`), "only the requested file is visible");
   await b.click("[data-side-files-action=back]");
   await b.waitFor(`${width} === ${chosen}`);
@@ -83,4 +96,24 @@ test("opening the same presentation in its own tool leaves a single readable det
   await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
   await shelf.click("[data-shelf-collapse]");
   await b.waitFor(`${width} === ${chosen}`);
+
+  // P1-21: a corrupted .pptx on page 1 falls back to HTTP 200 with the localized unreadable reason instead of HTTP 400, while page 2 still rejects with 400.
+  const broken = await b.evaluate<string>(`molisWorkRequest('/api/platform/shelf/items', { body: ${JSON.stringify({
+    filename: "corrupted.pptx",
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    bytes_base64: Buffer.from("not a valid pptx archive").toString("base64"),
+  })} }).then(({item}) => item.item_id)`);
+  await openSideTool(b, "files");
+  await b.waitFor(`document.querySelector('${row(broken)}')?.checkVisibility()`);
+  const brokenSource = await b.evaluate<string>(`document.querySelector('${row(broken)}').dataset.source`);
+  const page1Status = await b.evaluate<number>(
+    `fetch('/projects/${b.projectId}/api/side/files/content?source=' + encodeURIComponent(${JSON.stringify(brokenSource)}) + '&kind=shelf_item&id=' + encodeURIComponent(${JSON.stringify(broken)}) + '&page=1').then(r => r.status)`,
+  );
+  const page2Status = await b.evaluate<number>(
+    `fetch('/projects/${b.projectId}/api/side/files/content?source=' + encodeURIComponent(${JSON.stringify(brokenSource)}) + '&kind=shelf_item&id=' + encodeURIComponent(${JSON.stringify(broken)}) + '&page=2').then(r => r.status)`,
+  );
+  assert.equal(page1Status, 200, "corrupted pptx on page 1 returns HTTP 200 fallback reason");
+  assert.equal(page2Status, 400, "corrupted pptx on page > 1 still returns HTTP 400");
+  await b.click(row(broken));
+  await b.waitFor(`${preview}.checkVisibility() && !${preview}.querySelector('.side-files-problem') && ${preview}.querySelector('[data-side-files-body]')?.innerText.trim().length > 0`);
 });

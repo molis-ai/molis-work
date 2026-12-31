@@ -1,12 +1,12 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, SURFACE_HANDED_BACK, hostNote } from "../run-prompts.js";
+import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE } from "../run-prompts.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
 import { createHash } from "node:crypto";
 import { createPrologueError, isPrologueError, type Runtime, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
+import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerPlanKept, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchControl, createCommandDispatchGuard, prepareDispatchFence } from "./prologue-approvals.js";
 import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
@@ -21,7 +21,7 @@ import { TOOL_PROMPTS, toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js
 import { unconstrainedTextQuestions, answerPending, questionReader } from "./prologue-questions.js";
 import { createPrologueSavedHistory, type PrologueSavedHistoryPort, createPrologueRecovery } from "./prologue-recovery.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
@@ -133,6 +133,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
+    toolOf: key => state.toldSessions.get(key)?.tool,
     async projectTitle(boardId, sessionId) {
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
@@ -285,7 +286,7 @@ export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; delegations: WorkDelegationStore;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
-  surfaces?: { handedBack(sessionId: string): Promise<void> }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
+  activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -441,6 +442,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       if (!approvals || !saved) throw agentErrors.capability_unavailable("No review owner for a check's command", { key: "common.error.unavailable" });
       return approvals.mirrorPending({ pendingRef, owner: saved.owner, run: { session_id, run_id } });
     },
+    refuse: async pendingRef => {
+      await runtime.effects.answer(pendingRef, { kind: "effect-approval", answer: "deny" });
+      const review_id = `prologue:${pendingRef.id}`;
+      if (options.reviewQueue?.get(review_id)) options.reviewQueue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
+    },
     dispatch: (assertCurrent, work) => dispatchGuards.run({ assertCurrent, beforeEffect: async () => { assertCurrent(); } }, work) });
   const closeRoundChecks = onFailureClose(() => roundChecks.close());
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
@@ -490,7 +496,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
-  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands, conversationOf: board => conversationBoards.conversationOf(board),
+  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands, checkAt: rootId => roundChecks.rootFor(rootId), conversationOf: board => conversationBoards.conversationOf(board),
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
   roundChecks.register(runtime);
@@ -509,7 +515,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeChecks = onFailureClose(() => checks.close());
   checks.open();
   surfaceHost = options.surfaces ? createPrologueSurfaces(() => runtime, options.surfaces, ref => readResourceText(runtime, ref), roundNetwork.open,
-    (session, shot, assertCurrent) => keepPicture({ runtime, state, index }, session, shot, assertCurrent)) : undefined;
+    (session, shot, assertCurrent) => keepPicture({ runtime, state, index }, session, shot, assertCurrent),
+    (run, waiting) => { for (const listen of state.surfaceWaits) listen(run, waiting); }) : undefined;
   const closeSurfaces = onFailureClose(async () => {
     try { await surfaceHost?.close(); }
     catch (error) { rememberSurfaceFailures(error, surfaceFailures); throw error; }
@@ -545,10 +552,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();
   // From here on each conversation board's changes carry its project cell along.
-  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
+  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: errorMessage(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   registerStepResume({ runtime, index, conversationBoards, state });
+  registerPlanKept({ runtime, state });
   registerHandedOutPutDown({ runtime, state });
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards, starts.again, undefined, options.unwoken);
   handedOut = workGraphs.port;
@@ -627,7 +635,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     } });
 
   return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, delegations, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
-    changedBy: async run => [...new Set((await adapter.read(run)).turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])] }), diagnostics: () => {
+    roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
@@ -636,13 +644,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
-    surfaces: surfaceHost ? {
-      /** The person gave the page back: the round that was using it hears so. One that ended is left alone, and nothing starts. */
-      async handedBack(sessionId: string) {
-        const run = surfaceHost!.runOf(sessionId), active = run ? state.activeRuns.get(run) : undefined;
-        if (active?.live()) await active.steer(hostNote(SURFACE_HANDED_BACK, { source: "browser-handback" }), SURFACE_HANDED_BACK, { note: { notice: "browser-returned" } });
-      },
-    } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {
       let count = 0;

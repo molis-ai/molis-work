@@ -22,6 +22,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const still = () => root.classList.contains("still") || S.f.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const P = {
+  xcc: "M12 3.500v6M12 14.500v6M3.500 12h6M14.500 12h6M6 6l4.200 4.200M13.800 13.800L18 18M6 18l4.200-4.200M13.800 10.200L18 6", xcx: "M7 8.500l4 3.500-4 3.500M13 15.500h4.500",
   share: "M12 15V4M8 7.500L12 3.500l4 4M6 11H4.500v9h15v-9H18", tag: "M4 4h8l8 8-8 8-8-8zM8 8h.01",
   doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6", code: "M9 4c-3 0-3 2-3 4s0 3-2 4c2 1 2 2 2 4s0 4 3 4M15 4c3 0 3 2 3 4s0 3 2 4c-2 1-2 2-2 4s0 4-3 4", table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9", slides: "M4 4h16v11H4zM12 15v5M8 20h8",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6", check: "M5 12.5l4.5 4.5L19 7.5", todo: "M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M11 6.5h9M11 13.5h9M11 19h9", cal: "M4 6h16v14H4zM4 10h16M8 3.5V7M16 3.5V7", chat: "M4 5h16v11H10l-4 4v-4H4z", plus: "M12 5v14M5 12h14", x: "M6 6l12 12M18 6L6 18", up: "M12 19V5M6 11l6-6 6 6",
@@ -51,13 +52,13 @@ Object.assign(JA, {
 /* 角色：只有这里有颜色，用来认出是谁 */
 const ROLES = () => [[L("助理", "Assistant"), L("按需分派", "hands work out"), "spark"], [L("编辑", "Editor"), L("文稿与校对", "writing and proofing"), "edit"], [L("制片", "Producer"), L("场地与协调", "venue and logistics"), "cal"], [L("开发者", "Developer"), L("页面与代码", "pages and code"), "code"]];
 /* 角色之外，能接活的插件（117-2）：名字和图标由插件给 */
-const WHOS = () => [...ROLES(), ["Coding", "", "code"], [L("字幕台", "Subtitle Desk", "字幕デスク"), "", "rows"]];
+const WHOS = () => [...ROLES(), ["Coding", "", "code"], [L("字幕台", "Subtitle Desk", "字幕デスク"), "", "rows"], ["Claude Code", "", "xcc"], ["Codex", "", "xcx"]]; /* 最后两个是外部工具（115-12） */
 const who = (n, big) => `<span class="who w${n} ${big ? "big" : ""}" title="${WHOS()[n][0]}">${I(WHOS()[n][2])}</span>`;
 
 const base = id => id.split(":")[0], reg = id => REG[id] || REG[base(id)];
 /* 主区里的页，左边默认是目录；设置、记忆、演示的页、改动的文件这几种，左边是它们自己的清单 */
 const meta = id => { const m = reg(id).meta, r = { place: "c", i: "doc", ...(typeof m === "function" ? m(id) : m) }; if (r.place === "c" && !r.list && !r.bare && !/^(try|trycode|web|term)\b/.test(id)) r.list = "dir"; return r; };
-const INNER = l => !!l && !["dir", "pages", "tables", "feed", "coding", "flows", "refs"].includes(l), firstPane = () => (S.p.length > 1 && kind() !== "phone" ? 0 : S.fp);
+const INNER = l => !!l && !["dir", "pages", "tables", "feed", "coding", "flows", "briefs", "refs"].includes(l), firstPane = () => (S.p.length > 1 && kind() !== "phone" ? 0 : S.fp);
 const W = () => $(".app").clientWidth, kind = () => (W() < 640 ? "phone" : W() < 1120 ? "mid" : "full");
 const cur = (i = S.fp) => S.p[i]?.cur, talky = id => id === "chat" || id === "term", scope = () => (talky(cur()) ? S.last : cur()), showing = id => S.p.some(p => p.cur === id);
 let CX = { place: "c", p: 0 };

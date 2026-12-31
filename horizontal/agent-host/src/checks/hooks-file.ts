@@ -1,5 +1,6 @@
 import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentCheck, AgentCheckInput, AgentCheckMoment, AgentCheckOrigin, AgentCheckProblem, AgentCheckSteps } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { checkName, type AgentCheck, type AgentCheckInput, type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckProblem, type AgentCheckSteps } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { fileInCode } from "./command-line.js";
 
 /**
  * Hooks as a repository keeps them (115-3): Claude Code's form, in `.molis/hooks.json` and, to be taken over, in `.claude/settings.json`.
@@ -55,15 +56,13 @@ export function checkId(origin: AgentCheckOrigin, check: AgentCheckInput): strin
   return sha256Json([origin, check.when, check.edge ?? null, check.command, check.timeout_ms ?? null, check.pace ?? null, [...check.files ?? []].sort(), check.steps ?? null, check.matcher ?? null]).slice(0, 32);
 }
 
-const NAME = 120;
-const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim().slice(0, NAME);
 
 /** A check of the person's or a file's own words, with only what its moment has a use for. */
 export function checkOf(origin: AgentCheckOrigin, input: AgentCheckInput): AgentCheck {
   const command = input.command.trim(), { when } = input;
   const files = when === "after-changes" ? [...new Set(input.files ?? [])] : [];
   const check: AgentCheckInput = {
-    display_name: oneLine(input.display_name) || oneLine(command), when, command,
+    display_name: checkName(input.display_name) || checkName(command), when, command,
     ...(when === "after-changes" ? { pace: input.pace ?? "batch" } : {}),
     ...(files.length ? { files } : {}),
     ...(when === "before-step" ? { steps: input.steps ?? "all" } : {}),
@@ -104,6 +103,7 @@ function readHook(event: string, matcher: unknown, hook: Record<string, unknown>
   if (at.edge === "start" && !matches("startup")) return { input, problem: problem("start", { matcher: pattern! }) };
   if ((at.when === "before-step" || at.when === "step-failed") && !steps) return { input, problem: problem("tools", { matcher: pattern! }) };
   if (at.when === "after-changes" && !EDITS.some(matches)) return { input, problem: problem("only-files", { matcher: pattern! }) };
+  if (fileInCode({ command, when: at.when, ...(input.pace ? { pace: input.pace } : {}) })) return { input, problem: problem("file-in-code") };
   return { input };
 }
 
@@ -154,7 +154,7 @@ const matcherFor = ({ when, matcher, steps }: AgentCheckInput): string | undefin
 /** The hook as the file keeps it, over whatever else that hook already said there. */
 const hookOf = (check: AgentCheckInput, before: Record<string, unknown> = {}): Record<string, unknown> => {
   const { name: _name, pace: _pace, files: _files, timeout: _timeout, ...kept } = before;
-  return { ...kept, type: "command", command: check.command, ...(check.display_name === oneLine(check.command) ? {} : { name: check.display_name }),
+  return { ...kept, type: "command", command: check.command, ...(check.display_name === checkName(check.command) ? {} : { name: check.display_name }),
     ...(check.pace === "batch" ? { pace: "batch" } : {}), ...(check.files?.length ? { files: [...check.files] } : {}),
     ...(check.timeout_ms === undefined ? {} : { timeout: check.timeout_ms / 1000 }) };
 };
@@ -164,7 +164,9 @@ const written = (root: HooksRoot, source: string | undefined) => `${JSON.stringi
 
 function rootOf(source: string | undefined): HooksRoot {
   const root = source === undefined || !source.trim() ? {} : parse(source);
-  if ("broken" in root) throw new HooksFileBroken((root as { broken: { line?: number } }).broken.line);
+  // Held to all that reading it asks for, so what is written back is never a file nobody can read.
+  const read = source === undefined || !source.trim() ? undefined : readHooks(source, "repository");
+  if ("broken" in root || read && "broken" in read) throw new HooksFileBroken(("broken" in root ? root as { broken: { line?: number } } : read as { broken: { line?: number } }).broken.line);
   return structuredClone(root) as HooksRoot;
 }
 
@@ -173,15 +175,18 @@ export class HooksFileBroken extends Error {
   constructor(readonly line?: number) { super("The hooks file cannot be read"); }
 }
 
-export function addHook(source: string | undefined, check: AgentCheckInput): string {
-  const root = rootOf(source), hooks = root.hooks ??= {}, matcher = matcherFor(check);
+/** A file with one hook written into it, and where it stands there: one hook for a conversation's start and its end stands in two places. */
+export interface WrittenHook { readonly source: string; readonly places: readonly HookPlace[] }
+
+export function addHook(source: string | undefined, check: AgentCheckInput): WrittenHook {
+  const root = rootOf(source), hooks = root.hooks ??= {}, matcher = matcherFor(check), places: HookPlace[] = [];
   for (const event of eventsOf(check)) {
     const groups = (hooks[event] ??= []) as HookGroup[];
-    const group = groups.find(held => (held.matcher ?? undefined) === matcher);
-    if (group) group.hooks.push(hookOf(check));
-    else groups.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [hookOf(check)] });
+    let group = groups.findIndex(held => (held.matcher ?? undefined) === matcher);
+    if (group < 0) group = groups.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [] }) - 1;
+    places.push({ event, group, hook: groups[group]!.hooks.push(hookOf(check)) - 1 });
   }
-  return written(root, source);
+  return { source: written(root, source), places };
 }
 
 export function removeHook(source: string, places: readonly HookPlace[]): string {
@@ -197,7 +202,7 @@ export function removeHook(source: string, places: readonly HookPlace[]): string
 }
 
 /** Changes one hook where it stands while its moment and tools stay; one that now belongs elsewhere moves there. */
-export function replaceHook(source: string, places: readonly HookPlace[], check: AgentCheckInput): string {
+export function replaceHook(source: string, places: readonly HookPlace[], check: AgentCheckInput): WrittenHook {
   const root = rootOf(source), events = eventsOf(check), matcher = matcherFor(check);
   const stays = places.length === events.length && places.every(({ event, group }) => events.includes(event)
     && matchesSame(((root.hooks?.[event] as HookGroup[] | undefined)?.[group])?.matcher, matcher));
@@ -206,7 +211,7 @@ export function replaceHook(source: string, places: readonly HookPlace[], check:
     const held = (root.hooks![event] as HookGroup[])[group]!;
     held.hooks[hook] = hookOf(check, held.hooks[hook] as Record<string, unknown>);
   }
-  return written(root, source);
+  return { source: written(root, source), places };
 }
 
 const matchesSame = (kept: unknown, wanted: string | undefined) => (typeof kept === "string" && kept !== "" && kept !== "*" ? kept : undefined) === wanted;

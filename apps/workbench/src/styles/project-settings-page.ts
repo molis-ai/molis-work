@@ -6,7 +6,7 @@ import { SETTINGS_DOCUMENT_STYLES, SKILL_PACK_STYLES } from "@molis-ai/molis-wor
  * `SETTINGS_DOCUMENT_STYLES`. Pages not yet rewritten in those rows keep their grouped cards (`.settings-section`) until they are.
  */
 const PROJECT_SETTINGS_PAGE_BODY = `
-  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
+  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
   .settings-markdown :is(h1,h2,h3,h4,h5,h6) { margin: 1.4em 0 .45em; font-size: 1.12em; line-height: 1.55; color: var(--ink); }
   .settings-markdown :first-child { margin-top: 0; }
   .settings-markdown :is(ul,ol) { list-style-position: outside; padding-inline-start: 1.65em; }
@@ -38,7 +38,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   :is(body.project-preferences-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]) > .settings-breadcrumb { flex: none; margin: 0 0 16px; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > p.mw-loading[data-settings-loading] { opacity: 0; animation: mw-loading-in var(--dur-hover) var(--ease-quint) var(--dur-move) both; }
   :root:not([data-craft-still]) :is(body.project-preferences-page, .settings-stage) .settings-content > [data-settings-panel] { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
-  html[data-resolved-theme="dark"] :is(.project-preferences-page, .settings-stage) :is(.settings-section:not(.mw-settings-section), .guidance-settings-list, .guidance-advanced-list, .diagnostics-summary, .launcher-section) { box-shadow: inset 0 1px 0 var(--edge-highlight); }
+  html[data-resolved-theme="dark"] :is(.project-preferences-page, .settings-stage) :is(.settings-section:not(.mw-settings-section), .guidance-settings-list, .guidance-advanced-list) { box-shadow: inset 0 1px 0 var(--edge-highlight); }
   :is(.project-preferences-page, .settings-stage) {
     & .settings-body { display: block; overflow: visible; min-height: 0; padding: 0; }
     & :is(.guidance-page-header) { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
@@ -94,18 +94,13 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     & .project-manager-danger h3 { margin: 0 0 8px; font-size: 13px; font-weight: var(--weight-title, 600); }
     & .project-manager-danger p { max-width: 62ch; margin: 0 0 16px; font-size: 12px; line-height: 1.65; color: var(--muted); }
     & .project-manager-danger-actions { display: flex; gap: 8px; }
-    & .settings-last-change { display: grid; gap: 4px; margin: 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
-    & .settings-last-change strong { color: var(--ink); font-size: 15px; font-weight: var(--weight-control, 500); }
     & .settings-section .settings-data-disclosure .sync-row:last-child { border: 0; }
     & .settings-section .settings-data-disclosure > :not(summary) { padding-bottom: 8px; }
-    & .settings-change-reason { display: grid; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
-    & .settings-change-reason .settings-save-footer { margin: 4px 0 0; }
     & .settings-save-footer { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-top: 24px; padding: 0; border: 0; }
   }
-  :is(.project-preferences-page, .settings-stage) .settings-save-footer > p, .settings-footnote { color: var(--muted); font-size: 12px; line-height: 1.65; }
+  :is(.project-preferences-page, .settings-stage) .settings-save-footer > p { color: var(--muted); font-size: 12px; line-height: 1.65; }
   :is(.project-preferences-page, .settings-stage) {
     & .settings-save-footer button { flex: none; }
-    & .settings-state-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
     & :is(.guidance-settings-list, .guidance-advanced-list) { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); overflow: hidden; }
     & .guidance-section { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; margin: 0; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
     & .guidance-section:last-child { border-bottom: 0; }
@@ -143,7 +138,6 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     & :is(.guidance-history-list, .guidance-inactive-body, .guidance-inactive-list) { margin: 0; padding: 0; border: 0; }
     & .guidance-inactive-list li:first-child { padding-top: 0; border-top: 0; }
     & :is(.guidance-history, .guidance-inactive) > :not(summary) p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-    & .settings-footnote { margin: 12px 0 0; }
     & .mw-btn { min-height: var(--compact-h); }
   }
   @media (max-width: 760px), (pointer: coarse) {
@@ -158,12 +152,15 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-preferences-chrome { height: 48px; padding-inline: 24px 10px; }
     .settings-location > span { display: none; }
     .settings-location > button {
-      display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; margin-inline-start: -8px;
-      border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink-soft); font: 500 14px/1.4 var(--font); cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; min-height: var(--compact-h); padding: 0 8px; margin-inline-start: -8px;
+      border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink-soft); font: 500 13px/1.4 var(--font); cursor: pointer;
     }
-    .settings-location > button svg { width: 14px; height: 14px; color: var(--muted); }
-    .settings-location > button:hover, body:has(#settings-sections:popover-open) .settings-location > button { background: var(--nav-hover); color: var(--ink); }
-    body:has(#settings-sections:popover-open) .settings-location > button svg { transform: rotate(180deg); }
+    .settings-location > button svg { width: 14px; height: 14px; color: var(--muted); rotate: var(--settings-chevron, 0deg); }
+    .settings-location > button:hover { background: var(--nav-hover); color: var(--ink); }
+    .project-preferences-chrome:has(+ .settings-shell > #settings-sections:popover-open) [popovertarget="settings-sections"],
+    #settings-sections:popover-open + .settings-content [popovertarget="settings-sections"] {
+      background: var(--nav-hover); color: var(--ink); --settings-chevron: 180deg;
+    }
     body.project-preferences-page .settings-navigation--codex:not(:popover-open) { display: none; }
     body.project-preferences-page .settings-navigation--codex:popover-open {
       position: fixed; inset: 54px auto auto 12px; margin: 0; width: min(324px, 100vw - 24px); height: auto;
@@ -172,13 +169,13 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     }
     body.project-preferences-page .settings-navigation--codex .settings-nav-back, .settings-project-identity > span { display: none; }
     .settings-project-identity { padding: 4px 8px 12px; }
-    .settings-nav-filter > input.mw-input { height: 40px; font-size: 14px; }
+    .settings-nav-filter > input.mw-input { height: 40px; font-size: 15px; }
     body.project-preferences-page .settings-navigation--codex .settings-scope-switch > a.mw-toggle { min-height: 36px; font-size: 13px; }
     body.project-preferences-page .settings-navigation--codex .settings-nav-body > a {
-      flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 14px; white-space: normal; overflow-wrap: anywhere;
+      flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 15px; white-space: normal; overflow-wrap: anywhere;
     }
     :is(body.project-preferences-page, .settings-stage) .settings-content { padding: 24px 24px 48px; scrollbar-gutter: auto; }
-    body.project-preferences-page:has(.kit-reading-bar) > .project-preferences-chrome { display: none; }
+    .project-preferences-chrome:has(+ .settings-shell .kit-reading-bar) { display: none; }
     body.project-preferences-page .settings-content:has(.kit-reading-bar) { padding-top: 0; }
     body.project-preferences-page .kit-reader:has(.kit-reading-bar) { grid-template-columns: minmax(0,1fr); }
     .kit-reader:has(.kit-reading-bar) .kit-rail, .kit-detail .kit-reading-bar .mw-list-detail__path { display: none; }
@@ -189,11 +186,12 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .kit-detail .kit-reading-bar > .project-preferences-chrome {
       display: flex; gap: 4px; margin-inline-start: auto; padding: 0; border: 0; box-shadow: none; flex: none;
     }
+    .kit-reading-bar .settings-location { display: flex; }
     .kit-reading-bar .settings-location > button { font-size: 13px; margin: 0; }
-    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: 44px; font-size: 14px; }
+    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: var(--compact-h); font-size: 13px; }
     .kit-detail .mw-list-detail__up:has(.kit-return) [data-slot="button-label"] { display: none; }
     .kit-detail .kit-return { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    body:has(.kit-reading-bar) .settings-navigation--codex:popover-open { inset-inline: auto 12px; }
+    .settings-navigation--codex:popover-open:has(+ .settings-content .kit-reading-bar) { inset-inline: auto 12px; }
     :is(.project-preferences-page, .settings-stage) :is(.guidance-page-header) { gap: 16px; flex-wrap: wrap; }
     :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) h1 { font-size: 20px; }
     .sync-row { align-items: stretch; flex-direction: column; }
@@ -219,15 +217,6 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   .settings-segmented > :is([aria-pressed="true"], [aria-current="true"]) { border-color: var(--line); color: var(--ink); background: var(--paper); box-shadow: var(--lift-1); }
   :is(.project-preferences-page, .settings-stage) {
     & .settings-record-title p { max-width: 48ch; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
-    & .diagnostics-summary { margin: 0 0 12px; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-    & .diagnostics-summary h2, & .launcher-section h2 { font-size: 15px; }
-    & .diagnostics-summary dl { grid-template-columns: 1fr; }
-    & .diagnostics-summary dl > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 16px; }
-    & .diagnostics-summary dd { overflow-wrap: anywhere; }
-    & .launcher-section { margin: 0 0 12px; padding: 12px 16px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-    & .launcher-section ul { padding: 0; border: 0; background: transparent; }
-    & .launcher-section li { border-radius: 0; border-bottom: 1px solid var(--line); padding: 16px 0; }
-    & .launcher-section li:last-child { border-bottom: 0; }
   }
   :is(body.project-preferences-page, .settings-stage) .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 760px) {
@@ -235,7 +224,6 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .settings-segmented { width: 100%; }
     .settings-segmented > :is(button, a) { flex: 1; min-height: var(--compact-h); padding: 0 8px; }
     .settings-segmented[data-ui-language-options] > :is(button, a) { flex: 1 1 auto; }
-    :is(.project-preferences-page, .settings-stage) .diagnostics-summary dl > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }
 
 

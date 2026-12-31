@@ -299,8 +299,8 @@ test("MEM-FORM however many are kept, one round is shown the hundred last change
   const result = await memory.learnFromWork(coding, { said: [text], sources: [originals.add("max-slots-source", text)] });
   t.diagnostic(JSON.stringify({ boundary: "MemoryBackend form input including App context", requestChars, requestNodes, extractorSlotChars: serialized }));
   assert.equal(result.formation.outcome, "completed", JSON.stringify({ formation: result.formation, requestChars, requestNodes, serialized }));
-  assert.equal(slots, 143, "three new ones of each kind a plugin forms, one for each memory shown, and two more kinds for the latest seventeen");
-  assert.deepEqual(offeredKinds, ["convention", "fact", "preference"], "a plugin is never offered an experience");
+  assert.equal(slots, 142, "three new ones of each kind, one for each memory shown, and three more kinds for the latest ten");
+  assert.deepEqual(offeredKinds, ["convention", "experience", "fact", "preference"], "in a project a plugin's round may note an experience too");
   assert.equal(result.learned.length, 2);
   assert.equal(new Set(result.learned.map(item => item.candidate_id)).size, 2);
   assert.equal(result.learned.every(item => item.outcome === "candidate"), true);

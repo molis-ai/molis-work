@@ -50,14 +50,18 @@ export interface HostReviewSettledPayload {
 }
 
 /**
- * `host.assistant.work.changed@1`: an Assistant work that relates to one of this installation's objects changed (it started, ran a round,
- * changed state or links). It goes only to the installation that owns the object, by the same rule `assistant.works.related` uses: the one
- * whose subject reader declares `subject.kind`, in the work's partition, while it runs. The payload names the work and the object, never
- * its title, state or conversation; a view that lists related works and declares this type in its `refresh.triggers` rereads them.
+ * `host.assistant.work.changed@1`: an Assistant work changed (it started, ran a round, came to wait for the person, ended or changed
+ * links). It goes, in the work's partition and while they run, only to:
+ * - the installation that owns an object the work relates to, by the same rule `assistant.works.related` uses: the one whose subject reader
+ *   declares `subject.kind`. `subject` is that object.
+ * - the plugin whose time opened the work (`assistant.scheduled.run`), once `assistant.scheduled.read` answers another state than before; the parts it
+ *   handed out count there. `work_id` is the work that plugin opened, and there is no `subject`. It is for its open pages: what the plugin does
+ *   about such a change it is woken for (`services.due.watch` on `ASSISTANT_SCHEDULED_KIND`).
+ * The payload never carries a title, state or conversation; a view that declares this type in its `refresh.triggers` rereads what it shows.
  */
 export interface HostAssistantWorkChangedPayload {
   work_id: string;
-  subject: { kind: string; id: string };
+  subject?: { kind: string; id: string };
 }
 
 /**
@@ -329,9 +333,7 @@ export function isValidEventTypeId(value: unknown): value is string {
   return typeof value === "string" && EVENT_TOKEN.test(value);
 }
 
-export function isValidEventTypeVersion(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
-}
+export { isPositiveSafeInteger as isValidEventTypeVersion } from "./json.js";
 
 export function eventTypeKey(eventTypeId: string, typeVersion: number): string {
   return `${eventTypeId}@${typeVersion}`;

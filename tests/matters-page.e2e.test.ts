@@ -159,7 +159,25 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
   await waitFor(closed);
   assert.equal((await read()).mainline.current, first.item_id);
 
+  // At the same width, a mouse still gets a compact close button. Exercise it before moving to touch.
+  await b.setViewport(320, 740);
+  await foldConversation(b);
+  await click("[data-bar-menu=projects]");
+  await click("[data-ml-create-open]");
+  await waitFor(focused);
+  assert.deepEqual(await evaluate(`(() => {
+    const box = document.querySelector('[data-ml-create-close]').getBoundingClientRect();
+    return [matchMedia('(pointer: fine)').matches, box.width, box.height];
+  })()`), [true, 28, 28]);
+  await click("[data-ml-create-close]");
+  await waitFor("document.activeElement.matches('[data-ml-create-open]')");
+  await click("[data-bar-menu=projects]");
+  await waitFor(closed);
+
+  // Mobile viewport metrics alone do not enable touch input.
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
   await b.setViewport(320, 740, true);
+  await waitFor("matchMedia('(pointer: coarse)').matches");
   await foldConversation(b);
   await click("[data-bar-menu=projects]");
   await click("[data-ml-create-open]");
@@ -246,6 +264,8 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     await click(`.mt-face [data-mt-cancel-edit="${light.item_id}"]`);
   });
 
+  await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+  await waitFor("matchMedia('(pointer: fine)').matches");
   await t.test("a late save leaves the search in progress and the newly matching matter in its results", async () => {
     await b.setViewport(1060, 790);
     await foldConversation(b);
@@ -805,6 +825,13 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate(`${thing}.querySelector('[data-mt-thing]').click()`);
     await waitFor(`${message}?.checkVisibility()`);
     await shot("10-found");
+    await click(`[data-mt-item="${guide.item_id}"] [data-mt-refs]`);
+    const link = '#mt-contents:modal [data-ref-open][title*="The venue costs"]';
+    await waitFor(`document.querySelector('${link}')?.checkVisibility()`);
+    await click(link);
+    await waitFor(`${message}?.checkVisibility() && !document.querySelector('#mt-contents[open]')`);
+    await click("[data-discussion-input]");
+    assert.ok(await evaluate("document.activeElement.matches('[data-discussion-input]')"));
     await evaluate(`${thing}.querySelector('[data-mt-out]').click()`);
     await waitFor(`!${thing} && !!${message} && !${message}.querySelector('[data-discussion-matter]')`);
   });

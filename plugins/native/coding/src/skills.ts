@@ -32,6 +32,12 @@ export const codingMethods: readonly PluginMethodDefinition[] = [
     when_to_use: "A feature or a change in behavior that touches more than one part of the code.",
     when_not_to_use: "A single small edit, or a problem whose cause is still to be found (use Find and fix a problem).",
     applies_to: "coding", tools: [], body: methodBody("coding-implement-change") },
+  { skill_id: "coding-check-page", name: "Check the changed page",
+    summary: "Open the page you changed, use it at desktop and phone width, and fix what is wrong before calling it done.",
+    description: "Use after changing what a page shows or does. Runs the project, opens the page in the side-panel browser, follows the changed path at the widths that matter, takes screenshots, and fixes and looks again.",
+    when_to_use: "A change affects what a person sees or does on a page, before the work is reported as done.",
+    when_not_to_use: "Nothing on a page changed, or the page can only be reached by paying, sending or deleting something real.",
+    applies_to: "coding", tools: [], body: methodBody("coding-check-page") },
   { skill_id: "coding-git-delivery", name: "Prepare delivery",
     summary: "Check the branch, changes and evidence from checks, and prepare the commit and delivery within the access already granted.",
     description: "Use when finished work is to be committed, pushed or handed over. Checks the branch, the unrelated changes and the evidence, and does only what the task authorizes.",
@@ -77,7 +83,8 @@ export const codingPrompts: readonly PromptDeclaration[] = [
   // A name for a conversation, written by the model: the person's first request stays whole and is never cut into a title (decision 91).
   { prompt_id: "coding.session-title", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-session-title.title" }, purpose: { key: "coding.agent-prompt.coding-session-title.purpose" },
-    used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }] },
+    used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }],
+    memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like", reason_text: { key: "coding.agent-prompt.coding-session-title.naming-reason" } }] },
 ];
 
 // Merged from ui.ts

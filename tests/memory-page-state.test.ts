@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ConversationFound } from "@molis-ai/molis-work-contracts/services/conversations";
 import { setImmediate } from "node:timers/promises";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -20,7 +21,7 @@ for (const undo of [false, true]) test(`a late read cannot restore a forgotten m
     if (path === "/api/memory/forget") {
       const id = init!.body.memory_ids[0]!;
       assert.ok(live.delete(id));
-      return { forget_id: id, until: new Date(Date.now() + 60_000).toISOString() };
+      return { forget_id: id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
     }
     assert.equal(path, "/api/memory/forget/a/undo");
     undoRequests++;
@@ -74,7 +75,7 @@ test("a failed second forget and an old read failure leave the first undo and th
       tried.push(id);
       if (id === "b") { pending.resolve(); await response.promise; }
       ids.splice(ids.indexOf(id), 1);
-      return { forget_id: id, until: new Date(Date.now() + 60_000).toISOString() };
+      return { forget_id: id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
     },
   }) as typeof import("../apps/workbench/src/browser/memory/store.js");
   await store.load();
@@ -113,7 +114,7 @@ test("a card reply belongs to its draft, including after more typing, a failed s
       return { id: "new-card", categories };
     },
   }) as typeof import("../apps/workbench/src/browser/memory/page.js");
-  mountMemoryPage(root as unknown as HTMLElement);
+  mountMemoryPage(root as unknown as HTMLElement, () => {});
   await setImmediate();
   const open = () => events.get("click")!({ target: { closest: (query: string) => query === "[data-memory-act]" ? { dataset: { memoryAct: "add-card" } } : null } });
   const field = { target: { closest: (query: string) => query === "[data-memory-add]" ? form : null }, preventDefault() {} };
@@ -148,7 +149,7 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
       const id = init!.body.memory_ids[0]!;
       if (id === "d") throw new Error("offline");
       live.delete(id);
-      return { forget_id: "r-" + id, until: new Date(Date.now() + 60_000).toISOString() };
+      return { forget_id: "r-" + id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
     }
     calls.push(path);
     if (path === "/api/memory/forget/r-b/undo") {
@@ -178,4 +179,51 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.deepEqual([...live].sort(), ["b", "d"]);
   assert.equal(notices.at(-1), t.text("workbench.memory-page.restore-batch", { restored: 1, expired: 1, unknown: 0 }));
   assert.equal(store.undoBatches().size, 0);
+});
+
+test("one that goes along with two forgotten memories is drawn once, comes back in one press, and is gone when the first minute is over", async () => {
+  const both = async () => {
+    const timers = new Map<number, () => void>(), held = new Map<string, string[]>(), calls: string[] = [];
+    const { store, forget, takeBack } = browserModule("memory/store", {
+      ...globals(), molisWorkRequest: async (path: string, init?: { body: { memory_ids: string[] } }) => {
+        if (path === "/api/memory/board") { const away = new Set([...held.values()].flat()); return { rows: ["a", "b", "tells-both"].filter(id => !away.has(id)).map(memory_id => ({ memory_id })), categories: [], waiting: [] }; }
+        if (path !== "/api/memory/forget") { calls.push(path); held.delete(path.split("/").at(-2)!); return {}; }
+        const [id] = init!.body.memory_ids, memory_ids = [id!, "tells-both"];
+        held.set("with-" + id, memory_ids);
+        return { forget_id: "with-" + id, memory_ids, until: new Date(Date.now() + 60_000).toISOString() };
+      }, window: { setTimeout(run: () => void) { timers.set(timers.size + 1, run); return timers.size; }, clearTimeout() {} },
+    }) as typeof import("../apps/workbench/src/browser/memory/store.js");
+    await store.load();
+    await forget(["a"]); await forget(["b"]); await setImmediate();
+    const visible = () => Array.from(store.rows(), row => row.memory_id);
+    assert.deepEqual(visible(), ["a", "b", "tells-both"]);
+    return { store, takeBack, timers, calls, visible };
+  };
+  const back = await both();
+  await back.takeBack("a"); await setImmediate();
+  assert.ok(!back.store.leaving("a") && back.store.leaving("tells-both"), "the other one still holds it");
+  await back.takeBack("tells-both"); await setImmediate();
+  assert.deepEqual([back.calls.length, back.visible(), back.store.leaving("tells-both")], [2, ["a", "b", "tells-both"], undefined]);
+
+  const pressed = await both();
+  await pressed.takeBack("tells-both"); await setImmediate();
+  assert.deepEqual([pressed.calls, pressed.store.leaving("tells-both")], [["/api/memory/forget/with-a/undo", "/api/memory/forget/with-b/undo"], undefined]);
+
+  const over = await both();
+  over.timers.get(1)!();
+  assert.deepEqual([over.visible(), over.store.leaving("tells-both")], [["b"], undefined], "nothing offers what cannot come back");
+});
+
+test("what was found opens where it is read, at what was said; another project's on that project's page", () => {
+  const went: unknown[] = [], page = Object.assign(new EventTarget(), { body: { dataset: { projectId: "here" } } });
+  page.addEventListener("molis:assistant-open", event => went.push((event as CustomEvent).detail));
+  const { openSaid } = browserModule("memory/open-said", { ...globals(), document: page, URLSearchParams, location: { assign: (address: string) => went.push(address) }, molisWorkDiscussion: { openPlace: (place: string) => went.push(place) } }) as unknown as { openSaid(one: ConversationFound, round: string | undefined, openItem: (...asked: unknown[]) => void): void };
+  const one = { title: "门", with: "助理", project_title: "", last_activity_at: "", passages: [], more: 0, project_id: "here" }, open = (more: object, round: string | undefined = "r1") => { went.length = 0; openSaid({ ...one, conversation: "c1", ...more }, round, (...asked) => went.push(asked)); return structuredClone(went[0]); };
+  const work = { kind: "assistant_work", id: "w1" }, thread = { subject: { kind: "thread", id: "t1" }, surface: "coding" }, talk = { discussion: true as const, conversation: "discussion:there:t 2", subject: { kind: "discussion_message", id: "m1" } };
+  assert.deepEqual([open({ subject: work }), open({ subject: work }, "")], [{ work_id: "w1", run_id: "r1" }, { work_id: "w1" }]);
+  assert.deepEqual(open({ subject: work, project_id: "personal" }), { work_id: "w1", run_id: "r1" }, "the personal space's opens from any page");
+  assert.deepEqual([open(thread), open({ outside: true, project_id: "there" })], [["coding", "t1", "门", undefined, { focus: true, at: "r1" }], ["sessions", "c1", "门", undefined, { focus: true, at: "r1" }]]);
+  assert.equal(open({ ...talk, project_id: "here" }, "m2"), "t 2#m2");
+  for (const [address, ...parts] of [[open({ subject: work, project_id: "there" }), "/projects/there/", "w1", "r1"], [open({ ...thread, project_id: "there" }), "/projects/there/", "openPlugin=coding", "openItem=t1", "openAt=r1"], [open({ ...talk, project_id: "there" }, "m2"), "/projects/there/", "m2"]] as const)
+    for (const part of parts) assert.ok(String(address).includes(part), `${address} has ${part}`);
 });

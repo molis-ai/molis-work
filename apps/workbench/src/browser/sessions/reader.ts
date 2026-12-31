@@ -1,5 +1,6 @@
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import {
+  EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_LIST_DEFAULT,
   type ExternalSessionAttributionInput,
   type ExternalSessionHistoryOutput,
@@ -65,7 +66,10 @@ export async function showEntry(ctx: Reader, position: string | null): Promise<s
 }
 
 export async function readHistory(key: string, query: string, current: () => boolean) {
-  const history = await sessionsApi.history({ session_key: key, ...(query ? { query } : {}) });
+  let history = await sessionsApi.history({ session_key: key, ...(query ? { query } : {}) });
+  const from = query ? null : history.session.news?.new_from;
+  // More is new than one page holds: as much of it as one read gives, so the person can begin where they left off.
+  if (from && current() && !history.entries.some(entry => entry.position === from)) history = await sessionsApi.history({ session_key: key, limit: EXTERNAL_SESSION_HISTORY_MAX });
   const cursors = new Set<string>();
   while (current() && query && history.search?.next_cursor && !cursors.has(history.search.next_cursor)) {
     const after = history.search.next_cursor;
@@ -180,6 +184,7 @@ export interface SessionsClientActions {
   searchTool(): Promise<void>;
   paintList(): void;
   openSession(sessionKey: string, query?: string): Promise<void>;
+  showEntry(position: string): Promise<string>;
   clearDetail(): void;
   stepHit(direction: number): void;
   select(row: ExternalSessionRow): void;
@@ -409,10 +414,10 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
   }, { signal });
   ctx.root.addEventListener("molis-work:view-refresh", act.refresh);
   ctx.root.addEventListener("molis-work:select-item", (event) => {
-    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string }>).detail;
+    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; at?: string }>).detail;
     if (d?.panel === "unfiled" || d?.panel === "all" || d?.panel === "project") { ctx.view = d.panel; void act.loadList(); }
     if (d?.itemId !== undefined) ctx.root.toggleAttribute("data-session-item", !!d.itemId && d.intent === "restore");
-    if (d?.itemId) void act.openSession(d.itemId);
+    if (d?.itemId) { const { itemId, at } = d; void Promise.resolve(act.openSession(itemId)).then(() => { if (at && ctx.detail?.row.session_key === itemId) return act.showEntry(at); }).catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); }
     else if (d?.itemId === null) act.clearDetail();
   });
 }

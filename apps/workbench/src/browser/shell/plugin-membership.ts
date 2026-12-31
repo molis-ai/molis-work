@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { pluginsOn } from "../browser-utils.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { MembershipHost, Route, ShowToast } from "./ports.js";
@@ -126,6 +127,34 @@ function patchStages(next: Document, came: string[], gone: string[], host: Membe
   }
 }
 
+/**
+ * A plugin that stays, in another version of itself: its page is asked for by the installation it was drawn for, and the one before is gone.
+ * What is not open takes the new page; what is open is told by its own frame, and asks for the new one the next time.
+ */
+function patchReplacedStages(next: Document, host: MembershipHost): string[] {
+  const livePool = document.querySelector<HTMLElement>("[data-surface-pool]"),
+    replaced: string[] = [];
+  for (const theirs of poolStagesOf(next)) {
+    const { workSurface: surface, pluginPageSource: source } = theirs.dataset;
+    if (!surface || !source) continue;
+    for (const mine of document.querySelectorAll<HTMLElement>(
+      `[data-work-surface="${CSS.escape(surface)}"][data-plugin-page-source]:not([data-pane-clone])`,
+    )) {
+      if (mine.dataset.pluginPageSource === source) continue;
+      if (!replaced.includes(surface)) replaced.push(surface);
+      if (mine.parentElement !== livePool) {
+        mine.dataset.pluginPageSource = source;
+        continue;
+      }
+      const node = document.importNode(theirs, true);
+      host.untrackSurface?.(mine);
+      mine.replaceWith(node);
+      host.trackSurface?.(node);
+    }
+  }
+  return replaced;
+}
+
 // The sections a plugin has in the directory (Feed's, with its source directory), keyed by plugin; each goes where the server puts it.
 function patchSections(next: Document) {
   const scroll = document.querySelector<HTMLElement>(".directory-content-scroll");
@@ -219,7 +248,7 @@ function readRetainedPlugins(storageKey: string): Set<string> {
   if (!storageKey) return new Set<string>();
   try {
     const raw = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : []);
+    return new Set(stringItems(raw));
   } catch {
     /* best-effort storage */ return new Set<string>();
   }
@@ -414,11 +443,12 @@ function reconcileMembershipDocument(
   patchTiles(next);
   paintRetainedTiles(retainedKey, host.translate);
   patchStages(next, came, gone, host);
+  const replaced = patchReplacedStages(next, host);
   patchSections(next);
   patchSettingsRows(next, host);
   patchDialogChoices(next);
   host.directoryChanged?.();
-  const detail = { came, gone, next, failed: false };
+  const detail = { came, gone, replaced, next, failed: false };
   document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail }));
   return detail;
 }

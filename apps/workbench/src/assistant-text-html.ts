@@ -2,7 +2,7 @@ import { type AssistantPendingReview, type AssistantSavedText, type AssistantWor
 import { readReviewWords, type AgentReviewRemember, refusedAsUnreadable, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { citationHtml, citationOf, escapeHtml, textArgs, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderFullChange, renderOpens } from "./agent-review-diff.js";
+import { renderFullChange, renderOpens, renderReads } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -277,9 +277,10 @@ type FieldParts = { readonly copy: (words: AgentReviewWords) => string; readonly
 const fieldParts = (ports: AssistantTextPorts, read: UiSayTool["text"]): FieldParts => ({ ports,
   copy: words => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join(""),
   say: key => fixedWord({ owner: "workbench", key }, ports.say(key)) });
-const plainFieldsHtml = (fields: readonly AssistantReviewField[], { copy }: FieldParts) => {
+const plainFieldsHtml = (fields: readonly AssistantReviewField[], { copy, say }: FieldParts) => {
   const plain = fields.filter(field => !field.format);
-  return plain.length ? `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${field.opens === undefined ? copy(field.value) : renderOpens(field.opens, String(field.value[0]), escaped)}</dd>`).join("")}</dl>` : "";
+  return plain.length ? `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${field.reads !== undefined ? renderReads(String(field.value[0]), field.reads, say("workbench.assistant-review.read-whole"), escaped)
+    : field.opens === undefined ? copy(field.value) : renderOpens(field.opens, String(field.value[0]), escaped)}</dd>`).join("")}</dl>` : "";
 };
 /** Code, text and changes as blocks, then the exact arguments folded. `drawn`: the changes stand somewhere else already. */
 const codeFieldsHtml = (fields: readonly AssistantReviewField[], { copy, say, ports }: FieldParts, drawn = false) => {
@@ -337,8 +338,10 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
     if (pages.length > 1) html += renderFullChange(pages, "full-change", escaped);
   }
   html += codeFieldsHtml(fields, parts, pages.length > 0);
-  const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
-    + (approve.available ? keep.map(how => `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="${how}">${say(keptWord(review, how))}</button>`).join("") : "")
+  // Where a yes for this one time says nothing, the lasting one leads.
+  const lasting = handing?.lasting_only === true;
+  const choices = (approve.available && !lasting ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
+    + (approve.available ? keep.map(how => `<button class="mw-btn mw-btn--${lasting ? "primary" : "secondary"} mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="${how}">${say(keptWord(review, how))}</button>`).join("") : "")
     + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "")
     + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
   return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? "workbench.assistant-review.decision-hint" : keep.length ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;

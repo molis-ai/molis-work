@@ -1,3 +1,4 @@
+import { catalogFigure } from "@molis-ai/molis-work-design-board";
 import { readFileSync } from "node:fs";
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, escapeHtml, format, renderButton, renderCheckbox, renderChoice, renderField, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -19,10 +20,6 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 
 const signInSteps = () => [uiText.text("workbench.service-connection-specimens.sign-in"), uiText.text("workbench.service-connection-specimens.see-what-it-can-do"), uiText.text("workbench.service-connection-parts.ready")] as const;
 const keySteps = () => [uiText.text("workbench.service-connection-parts.add-key"), uiText.text("workbench.service-connection-parts.verify-key"), uiText.text("workbench.service-connection-parts.ready")] as const;
-
-function figure(caption: string, body: string): string {
-  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
-}
 
 function steps(readText: Say, names: readonly string[], at: number, state: ConnectionProgressState, live?: boolean): string {
   return renderConnectionProgress({ steps: names, at, state, live }, readText);
@@ -74,7 +71,7 @@ function progressSpecimen(readText: Say): string {
     ${renderConnectionProgress({ steps: names, at: 0, state: "running" }, readText)}
     <div class="mw-catalog__row">${renderButton({ label: uiText.text("workbench.service-connection-specimens.next"), variant: "secondary", size: "sm", attrs: { "data-conn-step": "next" } })}${renderButton({ label: uiText.text("workbench.service-connection-specimens.rate-limit"), variant: "secondary", size: "sm", attrs: { "data-conn-step": "hold" } })}${renderButton({ label: uiText.text("workbench.service-connection-specimens.fail"), variant: "secondary", size: "sm", attrs: { "data-conn-step": "failed" } })}${renderButton({ label: uiText.text("common.control.cancel"), variant: "secondary", size: "sm", attrs: { "data-conn-step": "cancelled" } })}${renderButton({ label: uiText.text("workbench.service-connection-specimens.start-over"), variant: "ghost", size: "sm", attrs: { "data-conn-step": "reset" } })}</div>
   </div>`;
-  return `${list}${figure(uiText.text("workbench.service-connection-specimens.try-screen-reader-hears-each-step"), live)}`;
+  return `${list}${catalogFigure(uiText.text("workbench.service-connection-specimens.try-screen-reader-hears-each-step"), live)}`;
 }
 
 function cardsSpecimen(readText: Say, markFor: (id: string) => string): string {
@@ -96,7 +93,7 @@ function cardsSpecimen(readText: Say, markFor: (id: string) => string): string {
   const live = renderConnectionCard({ mark: github, state: "ask", title: uiText.text("workbench.service-connection-specimens.read-git-hub-notifications-connect-git-hub-first"), reason: uiText.text("workbench.service-connection-specimens.carries-once-connected"), connected,
     body: `${steps(readText, signInSteps(), 0, "running")}<div class="settings-connector-feedback" role="status" data-conn-card-say="${escapeHtml(uiText.text("workbench.service-connection-specimens.seeing-what-account-can-do", { account: "yijunw0212" }))}">${running(uiText.text("workbench.service-connection-specimens.waiting-sign-name-browser", { name: "GitHub" }))}<p>${escapeHtml(uiText.text("workbench.service-connection-specimens.sign-agree-come-back-here-yourself-closing-page"))}</p></div>`, action: primary(uiText.text("workbench.service-connection-specimens.connect-name", { name: "GitHub" }), { "data-conn-card-go": "" }) });
   const tryIt = `<div class="mw-conn-board__try" data-conn-card-demo>${live}<div class="mw-catalog__row">${renderButton({ label: uiText.text("workbench.service-connection-specimens.start-over"), variant: "ghost", size: "sm", attrs: { "data-conn-card-reset": "" } })}</div></div>`;
-  return `<div class="mw-conn-board__cards">${figure(uiText.text("workbench.service-connection-specimens.not-started"), ask)}${figure(uiText.text("workbench.service-connection-specimens.sign-expired"), expired)}${figure(uiText.text("workbench.service-connection-specimens.choosing-account"), choose)}${figure(uiText.text("workbench.service-connection-specimens.connecting-card"), busy)}${figure(uiText.text("workbench.service-connection-specimens.key-refused"), refused)}${figure(uiText.text("workbench.service-connection-specimens.sign-cancelled"), cancelled)}${figure(uiText.text("workbench.service-connection-specimens.connected-folded-into-one-line"), done)}</div>${figure(uiText.text("workbench.service-connection-specimens.try-card-folds-into-one-line-once-connected"), tryIt)}`;
+  return `<div class="mw-conn-board__cards">${catalogFigure(uiText.text("workbench.service-connection-specimens.not-started"), ask)}${catalogFigure(uiText.text("workbench.service-connection-specimens.sign-expired"), expired)}${catalogFigure(uiText.text("workbench.service-connection-specimens.choosing-account"), choose)}${catalogFigure(uiText.text("workbench.service-connection-specimens.connecting-card"), busy)}${catalogFigure(uiText.text("workbench.service-connection-specimens.key-refused"), refused)}${catalogFigure(uiText.text("workbench.service-connection-specimens.sign-cancelled"), cancelled)}${catalogFigure(uiText.text("workbench.service-connection-specimens.connected-folded-into-one-line"), done)}</div>${catalogFigure(uiText.text("workbench.service-connection-specimens.try-card-folds-into-one-line-once-connected"), tryIt)}`;
 }
 
 /** The section the board places after 插件行视图: three specimens, each part in its states. */
@@ -104,9 +101,9 @@ export function renderServiceConnectionSection(readText: Say, markUri?: (id: str
   const markFor = (id: string) => renderConnectorMark(id, escapeHtml, { mark_uri: markUri?.(id) });
   return `<section class="mw-catalog__section" id="service-connections" data-primitive="service-connections"><h2>${escapeHtml(uiText.text("workbench.service-connection-specimens.service-connections"))}</h2>
     <div class="mw-catalog__specimens">
-      ${figure(uiText.text("workbench.service-connection-specimens.connection-lines"), linesSpecimen())}
-      ${figure(uiText.text("workbench.service-connection-specimens.step-progress-which-step-how-many-doing-what"), progressSpecimen(readText))}
-      ${figure(uiText.text("workbench.service-connection-specimens.place-connect-card-connect-where-connection-missing"), cardsSpecimen(readText, markFor))}
+      ${catalogFigure(uiText.text("workbench.service-connection-specimens.connection-lines"), linesSpecimen())}
+      ${catalogFigure(uiText.text("workbench.service-connection-specimens.step-progress-which-step-how-many-doing-what"), progressSpecimen(readText))}
+      ${catalogFigure(uiText.text("workbench.service-connection-specimens.place-connect-card-connect-where-connection-missing"), cardsSpecimen(readText, markFor))}
     </div>
   </section>`;
 }
@@ -254,9 +251,17 @@ export function renderPackageInstallSection(readText: Say): string {
   // Nothing of this UUID installed, but an earlier uninstall kept its data and agreements: other content takes them over.
   const leftBehind = sample({ replacing_author: "Calendar Studio", takes_over_uninstalled: { data_kept: true, agreements_kept: true }, permissions: [row("storage:private", "")] });
   const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] });
+  // A plugin its maker hands over to be tried first, and its next version while the trial goes on, which asks for one thing more.
+  const tried = sample({ project_id: "personal", trial: { state: "starts", renews: true } });
+  const triedOn = sample({ project_id: "personal", replacing: true, jobs: [], trial: { state: "goes_on", renews: true }, permissions: [row("storage:private", ""),
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), installView("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), installView("review", upgrade), [720, 375]],
+    [s("workbench.package-install-specimens.tried-first"), installView("review", tried), [720, 375]],
+    [s("workbench.package-install-specimens.next-version-of-a-trial"), installView("review", triedOn), [720, 375]],
+    [s("workbench.package-install-specimens.trial-started"), installView("done", tried, { answered: true, openable: true }), [720, 375]],
+    [s("workbench.package-install-specimens.kept-for-good"), installView("keep", null, { kept: { name: tried.name } }), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), installView("review", home), [720, 375]],
     [s("workbench.package-install-specimens.takes-over-uninstalled"), installView("review", leftBehind), [720, 375]],
     [s("workbench.package-install-specimens.already-installed-elsewhere"), installView("review", elsewhere), [720, 375]],

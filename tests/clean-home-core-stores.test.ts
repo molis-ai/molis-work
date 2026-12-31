@@ -10,7 +10,7 @@ import { describeSqliteSchema, ensureStorageSpace, homeSqlitePath, openBaselineH
 import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { createMainlineService, MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
+import { createItem, MAINLINE_HOME_TABLES, readItemSubject } from "@molis-ai/molis-work-service-mainline";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 
@@ -69,14 +69,14 @@ test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on op
        VALUES (?, ?, ?, ?, 'allow', 'explicit_grant', 'install_consent', '2026-12-08T00:00:00.000Z')`,
     ).run("grant-d7-keep", "home", "plugin:d7-keep", "local:files");
   });
-  const mainline = createMainlineService({ homeDirectory: home, declarations: async () => [] });
+  const mainlinePorts = { homeDirectory: home, declarations: async () => [] };
   const caller: ActionExecutionContext = {
     actor_id: "owner", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: [],
     beforeEffect: async () => {},
   };
   const client = fakeActionClient({ discover: async () => [], invoke: async () => ({}) });
-  const keptItemId = (await mainline.create(caller, client, { name: "保留在旧库里的事项" })).item.item_id;
+  const keptItemId = (await createItem(caller, client, mainlinePorts, { name: "保留在旧库里的事项" })).item.item_id;
   withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
     writer.exec("ALTER TABLE mainline_items DROP COLUMN revision");
   });
@@ -92,7 +92,7 @@ test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on op
 
   // Drifted owner surfaces SQLite's own error at its read/write site rather than locking out home.db.
   await assert.rejects(
-    () => mainline.readSubject(caller, client, { subject_id: keptItemId }),
+    () => readItemSubject(caller, client, mainlinePorts, { subject_id: keptItemId }),
     /no such column: revision/iu,
   );
 

@@ -15,7 +15,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationPreparation } from "./agent-delegation-types.js";
 export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
 export type { AgentBoardDoneWhen, AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
-  AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
+  AgentConversationBoardCapability, AgentFollowedNews, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { agentRoundOver, endedOnUnknownWrite, AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime, stoppedByPerson } from "./agent-host-runtime.js";
 export type {
@@ -36,6 +36,7 @@ export type {
   AgentSessionLifecycleCapability,
   AgentHandoffWrite,
   AgentConversationEnded,
+  AgentFoundPassage, AgentSaidInput, AgentSessionRecord,
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
@@ -81,7 +82,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
-  AgentHandoutInput, AgentHandoutOriginal, AgentHandoutPermit,
+  AgentHandoutInput, AgentHandoutOriginal, AgentChosenTaker, AgentHandoutPermit,
   AgentReportRange,
   AgentMemoryListing,
   AgentMemoryTools,
@@ -136,6 +137,7 @@ export type {
   AgentEvidenceCheck,
   AgentEvidenceCheckRequest,
   AgentRunView,
+  AgentSurfaceWait,
   AgentRetryWait,
   AgentTurnChanges,
   AgentSessionView,
@@ -212,9 +214,9 @@ export type { AgentStartExecution, AgentRunCodeIntelligence, AgentRunInstruction
 export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryExtractionUsage,
   AgentMemoryFormationResult, AgentMemoryDraftNote, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory.js";
 export { agentOfferActions, type AgentActionOffer, type AgentOfferCard, type AgentOfferItem, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-run-view.js";
-export { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, MOLIS_HOOKS_FILE, isCheckReceipt, type AgentCheck, type AgentCheckFolder, type AgentCheckInput, type AgentCheckLast,
+export { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, MOLIS_HOOKS_FILE, brokenGuards, checkName, isCheckReceipt, standingCheckRuns, type AgentCheck, type AgentCheckFolder, type AgentCheckInput, type AgentCheckLast,
   type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckPace, type AgentCheckProblem, type AgentCheckProblemCode, type AgentCheckReason, type AgentCheckRow, type AgentCheckRun, type AgentCheckScript, type AgentCheckState, type AgentCheckSteps,
-  type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "./agent-host-checks.js";
+  type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentHeldCheck, type AgentRoundAsks, type AgentRoundChecks } from "./agent-host-checks.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export { carriedMemories, memoryStorePlace } from "./agent-host-memory.js";
 export type { AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentMemoryDirectory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,

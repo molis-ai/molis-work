@@ -4,7 +4,7 @@ import type { AssistantRoundChange, AssistantStreamFrame, AssistantWork } from "
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
-  renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
+  renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, runStateText, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
 import { boardDoneWhenHtml } from "./board-done-when.js";
@@ -32,7 +32,7 @@ export function applyRound(round: Round, changes: readonly AssistantRoundChange[
       }
       case "turns": next.turns = tail(next.turns, change.tail); break;
       case "activity-upsert": next.activity = tail(next.activity, change.tail); break;
-      case "phase": next.phase = change.phase; next.retry_wait = change.retry_wait; break;
+      case "phase": next.phase = change.phase; next.retry_wait = change.retry_wait; next.surface_wait = change.surface_wait; break;
       case "usage": next.usage = change.usage; break;
       default: throw new Error("Unknown Assistant change");
     }
@@ -259,6 +259,7 @@ export const boardWords = (say: ReadText) => ({
     if (minutes) return say("workbench.assistant-board.minutes", { n: minutes });
     return say("workbench.assistant-board.seconds", { n: seconds });
   },
+  fresh: (count: number) => say("workbench.assistant-board.fresh", { count }),
 });
 
 export const boardOf = (state?: ConversationBoardState) => state && state.kind !== "loading" ? state.view : undefined;
@@ -286,6 +287,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
       ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id));
     // The Assistant's own steps, its helpers' too, say nobody: what is not said is its to do.
     if (name && (child ? !child[2] && childWho(child, view) : who?.kind === "session" && who.relation === "conversation")) line.by = name;
+    // Given to somebody already, it does say so: a step nobody has begun is only quiet words, one that waits for its turn is under way for the person.
+    if (child && !child[2] && line.state === "queued" && view.delegated?.some(one => one.work_id === child[0] && one.state === "queued")) line.note = line.stateLabel = runStateText("queued");
     if (name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;

@@ -4,7 +4,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryConversation,
-  MemoryHistoryResponse, MemoryItem, MemoryRevisionView, MemoryRound, MemorySessionClearResult, MemorySessionTarget, MemoryTidied,
+  MemoryHistoryResponse, MemoryItem, MemoryNamed, MemoryRevisionView, MemoryRound, MemorySessionClearResult, MemorySessionTarget, MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, erasedParts } from "@molis-ai/molis-work-contracts/services/memory-erase";
 import { afterPress, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -14,7 +14,7 @@ import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { conversationPath, openSide, type SideTarget } from "./open.js";
 import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, undoChange } from "./store.js";
-import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, segments, shortDay, tagOf, untilText } from "./words.js";
+import { act, activeAlwaysCount, ALWAYS_USAGE_NOTICE_AT, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, segments, shortDay, tagOf, untilText } from "./words.js";
 
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 const line = (name: string, control: string, hint = "") => `<div class="memory-line"><span>${e(name)}${hint ? `<small>${e(hint)}</small>` : ""}</span>${control}</div>`;
@@ -28,6 +28,7 @@ interface Unsaved { text: string; why: string; told?: boolean }
 interface Shown {
   target: SideTarget;
   item?: MemoryItem;
+  names?: MemoryNamed[];
   /** What it said before, the latest first, when it ever said something else. */
   earlier?: MemoryRevisionView[];
   readers?: MemoryCardReader[];
@@ -125,13 +126,14 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   const role = row.character ? say("workbench.memory-page.only-for", { name: row.character.title }) : say("workbench.memory-page.anyone");
   const who = whoHtml(board, row.character);
   const work = typeof ref === "object" && ref?.kind === "work" ? ref : undefined;
+  const alwaysTotal = row.always ? activeAlwaysCount(store.rows(), rowId => store.leaving(rowId)) : 0;
   return `<div data-memory-one="${e(id)}">${over ? `<p class="memory-words">${e(row.text)}</p>` : editable(say("workbench.memory-page.words"), "text", row.text, "memory-words", kept("text"))}<p class="memory-hint" data-memory-from>${e(from)}</p>${row.check_first ? `<p class="memory-said" data-memory-check>${e(say("workbench.memory-page.check-first-hint"))}</p>` : ""}
     ${said?.text ? `${guessed(row) ? heading(say("workbench.memory-page.guessed-from")) : ""}<blockquote class="memory-said">${e(said.text)}<footer><span>${e(said.at ? say("workbench.memory-page.said-on", { date: shortDay(said.at) }) : "")}</span>${work ? act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</footer></blockquote>`
       : item?.source === "imported" ? `<p class="memory-hint">${e(item.origin)}</p>`
       : item?.created_at ? `<p class="memory-hint">${e(say("workbench.memory-page.kept-on", { date: shortDay(item.created_at) }))}${work ? " " + act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</p>` : at.failure ? unreadHtml(at.failure) : ""}
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
     ${row.state === "disabled" ? `<div class="memory-said"><span>${e(say("workbench.memory-page.put-away", { why: awayWords(row) }))}</span>${over ? "" : `<footer>${act(say("workbench.memory-page.put-back"), "put-back", id)}</footer>`}</div>` : ""}
-    ${over || row.state === "disabled" ? "" : toggle(say("workbench.memory-page.every-time"), "always", id, !!row.always)}
+    ${over || row.state === "disabled" ? "" : toggle(say("workbench.memory-page.every-time"), "always", id, !!row.always, alwaysTotal >= ALWAYS_USAGE_NOTICE_AT ? say("workbench.memory-page.always-usage-notice", { count: alwaysTotal }) : "")}
     ${over ? "" : `${memorySetting("scope", "folder", say("workbench.memory-page.where"), scope, "<div data-memory-places></div>")}${who && memorySetting("role", "user", say("workbench.memory-page.who"), board.characters ? role : say("common.text.unavailable"), who)}`}
     ${memorySetting("cards", "tag", say("workbench.memory-page.on-cards"), globalThis.format.list(on.map(cardPath)) || say("workbench.memory-page.unfiled"), `<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
     ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
@@ -141,6 +143,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
     `)}
     ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => `<li class="memory-line"><span>${e(one.text)}<small>${e(shortDay(one.at))}</small></span>${act(say("workbench.memory-page.go-back"), "go-back", String(one.version), { variant: "ghost" })}</li>`).join("")}</ul>` : ""}
     ${memorySetting("manage", "more", say("workbench.memory-page.manage"), "", `<div class="memory-actions">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}</div>`)}
+    ${at.names?.length ? `${heading(say("workbench.memory-page.names"))}<ul class="memory-dids" role="list" data-memory-names>${at.names.map(one => `<li class="memory-line"><span>${e(one.name)}<small>${e([shortDay(one.at), one.by].filter(Boolean).join(" · "))}</small></span></li>`).join("")}</ul>` : ""}
     </div>`;
 }
 
@@ -267,7 +270,8 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       const passage = passages(row.text, shown.erasing); void change({ memory_id: row.memory_id, action: "erase", passage }).then(result => {
         if (!result) return;
         // What is left is a memory of its own: the one with the words in it is gone, with every version of it.
-        window.molisToast?.(say("workbench.memory-page.erased"));
+        const also = result.also_forgotten;
+        window.molisToast?.(say(also ? "workbench.memory-page.erased-account-too" : "workbench.memory-page.erased"), also ? { undo: async () => { for (const id of also.memory_ids) await takeBack(id); } } : {});
         if (result.memory) openSide({ view: "one", id: result.memory.memory_id }); else paint(); }); },
     "new-where": mode => { const guide = guideInFront(); if (guide && guide.everywhere !== (mode === "everywhere")) editCard({ everywhere: mode === "everywhere" }, { everywhere: guide.everywhere }); },
     keep: id => void settle(id, true), decline: id => void settle(id, false),
@@ -352,6 +356,8 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     try {
       if (one.view === "one") {
         const path = "/items/" + encodeURIComponent(one.id), { item } = await read<{ item: MemoryItem }>(path); if (mine === turn) at.item = item;
+        // Shown once they are known; not read just now, those that were stay.
+        void read<{ names: MemoryNamed[] }>(path + "/names").then(({ names }) => { if (shown !== at || mine !== turn) return; at.names = names; settled(paint); }, () => undefined);
         const { revisions } = item.version > 1 ? await read<MemoryHistoryResponse>(path + "/history") : { revisions: [] };
         if (mine === turn) at.earlier = revisions.filter((one, index) => one.text && one.snapshot_available && one.text !== item.text && one.text !== revisions[index + 1]?.text).reverse().slice(0, 5);
       }

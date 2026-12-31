@@ -422,6 +422,13 @@ test("IM-10 IM-11 identical words in namesake topics keep their place, topic num
       assert.deepEqual([main.topic, main.topic_number, main.sources, main.body], ["移动端", rank(id), source_ids.length, body]);
       assert.deepEqual([main.message_id, main.thread_id], [share.id, null], "the link still goes to the share in main");
     }
+    // What is said there, for the person's own search: by topic, the one last spoken in first, theirs told from the others'.
+    const { talks } = f.domain.find("release", body, 2)!, of = (id: string | null) => talks.find(one => one.thread_id === id);
+    assert.deepEqual([of(thread)?.topic ?? { title: "移动端", number: null }, f.domain.find("release", undefined, 1)!.talks.find(one => one.thread_id === other)!.topic], [{ title: "移动端", number: null }, { title: "移动端", number: 2 }]);
+    assert.deepEqual(f.domain.find("release", "已复测", 1)!.talks[0]!.lines, [{ message_id: b.id, author: b.author.display_name, mine: false, at: b.created_at, text: "已复测" }]);
+    assert.ok(talks.reduce((sum, one) => sum + one.lines.length + one.more, 0) >= 4 && talks.every((one, at) => one.lines.length <= 2 && (!at || talks[at - 1]!.last_at >= one.last_at)));
+    assert.ok(f.domain.near("release", null, undefined, 50)!.said.some(one => one.mine), "the owner's own");
+    assert.deepEqual([f.domain.find("not-release", body, 2), f.domain.near("not-release", null, undefined, 2)], [undefined, undefined]);
   } finally { await f.close(); }
 });
 
@@ -743,9 +750,13 @@ test("IM-14 only its author changes a message or takes it back; back it comes wh
     // Put into one of the person's work items it is read by its id, and is gone there too.
     const project = (f.db.prepare("SELECT r.project_id FROM im_rooms r JOIN im_messages m ON m.room_id=r.id WHERE m.id=?").get(mine.id) as { project_id: string }).project_id;
     assert.equal(f.domain.messageIn(project, mine.id)?.body, words);
+    const near = f.domain.near(project, null, mine.id, 1)!;
+    assert.deepEqual([near.topic, near.said.at(-1)!.message_id, near.said.find(one => one.message_id === mine.id)], [null, answer.id, { message_id: mine.id, author: "Alice", mine: true, at: mine.created_at, text: words }], "what was said before and after it, in order");
     assert.equal((await change(alice, mine.id, "delete")).status, 200);
     assert.equal(await read(mine.id), undefined);
     assert.equal(f.domain.messageIn(project, mine.id), undefined);
+    const listed = () => f.domain.find(project, "ON FRIDAY", 3)!.talks.flatMap(talk => talk.lines.map(line => line.message_id));
+    assert.deepEqual([listed(), f.domain.near(project, null, mine.id, 3)], [[], undefined], "what was taken back is not found again, nor read");
     assert.partialDeepStrictEqual(await read(answer.id), { quoted_message: { id: mine.id, body: "", deleted: true } });
     assert.deepEqual((await f.call(bob.session, "GET", `${path}/search?q=Friday`)).body.items, []);
     assert.equal((await f.post(bob.session, `${path}/messages`, { body: "about that", quote_id: mine.id })).status, 404);

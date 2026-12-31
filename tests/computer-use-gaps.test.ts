@@ -36,7 +36,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host/testing";
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 
@@ -521,13 +521,14 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     const live = { set textContent(text: string) { said.push(text); done.resolve(); } };
     const button = { dataset: { computerAction: "shelf" }, hidden: true };
     const panel = Object.assign(new EventTarget(), {
-      querySelector: (selector: string) => selector === "[data-computer-live]" ? live : { contains: () => false, getContext: () => null },
+      querySelector: (selector: string) => selector === "[data-computer-live]" ? live : { dataset: {}, contains: () => false, getContext: () => null, toggleAttribute() {} },
       querySelectorAll: () => [button],
       closest: (selector: string) => selector === "[data-computer-action]" ? button : null,
     });
     const socket = new EventTarget();
-    runInNewContext(SIDE_COMPUTER_SCRIPT, {
-      document: Object.assign(new EventTarget(), { body: { dataset: { projectId: "p1" } }, querySelector: () => panel }),
+    runInNewContext(SIDE_CONTROLS_SCRIPT, {
+      TextEncoder, URLSearchParams,
+      document: Object.assign(new EventTarget(), { body: { dataset: { projectId: "p1" } }, querySelector: (selector: string) => selector === "[data-computer]" ? panel : null }),
       WebSocket: function () { return socket; }, location: {}, clearTimeout, t: { text: readText },
       molisWorkRequest: Object.assign(request, { show(node: typeof live, error: Error) { node.textContent = error.message; } }),
     });
@@ -538,7 +539,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     return { calls, said };
   };
   const stored = await run({ ok: true, status: 200, body: { item_id: "shelf-1", shot: true } });
-  assert.deepEqual(stored.calls.map(call => [call.method, call.url]), [["GET", "/projects/p1/api/computer/records/rec-1"], ["POST", "/projects/p1/api/computer/records/rec-1/receive"]]);
+  assert.deepEqual(stored.calls.map(call => [call.method, call.url]), [["GET", "/api/computer/records/rec-1"], ["POST", "/api/computer/records/rec-1/receive"]]);
   const posted = JSON.parse(stored.calls[1]!.body as string) as { title: string; text: string };
   assert.ok(!posted.title.includes("算一笔"), "the title is not cut out of the goal");
   assert.ok(posted.text.includes(goal), "the goal goes whole into the text");

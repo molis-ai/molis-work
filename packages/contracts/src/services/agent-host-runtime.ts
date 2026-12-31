@@ -29,8 +29,8 @@ export type AgentBoardTaskState = "queued" | "running" | "waiting" | "held" | "c
 /**
  * Who holds a task. A session is this conversation's own (`self`), one of its subtasks (`subtask`), or another conversation it
  * was handed to (`conversation`, with that conversation's plugin, so a page can say which Agent has it). A role holds a task no
- * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool the person
- * follows here: only the Host writes its task, from what that session reports, and no round takes it up.
+ * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool: one the person put
+ * here, whose task only the Host writes and no round takes up, or the one a step of this conversation waits for.
  */
 export type AgentBoardHolder =
   | { readonly kind: "session"; readonly relation: "self"; readonly session_id: string }
@@ -40,7 +40,7 @@ export type AgentBoardHolder =
   | { readonly kind: "person"; readonly actor_id: string }
   /** Background work of a plugin's action (`background_job`): the plugin does it, no session and no round. */
   | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
-  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
+  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession & Partial<AgentFollowedNews>);
 
 /** The current attempt at a task: the session and round doing it. What was done is read when a person opens the task (`AgentBoardStepWork`). */
 export interface AgentBoardAttempt {
@@ -88,8 +88,11 @@ export interface AgentBoardTask {
  */
 export interface AgentBoardDoneWhen {
   readonly description: string;
-  /** `stalled`: a round stopped because nothing moved any more. */
-  readonly state: "open" | "met" | "stalled";
+  /**
+   * `stalled`: a round stopped because nothing moved any more. `unchecked`: every task is over, and nobody has said yet that this is what the
+   * person wrote: the round is still at it, or what others brought was not looked at.
+   */
+  readonly state: "open" | "unchecked" | "met" | "stalled";
   readonly done: number;
   readonly total: number;
   /** The tasks it still wants, in the board's order. */
@@ -131,6 +134,9 @@ export type AgentConversationBoardFrame =
 /** A session another tool keeps (an entry of the external tool registry), by the key Sessions knows it by. */
 export interface AgentFollowedSession { readonly entry_id: string; readonly session_key: string }
 
+/** What is told of a session beside where it stands: the tool it is in, and how many messages in it the person has not seen. */
+export interface AgentFollowedNews { readonly tool: string; readonly new_count: number }
+
 export type AgentFollowedState = Extract<AgentBoardTaskState, "running" | "waiting" | "held" | "unknown">;
 
 /** The conversation whose board a followed session is on, or would be. */
@@ -148,6 +154,8 @@ export interface AgentFollowedSessionsCapability {
   follow(session: AgentFollowedSession, on: { readonly session_id: string; readonly title: string; readonly state: AgentFollowedState }): Promise<void>;
   /** Where the session stands now; nothing happens to one that is not followed. */
   report(session: AgentFollowedSession, state: AgentFollowedState): Promise<void>;
+  /** Said of the session wherever a board shows it, also where a step only waits for it. It is kept as long as the runtime runs, and is told again after that. */
+  tell(session: AgentFollowedSession, news: AgentFollowedNews): void;
   unfollow(session: AgentFollowedSession): Promise<void>;
 }
 
@@ -400,6 +408,25 @@ export interface AgentSessionLifecycleCapability {
 /** What ending a conversation stopped: the cells it cancelled (none when nothing was unfinished). */
 export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
+/** An input of a conversation, by the session it was sent in: a round that goes on in a later session still answers this one. */
+export interface AgentSaidInput { session_id: string; kind: "original" | "supplement"; input_id: string }
+
+/** A conversation as its record has it (`AgentRuntimeAdapter.sessionsOf`). */
+export interface AgentSessionRecord { owner: AgentSessionOwner; session_id: string; title: string; changed_at: string; archived?: true }
+
+/** One message in a conversation that holds words looked for (`AgentRuntimeAdapter.searchSession`), whole. */
+export interface AgentFoundPassage {
+  /** The session these words were said in: an earlier one of the conversation's where it went on in a fresh session. */
+  session_id: string;
+  run_id: string;
+  who: "person" | "ai";
+  /** The input it is; for the AI's, every one its round answers: what began it and what was added to it. For an owner that keeps some of the person's back. */
+  inputs: readonly AgentSaidInput[];
+  /** When the person sent it; for the AI's, when its round began. */
+  at: string;
+  text: string;
+}
+
 export interface AgentRuntimeAdapter {
   /** Trusted Host commit scope through the runtime's asynchronous preparation; never an Agent payload. */
   withEffect?<T>(control: AgentMemoryExecutionControl, operation: () => Promise<T>): Promise<T>;
@@ -435,10 +462,23 @@ export interface AgentRuntimeAdapter {
    */
   unsettledBelow?(session: AgentSessionRef): Promise<readonly string[]>;
   /**
-   * The conversations this installation began for this person in this project, newest change first, by the record kept of each and not by its rounds:
+   * The conversations these installations began, each for its person in its project, newest change first, by the record kept of each and not by its rounds:
    * neither a sub-task's nor a part handed to a role nor a single call of the plugin's is among them. `damaged`: how many records could not be read well enough to say whose they are.
    */
-  sessionsOf?(owner: AgentSessionOwner): Promise<{ sessions: ReadonlyArray<{ session_id: string; title: string; changed_at: string; archived?: true } | { session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
+  sessionsOf?(...owners: AgentSessionOwner[]): Promise<{ sessions: ReadonlyArray<AgentSessionRecord | { owner: AgentSessionOwner; session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
+  /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept; null where the record of one of them cannot be read. */
+  sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] | null } | undefined>;
+  /**
+   * The conversation a session belongs to, whoever's it is: `conversation`, the session it began in, stays the same as it goes on in fresh ones;
+   * `session_id` is the one it is in now, and `title` what it is called now. None for a session without a record of its own.
+   */
+  conversationOf?(session_id: string): Promise<{ conversation: string; session_id: string; title: string; owner: AgentSessionOwner } | undefined>;
+  /**
+   * The words of one conversation of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
+   * Not what the platform or another AI put before the model, nor its thinking or its tools, nor what a branch carried over. Read-only. `stop` is
+   * asked between rounds: true ends the search there, and it was not looked through. `unread`: some of it could not be read, which is not the same as holding nothing.
+   */
+  searchSession?(owner: AgentSessionOwner, search: { text: string; session_id: string; stop?: () => boolean }): Promise<{ passages: AgentFoundPassage[]; unread: boolean; stopped: boolean }>;
   /** True while the original start, recovery or publication still owns this session's transition. */
   sessionTransitionPending?(session: AgentSessionRef): boolean;
   /** The project's work under way, when this Runtime keeps it. */

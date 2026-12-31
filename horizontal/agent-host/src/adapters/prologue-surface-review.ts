@@ -20,6 +20,8 @@ export interface SurfaceReview {
   present(): AgentReviewDocument;
   /** The driver described this very action, and it still stands: only then can the card offer more than this once. */
   reviewable(): boolean;
+  /** Whether the step could land on another site shown inside this page (`SurfaceReviewTarget.showsOtherSites`). */
+  showsOtherSites(): Promise<boolean>;
 }
 
 function browserCard(subject: Subject, detail: SurfaceReviewDetail): AgentReviewDocument {
@@ -109,5 +111,6 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
       return fallback;
     },
     reviewable: () => readable && current(),
+    showsOtherSites: async () => binding ? binding.showsOtherSites() : true,
   };
 }

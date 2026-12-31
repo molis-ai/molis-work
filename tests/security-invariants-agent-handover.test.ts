@@ -26,6 +26,7 @@ import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
@@ -267,6 +268,33 @@ test("S-agent-handover S-character-role-scope C-11 under a role that only reads,
   await say("改成蓝色吧", { work_id: id });
   await h.settled(id, 3);
   assert.deepEqual([(await runs()).length, (await h.parts(id)).length, (await h.read(id)).reviews], [1, 1, []]);
+});
+
+test("S-character-role-scope C-11 under a role that only reads, the Assistant answers and sends on its own helper, which only reads too, and not one it sent off before the role came", { timeout: 300_000 }, async t => {
+  const send = (instruction: string): Call => ({ name: "delegate-work", input: { subagent: { instruction, idempotencyKey: instruction, background: true } } });
+  const back = (said: string) => said.slice(said.lastIndexOf('[{"content":')), helper = (said: string) => /sub-[a-z0-9]+-\w+/u.exec(said)![0];
+  // A role that only reads and leaves the tools as they are: the round keeps its helpers.
+  const plugin_uuid = "7c2f0f0a-52d1-4d7e-9a43-6f1b0c9d2e15", READER = { kind: "plugin", plugin_id: plugin_uuid, role_id: "reader" }, prompts = [agentPrompt("reader", "You look and change nothing.")];
+  const office = { manifest: { plugin_uuid, name: "Office", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    prompts: declarationsOf(prompts), agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], execution: "read-only" }] } }, prompt_bodies: bodiesOf(prompts), start: async () => ({ actions: [] }) } as PluginDefinition;
+  const told: string[] = [], h = await chain(t, { assistant: [
+    () => send("CHECK_QUOTE 核对报价"), () => "在核对。",
+    said => ({ name: "follow-up-delegated-work", input: { work_id: helper(said), pending_id: /pending_id\\+":\\+"([^"\\]+)/u.exec(said)![1]!, facts: ["华东"] } }), said => { told.push(back(said)); return "告诉它了。"; },
+    said => ({ name: "follow-up-delegated-work", input: { work_id: helper(said), text: "少了四月。" } }), said => { told.push(back(said)); return "让它补四月。"; }, () => "都对。",
+    () => send("CHECK_REFUNDS 核对退款"), () => "在核对。", () => "退款对的。", said => ({ name: "follow-up-delegated-work", input: { work_id: helper(said), text: "少了四月。" } }), said => { told.push(back(said)); return "这段对话只看不改。"; }],
+  coding: [() => ({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } }), () => "华东报价 1280。", () => "四月也对。", () => "三月是对的。"] }, [office]);
+  const say = async (text: string, more: object = {}) => (await h.api<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), scope: h.project_id, ...more })).work.work_id;
+  const id = await say("核查华东的报价", { character: READER });
+  await h.settled(id, 4);
+  assert.match(told[0]!, /supplied/u, "what the person said already is told it, and they are not asked again");
+  assert.match(told[1]!, /follow_ups\\*":1/u);
+  assert.equal((await h.read(id)).delegated_questions, undefined);
+  // Sent off by a round that might change things, it may still do so: the role that came since lets nothing go on through it.
+  const before = await say("核对本周退款");
+  await h.settled(before, 2);
+  await say("再看看四月", { work_id: before, character: READER });
+  await h.settled(before, 3);
+  assert.match(told[2]!, /changes nothing, so a part goes only to a role marked `read_only`/u);
 });
 
 test("S-agent-handout S-13 what the person says while Coding is at work on a part goes into that round as they wrote it, and is kept there as passed on, not as said by them there", { timeout: 300_000 }, async t => {

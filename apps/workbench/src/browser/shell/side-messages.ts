@@ -2,22 +2,24 @@ import { mount } from "../contextual/pane.js";
 import type { MakeToolbar } from "../contextual/view.js";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import type { FrameUp } from "../plugin-frame/types.js";
-import { paneMessages, homeFrameFrom, reportedRecord, sideForward } from "./pane-messages.js";
+import {
+  bitmapOf,
+  boxInFrame,
+  clamp,
+  finite,
+  homeFrameFrom,
+  paneMessages,
+  release as closeBitmap,
+  reportedRecord,
+  sideForward,
+  viewOf,
+} from "./pane-messages.js";
 
 const SIDE_ANSWER_MS = 350;
 const TOUCH_WAIT_MS = 250;
 const MAX_SIDE_FRAMES = 8;
 const MAX_PENDING = 32;
 
-const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
-const bitmapOf = (value: unknown) => {
-  const picture = (value as { thumbnail?: unknown } | null)?.thumbnail;
-  return typeof ImageBitmap === "function" && picture instanceof ImageBitmap ? picture : undefined;
-};
-const closeBitmap = (value: unknown) => {
-  bitmapOf(value)?.close();
-};
 const sideVisible = (frame: HTMLIFrameElement | null): frame is HTMLIFrameElement =>
   Boolean(
     frame &&
@@ -381,28 +383,6 @@ export function bindSideMessages(side: {
   });
 }
 
-function innerView(frame: HTMLIFrameElement) {
-  const box = frame.getBoundingClientRect(),
-    scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
-  const left = box.left + frame.clientLeft * scale,
-    top = box.top + frame.clientTop * scale;
-  const right = Math.min(left + frame.clientWidth * scale, innerWidth),
-    bottom = Math.min(top + frame.clientHeight * scale, innerHeight);
-  return { left, top, scale, shown: { x: Math.max(left, 0), y: Math.max(top, 0), right, bottom } };
-}
-
-function boxInInner(value: unknown, frame: HTMLIFrameElement) {
-  if (!value || typeof value !== "object") return null;
-  const { x, y, width, height } = value as Record<string, unknown>;
-  if (![x, y, width, height].every(finite) || (width as number) < 0 || (height as number) < 0) return null;
-  const { left, top, scale, shown } = innerView(frame);
-  const x0 = Math.max(left + (x as number) * scale, shown.x),
-    y0 = Math.max(top + (y as number) * scale, shown.y);
-  const x1 = Math.min(left + ((x as number) + (width as number)) * scale, shown.right),
-    y1 = Math.min(top + ((y as number) + (height as number)) * scale, shown.bottom);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
-}
-
 function snapshotInInner(
   value: unknown,
   frame: HTMLIFrameElement,
@@ -413,12 +393,12 @@ function snapshotInInner(
   }
   const given = value as Record<string, unknown>;
   const bitmap = bitmapOf(given);
-  const rect = boxInInner(given.rect, frame);
+  const rect = boxInFrame(given.rect, frame);
   if (!rect) {
     bitmap?.close();
     return null;
   }
-  const { left, top, scale } = innerView(frame);
+  const { left, top, scale } = viewOf(frame);
   const point = given.clickPoint as Record<string, unknown> | undefined;
   const clickPoint =
     point && finite(point.x) && finite(point.y)
@@ -483,7 +463,7 @@ export function installSideTransferBridge(): void {
           moved.bitmap ? [moved.bitmap] : [],
         );
       } else {
-        const to = boxInInner(message.to, origin.frame),
+        const to = boxInFrame(message.to, origin.frame),
           bitmap = bitmapOf(message);
         if (!to) {
           bitmap?.close();
@@ -546,7 +526,7 @@ export function installSideTransferBridge(): void {
           postParent({
             type: "molis:side-transfer-anchor-result",
             requestId,
-            box: inner.visible() ? boxInInner(raw, inner.frame) : null,
+            box: inner.visible() ? boxInFrame(raw, inner.frame) : null,
           }),
         () => postParent({ type: "molis:side-transfer-anchor-result", requestId, box: null }),
       );
@@ -607,7 +587,7 @@ export function bindSideBridge(toolbar: MakeToolbar) {
     }
   }
   const surface = document.querySelector("[data-side-view-root] > [data-work-surface]");
-  let pendingItem: string | null;
+  let pendingItem: { itemId: string; page?: number } | null;
   const pendingShelf: { name: string; detail: unknown }[] = [];
   const dispatchShelf = (name: string, detail: unknown) => {
     const init = detail !== null && detail !== undefined ? { detail } : undefined;
@@ -617,9 +597,9 @@ export function bindSideBridge(toolbar: MakeToolbar) {
   const flush = () => {
     if (!surface || surface.hasAttribute("data-deferred-surface")) return;
     if (pendingItem) {
-      const itemId = pendingItem;
+      const detail = pendingItem;
       pendingItem = null;
-      surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId } }));
+      surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail }));
     }
     while (pendingShelf.length) {
       const next = pendingShelf.shift()!;
@@ -648,7 +628,8 @@ export function bindSideBridge(toolbar: MakeToolbar) {
     if (event.data.type === "molis:side-target") {
       const item = event.data.target && event.data.target.item;
       if (typeof item === "string" && item) {
-        pendingItem = item;
+        const page = event.data.target.page;
+        pendingItem = { itemId: item, ...(Number.isSafeInteger(page) && page > 0 && { page }) };
         flush();
       }
       return;

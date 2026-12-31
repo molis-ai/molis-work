@@ -255,6 +255,8 @@ export interface MemoryChange {
   /** The memory is still there, but its stored record cannot be read. */
   text_unreadable?: true;
   by: MemoryActor;
+  /** At night, from what the person said over several rounds: the account of one matter. It belongs to no answer of the conversation. */
+  account?: true;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */
@@ -435,6 +437,8 @@ export interface MemoryChangeActionInput extends Omit<MemoryChangeRequest, "acti
 export interface MemoryChangeResult {
   memory: MemoryItem | null;
   change: MemoryChange;
+  /** Of an erase by the person: the accounts of the matter that told it too, forgotten with it. They may take those back for a minute. */
+  also_forgotten?: MemoryForgetting;
 }
 
 /** A forgetting the person can still take back until `until`. It is decided already: closing the app then leaves them forgotten. */
@@ -671,7 +675,7 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number; passage: string | string[] }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 },
       passage: { anyOf: [{ type: "string", minLength: 1, pattern: "\\S" }, { type: "array", minItems: 1, maxItems: 50, items: { type: "string", minLength: 1, pattern: "\\S" } }] } },
       required: ["memory_id", "passage"] }),
-    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
+    output_schema: { type: "object", properties: { also_forgotten: { type: "object", properties: { forget_id: { type: "string" }, memory_ids: { type: "array", items: { type: "string" } }, until: { type: "string" } }, required: ["forget_id", "memory_ids", "until"] }, memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
   history: { capability_id: "memory.history", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "View memory revisions", description: "Show the versions of a memory before and after each change.",
     input_schema: inputSchemaFor<{ memory_id: string }>()({ type: "object", properties: { memory_id: memoryId }, required: ["memory_id"] }),
@@ -896,6 +900,11 @@ export interface MemoryCandidateRecord extends MemoryCandidate {
   formal_expires_at?: string | null;
   /** Kept as one that may have changed by the time it is used. */
   check_first?: true;
+  /**
+   * The account of a matter that took several rounds: the round each of `source_refs` was said in, which of them each paragraph rests on, and
+   * the one in which the person said how it ended. What keeps it checks these again.
+   */
+  matter?: { readonly rounds: readonly string[]; readonly paragraphs: readonly (readonly number[])[]; readonly ended: number };
   actor_id: string;
 }
 
@@ -913,6 +922,19 @@ export interface MemoryUseRecord {
 
 export type MemoryTaskKind = "operation" | "forget-soon" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
 export interface MemoryTaskRow { id: string; at: string; body: unknown }
+
+/** A name an AI gave something with the person's own naming habits at hand (`PromptDeclaration.memory_cards`). `by`: the plugin that asked for it; null for the Assistant's own. */
+export interface MemoryNameGiven {
+  readonly name: string;
+  readonly at: string;
+  readonly by: string | null;
+  readonly project_id: string | null;
+  readonly kind: string;
+  readonly id: string;
+}
+
+/** As the person sees it beside the memory: whose name it is, by name. */
+export interface MemoryNamed { readonly name: string; readonly at: string; readonly by: string }
 
 export interface MemoryLedgerPort {
   /** The person's decisions to forget. Each is durable before anything is removed, and never taken back. */
@@ -966,6 +988,16 @@ export interface MemoryLedgerPort {
   lastUse(memoryId: string, apartFrom?: string): MemoryUseRecord | null;
   /** The memories one piece of work was given, the latest first. */
   usedIn(work: string): string[];
+  /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by. */
+  noteName(actorId: string, given: MemoryNameGiven, memoryIds: readonly string[]): void;
+  /** The names given since then that went by one memory, the latest first; `projectId`: in one place alone. */
+  namesBy(actorId: string, memoryId: string, since: string, projectId?: string): MemoryNameGiven[];
+  /** The memories one thing's name went by, with that name; undefined where it was given none here since then. */
+  nameOf(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, since: string): { name: string; memory_ids: string[] } | undefined;
+  /** One memory took another's place: what went by that one goes by it. */
+  replaceInNames(actorId: string, was: string, now: string): void;
+  /** What was named is gone. */
+  dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void;
   /** The name a Character had when a memory of its own was last kept. */
   characterTitle(characterId: string): string | null;
   noteCharacter(input: { character_id: string; title: string }): void;

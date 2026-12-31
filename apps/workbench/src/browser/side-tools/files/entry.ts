@@ -25,6 +25,7 @@ import {
 } from "./sources.js";
 import {
   bindCard,
+  fileMark,
   fileTargetOf,
   paintFileHandlers,
   paintFileList,
@@ -33,6 +34,8 @@ import {
   type PreviewContent,
   type SearchResult,
 } from "./card.js";
+
+import { readPages } from "./pages.js";
 
 function cardStatusLabel(item: CardStatus | undefined, modelReady: boolean) {
   if (!item) return null;
@@ -94,6 +97,7 @@ interface FilesRuntime {
   entries: Map<string, ListedFiles>;
   loading: Promise<void> | null;
   current: Selection | null;
+  positions: Map<string, number>;
   currentFileTarget: FileHandlerTarget | null;
   wide: boolean;
   states: Map<string, CardStatus>;
@@ -145,7 +149,7 @@ async function openSideFile(
     fallback ||
     null;
   if (!rt.startReading(from, restore)) return;
-  const request = (rt.current = { source: sourceId, kind, id });
+  const request: Selection = (rt.current = { source: sourceId, kind, id });
   rt.paint();
   rt.show(true);
   rt.closePreview();
@@ -157,13 +161,17 @@ async function openSideFile(
   else delete rt.body.dataset.assistantContext;
   rt.title.textContent = item?.title || globalThis.t.text("workbench.side-panel-files.files");
   rt.title.title = rt.title.textContent;
+  const mark = rt.preview.querySelector<HTMLElement>("[data-file-mark]");
+  if (mark) mark.innerHTML = fileMark(rt.title.textContent);
   const stamp = item?.updated_at ? document.createElement("time") : null;
   if (stamp) {
     stamp.dateTime = item!.updated_at!;
-    stamp.textContent = wordsAt(stamp.dateTime);
+    stamp.textContent = item?.paged
+      ? globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: stamp.dateTime, style: "datetime" } })
+      : wordsAt(stamp.dateTime);
   }
   const owner = source && readClientPluginTitles(document)[source.plugin_id];
-  const details = [owner || source?.title, sizeText(item?.size), stamp].filter((detail): detail is string | HTMLTimeElement =>
+  const details = [owner || source?.title, item?.folder?.join(" / "), item?.paged && item.title?.split(".").pop()?.toUpperCase(), sizeText(item?.size), !item?.paged && stamp].filter((detail): detail is string | HTMLTimeElement =>
     Boolean(detail),
   );
   rt.meta.replaceChildren(...details.flatMap((detail, index) => (index ? [" · ", detail] : [detail])));
@@ -174,33 +182,44 @@ async function openSideFile(
   rt.paintHandlers(fileTargetOf(item, null));
   void rt.showCard(kind, id, request);
   try {
-    const result = await rt.get<{ content: FileContent | null }>(
-      "/api/side/files/content?source=" +
-        encodeURIComponent(sourceId) +
-        "&kind=" +
-        encodeURIComponent(kind) +
-        "&id=" +
-        encodeURIComponent(id) +
-        "&media_type=" +
-        encodeURIComponent(item?.media_type || ""),
-    );
+    const endpoint = "/api/side/files/content?source=" + encodeURIComponent(sourceId) +
+      "&kind=" + encodeURIComponent(kind) + "&id=" + encodeURIComponent(id) +
+      "&media_type=" + encodeURIComponent(item?.media_type || "");
+    const key = JSON.stringify([sourceId, kind, id, item?.revision]);
+    const load = async (page?: number) =>
+      (await rt.get<{ content: FileContent | null }>(endpoint + (page ? "&page=" + page : ""))).content;
+    const file = await load(item?.paged ? rt.positions.get(key) || 1 : undefined);
     if (rt.current !== request) return;
-    if (!result.content) {
+    if (!file) {
       rt.body.innerHTML =
         '<p class="side-files-note">' +
         esc(globalThis.t.text("workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin")) +
         "</p>";
       return;
     }
-    rt.paintHandlers(fileTargetOf(item, result.content));
+    if (file.page) {
+      rt.rendered = readPages(rt.body, file, { open: rt.openButton, stamp }, load, (page) => {
+        request.page = page;
+        rt.positions.set(key, page);
+      }, renderReadFailure);
+      // A handler needs the original file, never one slide's text; hydrate it in the background so slide 1 renders immediately and hydration failure never discards it.
+      if (rt.handlersBox?.childElementCount) {
+        void load().then((original) => {
+          if (rt.current !== request) return;
+          if (original?.revision === file.revision) rt.paintHandlers(fileTargetOf(item, original));
+        }, () => undefined);
+      }
+      return;
+    }
+    rt.paintHandlers(fileTargetOf(item, file));
     if (
       source?.plugin_id === "system.materials" &&
-      (await rt.reader.open({ item, file: result.content, isCurrent: () => rt.current === request }))
+      (await rt.reader.open({ item, file, isCurrent: () => rt.current === request }))
     )
       return;
     if (rt.current !== request) return;
     const raw =
-      result.content.encoding === "base64"
+      file.encoding === "base64"
         ? rt.host.route(
             "/api/side/files/raw?source=" +
               encodeURIComponent(sourceId) +
@@ -210,7 +229,7 @@ async function openSideFile(
               encodeURIComponent(id),
           )
         : "";
-    rt.paintPreview({ ...result.content, url: "", raw });
+    rt.paintPreview({ ...file, url: "", raw });
   } catch (error) {
     if (rt.current === request) {
       delete rt.body.dataset.assistantContext;
@@ -229,6 +248,8 @@ function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: RestoreSid
   rt.cardBox.hidden = true;
   rt.title.textContent = given.title || globalThis.t.text("workbench.side-panel-files.files");
   rt.title.title = rt.title.textContent;
+  const mark = rt.preview.querySelector<HTMLElement>("[data-file-mark]");
+  if (mark) mark.innerHTML = fileMark(rt.title.textContent);
   rt.meta.textContent = given.meta || "";
   rt.setOpen(given.open || null);
   rt.body.scrollTop = 0;
@@ -322,7 +343,7 @@ function bindFileEvents(rt: FilesRuntime): void {
         id = rt.openButton.dataset.id!,
         name = rt.title.textContent || "";
       const open = () => {
-        if (!rt.host.openRecord?.(surface, id, name) || !rt.origin) return;
+        if (!rt.host.openRecord?.(surface, id, name, rt.current?.page) || !rt.origin) return;
         // Restore only the side layout. Back would also focus the conversation we just left.
         const { restore } = rt.origin;
         rt.stopReading();
@@ -477,6 +498,7 @@ function paintFilesList(rt: FilesRuntime): void {
     current: rt.current,
     found: rt.found,
     fileIcon: rt.fileIcon,
+    titles: readClientPluginTitles(document),
     status: (k, id) => cardStatusLabel(rt.states.get(k + "\u0000" + id), rt.modelReady),
   });
   if (query && rt.found && rt.found.query === query && rt.found.error) {
@@ -661,6 +683,7 @@ export function mountFiles(host: FilesHost) {
     entries: new Map(),
     loading: null,
     current: null,
+    positions: new Map(),
     currentFileTarget: null,
     wide: false,
     states: new Map(),

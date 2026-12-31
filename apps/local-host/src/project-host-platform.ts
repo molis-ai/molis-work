@@ -8,10 +8,11 @@ import { assistantPersonActions } from "./assistant/assistant-action-policy.js";
 import {
   ActionError, PERSONAL_SPACE_PROJECT_ID,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionReference,
-  LOCAL_PERSON_ACTOR_ID,
+  LOCAL_PERSON_ACTOR_ID, requireSynchronous,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
+import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
 import { accountActionProvider } from "@molis-ai/molis-work-service-account";
 import { resolveHostProjectReference } from "./acceptance-http.js";
@@ -62,16 +63,24 @@ import { pluginContextSettingsProvider } from "./plugin-context-settings-http.js
 import { personalAccessSettingsProvider } from "./personal-access-http.js";
 import { voiceInputProvider, voiceSettingsProvider } from "./voice/voice-http.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
-import { pluginInstallProviderFor } from "./plugin-install-composition.js";
+import { pluginInstallProviderFor, pluginTrialRenewalOf } from "./plugin-install-composition.js";
+import { pluginStudioTrials } from "./plugin-studio/trials.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { settledPluginRefresh } from "./plugin-route-operations.js";
+import { pluginStudioAttachments } from "./plugin-studio/attachments.js";
+import { pluginStudioCatalog } from "./plugin-studio/catalog.js";
 import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
 import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
 import { pluginStudioSandboxFor } from "./plugin-studio/sandbox.js";
 import { appearanceForHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { conversationsProvider } from "./conversations.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { memoryHostFor } from "./memory/memory-host.js";
+import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 import { refreshRunningProjectPlugins } from "./project-plugins.js";
 import { projectApprovalsProvider } from "./project-review-entry.js";
 import { projectPluginMembershipActionProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
@@ -161,6 +170,7 @@ export function buildHostPlatformProviders(parts: {
     & Parameters<typeof acceptanceProvider>[1]
     & Parameters<typeof hostBlueprints>[1]
     & Parameters<typeof hostOverviewSource>[0]
+    & Parameters<typeof memoryHostFor>[0]
     & {
       readonly observation?: HostObservation;
       readonly sessions?: HostSessions;
@@ -206,6 +216,9 @@ export function buildHostPlatformProviders(parts: {
       home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home), host: () => localHost,
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
     }) : undefined, taskReviews),
+    ...(home && assistantStore ? [conversationsProvider({ works: assistantStore, agents: () => readyAgentHost(plugins), memory: () => memoryHostFor(localHost)?.service, clientFor: callerClient,
+      permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), manifests: projectId => effectivePluginManifests(projectId, home, manifest => !!manifest.agent),
+      nameOf: manifest => pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest))).name })] : []),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
     ...(assistantStore ? [
@@ -215,6 +228,7 @@ export function buildHostPlatformProviders(parts: {
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {
+    const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
       lettersProvider(home, localHost, callerClient, resolveProject),
@@ -222,7 +236,15 @@ export function buildHostPlatformProviders(parts: {
       appearanceForHome(home).provider(),
       modelSettingsProvider(home),
       syncStatusActionsProvider(home),
-      pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home) }),
+      pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home),
+        catalog: () => studioCatalog, attachments: () => studioAttachments, questions: () => pluginInteraction, trials: () => studioTrials,
+        // As the person, in their own space, for what only the person asks of the Studio (`plugin_builder.tables.move`).
+        installed: () => ({ call: async (caller, plugin, capability_id, input) => {
+          const reference = await resolveProject(PERSONAL_SPACE_PROJECT_ID);
+          if (!reference) throw new ActionError("actions.scope_mismatch", "The personal space is not open", { text_key: "common.error.unavailable" });
+          const own = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, caller.signal, { assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.()); } });
+          return localHost.actionClient(reference).invoke(own, { capability_id, provider_id: plugin }, input);
+        } }) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),

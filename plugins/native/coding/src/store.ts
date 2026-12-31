@@ -417,14 +417,24 @@ export class CodingSessionStore {
     return typeof row?.steps_json === "string" ? JSON.parse(row.steps_json) as CodingStepHolders : null;
   }
 
-  async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
+  /** Returning the current record skips the row writes. The committed call still notifies its listeners. */
+  private updateSession(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string,
+    change: (tx: PluginDatabaseTransaction, record: CodingSessionRecord) => CodingSessionRecord | void,
+    guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
+    return notifyAfterWrite(this.changed, sessionId, this.db.transaction(tx => {
       guard?.(tx);
-      sessionIn(tx, projectId, sessionId);
-      tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
+      const record = sessionIn(tx, projectId, sessionId);
+      const unchanged = change(tx, record);
+      if (unchanged) return unchanged;
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }, { before: beforeEffect }));
+  }
+
+  async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
+    return this.updateSession(beforeEffect, projectId, sessionId, tx => {
+      tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
+    }, guard);
   }
 
   /** Record a passive projection of the session's state without altering `updated_at`. Skips when `shouldWrite` returns false or the state already matches. */
@@ -449,60 +459,44 @@ export class CodingSessionStore {
    */
   async roundStarted(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string,
     renameTo: string | null): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
-      const record = sessionIn(tx, projectId, sessionId);
+    return this.updateSession(beforeEffect, projectId, sessionId, (tx, record) => {
       if (renameTo !== null && record.untitled) tx.run("UPDATE coding_sessions SET title = ?, untitled = 0 WHERE session_id = ?", [renameTo, sessionId]);
       tx.run("UPDATE coding_sessions SET state = 'running', updated_at = ? WHERE session_id = ?", [at, sessionId]);
-      syncOverviewRow(tx, sessionId);
-      return sessionIn(tx, projectId, sessionId);
-    }, { before: beforeEffect }));
+    });
   }
 
   /** Names the session; with `onlyIfUntitled`, only while it is still untitled (checked in the write's own transaction), else it is left as it is. */
   async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string,
     options?: { readonly onlyIfUntitled?: boolean }): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
-      const record = sessionIn(tx, projectId, sessionId);
+    return this.updateSession(beforeEffect, projectId, sessionId, (tx, record) => {
       if (options?.onlyIfUntitled && !record.untitled) return record;
       tx.run("UPDATE coding_sessions SET title = ?, untitled = 0, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
-      syncOverviewRow(tx, sessionId);
-      return sessionIn(tx, projectId, sessionId);
-    }, { before: beforeEffect }));
+    });
   }
 
   async archive(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string, guard?: CodingWriteGuard, archived = true): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
-      guard?.(tx);
+    return this.updateSession(beforeEffect, projectId, sessionId, (tx, record) => {
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
-      if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
+      if (record.archived === archived) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
-      syncOverviewRow(tx, sessionId);
-      return sessionIn(tx, projectId, sessionId);
-    }, { before: beforeEffect }));
+    }, guard);
   }
 
   /** Attaching a Goal is optional and reversible; passing null detaches. */
   async setGoal(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, goalId: string | null, at: string,
     guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
-      guard?.(tx);
-      sessionIn(tx, projectId, sessionId);
+    return this.updateSession(beforeEffect, projectId, sessionId, tx => {
       tx.run("UPDATE coding_sessions SET goal_id = ?, updated_at = ? WHERE session_id = ?", [goalId, at, sessionId]);
-      syncOverviewRow(tx, sessionId);
-      return sessionIn(tx, projectId, sessionId);
-    }, { before: beforeEffect }));
+    }, guard);
   }
 
   async setRuntimeSession(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, runtimeSessionId: string, at: string): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
-      const current = sessionIn(tx, projectId, sessionId);
-      if (typeof runtimeSessionId !== "string" || !runtimeSessionId.trim() || current.runtime_session_id !== null && current.runtime_session_id !== runtimeSessionId)
+    return this.updateSession(beforeEffect, projectId, sessionId, (tx, record) => {
+      if (typeof runtimeSessionId !== "string" || !runtimeSessionId.trim() || record.runtime_session_id !== null && record.runtime_session_id !== runtimeSessionId)
         throw codingStoreErrors.session_binding_conflict("Runtime session binding is immutable", { key: "common.error.conflict" });
-      if (current.runtime_session_id === runtimeSessionId) return current;
+      if (record.runtime_session_id === runtimeSessionId) return record;
       tx.run("UPDATE coding_sessions SET runtime_session_id = ?, updated_at = ? WHERE session_id = ?", [runtimeSessionId, at, sessionId]);
-      syncOverviewRow(tx, sessionId);
-      return sessionIn(tx, projectId, sessionId);
-    }, { before: beforeEffect }));
+    });
   }
 }
 

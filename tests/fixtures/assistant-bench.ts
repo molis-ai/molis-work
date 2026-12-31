@@ -88,7 +88,7 @@ export async function bench(t: TestContext, script: { assistant: Reply[]; maker:
   /** What it let go there for good is taken back. */
   const takeBack = async () => { const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: PROJECT.project_id, actor_id: "web-user", audience: "user" as const, permissions: [] };
     for (const { grantId } of (await queue.permissions.listGrants(person, { capabilityPrefix: "hand:" })).items) await queue.permissions.revoke(person, grantId); };
-  return { taker, takers, store, waits, say, send, card, takeBack, kept_from_ai, home, read, part, allow, get service() { return service; }, get adapter() { return opened.at(-1)!.adapter; },
+  return { taker, takers, store, queue, waits, say, send, card, takeBack, kept_from_ai, home, read, part, allow, get service() { return service; }, get adapter() { return opened.at(-1)!.adapter; },
     ended: (id: string, rounds: number) => until(async () => { const view = await read(id); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `round ${rounds} of ${id}`),
     async restart() { await close(); service = await open(); await service.notices.attachSchedule(); } };
 }

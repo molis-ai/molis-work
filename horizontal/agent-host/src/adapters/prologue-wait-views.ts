@@ -3,8 +3,9 @@ import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { agentErrors } from "../errors.js";
-import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
+import { ACTION_QUERY_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import { JOB, type Node } from "./prologue-board-nodes.js";
 import { backIn, boardNode, boardRef, codeOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
@@ -20,16 +21,26 @@ export function followedJobOf(runtime: Runtime, graph: string, node: Node): { re
   return query && { action: query.action, input: params.input };
 }
 
+/** The session of another tool a step waits for, by its key; none once the wait is over. */
+export function awaitedSessionOf(runtime: Runtime, graph: string, node: Node): string | undefined {
+  for (const wait of runtime.waits.list({ board: graph, node: node.id })) {
+    const on = wait.state === "waiting" && wait.on.find(one => one.kind === "external" && one.check.checker.id === EXTERNAL_SESSION_CHECKER.id);
+    const key = on && on.kind === "external" && (on.check.params as { readonly session_key?: unknown }).session_key;
+    if (typeof key === "string") return key;
+  }
+  return undefined;
+}
+
 /**
- * The jobs a work follows (specs/prologue-adoption §6.0o): background work one of its actions started, each a step
- * `job.<key>` under the work's root that no session holds and no round runs. The Host's wait on the step (SDK
+ * The jobs a conversation follows (specs/prologue-adoption §6.0o): background work one of its actions started, each a step
+ * `job.<key>` that no session holds and no round runs, under a work's root or, in a plugin's conversation, which has none, by itself. The Host's wait on the step (SDK
  * `afterwards: "end-step"`) asks the owner's read-only status query on the SDK's bounded schedule and ends the step the
  * way the job ended; nothing goes on from it. The graph and the SDK's wait are the only record: which job, how it was
  * asked about, when it was followed and how it ended are all read back from them; what the owner said is not kept.
  */
-export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>) {
+export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>, conversationOf: (graph: string) => Promise<ExactRef<"session"> | undefined>) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
-  const isJob = (node: Node) => node.id.startsWith(JOB) && node.parent === root && node.assignee === undefined;
+  const isJob = (node: Node) => node.id.startsWith(JOB) && (node.parent === root || node.parent === undefined && !node.addedIn?.modelCall) && node.assignee === undefined;
   const waitOf = (graph: string, node: string) => jobWait(runtime, graph, node);
   /** A step that ended as a followed job: one a Host wait followed (a step whose wait could not be armed was never one). */
   const endedJob = (graph: string, node: Node | undefined) => node !== undefined && isJob(node) && OVER.includes(node.state) && waitOf(graph, node.id) !== undefined;
@@ -59,11 +70,11 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
     follow: (async input => {
       const ref = boardRef(input.taskboard_id), node_id = `${JOB}${input.key}`, board = runtime.boards.get(ref);
       if (board.nodes.some(node => node.id === node_id)) return { node_id };
-      const holder = board.nodes.find(node => node.id === root)?.assignee;
+      const work = board.nodes.find(node => node.id === root && !node.parent && !node.addedIn?.modelCall), holder = work ? work.assignee : await conversationOf(input.taskboard_id);
       if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("Work graph lacks a root for tracking jobs", { key: "common.error.invalid" });
       try {
         await runtime.boards.add({ ref, expectedVersion: board.version,
-          nodes: [{ id: node_id, title: Array.from(input.title).slice(0, 120).join("") || (tryUiText("workbench.agent-host.work.background-job") ?? "Background task"), dependsOn: [], parent: root, onFailure: "block-for-human" }] });
+          nodes: [{ id: node_id, title: Array.from(input.title).slice(0, 120).join("") || (tryUiText("workbench.agent-host.work.background-job") ?? "Background task"), dependsOn: [], ...(work ? { parent: root } : {}), onFailure: "block-for-human" }] });
       } catch (error) {
         // Followed meanwhile (the same job reported twice at once): that follow arms its wait.
         if (runtime.boards.get(ref).nodes.some(node => node.id === node_id)) return { node_id };
@@ -105,6 +116,8 @@ export interface WaitSessions {
   project(sessionId: string): Promise<string | undefined>;
   /** How the person knows a session. */
   title(sessionId: string): Promise<string>;
+  /** The tool a session of another tool is in, as far as this runtime was told of it. */
+  toolOf(sessionKey: string): string | undefined;
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
   lastStarted: AgentCollaborationPort["lastStarted"];
   /** The round that handed out the part a step of this session's board stands for, or last called it back. */
@@ -126,7 +139,7 @@ const task = (one: BackgroundTask): AgentBackgroundTask => ({
 });
 
 /** One condition as a person would say it. */
-const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<{ ref: string; label: string }> => {
+const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<Pick<AgentCollaborationCondition, "ref" | "label" | "session">> => {
   if (condition.kind === "command") {
     const task = runtime.background.get(condition.task)?.summary ?? condition.task;
     const label = condition.until === "output"
@@ -149,6 +162,10 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
     return { ref: `${condition.board}/${condition.node}`, label: tryUiText("workbench.agent-host.wait.step", { title }) ?? `Step "${title}"` };
   }
   if (condition.kind === "pending") return { ref: condition.pending.id, label: tryUiText("workbench.agent-host.wait.your-answer") ?? "Your answer" };
+  if (condition.check.checker.id === EXTERNAL_SESSION_CHECKER.id) {
+    const { session_key } = condition.check.params as { readonly session_key: string };
+    return { ref: condition.check.checker.id, label: sessions.toolOf(session_key) ?? tryUiText("workbench.agent-host.wait.external-session") ?? "Another tool's session", session: { surface: EXTERNAL_SESSION_SURFACE, id: session_key } };
+  }
   return { ref: condition.check.checker.id, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : tryUiText("workbench.agent-host.wait.external-check") ?? "External check" };
 };
 
@@ -254,7 +271,7 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, together: Roun
   for (const [index, condition] of wait.on.entries()) {
     const seen = wait.observations[index]!, named = await conditionLabel(runtime, sessions, condition);
     const note = observationNote(condition, seen);
-    conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
+    conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(named.session && seen.factAtMs || seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
   // The Host arms its wait for parts anew as they come back: who was on the step then may be a round that handed out none of them.
   const handed = onParts(wait) ? [...new Set(await Promise.all(wait.on.flatMap(one => one.kind === "node" ? [sessions.handedBy(wait.session.id, one.node)] : [])))].filter(run => run !== undefined) : [];

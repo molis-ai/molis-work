@@ -9,7 +9,7 @@ import type { ReviewPermission } from "../review-decisions.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import type { ExactRef } from "@prologue/sdk";
 
 /**
@@ -40,6 +40,8 @@ export interface ProloguePending {
 
 export interface ProloguePendingPort {
   read(ref: ProloguePendingRef): Promise<ProloguePending | undefined>;
+  /** Whether it is about something that is not to run any more: its wait is over by the time this answers, and nobody is asked. */
+  withdrawn?(pending: ProloguePending): Promise<boolean>;
   /** Read the immutable review published by the effect owner; fail if unavailable. */
   document(pending: ProloguePending): Promise<AgentReviewDocument>;
   /** Synchronous tail: preserve refusal-only summaries, never publish stale live details after an await. */
@@ -187,12 +189,13 @@ export class PrologueApprovalBridge {
     pendingRef: ProloguePendingRef;
     owner: MirrorPendingInput["owner"];
     run: AgentRunRef;
-  }): Promise<AgentReviewRequest> {
+  }): Promise<AgentReviewRequest | undefined> {
     return this.#track(async () => {
       const pending = await this.#pendings.read(input.pendingRef);
       if (!pending) {
         throw agentErrors.pending_unknown("The pending approval was not found", { key: "workbench.agent-review.review-missing" });
       }
+      if (await this.#pendings.withdrawn?.(pending)) return undefined;
       const document = await this.#pendings.document(pending);
       const reference = await this.#pendings.reference(pending);
       let approval: PrologueApprovalControl;
@@ -478,7 +481,7 @@ export class PrologueCredentialBridge {
       missing.cause = new Error(`No key for credential reference ${credentialRef}`);
       throw missing;
     }
-    const digest = createHash("sha256").update(plaintext).digest("hex");
+    const digest = sha256Hex(plaintext);
     const label = `${channel}:${credentialRef}`;
     const cached = this.#exchanged.get(label);
     if (cached?.digest === digest) {

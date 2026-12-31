@@ -1,4 +1,5 @@
 import { defineErrorCodes } from "./action-errors-and-client.js";
+import { isRecord } from "./json.js";
 import type { TextArgs, PluginLocalesDeclaration, TextRef } from "./ui-surface-types.js";
 import type { PluginLifecycleState } from "./plugin.js";
 import type { PluginFrameStyleFeature, UiIconDeclaration, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
@@ -61,6 +62,10 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   stop_timeout: "timeout",
   storage_denied: "forbidden",
   storage_input_invalid: "invalid",
+  /** Something only a plugin the person has kept can do (join a project), asked of one they are still trying (batch 114-2). */
+  trial_only: "conflict",
+  /** The person did not agree, or no longer agrees, to have better versions of what they are trying put in place by themselves. */
+  trial_renewal_denied: "forbidden",
   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
   uninstall_cleanup_pending: "unavailable",
   upgrade_required: "invalid",
@@ -492,7 +497,7 @@ export interface PluginContributionPolicy {
 }
 
 type Loose = Record<string, unknown>;
-const loose = (value: unknown): Loose | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Loose : undefined;
+const loose = (value: unknown): Loose | undefined => isRecord(value) ? value : undefined;
 const entries = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : [];
 const policy = (point: PluginContributionPoint["id"], topic: InvalidateTopic, path: string, owner: Loose): PluginContributionPolicy => {
   const refresh = loose(owner.refresh) as PluginRefreshPolicy | undefined;

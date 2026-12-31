@@ -12,6 +12,17 @@ A project's brief: how each source stands right now, a few sentences on the curr
 
 Package name: `@molis-ai/molis-work-plugin-work-brief`. An internal workspace package, one instance per partition that enables it (`createWorkBriefPlugin()`, the factory declared by `registration` in `src/registration.ts`; the page entry is the `workbench` export of the same file). The database is the partition database `<partition>/libraries/<plugin_uuid>.db` (`databases.partition`), and nothing is assembled by hand in the Host. For the requirements see [specs/work-brief/spec.md](../../../specs/work-brief/spec.md), for the contract design see [contract-design.md](../../../specs/work-brief/contract-design.md), and for the layout see [docs/design/archive/work-brief-core/](../../../docs/design/archive/work-brief-core/README.md).
 
+## Scheduled issues
+
+A space keeps any number of rhythms (`brief_rhythms`): when, three sentences or one page, and an optional line of the person's own words. Each time writes one brief of its own (`scope: "issue"`), told from the end of that rhythm's last issue, so the main brief and what the person changed in an earlier issue stay as they are. The page opens on the newest issue; the main brief is one press from there. The home page shows the newest issue as one line under the opening sentences (`lede.latest`), the directory one line for each rhythm.
+
+- **The clock is the platform's.** `services.due` keeps one repeating entry for each rhythm that is on. A time nobody was running for is said on the page and in one notice, never made up.
+- **The Assistant writes.** `assistant.scheduled.run` opens a conversation whose round only reads, names the `work-report` Skill and hands in once with `work-brief.issues.hand-in`. The platform fills in which run it is for; the round is not told. The hand-in writes the draft and nothing else.
+- **What it stands on is looked up afterwards.** When the round is over the platform wakes Work Brief (`services.due.watch`). It reads the cited objects itself, and goes by the round's recorded look-ups and by what each plugin offers an Agent to read for how the sources stood, then keeps the issue. A source that could not be read is named in the issue. The next one goes back to when it was last read, however many issues ago, and it counts as made up for only once a round has looked it up.
+- **Nothing late is kept.** Stopping, turning the rhythm off, deleting it, leaving a kind of content alone, turning Work Brief off, or taking back something the round reads by ends the run; what comes in after that is refused, and it is asked once more as the issue is written. An answer that was never handed in is kept whole instead, marked as having no sources, unless something was taken back.
+- **Private content** (`feed:read`, `sessions:history`, `work-records:read`, `workspace:read`, `connections:use`) is the same as the Schedule plugin reads. Each kind has a switch on the page (`brief_reads_off`, `work-brief.reads.save`), shown before the first rhythm is turned on and the same for every rhythm of the space. Only the person sets it. It says what issues are written from, and is no permission of the plugin's: that comes with the install (S-94). What is off is named in the issue. With any kind off, work records tell only what was done and not their text, which may hold it.
+- **Other plugins** may set a rhythm, change it, turn it on or have one written. They are kept with it (`for_plugins`), the page names them, and those issues are read from only what they may read too. The person's next issue goes on from their own last one, so nothing that was left out for a plugin is lost (`IssueFacts.for`). The platform holds the round to that and to the switches (`for_plugins` and `without` of `assistant.scheduled.run`).
+
 ## Where to read the code
 
 The public entry point is [src/index.ts](src/index.ts).
@@ -20,18 +31,21 @@ The public entry point is [src/index.ts](src/index.ts).
 | --- | --- |
 | [src/plugin.ts](src/plugin.ts) | The partition instance: connects the database and the action catalog to the handlers, and writes the `brief` row of the overview table |
 | [src/briefs.ts](src/briefs.ts) | Reads each source's overview and each basis as the caller (`actions:delegate`), saves/refreshes/edits briefs and merges proposals, runs or marks next steps, and pins a version as an artifact |
+| [src/issue-actions.ts](src/issue-actions.ts) | The actions and answers of scheduled issues: rhythms, writing, stopping, the round's hand-in and the plugin's own wake |
+| [src/issues.ts](src/issues.ts) | `IssueWriter`: keeps the times, has one issue written, takes and checks what was handed in, stops, and puts things right after a restart |
+| [src/issue-store.ts](src/issue-store.ts), [src/rhythm.ts](src/rhythm.ts) | The rows of rhythms and runs; which kind a timing is and where a first issue begins |
 | [src/model.ts](src/model.ts) | The plugin identity constants and view/slot IDs, the shapes of the brief, version, basis and next step, and the comparison between two versions |
 | [src/presentation.ts](src/presentation.ts) | The presentation declaration and the home page overview (the opening sentences are handed to the home page through `lede`) |
 | [src/store.ts](src/store.ts) | Work Brief's error codes, action contract (list, read, save, refresh, change, handle a proposal, pin, next step), partition database schema and reads/writes (`work-brief`), overview projection helper, and sync/replication validation |
 | [src/manifest.ts](src/manifest.ts) | The plugin manifest and its action text bindings |
 | [src/ui.ts](src/ui.ts) | Declares the workbench main view and the four object references: basis, pending, change and next step |
-| [src/browser/](src/browser/) | `factory.ts` exports the page entry, `client.ts` builds the reading area on the isolated frame's `host.root`, reads versions and connects actions, and `brief.ts` holds browser types, shared parts and draws the body of each version |
+| [src/browser/](src/browser/) | `factory.ts` exports the page entry, `client.ts` builds the reading area on the isolated frame's `host.root`, reads versions and connects actions, `brief.ts` holds browser types, shared parts and draws the body of each version, and `issues.ts` with `issues-view.ts` are the scheduled issues |
 | [src/styles.ts](src/styles.ts) | The page layout, arranged by pane width (`@container plugin-stage`). In a narrow pane, the version, refresh and help operations in the page header wrap by available width. |
 
 ## Development requirements
 
 - Owns: the brief and its versions, the basis of each sentence at save time (object, then-current version number and title), manual changes, pending proposals, the handling of the next step, pinned versions, and this partition's `brief` row in the overview table.
-- Does not own: other plugins' content and state (read only through their public overviews, readers and actions; objects on the page are handed to the platform surface slots); scheduling (Schedule); calling a model (this plugin does not call AI; drafts are handed in by the assistant through `work-brief.briefs.save`).
+- Does not own: other plugins' content and state (read only through their public overviews, readers and actions; objects on the page are handed to the platform surface slots); the clock (`services.due`); calling a model (the Assistant writes: drafts come through `work-brief.briefs.save`, scheduled issues through `work-brief.issues.hand-in`).
 - Public entry: `@molis-ai/molis-work-plugin-work-brief` (`src/index.ts`, exported through `dist`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. It does not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
@@ -44,7 +58,7 @@ The public entry point is [src/index.ts](src/index.ts).
   - It is fully usable in a project without Goals; it recognizes no plugin's own status words, and whose turn a source is on comes only from the content of this brief and its comparison with the previous version.
   - A write lands on the brief's current version at that moment, and the caller does not carry a read version number. A sentence the person changed while waiting for the model or for source reads is compared in the same transaction as the write; a draft that does not match is stored as a proposal and does not overwrite the person's wording (every version stays in the version list). Every failure is an `ActionError` with code `work_brief.<reason>`.
   - UI text goes through the language files (`locales/`), and the text must not contain `<`, `>`, `&`, `"` or `'`.
-- Run after a change: `node scripts/run-tests.mjs tests/work-brief-plugin.test.ts tests/security-invariants-plugin-installations.test.ts`; for page changes, run `tests/ui-text-locale-files.test.ts` and `tests/work-brief.e2e.test.ts` as well (the latter uses the separate test browser named by `MOLIS_WORK_TEST_CHROME`).
+- Run after a change: `node scripts/run-tests.mjs tests/work-brief-issues.test.ts tests/security-invariants-work-brief-issues.test.ts tests/work-brief-plugin.test.ts tests/security-invariants-plugin-installations.test.ts`; for page changes, run `tests/ui-text-locale-files.test.ts` and `tests/work-brief.e2e.test.ts` as well (the latter uses the separate test browser named by `MOLIS_WORK_TEST_CHROME`).
 - Related handbooks: [skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Refresh and lists

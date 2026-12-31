@@ -51,6 +51,19 @@ export const PLATFORM_AREA_STYLES = /* @__PURE__ */ (() => {
  * (换一个) is a quiet button in the body, beside the key field where there is one; what the card answers sits right under that field.
  * The accounts to choose from are the component board's choices, one a line.
  */
+/** The shell's layer over an embedded view (src/browser/plugin-frame/mark-layer.ts): what is under the pointer is outlined and named, what is drawn is red on either ground, and one bar says who gets it. */
+export const MARK_LAYER_STYLES = `
+.mw-pointing{position:absolute;inset:0;z-index:2;outline:none;cursor:crosshair;box-shadow:inset 0 0 0 2px var(--accent);animation:craft-fade-in var(--dur-hover) var(--ease-quint) both}
+.mw-pointing>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}.mw-pointing[data-way=part]>svg{display:none}
+.mw-pointing path{fill:none;stroke:#e5484d;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.mw-pointing__part{position:absolute;box-sizing:border-box;border-radius:6px;box-shadow:0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);pointer-events:none}
+.mw-pointing__part[hidden]{display:none}
+.mw-pointing__part>b{position:absolute;left:0;bottom:calc(100% + 4px);max-width:240px;overflow:hidden;padding:2px 8px;border-radius:6px;background:var(--accent);color:var(--paper);font-size:12px;font-weight:500;line-height:18px;text-overflow:ellipsis;white-space:nowrap}.mw-pointing__part[data-top]>b{bottom:auto;top:4px;left:4px}
+.mw-pointing__bar{position:absolute;inset-inline:12px;bottom:16px;display:flex;align-items:center;gap:4px;box-sizing:border-box;width:fit-content;max-width:calc(100% - 24px);margin-inline:auto;padding:6px 6px 6px 14px;border-radius:12px;background:var(--popover,var(--paper));color:var(--ink);box-shadow:var(--lift-2);font-size:13px;line-height:18px;cursor:default}
+.mw-pointing__bar>svg{flex:none;width:15px;height:15px;color:var(--muted)}.mw-pointing__bar>span{min-width:0;margin:0 8px 0 4px}.mw-pointing__bar .mw-btn{flex:none}
+@media (prefers-reduced-motion:reduce){.mw-pointing{animation:none}}
+`;
+
 /** The send card (src/browser/plugin-frame/send-card.ts, S-plugin-send-card): what goes out, field by field, then the account it leaves from and what can be pressed. */
 export const SEND_AREA_STYLES = `
 .send-area{gap:12px;padding:16px 20px 14px;background:var(--paper)}
@@ -279,6 +292,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
   .home-going { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding-block: 9px; font-size: 15px; line-height: 22px; > svg { align-self: center; } time, small { color: var(--muted); font-size: 13px; line-height: 20px; } time { white-space: nowrap; }
     &.is-waiting .home-going__name { font-weight: var(--weight-title, 600); } }
+  .home-going__end { display: flex; align-items: baseline; gap: 16px; white-space: nowrap; font-size: 13px; b { color: var(--accent); font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; } time, small { min-inline-size: 44px; text-align: end; } small { display: inline-flex; align-items: center; justify-content: end; gap: 6px; } }
   .home-going__said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; } small { min-inline-size: 0; overflow-wrap: anywhere; } }
   .home-row { min-inline-size: 0; }
   .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 28px; }
@@ -359,7 +373,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell__away { flex: none; margin-inline-end: -8px; color: var(--muted); }
   /* The grip stands in the margin beside the name, and the edge between two blocks in the space between them. Both come with the pointer and are
      never in the way of the words; while the page is customized they stay. */
-  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } }
+  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } @media (pointer: coarse) { inline-size: 44px; block-size: 44px; min-inline-size: 44px; min-block-size: 44px; inset-block-start: 0; } }
   .home-cell__resize { position: absolute; z-index: 1; inset-block: 40px 0; inset-inline-end: -22px; inline-size: 22px; min-block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
     &::after { content: ""; position: absolute; inset-inline-end: 4px; inset-block: max(0px, 50% - 28px); inline-size: 4px; border-radius: 2px; background: var(--line-strong); transition: background-color var(--dur-hover) var(--ease-quint); }
     &:is(:hover, :focus-visible, .is-held)::after { background: var(--accent); } }
@@ -378,7 +392,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell.is-carried { position: absolute; z-index: 6; inset-block-start: 0; inset-inline-start: 0; margin: 0; pointer-events: none; transition: scale var(--dur-move) var(--ease-quint); will-change: translate; &::before { opacity: 1; background: var(--paper); box-shadow: var(--lift-3); transition: none; } > :is(.home-cell__grip, .home-cell__resize), .home-cell__away { opacity: 0; } }
   /* The place kept for it. */
   .home-slot { min-block-size: 48px; border-radius: 14px; background: color-mix(in srgb, var(--ink-soft) 7%, transparent); outline: 1px dashed color-mix(in srgb, var(--ink-soft) 32%, transparent); outline-offset: -1px; }
-  .home-stretch { position: absolute; z-index: 5; pointer-events: none; &::before { content: ""; position: absolute; inset: -10px -14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--accent); } &::after { content: attr(data-said); position: absolute; inset-block-start: 0; inset-inline-end: -4px; min-inline-size: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 999px; text-align: center; background: var(--accent); color: var(--paper); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; } }
+  .home-stretch { position: absolute; z-index: 5; pointer-events: none; &::before { content: ""; position: absolute; inset: -10px -14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--accent); } &::after { content: attr(data-said); position: absolute; inset-block-start: 0; inset-inline-end: -4px; min-inline-size: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 999px; text-align: center; background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; } }
   /* A narrow page has no room beside its column: the grip stands before the name, and there is no edge to draw. */
   @container home-column (max-width: 559px) {
     .home-cell__resize { display: none; }
@@ -430,7 +444,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @media (max-width: 760px), (pointer: coarse) {
     .home-cell__grip, .home-ask__change button, .home-pens__tone { min-inline-size: 44px; min-block-size: 44px; }
     .home-cell__head, .home-cell__title { block-size: 44px; line-height: 44px; }
-    .home-cell.home-cell.is-editing > .home-cell__grip { inset-block-start: 0; }
+    .home-cell:not(.is-bare).is-editing > .home-cell__grip { inset-block-start: 0; }
+    .home-cell.is-bare.is-editing > .home-cell__grip { inset-block-start: -44px; }
+    @container home-column (max-width: 559px) {
+      .home-cell.is-editing > .home-cell__head { padding-inline-start: 44px; }
+      .home-cell.is-bare.is-editing > .home-cell__grip { inset-block-start: 0; }
+    }
   }
   .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }

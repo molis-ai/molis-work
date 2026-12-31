@@ -210,7 +210,7 @@ const stageInput = object({
 
 export interface GoalsStageData extends Pick<UiStageProjection, "presentation"> {
   collection: GoalsDocumentCollectionView;
-  presentation_states: Array<{ goal_id: string; status: GoalPresentationStatus }>;
+  presentation_states: Array<{ goal_id: string; status: GoalPresentationStatus; requirements?: { satisfied: number; total: number } }>;
   selection: GoalDocumentCollection;
   selected: { goal_id: string; document: GoalEventDocumentView; review_version: string } | null;
   proposal_versions: Array<{ proposal_id: string; review_version: string }>;
@@ -242,7 +242,8 @@ const stageRead = goalAction<GoalsStageData>()("goals.stage.read", "读取目标
   object({
     collection: goalsCollectionAction.action.output_schema!,
     selection: { type: "string", enum: ["current", "archive", "trash"] },
-    presentation_states: array(object({ goal_id: identifier, status: enumeration(goalPresentationStates) })),
+    presentation_states: array(object({ goal_id: identifier, status: enumeration(goalPresentationStates),
+      requirements: object({ satisfied: count, total: count }) }, ["goal_id", "status"])),
     selected: nullable(object({ goal_id: identifier, document: goalDocumentAction.action.output_schema!, review_version: text })),
     proposal_versions: array(object({ proposal_id: identifier, review_version: text })),
     artifact_subject_id: nullable(identifier),
@@ -331,7 +332,12 @@ export function createGoalsStageActionHandler(ports: {
     const document = loadDocument && item ? ports.document(item.goal.goal_id, acceptance) : null;
     const selected = document && item ? { goal_id: item.goal.goal_id, document, review_version: eventDecisionVersion(document.state) } : null;
     const presentation_states: GoalsStageData["presentation_states"] = [];
-    const collection = ports.collection(membership, (id, status) => presentation_states.push({ goal_id: id, status: goalAcceptanceStatus(status, acceptance?.get(id)) }));
+    const collection = ports.collection(membership, (id, status) => {
+      const view = acceptance?.get(id);
+      const counts = view?.counts;
+      presentation_states.push({ goal_id: id, status: goalAcceptanceStatus(status, view),
+        ...(counts?.total ? { requirements: { satisfied: counts.satisfied, total: counts.total } } : {}) });
+    });
     return {
       collection,
       presentation_states,

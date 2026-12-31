@@ -19,6 +19,7 @@ import {
   type ExternalSessionHistoryInput,
   type ExternalSessionSourceStatus,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { SeenFiles } from "./adapters/shared.js";
 import type { SessionDirectoryIdentity } from "./attribution.js";
 
 export interface SessionProjectSnapshot {
@@ -46,7 +47,7 @@ export interface SessionSourceFailureInfo {
   readonly retryable: boolean;
 }
 
-const sourceFailureWords = {
+export const sourceFailureWords = {
   tool_missing: "workbench.sessions.reason-tool-missing",
   version_mismatch: "workbench.sessions.reason-version-mismatch",
   timed_out: "workbench.sessions.reason-timed-out",
@@ -165,9 +166,15 @@ export interface CodexThreadListResponse {
   next_cursor: string | null;
 }
 
+/** `message_id`: the id the client that sent it gave the person's message. */
+export type CodexThreadEntry = ExternalSessionEntry & { message_id?: string };
 export interface CodexThreadReadResponse {
+  /** `idle` once the last turn has an end; `unknown` when it has none, which another process working on it and a cut-off one share. */
   activity: ExternalSessionActivity;
-  entries: ExternalSessionEntry[];
+  /** Whole turns, oldest first. */
+  entries: CodexThreadEntry[];
+  /** How far back they go: to the thread's beginning, to where was asked, or as far as may be read at once. */
+  reached: "start" | "from" | "limit";
 }
 
 /** Narrow write op into `UnifiedPermissionService` (`permission_grants`) for external session read scopes and project AI read permits. */
@@ -270,13 +277,13 @@ export interface SessionsPorts {
     resolveRoot(spec: ExternalToolPath): { root: string; exists: boolean };
     list(root: string, relative: string, signal: AbortSignal): Promise<readonly SessionDirectoryEntry[]>;
     stat(root: string, relative: string, signal: AbortSignal): Promise<{ size: number; mtime_ms: number } | null>;
-    open(root: string, relative: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>>;
+    /** From the byte `start` on, when it is given. */
+    open(root: string, relative: string, signal: AbortSignal, start?: number): Promise<ReadableStream<Uint8Array>>;
   };
   protocols?: {
     codexThreadList(root: string, cursor: string | null, signal: AbortSignal): Promise<CodexThreadListResponse>;
-    codexThreadRead(root: string, nativeId: string, signal: AbortSignal): Promise<CodexThreadReadResponse>;
-    /** The ids the clients gave the person's messages, as the thread keeps them. */
-    codexThreadMessageIds(root: string, nativeId: string, signal: AbortSignal): Promise<ReadonlySet<string>>;
+    /** With `from`, only the turn of that entry, or the turns since that time, and what came later. */
+    codexThreadRead(root: string, nativeId: string, signal: AbortSignal, from?: { position: string } | { since: string }): Promise<CodexThreadReadResponse>;
   };
   connections: {
     current(connectionId: string): { enabled: boolean; account_label?: string | null } | null;
@@ -313,6 +320,8 @@ export interface DiscoveredSessionCandidate {
   /** A subagent's trajectory beside its session (`forked_from_native_id`): recorded, left out of the list. */
   subagent?: true;
   return_target: { kind: "command" | "url"; label: string } | null;
+  /** Whether its record is as the last pass left it, so only `activity` can be new. Left out where that is not known: then a new `last_activity_at` tells. */
+  same?: boolean;
 }
 
 export interface AdapterDiscoveryBatch {
@@ -329,6 +338,20 @@ export interface AdapterSourceContext {
   root: string | null;
   connection_id: string | null;
   ports: SessionsPorts;
+  /** What the last passes over this source found in its files; gone once the source is closed. */
+  files?: SeenFiles;
+}
+
+/** What was added to a session: where it is and who said it, never its words. */
+export interface AddedEntry { position: string; role: ExternalSessionEntry["role"]; at: string | null; /** The id Molis gave the message, for one sent from here. */ message_id: string | null }
+export interface AdapterNews {
+  /** Where this read ended. Only the adapter understands it, and gets it back for the next one. */
+  cursor: string;
+  added: AddedEntry[];
+  /** What was read before is no longer in the record, so how much came since cannot be told. */
+  lost: boolean;
+  /** Whether the record says its last turn is over; null when it says nothing. */
+  over: boolean | null;
 }
 
 export interface AdapterReadOutput {
@@ -345,6 +368,8 @@ export interface AdapterReadOutput {
 /** Attribution's opening sample is independent of the UI's newest history page. Never accepted by the public history action. */
 export type AdapterHistoryInput = Omit<ExternalSessionHistoryInput, "session_key"> & {
   readonly opening?: true;
+  /** All of it in one page, for a copy of the whole: a tool's record is one file, which every page would read again from its beginning. */
+  readonly whole?: true;
   /**
    * Who the page is for. `other` (anyone but the person) gets secrets redacted and an entry over `EXTERNAL_SESSION_ENTRY_MAX_BYTES`
    * in parts; `person` gets the original, every entry whole. The opening sample sets neither: the suggester redacts what it sends.
@@ -360,6 +385,8 @@ export interface ExternalSessionSourceAdapter {
     input: AdapterHistoryInput,
     signal: AbortSignal,
   ): Promise<AdapterReadOutput>;
+  /** What came after an earlier read, or after a time for a session not read before. It reads no more of the record than it has to. */
+  readNews?(context: AdapterSourceContext, nativeId: string, from: { cursor: string } | { since: string }, signal: AbortSignal): Promise<AdapterNews>;
   /** Whether another process has the session open; `null` when the tool cannot say. Absent is the same as `null`. */
   openElsewhere?(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<boolean | null>;
   /** The tool refuses a second writer by itself, so nobody has to be asked whether the session is closed. */

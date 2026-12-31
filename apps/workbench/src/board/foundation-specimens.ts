@@ -1,11 +1,12 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { UI_FORMAT_VERSIONS, type UiLocalePack, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
-import { resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
+import { catalogFigure, resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { BASELINE_SKIN, BASELINE_SPEC, renderCollapsible, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import {
   createTextReader, escapeHtml, format, icon, parseSkinFile, renderButton, renderChoice, renderHelpButton, renderHelpContent,
-  renderHelpDataScript, renderHelpFirstVisitTip, renderListToolbar, renderObjectRow, renderPreActionFacts, renderQuestionList,
+  renderHelpDataScript, renderHelpFirstVisitTip, renderKanban, renderListToolbar, renderObjectRow, renderPreActionFacts, renderQuestionList,
   renderResumePrompt, renderReturnBar, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch,
   resolveUiEnvironment, t, type MwHelpTopicData, type ReturnBarState,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -55,7 +56,7 @@ function streamBursts(say: CatalogSay) {
     bursts.push([render(open + close)]);
     prefix += open + close + "\n\n";
   }
-  return JSON.stringify(bursts).replaceAll("<", "\\u003c");
+  return jsonForScriptText(bursts);
 }
 
 export function renderFoundationSection(explicitSay?: CatalogSay): string {
@@ -206,12 +207,6 @@ export function renderOnDemandHelpSection(say: (key: string) => string): string 
 }
 
 /** The workbench return control and the separate prompt to resume a step after a reload (§9, U2 and U4). */
-type Say = (text: string, values?: Record<string, string | number>) => string;
-
-function returnTripFigure(_L: Say, caption: string, body: string): string {
-  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
-}
-
 function bar(name: string, state: ReturnBarState, body: string, kept = false): string {
   return renderReturnBar({
     back: state === "gone" ? t.text("workbench.settings-return.close-settings") : t.text("workbench.settings-return.name", { name }),
@@ -236,7 +231,7 @@ function narrowSpecimen(): string {
   return `<div class="mw-return-board__narrow">${bar("Cognia", "waiting", t.text("workbench.settings-return.waiting-model"))}</div>`;
 }
 
-function resumeSpecimen(_L: Say): string {
+function resumeSpecimen(): string {
   const prompt = (title: string, body: string, resume: string) =>
     renderResumePrompt({ title: t.text(title), body: t.text(body), resume: t.text(resume), dismiss: t.text("workbench.return-trip-specimens.not-now") });
   return `<div class="mw-return-board__prompts">
@@ -245,12 +240,12 @@ function resumeSpecimen(_L: Say): string {
   </div>`;
 }
 
-export function renderReturnTripSection(readText: Say): string {
+export function renderReturnTripSection(): string {
   return `<section class="mw-catalog__section" id="return-trips" data-primitive="return-trips"><h2>${escapeHtml(t.text("workbench.return-trip-specimens.back-where-were"))}</h2>
     <div class="mw-catalog__specimens">
-      ${returnTripFigure(readText, t.text("workbench.return-trip-specimens.return-control"), barsSpecimen())}
-      ${returnTripFigure(readText, t.text("workbench.return-trip-specimens.return-bar-narrow-390"), narrowSpecimen())}
-      ${returnTripFigure(readText, t.text("workbench.return-trip-specimens.carry-back-after-reload-reopen-asked-once-before"), resumeSpecimen(readText))}
+      ${catalogFigure(t.text("workbench.return-trip-specimens.return-control"), barsSpecimen())}
+      ${catalogFigure(t.text("workbench.return-trip-specimens.return-bar-narrow-390"), narrowSpecimen())}
+      ${catalogFigure(t.text("workbench.return-trip-specimens.carry-back-after-reload-reopen-asked-once-before"), resumeSpecimen())}
     </div>
   </section>`;
 }
@@ -331,6 +326,9 @@ export function renderSettingsRowsSection(): string {
       ${settingsRowFigure("workbench.settings-row-specimens.setting-open", openRow())}
       ${settingsRowFigure("workbench.settings-row-specimens.object-row", objectRows())}
       ${settingsRowFigure("workbench.settings-row-specimens.list-row", listRows())}
+      ${settingsRowFigure("workbench.settings-row-specimens.kanban", renderKanban({ label: text("workbench.settings-row-specimens.kanban"), columns: [
+        { id: "open", label: text("common.board.not-done"), cards: [{ id: "a", title: text("workbench.settings-assistant.memory"), hint: text("workbench.mcp-access.authorized") }, { id: "b", title: text("workbench.notification.settings") }] },
+        { id: "done", label: text("common.board.done"), cards: [] }] }))}
     </div>
   </section>`;
 }
@@ -412,7 +410,7 @@ export function renderEnvironmentSection(render: string, lang: WebLocale): strin
   const pack = pluginTextForOwner(WORKBENCH_OWNER)?.pack(lang);
   const packs = [...(pack ? [{ ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("workbench.env."))) }] : []), ...SAMPLE_PACKS];
   const snapshots = { [lang]: resolveUiEnvironment({ spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, locale: { tag: lang, source: "explicit" } }) };
-  const data = JSON.stringify({ locale: lang, packs, environment: { spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, snapshots } }).replace(/</gu, "\\u003c");
+  const data = jsonForScriptText({ locale: lang, packs, environment: { spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, snapshots } });
   const languages = renderToggleGroup({ label: t.text("workbench.env.switch"), items: WORKBENCH_LANGUAGES.languages.map(({ tag, name }) => ({ value: tag, label: name, current: tag === lang, attrs: { "data-board-env-lang": tag } })) });
   return `<section class="mw-catalog__section" id="environment" data-primitive="environment">
     <div class="mw-board-env__bar">${languages}</div>

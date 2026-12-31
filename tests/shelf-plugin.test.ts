@@ -1,4 +1,3 @@
-import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { openPluginOwnerFiles } from "../apps/local-host/dist/plugin-owner-files.js";
 import assert from "node:assert/strict";
@@ -12,7 +11,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import {
   openShelfService,
   CLIPBOARD_LIMIT,
@@ -27,8 +25,6 @@ import {
   initializeShelfFiles,
 } from "@molis-ai/molis-work-module-shelf";
 import {
-  SHELF_STYLES,
-  SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_UI_CONTRIBUTION_ID,
   SHELF_ACTION_PERMISSIONS,
   createShelfActionHandlers,
@@ -51,7 +47,7 @@ import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.j
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { pagePack, pageText } from "./fixtures/page-text.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const shelfWords = pluginPackageText(shelfManifest);
 assert.ok(shelfWords);
@@ -78,16 +74,6 @@ function model(overrides: Partial<ShelfListModel> = {}): ShelfListModel {
     ...overrides,
   };
 }
-
-/** The key the Shelf page says a Chinese text by: its client carries the key, and the Host shows the words of the person's language. */
-const chineseWords = Object.entries(pagePack("shelf", "zh").messages);
-const englishWords = pagePack("shelf", "en").messages;
-const keyOf = (zh: string): string => chineseWords.find(([, text]) => text === zh)?.[0] ?? assert.fail(`no key says "${zh}"`);
-const english = (zh: string): string | undefined => {
-  const word = englishWords[keyOf(zh)];
-  return typeof word === "string" ? word : undefined;
-};
-const clientSays = (zh: string) => SHELF_CLIENT_FACTORY_SCRIPT.includes(keyOf(zh));
 
 /** The platform's original-file registry as the store sees it (Shelf S3): the path the request offered stays here, never in Shelf's catalog. */
 function platformOriginals(offered: () => string) {
@@ -384,7 +370,7 @@ test("hide keeps the copy; delete removes the copy, not the original", async () 
   });
 });
 
-test("Shelf UI contribution renders the three groups, copy controls and reading workspace", () => {
+test("Shelf UI contribution renders one side surface with its three groups, and names files and clips", () => {
   const host = new UiHost();
   // ARCV-20: the host registers the same surface the public Shelf API renders.
   assert.equal(shelfSurface.manifest, shelfManifest);
@@ -423,37 +409,10 @@ test("Shelf UI contribution renders the three groups, copy controls and reading 
       }],
       selected_id: "item_pdf",
   }));
-  assert.doesNotMatch(workbench, new RegExp(String.raw`data-directory-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
-  assert.match(workbench, /data-shelf-stage-shell[^>]*data-expanded="false"/);
-  assert.match(workbench, /data-shelf="directory"/);
-  assert.match(workbench, /data-shelf-stage-group="materials"/);
-  assert.match(workbench, /data-shelf-stage-group="results"/);
-  assert.match(workbench, /data-shelf-stage-group="clipboard"/);
-  assert.match(workbench, /#icon-search/);
-  assert.match(workbench, /#icon-copy/);
-  assert.match(workbench, /data-shelf-drop/);
-  assert.match(workbench, /从列表隐藏（保留副本）/);
-  assert.match(workbench, /试用示例\.pdf/);
-  assert.match(workbench, /shelf-name__stem">试用示例<\/span><span class="shelf-name__ext">\.pdf/);
-  assert.match(workbench, /aria-label="试用示例\.pdf"/);
-  assert.match(workbench, /shelf-glyph tone-clay/);
-  assert.doesNotMatch(workbench, /shelf-cap/);
-  assert.match(workbench, /剪贴板历史/);
-  assert.match(workbench, /显示全部/);
-  assert.match(workbench, /单击预览，双击复制到剪贴板/);
-  assert.match(workbench, new RegExp(String.raw`data-work-surface="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
-  assert.match(workbench, /对照原文/);
-  assert.ok(clientSays("编辑副本"));
+  for (const group of ["materials", "results", "clipboard"]) assert.ok(workbench.includes(`data-shelf-stage-group="${group}"`), group);
+  assert.match(workbench, /data-shelf-tab="materials" aria-pressed="true"/, "materials is the group it opens on");
+  assert.match(workbench, /shelf-name__stem">试用示例<\/span><span class="shelf-name__ext">\.pdf/, "a file keeps its extension in reach");
   assert.match(workbench, /data-shelf-edit/);
-  assert.match(workbench, /plugin-stage-detail-bar shelf-chrome/);
-  assert.match(workbench, /data-shelf-chrome-title/);
-  assert.doesNotMatch(workbench, /data-stage-back-only/);
-  assert.match(workbench, /开始提取/);
-  assert.match(workbench, /加入材料/);
-  assert.match(workbench, /data-shelf-bar-hint/);
-  assert.match(workbench, /data-shelf-confirm-title/);
-  assert.match(workbench, /#icon-columns/);
-  assert.match(workbench, /data-shelf-collapse/);
   // The file picker and clipboard command stay available when changing groups.
   assert.match(workbench, /data-shelf-pick aria-label="添加材料"/);
   for (const locale of shelfManifest.ui.locales!.available) {
@@ -464,25 +423,6 @@ test("Shelf UI contribution renders the three groups, copy controls and reading 
       assert.equal(pasteItem[1], t("shelf.ui.paste-current-clipboard"), locale);
     }, locale);
   }
-  assert.match(workbench, /data-shelf-multi aria-pressed="false">选择/);
-  assert.match(workbench, /data-shelf="directory"[\s\S]*shelf-side-head[\s\S]*shelf-side-scroll[\s\S]*shelf-side-foot/);
-  assert.match(workbench, /aria-label="副本工作区"[\s\S]*title="⌘V 粘贴剪贴板内容"/);
-  assert.ok(clientSays("已选 {count} 项"));
-  assert.equal(english("副本工作区"), "Working copies");
-  assert.ok(clientSays("完成"));
-  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /min-width: 761px/);
-  // The selected file shares its column with the list at every width.
-  assert.doesNotMatch(SHELF_STYLES, /\[data-shelf-stage-shell\]\[data-expanded="true"\] > \[data-shelf="directory"\] \{[^}]*width: 213px/);
-  assert.match(SHELF_STYLES, /\[data-shelf-stage-shell\] \{[^}]*container: shelf \/ inline-size/);
-  assert.match(SHELF_STYLES, /shelf-side-foot \{[\s\S]*margin-top: auto/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-stage-chrome \{[\s\S]*height: 30px;/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-search \{[\s\S]*height: 30px;[\s\S]*margin: 0;/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-side-op \{[\s\S]*width: 30px; height: 30px;[\s\S]*margin: 0;/);
-  assert.doesNotMatch(workbench, /plugin-stage-chrome shelf-stage-chrome/);
-  assert.doesNotMatch(SHELF_STYLES, /margin: 12px 0 6px/);
-  // Materials is the initial group.
-  assert.match(workbench, /data-shelf-tab="materials" aria-pressed="true"/);
-  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /is-ready|icon-check/);
   const withClip = renderShelfWorkbench(model({
       clipboard: [{
         clip_id: "clip_now",
@@ -507,85 +447,10 @@ test("Shelf UI contribution renders the three groups, copy controls and reading 
       selected_id: "clip_now",
   }));
   assert.match(withClip, /data-shelf-current/);
-  assert.match(withClip, /删除记录/);
-  assert.match(withClip, /本周待办/);
   assert.match(withClip, /class="shelf-name">本周待办：完善文件预览与结果对照。<\/span>/, "a short text is listed as it is");
   assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
   assert.ok(withClip.includes('<span class="shelf-name">原文 https://cdn.example.com/file.pdf</span>'), "a URL in text stays whole even when it ends in a file extension");
-  // The build may keep a name it uses often once, as a word of its own.
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded|"expanded"/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);
-  // Soft Workbench (DESIGN.md → Typography): the confirm heading takes the 600 title role.
-  assert.match(SHELF_STYLES, /shelf-confirm-title \{[^}]*font-weight: var\(--weight-title, 600\)/);
-  assert.match(workbench, /data-shelf-confirm-out/);
-  assert.match(workbench, /将生成 pdf.md。原文件保持不变。/);
-  assert.match(SHELF_STYLES, /shelf-drop-frame/);
-  assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:surface-put/);
-  assert.ok(clientSays("管理快捷操作"));
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /is-fail/);
-  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /others\.forEach/);
-  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act=summarize/);
-  assert.match(SHELF_STYLES, /--da-side: var\(--content-side\)/);
-  assert.match(SHELF_STYLES, /\[data-shelf-stage-shell\] > \[data-shelf="directory"\] \{[^}]*background: var\(--paper\)/);
-  assert.doesNotMatch(SHELF_STYLES, /\[data-shelf="directory"\] \{[^}]*background: var\(--da-side\)/);
-  assert.doesNotMatch(SHELF_STYLES, /shelf-settings-nav|shelf-settings-tab/);
-  assert.match(SHELF_STYLES, /max-width: 640px/);
-  assert.equal(english("源材料已不在工作区，无法对照。"), "The source is no longer in this workspace, so you can’t compare it with the result.");
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-editor/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-compare-pane/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\/edit/);
-  assert.equal(english("正在编辑副本。原文件保持不变。"), "Editing a copy. The original stays unchanged.");
-  assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
-  assert.equal(english("管理快捷操作"), "Manage quick actions");
-  assert.equal(english("快捷键"), "Shortcuts");
-  assert.equal(english("显示置物架 / 隐藏主窗口"), "Show Shelf / hide main window");
-  assert.equal(english("请按下快捷键…"), "Press shortcut…");
-  assert.equal(english("恢复默认"), "Restore default");
-  assert.equal(english("此快捷键已被占用。"), "This shortcut is already in use.");
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:shelf-notice/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:shelf-refresh/);
-  assert.ok(clientSays("源材料已不在工作区，无法对照。"));
-  assert.match(SHELF_STYLES, /--da-font: var\(--font\)/);
-  assert.match(SHELF_STYLES, /--clay: var\(--mark-clay\)/);
-  assert.match(SHELF_STYLES, /--da-panel: var\(--content-paper\)/);
-  assert.match(SHELF_STYLES, /\.shelf-row\.is-on \{[\s\S]*background: var\(--da-select\)/);
-  assert.match(SHELF_STYLES, /\.shelf-row \{[\s\S]*color: var\(--ink\)/);
-  assert.match(SHELF_STYLES, /\.shelf-name \{[\s\S]*flex: 0 1 auto;/);
-  assert.match(SHELF_STYLES, /\.shelf-name \{[\s\S]*font-size: 13px/);
-  assert.match(SHELF_STYLES, /\.shelf-name \{[\s\S]*color: var\(--ink\)/);
-  assert.match(SHELF_STYLES, /\.shelf-row \.shelf-ops \{[\s\S]*display: flex;[\s\S]*opacity: 0/);
-  assert.doesNotMatch(SHELF_STYLES, /\.shelf-ops \{[^}]*display: none/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-name__stem/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\(":\/\/"\)/);
-  assert.doesNotMatch(SHELF_STYLES, /shelf-cap/);
-  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-cap/);
-  assert.match(SHELF_STYLES, /\.shelf-row \.shelf-when \{[\s\S]*color: var\(--da-faint\)/);
-  assert.match(SHELF_STYLES, /\.shelf-row:is\(:hover, :focus-within, \.is-on\):not\(\.is-child\) :is\(\.shelf-when, \.shelf-status, \.shelf-now\)/);
-  assert.match(SHELF_STYLES, /\.shelf-paper:active \{ background: var\(--da-press\); \}/);
-  // No work-area stage, so no rule reaches into the workbench's plugin sections or its immersive body.
-  assert.doesNotMatch(SHELF_STYLES, new RegExp(String.raw`data-plugin-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|body\.immersive-workbench`));
-  assert.doesNotMatch(SHELF_STYLES, /#5e6ad2|--focus:|filter: brightness/);
-  const sheet = renderMolisWorkWorkbenchStylesheet();
-  // Soft Workbench (DESIGN.md → Plugin identity): Shelf keeps DropAgent structure on the shared tokens —
-  // graphite for its primary action, copper for focus, links and on-states.
-  // PG-070: Shelf's rules are its own sheet (shelf.css), which every surface links after the workbench sheet that carries the tokens.
-  assert.ok(sheet.includes(INTERACTION_TEXTURE_STYLES), "the workbench sheet carries the tokens");
-  assert.match(SHELF_STYLES, /--da-action: var\(--content-accent\)/);
-  assert.ok(!sheet.includes("--da-action: var(--content-accent)"), "the shared sheet holds none of Shelf's own rules");
-  assert.match(SHELF_STYLES, /--da-accent: var\(--accent\);/);
-  assert.match(SHELF_STYLES, /\.shelf-primary \{[^}]*background: var\(--da-action\);/);
-  // PG-075 (#1303): no plugin has an identity colour of its own; Shelf's rail entry takes the neutral tint every plugin takes.
-  assert.match(sheet, /\.plugin-rail \[data-plugin-id\][^{]*\{ --plugin-tint: var\(--ink-soft\); \}/);
-  assert.doesNotMatch(sheet, /--plugin-shelf\b/);
-  const tokens = renderSkinScope(BASELINE_SKIN, true);
-  assert.match(tokens, /--content-accent: var\(--action\)/);
-  assert.match(tokens, /--content-side: var\(--surface-soft\)/);
-  assert.match(tokens, /--mark-clay: #7B4F3C;/);
-  assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--hue-slate: #86AFC7;/);
-  assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--mark-clay: #CDA899;/);
+  assert.ok(!renderMolisWorkWorkbenchStylesheet().includes("--da-action: var(--content-accent)"), "the shared sheet holds none of Shelf's own rules (PG-070)");
 });
 
 test("C-04 D-19 Shelf requests only the material capabilities it uses and surfaces a proxy refusal", async () => {

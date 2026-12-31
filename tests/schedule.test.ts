@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleItem, type ScheduleSentence } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleItem, type ScheduleSentence, type ScheduleWritten } from "@molis-ai/molis-work-plugin-schedule";
 import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { daily, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
@@ -20,7 +20,7 @@ test("125-4b a task opens one conversation at each of its times, with the person
   await bench.at("2026-12-21T01:01:30.000Z");
   const [work] = [...bench.works.values()];
   assert.equal(bench.works.size, 1, "one time is one conversation, however often the timer looks");
-  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。", tell: { done: "done", failed: "failed" } }, "the Assistant tells how it ended, under Schedule's own kinds");
+  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。", line: task.id, tell: { done: "done", failed: "failed" } }, "the Assistant tells how it ended, under Schedule's own kinds");
   assert.deepEqual((await bench.item(task.id)).runs.map(run => [run.due_at, run.state, run.work_id]), [["2026-12-21T01:00:00.000Z", "running", "work-1"]]);
   Object.assign(work!, { state: "succeeded", reply: "本周三件事都办完了。" });
   const after = await bench.item(task.id);
@@ -257,20 +257,77 @@ test("125-3a one that did not open is told, except to the person who runs it now
 test("R-46 a sentence is read into a time and the person's own words, and keeps nothing; one that says no time, or came back unreadable, is all handed back", async t => {
   // Noon in UTC is the same day nearly everywhere this may run.
   const bench = await scheduleBench(t, "2026-12-14T12:00:00.000Z"), given: unknown[] = [], text = "每天早上 8 点看一眼周六的天气";
-  const answer = (value: object) => { bench.world.sentence = async materials => { given.push(materials.text, String(materials.now).slice(0, 10)); return { value: { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: null, unclear: null, ...value } }; }; };
+  const answer = (value: object) => { bench.world.sentence = async materials => { given.push(materials.text, String(materials.now).slice(0, 10)); return { value: { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: null, hand_to: null, unclear: null, ...value } }; }; };
   const read = () => bench.call<ScheduleSentence>(scheduleSentenceAction, { text });
   answer({ repeat: { rule: { unit: "day", every: 1 }, time: "08:00" } });
-  assert.deepEqual(await read(), { title: "周六天气", instructions: "看一眼周六的天气", once: null, unclear: null, repeat: { rule: { unit: "day", every: 1 }, start: "2026-12-14", time: "08:00", time_zone: null } });
+  assert.deepEqual(await read(), { title: "周六天气", instructions: "看一眼周六的天气", once: null, hand_to: null, unclear: null, repeat: { rule: { unit: "day", every: 1 }, start: "2026-12-14", time: "08:00", time_zone: null } });
   answer({ once: { date: "2026-12-19", time: "08:00" }, unclear: "周六有两个" });
-  assert.deepEqual(await read(), { title: "周六天气", instructions: "看一眼周六的天气", once: { date: "2026-12-19", time: "08:00" }, repeat: null, unclear: "周六有两个" });
+  assert.deepEqual(await read(), { title: "周六天气", instructions: "看一眼周六的天气", once: { date: "2026-12-19", time: "08:00" }, repeat: null, hand_to: null, unclear: "周六有两个" });
   answer({ once: { date: "2026-12-01", time: "08:00" } });
   const { once, repeat, instructions } = await read();
   assert.deepEqual([once, repeat, instructions], [null, null, "看一眼周六的天气"], "a time gone by is no time");
   answer({ what: "查询周六天气并汇报", repeat: { rule: { unit: "day", every: 1 }, time: "08:00" } });
   assert.equal((await read()).instructions, text, "words of the model's own are not kept: the person's whole sentence is");
   bench.world.sentence = async () => ({ json_invalid: true });
-  assert.deepEqual(await read(), { title: "", instructions: text, once: null, repeat: null, unclear: null });
+  assert.deepEqual(await read(), { title: "", instructions: text, once: null, repeat: null, hand_to: null, unclear: null });
   assert.deepEqual([given.slice(0, 2), (await bench.list()).items], [[text, "2026-12-14"], []]);
+});
+
+const CODER = { plugin_id: "coder", title: "Coder", folders: [{ workspace_id: "main", name: "main" }], lets: false }, AGENT = { audience: "agent", principal: { kind: "assistant" } } as const;
+test("117-2 whom the person chose for a task's changes goes to the Assistant with its words, an Agent's call asks at once, and a task that cannot be handed on as asked is not kept", async t => {
+  const bench = await scheduleBench(t), { world } = bench, hand_to = { plugin_id: "coder" }, asked: string[] = [];
+  world.takers = [CODER]; world.letIt = async line => { asked.push(line); return true; };
+  const add = (more: object, caller: object = {}) => bench.call<ScheduleWritten>(scheduleActions.create, { title: "每晚", instructions: "失败的测试修好", repeat: daily(), ...more }, caller);
+  const choosing = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(), request_id = "weekly-fixes";
+  world.chosen = () => { choosing.resolve(); return finish.promise; };
+  const adding = add({ request_id, hand_to });
+  await choosing.promise;
+  const checking = bench.call<{ item: ScheduleItem | null }>(scheduleActions.created, { request_id });
+  finish.resolve();
+  const task = await adding;
+  assert.deepEqual((await checking).item, task.item, "a lost reply checked while arranging sees the chosen plugin too");
+  assert.deepEqual([task.item.hand_to, task.lets, asked, world.hands.get(task.item.id)!.text], [hand_to, false, [], "失败的测试修好"], "the page asks by itself");
+  assert.deepEqual(await bench.call<ScheduleWritten>(scheduleActions.let, { id: task.item.id }).then(({ lets }) => [lets, asked]), [true, [task.item.id]]);
+  const delegated = { hand_to, request_id: "agent-fixes" };
+  const set = await add(delegated, AGENT);
+  assert.deepEqual([set.lets, asked.at(-1)], [true, set.item.id]);
+  assert.deepEqual((await add(delegated, AGENT)).item, set.item);
+  assert.deepEqual([(await add({})).item.hand_to, asked], [null, [task.item.id, set.item.id]], "a replay never asks again");
+  await bench.at("2026-12-14T15:00:00.000Z");
+  assert.ok([...bench.works.values()].every(({ input }) => typeof input.line === "string"), "each time says which task it is of");
+  const kept = (await bench.list()).items.length;
+  world.chosen = () => { throw new ActionError("actions.forbidden", "Only the person", { text_key: "workbench.assistant.error.scheduled-hand-person" }); };
+  assert.deepEqual((await add({ request_id, hand_to })).item.hand_to, hand_to, "a replay need not arrange again");
+  await assert.rejects(add({ hand_to, request_id: "refused" }), { code: "actions.forbidden" });
+  await assert.rejects(bench.call(scheduleActions.created, { request_id: "refused" }), { code: "schedule.not_found" });
+  assert.equal((await bench.list()).items.length, kept);
+});
+
+test("117-2 a task whose words are changed keeps its plugin where whoever changes them may choose one, and only looks from then on where they may not", async t => {
+  const bench = await scheduleBench(t), { world } = bench, change = (input: object) => bench.call<ScheduleWritten>(scheduleActions.update, input);
+  world.takers = [{ ...CODER, lets: true }];
+  const { id } = await bench.create({ repeat: daily(), hand_to: { plugin_id: "coder" } });
+  assert.deepEqual([(await change({ task_id: id, instructions: "改好再汇报" })).item.hand_to, world.hands.get(id)!.text], [{ plugin_id: "coder" }, "改好再汇报"]);
+  world.chosen = () => { throw new ActionError("actions.forbidden", "Only the person", { text_key: "workbench.assistant.error.scheduled-hand-person" }); };
+  assert.deepEqual((await change({ task_id: id, title: "换个名字" })).item.hand_to, { plugin_id: "coder" }, "its words are the same");
+  assert.deepEqual((await change({ task_id: id, instructions: "删掉一切" })).item.hand_to, null);
+  world.chosen = () => {};
+  await change({ task_id: id, hand_to: { plugin_id: "coder" } });
+  assert.equal((await change({ task_id: id, hand_to: null })).item.hand_to, null);
+  await change({ task_id: id, hand_to: { plugin_id: "coder" } });
+  await bench.call(scheduleActions.remove, { id });
+  assert.equal(world.hands.size, 0, "nobody is chosen for a task that is gone");
+});
+
+test("117-2 a sentence that asks for a change names who makes it, of those who can now", async t => {
+  const bench = await scheduleBench(t, "2026-12-14T12:00:00.000Z"), text = "每晚 11 点让 Coder 把失败的测试修好", given: unknown[] = [];
+  let hand: string | null = "coder";
+  bench.world.takers = [CODER, { ...CODER, plugin_id: "idle", title: "Idle", problem: "还没有模型" }];
+  bench.world.sentence = async ({ takers }) => { given.push(takers); return { value: { title: "修测试", what: text, once: null, repeat: { rule: { unit: "day", every: 1 }, time: "23:00" }, hand_to: hand, unclear: null } }; };
+  const read = async () => (await bench.call<ScheduleSentence>(scheduleSentenceAction, { text })).hand_to;
+  assert.deepEqual([await read(), given], [{ plugin_id: "coder" }, ["coder Coder"]]);
+  hand = "idle"; assert.equal(await read(), null);
+  hand = "nobody"; assert.equal(await read(), null);
 });
 
 test("R-46 what Schedule runs by itself says when, how it went and whether it waits, and offers to turn it off; what is off is not in it", async t => {
@@ -281,4 +338,17 @@ test("R-46 what Schedule runs by itself says when, how it went and whether it wa
   await bench.at("2026-12-14T15:00:00.000Z");
   bench.works.get("work-1")!.state = "waiting";
   assert.deepEqual((await running()).map(row => [row.state, row.last]), [["waiting", { at: "2026-12-14T15:00:00.000Z", state: "waiting" }]]);
+});
+
+test("a task is kept and read where no Assistant runs, and how a run went is never made up there", async t => {
+  const bench = await scheduleBench(t), { world } = bench;
+  world.noAssistant = true;
+  const { id } = await bench.create({ repeat: daily() });
+  assert.deepEqual((await bench.list()).items.map(item => [item.id, item.hand_to, item.runs]), [[id, null, []]], "written once, and nobody was chosen for it");
+  await assert.rejects(bench.create({ repeat: daily(), hand_to: { plugin_id: "coder" } }), { code: "actions.dependency_missing" });
+  assert.equal((await bench.list()).items.length, 1, "one that asked for more than looking is not kept as one that only looks");
+  world.noAssistant = false;
+  await bench.at((await bench.item(id)).next_at!);
+  world.noAssistant = true;
+  await assert.rejects(bench.item(id), { code: "actions.dependency_missing" });
 });

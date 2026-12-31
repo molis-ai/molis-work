@@ -4,14 +4,14 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { AgentActionClient, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentActionClient, AgentChosenTaker, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { followedJobKey, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantErrors, reportedTask } from "./assistant-errors.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { followedJobKey } from "./assistant-jobs.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { BindRoundReport } from "./assistant-inputs.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /**
@@ -338,13 +338,15 @@ export const REPORT_SURFACE = "assistant-report";
 /**
  * The authority of a round that only reports (a task no conversation started ended): it may read what its round may read, and
  * nothing else — no command, no sub-task, no proposal, no delivery, no memory written. The words the round is given say so too;
- * what holds it is this, not the words.
+ * what holds it is this, not the words. `report`: the one command a plugin whose time came takes the result with (S-task-grant-subjects),
+ * a tool of its own beside these reads; a call of it through them is refused as any other command is. `chosen`: whom the person chose beforehand for what
+ * has to be changed: the round may hand work on to that one, and to nobody else (S-agent-handover). A round has one of the two at most.
  */
-export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartAuthority {
+export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined } = {}): AgentStartAuthority {
   const actions = authority.actions;
   if (!actions) return authority;
   return { ...authority, actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
-    const all = await actions(...args);
+    const all = await actions(...args), session = args[1]?.session;
     const reads = async () => (await all.discover()).filter(view => view.operation === "query");
     const readOne = async (action: ActionReference) => {
       const view = await exactBoundActionView(all, action);
@@ -361,6 +363,8 @@ export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartA
       check: async (action, input) => { await readable(action); await all.check?.(action, input); },
       invoke: async (action, ...args) => { await readable(action); return all.invoke(action, ...args); },
       ...(all.budgetSkills ? { budgetSkills: all.budgetSkills.bind(all) } : {}),
+      ...(chosen && !report && all.delegate?.chosen ? { delegate: all.delegate.chosen(chosen) } : {}),
+      ...(report && session ? { bindRoundReport: () => report(session) } : {}),
     };
     return client;
   } };

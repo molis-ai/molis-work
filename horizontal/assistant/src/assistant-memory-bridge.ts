@@ -7,7 +7,7 @@ import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
-import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
+import { type AssistantConversationRef, type MatterRound, typedIn, type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
@@ -15,6 +15,7 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { answersPlugin } from "./assistant-hosted.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
+import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -106,7 +107,7 @@ export class AssistantMemoryBridge {
     if (!choice || typeof choice.incognito !== "boolean" || choice.no_earlier !== undefined && typeof choice.no_earlier !== "boolean" || !this.remembering(work))
       throw assistantErrors.invalid("This work has no such choice", { key: "common.error.invalid" });
     const { incognito } = choice, before = work.remembering, ended_at = incognito ? undefined : before?.incognito ? new Date().toISOString() : before?.ended_at;
-    this.keepRemembering(workId, { incognito, no_earlier: incognito && choice.no_earlier === true, ...(ended_at ? { ended_at } : {}) });
+    this.keepRemembering(workId, { incognito, no_earlier: incognito && choice.no_earlier === true, ...(ended_at ? { ended_at } : {}), ...(before?.skipped?.length ? { skipped: [...before.skipped] } : {}) });
   }
 
   keepRemembering(workId: string, next: MemoryConversationState): void {
@@ -123,7 +124,7 @@ export class AssistantMemoryBridge {
     if (!recipe) return undefined;
     const tools = assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
-      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
+      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}), ...(recipe.facts ? { facts: recipe.facts } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {
         // A work deleted meanwhile has spoken nothing more; a store that cannot be read is thrown, not taken for that.
@@ -449,6 +450,16 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
   } finally { db.close(); }
 }
 
+/** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string } {
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const work = assistantWorkIn(db, actorId, workId);
+    const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
+    return { title: work.title, ...(work.remembering ? { remembering: work.remembering } : {}), ...(session_id ? { session_id } : {}) };
+  } finally { db.close(); }
+}
+
 /**
  * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
  * they do with a handover or another AI's words. `latest`: its latest round, whose model may be quicker than the note of its start here.
@@ -540,7 +551,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     };
     const originalRun = await readRun(trigger.run_id), spaces = originalRun?.memory_spaces;
     if (!spaces || originalRun.memory_scene !== "assistant") return null;
-    if (!Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6) return null;
+    if (!Array.isArray(body.sources) || !body.sources.length) return null;
     const refs: AssistantMemorySourceRef[] = [];
     for (const raw of body.sources) {
       const ref = object(raw);
@@ -577,6 +588,43 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
   } finally { db.close(); }
 }
 
+/** The work as one to learn from now, with its conversation still there and its own. Undefined where it is not. */
+async function learnableWork(db: DatabaseSync, adapter: AgentRuntimeAdapter, { actor_id, work_id, session_id }: AssistantConversationRef): Promise<StoredWork | undefined> {
+  const work = whenThere(() => assistantWorkIn(db, actor_id, work_id)), runtime_id = adapter.descriptor.runtime_id;
+  if (!work || work.archived || work.delegated_by || work.continuation_hold || work.session_id !== session_id) return undefined;
+  const state = await adapter.sessionLifecycle?.read({ session_id, runtime_id }).then(one => one.view.state, (error: unknown) => { if (sessionGone(error)) return undefined; throw error; });
+  return state === "active" ? work : undefined;
+}
+/**
+ * The person's messages in every round of one work, oldest first, for what took several of them. What is said while this goes on changes nothing;
+ * `current` asks its owners again, and the runtime reads each message a memory rests on once more before it is written.
+ */
+export async function assistantConversationSources(home: string, adapter: AgentRuntimeAdapter, conversation: AssistantConversationRef): Promise<{ caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> } | null> {
+  const { actor_id, work_id, session_id } = conversation, runtime_id = adapter.descriptor.runtime_id;
+  const opened = async <T>(read: (db: DatabaseSync) => Promise<T>): Promise<T> => { const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME); try { return await read(db); } finally { db.close(); } };
+  return opened(async db => {
+    const work = await learnableWork(db, adapter, conversation);
+    if (!work) return null;
+    const projectId = workPartition(work), session = await adapter.readSession({ session_id, runtime_id });
+    if (session.owner.actor_id !== actor_id || session.owner.plugin_id !== ASSISTANT_PLUGIN_ID || session.owner.project_id !== projectId || session.recovery?.required) return null;
+    const rounds: MatterRound[] = [];
+    let last: AgentRunView | undefined;
+    // The executor plugin owns its own session. An Assistant session reference cannot stand in for it.
+    for (const { run_id } of assistantRoundsIn(db, work_id).filter(round => round.executor !== "plugin")) {
+      const run = await adapter.read({ session_id, run_id });
+      if (run.phase !== "completed" || run.memory_scene !== "assistant" || !run.memory_spaces) { const sources = typedIn(actor_id, [run]); if (sources.length) rounds.push({ run_id, sources, unfinished: true }); continue; }
+      // The words a round goes on from are the earlier round's.
+      const { original_input: _earlier, ...later } = run, sources = memoryInputSnapshots(actor_id, [run.frozen.continued_from ? later : run]);
+      if (sources.length) rounds.push({ run_id, sources });
+      last = run;
+    }
+    if (!last || !rounds.length) return null;
+    return { rounds, caller: { current_scene: "assistant", spaces: [...last.memory_spaces!], actor_id, project_id: projectId, consumer: "assistant" as const, session_id, work: { work_id, title: work.title },
+      ...(work.character ? { character: { id: work.character.character_id, title: work.character.title } } : {}) },
+      current: () => opened(async again => { const now = await learnableWork(again, adapter, conversation).catch(() => undefined); return !!now && workPartition(now) === projectId; }) };
+  });
+}
+
 /** The queue and its final write guard share this same owner lookup, including after a restart. */
 export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask, over: () => boolean): Promise<{
   source: AssistantMemoryLearningRequest; request: MemoryLearningRequest; current(): Promise<boolean>;
@@ -599,8 +647,10 @@ export async function assistantMemorySources(home: string, adapter: AgentRuntime
 export function assistantMemorySourcePort(home: string): AssistantMemorySourcePort {
   return {
     sourceWork: (actorId, sessionId, explicit) => assistantMemorySourceWork(home, actorId, sessionId, explicit),
+    choiceOf: (actorId, workId) => assistantChoiceOf(home, actorId, workId),
     wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
     queuedSources: (adapter, task, over) => assistantMemorySources(home, adapter, task, over),
+    conversationSources: (adapter, conversation) => assistantConversationSources(home, adapter, conversation),
     messageTaken: (actorId, sessionId, over) => messageTaken(home, actorId, sessionId, over),
   };
 }

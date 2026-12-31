@@ -3,14 +3,14 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentMemoryCaller, AgentMemoryExtractor, AgentMemorySourceRef, AgentMemorySourceRequest,
-  AgentMemorySourceSnapshot, AgentRuntimeAdapter, AgentSessionView,
+  AgentMemorySourceSnapshot, AgentRunRef, AgentRuntimeAdapter, AgentSessionView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, MEMORY_ALWAYS, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
+import { formationAllowed, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
@@ -71,13 +71,13 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
       lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
-      extra: [MEMORY_MAY_CHANGE, MEMORY_ALWAYS],
+      extra: [MEMORY_MAY_CHANGE, MEMORY_ALWAYS, MEMORY_LAYER],
     },
     // The runtime takes the narrower of the two, and gives a whole round no more than this one.
     budgets: UNBOUNDED,
     matrix: { default: { actions: ["read", "write"], formation: [] },
       rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
-        actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
+        actions: ACTIONS, formation: extractor ? ["run-end" as const, "app-scheduled" as const] : [],
         read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
         write: { approval: "person-or-policy" as const, classes: { scenes } },
         budgets: UNBOUNDED,
@@ -232,7 +232,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   const withSkips = async (caller: AgentMemoryCaller): Promise<AgentMemoryCaller | undefined> => { const state = await current(caller); return state && { ...caller, skipped: [...state.owner.skipped(caller.actor_id, caller.session_id!)] }; };
   // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
   const initialScenes = scenes();
-  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
+  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS,
+    // How much of what the person said goes into one request is the memory service's to say (`learningPortions`): here one message too many would drop the whole round.
+    maxSources: Number.MAX_SAFE_INTEGER, maxSourceChars: Number.MAX_SAFE_INTEGER },
     limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) });
   return {
     policy: policy(initialScenes),
@@ -300,8 +302,8 @@ function sourceSpace(caller: AgentMemoryCaller, target: AgentMemorySourceRequest
 
 const personDecision = (caller: AgentMemoryCaller) => caller.person === true && caller.purpose === "management" && caller.source_use === undefined;
 
-function sourceFormationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCaller, space: string, sourcePluginId: string | undefined, ref: AgentMemorySourceRef): boolean {
-  if (!owner.policy.alive() || !owner.sourceAllowed(caller.actor_id, [ref])) return false;
+function sourceFormationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCaller, space: string, sourcePluginId: string | undefined, refs: readonly AgentMemorySourceRef[]): boolean {
+  if (!owner.policy.alive() || !owner.sourceAllowed(caller.actor_id, refs)) return false;
   const prefs = owner.policy.prefsIn(space);
   if (!prefs.enabled) return false;
   // Accepting an existing candidate is the person's decision; automatic formation switches do not authorize or veto it.
@@ -311,16 +313,18 @@ function sourceFormationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCal
     && owner.policy.bindableSpaces({ actor_id: caller.actor_id, project_id: space, ...reader }).includes(space);
 }
 
-/** Reads only the canonical input and its existing owners; body text is never copied into a source ledger. */
-async function readSource(owner: MemorySourceOwner, caller: AgentMemoryCaller, request: AgentMemorySourceRequest, ref: AgentMemorySourceRef): Promise<AgentMemorySourceSnapshot | undefined> {
-  const identity = readMemoryInputSource(ref);
-  if (!identity || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted || !owner.policy.alive()
-    || identity.actor_id !== caller.actor_id || caller.actor_id !== LOCAL_PERSON_ACTOR_ID) return undefined;
-  const sessionRef = { session_id: identity.session_id, runtime_id: owner.adapter.descriptor.runtime_id };
+/**
+ * Reads only the canonical inputs of one session and their existing owners; body text is never copied into a source ledger. All of them or none:
+ * a long round's messages share one look at who owns them before they are read and one after, however many they are.
+ */
+async function readSessionSources(owner: MemorySourceOwner, caller: AgentMemoryCaller, request: AgentMemorySourceRequest, sources: readonly { ref: AgentMemorySourceRef; identity: MemoryInputIdentity }[]): Promise<AgentMemorySourceSnapshot[] | undefined> {
+  const { actor_id, session_id } = sources[0]!.identity, refs = sources.map(source => source.ref);
+  if (request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted || !owner.policy.alive() || actor_id !== caller.actor_id || caller.actor_id !== LOCAL_PERSON_ACTOR_ID) return undefined;
+  const sessionRef = { session_id, runtime_id: owner.adapter.descriptor.runtime_id };
   const lifecycle = await owner.adapter.sessionLifecycle?.read(sessionRef);
   if (lifecycle?.view.state !== "active") return undefined;
   const session = await owner.adapter.readSessionStatus?.(sessionRef);
-  if (!session || !isDeepStrictEqual(session.owner, lifecycle.owner) || session.status.recovery || session.owner.actor_id !== identity.actor_id) return undefined;
+  if (!session || !isDeepStrictEqual(session.owner, lifecycle.owner) || session.status.recovery || session.owner.actor_id !== actor_id) return undefined;
   const assistant = session.owner.plugin_id === ASSISTANT_PLUGIN_ID;
   const sourcePluginId = assistant ? undefined : session.owner.plugin_id;
   if (assistant ? session.owner.install_id !== ASSISTANT_INSTALL_ID || caller.consumer !== "assistant" && !caller.person
@@ -328,7 +332,7 @@ async function readSource(owner: MemorySourceOwner, caller: AgentMemoryCaller, r
   const projectId = session.owner.project_id;
   if (!assistant && !caller.person) {
     if (!caller.session_id || caller.project_id !== projectId) return undefined;
-    const current = caller.session_id === sessionRef.session_id ? session : await owner.adapter.readSessionStatus?.({
+    const current = caller.session_id === session_id ? session : await owner.adapter.readSessionStatus?.({
       session_id: caller.session_id, runtime_id: owner.adapter.descriptor.runtime_id });
     if (!current || current.status.recovery || current.owner.actor_id !== caller.actor_id
       || current.owner.project_id !== caller.project_id || current.owner.plugin_id !== caller.plugin_id
@@ -339,44 +343,49 @@ async function readSource(owner: MemorySourceOwner, caller: AgentMemoryCaller, r
   const work = () => {
     if (!assistant) return true;
     if (owner.assistantSourceWork === undefined) return false;
-    const found = owner.assistantSourceWork(identity.actor_id, identity.session_id,
-      caller.source_use === "explicit" && caller.session_id === identity.session_id);
+    const found = owner.assistantSourceWork(actor_id, session_id,
+      caller.source_use === "explicit" && caller.session_id === session_id);
     return found !== undefined && found.project_id === projectId;
   };
-  if (!work() || !sourceFormationAllowed(owner, caller, space, sourcePluginId, ref)) return undefined;
+  const allowed = () => work() && sourceFormationAllowed(owner, caller, space, sourcePluginId, refs);
+  if (!allowed()) return undefined;
 
-  let text: string, at: number, runRef;
-  if (identity.kind === "original") {
-    const found = await owner.adapter.readOriginalInput?.({ session_id: identity.session_id, input_id: identity.input_id, version: 1 });
-    if (!found || found.original.written_by !== "person") return undefined;
-    text = found.original.text; at = Date.parse(found.original.occurred_at); runRef = found.accepted_run;
-  } else {
-    const found = await owner.adapter.inputs?.read?.({ session_id: identity.session_id, input_id: identity.input_id });
-    if (!found || found.state !== "run" || personalInputText(found.text, found.receipt) === undefined || !["applied", "read"].includes(found.receipt.state)
-      || found.receipt.accepted_at_ms === undefined) return undefined;
-    text = personalInputText(found.text, found.receipt)!; at = found.receipt.accepted_at_ms; runRef = found.run;
+  const read: { identity: MemoryInputIdentity; text: string; at: number; run: AgentRunRef }[] = [];
+  for (const { identity } of sources) {
+    if (identity.kind === "original") {
+      const found = await owner.adapter.readOriginalInput?.({ session_id, input_id: identity.input_id, version: 1 });
+      if (!found || found.original.written_by !== "person") return undefined;
+      read.push({ identity, text: found.original.text, at: Date.parse(found.original.occurred_at), run: found.accepted_run });
+    } else {
+      const found = await owner.adapter.inputs?.read?.({ session_id, input_id: identity.input_id });
+      if (!found || found.state !== "run" || personalInputText(found.text, found.receipt) === undefined || !["applied", "read"].includes(found.receipt.state)
+        || found.receipt.accepted_at_ms === undefined) return undefined;
+      read.push({ identity, text: personalInputText(found.text, found.receipt)!, at: found.receipt.accepted_at_ms, run: found.run });
+    }
   }
-  if (!Number.isFinite(at) || !text.trim() || runRef.session_id !== identity.session_id) return undefined;
-  const run = await owner.adapter.read(runRef);
-  const usablePhase = (phase: string) => phase === "completed" || identity.kind === "original" && personDecision(caller) && phase === "failed" || caller.source_use === "explicit"
+  if (read.some(({ text, at, run }) => !Number.isFinite(at) || !text.trim() || run.session_id !== session_id)) return undefined;
+  const usablePhase = (phase: string, kind: MemoryInputIdentity["kind"]) => phase === "completed" || kind === "original" && personDecision(caller) && phase === "failed" || caller.source_use === "explicit"
     && ["running", "awaiting-input", "awaiting-review", "compacting"].includes(phase);
-  if (!usablePhase(run.phase)) return undefined;
+  const runs = new Map(read.map(({ run }) => [run.run_id, run]));
+  const usable = async () => {
+    for (const [id, run] of runs) { const { phase } = await owner.adapter.read(run); if (read.some(one => one.run.run_id === id && !usablePhase(phase, one.identity.kind))) return false; }
+    return true;
+  };
+  if (!await usable()) return undefined;
   if (request.signal?.aborted || !work() || !await owner.sessionAllowed(session.owner)
-    || projectId && await owner.policy.projectExists(projectId) !== true
-    || !sourceFormationAllowed(owner, caller, space, sourcePluginId, ref)) return undefined;
-  if (!usablePhase((await owner.adapter.read(runRef)).phase)) return undefined;
-  // This is the last asynchronous source read. A withdrawn/queued input wins over an earlier readable receipt.
-  if (identity.kind === "supplement") {
-    const current = await owner.adapter.inputs?.read?.({ session_id: identity.session_id, input_id: identity.input_id });
-    if (!current || current.state !== "run" || current.run.run_id !== runRef.run_id || personalInputText(current.text, current.receipt) !== text
+    || projectId && await owner.policy.projectExists(projectId) !== true || !allowed()) return undefined;
+  if (!await usable()) return undefined;
+  // These are the last asynchronous source reads. A withdrawn/queued input wins over an earlier readable receipt.
+  for (const { identity, text, at, run } of read) if (identity.kind === "supplement") {
+    const current = await owner.adapter.inputs?.read?.({ session_id, input_id: identity.input_id });
+    if (!current || current.state !== "run" || current.run.run_id !== run.run_id || personalInputText(current.text, current.receipt) !== text
       || !["applied", "read"].includes(current.receipt.state)
       || current.receipt.accepted_at_ms !== at) return undefined;
   }
-  if (request.signal?.aborted || !work() || !sourceFormationAllowed(owner, caller, space, sourcePluginId, ref)) return undefined;
+  if (request.signal?.aborted || !allowed()) return undefined;
   const final = await owner.adapter.sessionLifecycle?.read(sessionRef);
-  if (final?.view.state !== "active" || !isDeepStrictEqual(final.owner, session.owner) || request.signal?.aborted || !work()
-    || !sourceFormationAllowed(owner, caller, space, sourcePluginId, ref)) return undefined;
-  return { ...ref, speaker: { kind: "person", id: identity.actor_id }, derivation: "original", occurred_at_ms: at, text };
+  if (final?.view.state !== "active" || !isDeepStrictEqual(final.owner, session.owner) || request.signal?.aborted || !allowed()) return undefined;
+  return read.map(({ text, at }, index) => ({ ...refs[index]!, speaker: { kind: "person", id: actor_id }, derivation: "original", occurred_at_ms: at, text }));
 }
 
 /** App SourcePort, sharing the SDK's existing bound caller and current scope authorization. */
@@ -385,14 +394,15 @@ export function memorySources(ownerFor: () => MemorySourceOwner | undefined): So
     const owner = ownerFor();
     if (!owner || request.signal?.aborted || !request.refs.length || new Set(request.refs.map(ref => ref.event_id)).size !== request.refs.length) return [];
     const fixedCaller = structuredClone(caller), refs = request.refs.map(ref => ({ ...ref })), fixed = { ...request, target: { ...request.target } };
-    const sources: AgentMemorySourceSnapshot[] = [];
-    for (const ref of refs) {
-      const source = await readSource(owner, fixedCaller, fixed, ref).catch(() => undefined);
+    const named = refs.map(ref => ({ ref, identity: readMemoryInputSource(ref) })), found = new Map<string, AgentMemorySourceSnapshot>();
+    if (!named.every((one): one is { ref: typeof one.ref; identity: MemoryInputIdentity } => one.identity !== undefined && one.identity.actor_id === fixedCaller.actor_id)) return [];
+    for (const session_id of new Set(named.map(one => one.identity.session_id))) {
+      const sources = await readSessionSources(owner, fixedCaller, fixed, named.filter(one => one.identity.session_id === session_id)).catch(() => undefined);
       const current = ownerFor();
-      if (!source || request.signal?.aborted || current?.adapter !== owner.adapter || current.policy !== owner.policy) return [];
-      sources.push(source);
+      if (!sources || request.signal?.aborted || current?.adapter !== owner.adapter || current.policy !== owner.policy) return [];
+      for (const source of sources) found.set(source.event_id, source);
     }
-    return sources;
+    return refs.map(ref => found.get(ref.event_id)!);
   };
   return { resolve, capture(caller, request) {
     const owner = ownerFor(), lifecycle = owner?.adapter.sessionLifecycle;

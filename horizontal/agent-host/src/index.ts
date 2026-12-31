@@ -19,7 +19,7 @@ import { callerTells, newsHere } from "./dispatch/news.js";
 export { withParts } from "./dispatch/part-view.js";
 export { PluginDispatches, type OwnCall, type OwnControl, type OwnTold, type PluginDispatchPorts } from "./dispatch/plugin-scene.js";
 export { Dispatches } from "./dispatch/dispatch.js";
-export { eachRound, givenIn, openPart, openThere, permitWork, replyIn, rolesFor, standing, standingThere, stopThere, takenFor, workDeclined, takenState, type There } from "./dispatch/hand-over.js";
+export { eachRound, givenIn, letChosen, openPart, openThere, permitWork, replyIn, rolesFor, standing, standingThere, stopThere, takenFor, workDeclined, takenState, type There } from "./dispatch/hand-over.js";
 export { endLeftGoing } from "./dispatch/left-going.js";
 export { askedNow, tellsOf } from "./dispatch/port.js";
 export type { KeepUp, PartKeeper } from "./dispatch/kept.js";
@@ -27,6 +27,7 @@ export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js"
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow } from "./dispatch/port.js";
 export { callerTells, helpersAtWork } from "./dispatch/news.js";
 export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
+export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
 export { catalogueRoles, nameableRoles, namesRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
 export { DispatchSlots } from "./dispatch/slots.js";
@@ -36,7 +37,7 @@ export { waitForSubagent } from "./subagent-queue.js";
 export { PROLOGUE_APP_ID } from "./app-identity.js";
 export { sessionGone } from "./errors.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
-import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
+import { conversationAbove, conversationsAbove, loadAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 import { takenFor } from "./dispatch/hand-over.js";
 import { nextOf } from "./dispatch/parts.js";
@@ -94,7 +95,7 @@ export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial, type RelayedWords } from "./material-instructions.js";
 export { JUDGMENT_ANSWER, JUDGMENT_UNSURE, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion } from "./inference.js";
 export { CONVERSATION_ASIDE, PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
-export { reviewText } from "./review-decisions.js";
+export { cardPage, mayHandWork, reviewText } from "./review-decisions.js";
 export { isSkillSource, pickedTextMaterial, readPickedMaterials, saysArchived, saysNothing, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
@@ -118,6 +119,7 @@ export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { describeManagedBillingTask, withManagedBillingTask, withManagedBillingPurpose } from "./adapters/prologue-billing-task.js";
+export { externalSessionChecker, type OwnedConditionChecker } from "./adapters/prologue-checkers.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { programWarden } from "./adapters/program-warden.js";
 export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./adapters/mcp-client.js";
@@ -459,6 +461,7 @@ export class AgentHost implements AgentHostApi {
   /** The conversation this one works for (`conversationAbove`), by what is loaded; `allAbove`: each of them, the nearest first. */
   above(session_id: string): string | undefined { return conversationAbove(this.#tree, session_id); }
   allAbove(session_id: string): Promise<string[]> { return conversationsAbove(this.#tree, session_id); }
+  loadAbove(session_id: string): Promise<void> { return loadAbove(this.#tree, session_id); }
   /** The trees that work for a conversation and hold it for a write nobody knows the outcome of (`AgentRuntimeAdapter.unsettledBelow`). */
   async unsettledBelow(session_id: string): Promise<readonly string[]> { return await this.#adapters.get(PROLOGUE_RUNTIME_ID)?.unsettledBelow?.({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }) ?? []; }
   /** What the runtime has on record of a conversation: whose it is, what it is called and what that plugin's page knows it by. */

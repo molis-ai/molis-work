@@ -2,7 +2,7 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
-import { roundChecks, waitsForCommit } from "../plugins/native/coding/src/round-checks.js";
+import { fixWords, roundChecks, waitsForCommit } from "../plugins/native/coding/src/round-checks.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
 import { roundChangesHtml } from "../plugins/native/coding/src/browser/change-view.js";
 import { command, drawRound, ended, inWords, line, readRound, round, rows, step, wrote } from "./fixtures/coding-round.js";
@@ -221,20 +221,27 @@ test("a round that changed files with nothing looking at them says so, and only 
   assert.equal(none([wrote("w"), command("c", "pnpm test")]).length, 0);
   // What ran before the change is only counted on the line (decision ②).
   const late = none([command("t", "pnpm test", 0), wrote("w")])[0]!;
-  assert.deepEqual([late.meta, late.actions?.map(action => action.label)], [undefined, ["跑一次"]], "and one can be asked for on the spot");
+  assert.deepEqual([late.meta, late.actions?.map(action => action.label)], [undefined, ["检查并修复"]], "and one can be asked for on the spot");
 });
 
 test("the person's checks read by their newest run: what did not pass is a row of its own, the rest are one", () => {
   const said = (checks: object) => readRound(ended([wrote("w")], { checks })).results.filter(row => String(row.attrs?.["data-reading-key"]).startsWith("own-check:")).map(row => [row.name, row.meta, row.mark, row.attention ?? false]);
   assert.deepEqual(said({ runs: [ran("failed", { run_id: "1", exit_code: 1 }), ran("passed", { run_id: "2", exit_code: 0 }), ran("passed", { run_id: "3", check_id: "lint", display_name: "规范" })] }), [["检查都过了", "类型检查、规范", "done", false]], "fixed since, it passed");
   assert.deepEqual(said({ runs: [ran("failed", { exit_code: 2 }), ran("not-run", { check_id: "lint", display_name: "规范", reason: "timed-out" }), ran("passed", { check_id: "fmt", display_name: "格式化" })] }),
-    [["类型检查没过", "退出码 2", "failed", true], ["规范没跑成", "超时了，已停下", "verify", true], ["格式化通过", "", "done", false]]);
+    [["「类型检查」没过", "退出码 2", "failed", true], ["「规范」没跑成", "超时了，已停下", "verify", true], ["「格式化」通过", "", "done", false]]);
   // One that looks at each file by itself passes only when its newest run over each did.
-  const each = (file: string, state: string, run_id: string) => ran(state, { run_id, files: [file], check_id: "each", display_name: "逐个" });
-  assert.deepEqual(said({ runs: [each("a.ts", "failed", "1"), each("b.ts", "passed", "2")] }).map(([name]) => name), ["逐个没过"]);
+  const each = (file: string, state: string, run_id: string) => ran(state, { run_id, pace: "file", files: [file], check_id: "each", display_name: "逐个" });
+  assert.deepEqual(said({ runs: [each("a.ts", "failed", "1"), each("b.ts", "passed", "2")] }).map(([name]) => name), ["「逐个」没过"]);
   assert.deepEqual(said({ runs: [each("a.ts", "failed", "1"), each("b.ts", "passed", "2"), each("a.ts", "passed", "3")] }).map(([name]) => name), ["检查都过了"]);
-  assert.deepEqual(said({ runs: [ran("passed", { loosened_by: ["package.json"] })] }), [["检查都过了", "类型检查 · AI 这一轮改过 package.json，这个「通过」要打折扣", "done", false]]);
-  assert.deepEqual(said({ runs: [], unseen: 3, blind: true }), [["仓库的 3 条检查没跑", "等你看过", "idle", false], ["命令改的文件没查", "文件夹不是 Git 仓库，认不出改了哪些", "idle", false]]);
+  assert.deepEqual(said({ runs: [ran("passed", { loosened_by: ["package.json"] })] }), [["检查都过了", "类型检查 · package.json 在这一轮里有改动，这条命令做的事可能变了", "done", false]]);
+  assert.deepEqual(said({ runs: [], unseen: 3, blind: "no-git" }), [["仓库的 3 条检查没跑", "这一轮时还没开启", "idle", false], ["命令改的文件没查", "文件夹不是 Git 仓库，认不出改了哪些", "idle", false]]);
+  assert.deepEqual(said({ runs: [], blind: "unknown" }), [["命令改的文件没查", "没能认出命令改了哪些文件", "idle", false]]);
+  // One of the whole batch stands for the whole, also when a single file set it off: put right in one file, or in another, it passes.
+  for (const files of [["a.ts", "b.ts"], ["a.ts"]]) for (const fixed of ["a.ts", "b.ts"]) assert.deepEqual(said({ runs: [ran("failed", { run_id: "1", pace: "batch", files, exit_code: 2 }), ran("passed", { run_id: "2", pace: "batch", files: [fixed] })] }).map(([name]) => name), ["检查都过了"]);
+  // A file that is gone, renamed or deleted, has nothing amiss any more; nor is a pass out of date for a change to a file the check never looks at.
+  assert.deepEqual(said({ runs: [ran("failed", { run_id: "1", pace: "file", files: ["old.ts"], gone: true }), ran("passed", { run_id: "2", pace: "file", files: ["new.ts"] })] }).map(([name]) => name), ["检查都过了"]);
+  const marks = (path: string) => readRound(ended([wrote("w"), wrote("w2", path)], { checks: { runs: [ran("passed", { call_id: "w", endings: [".ts"] })] } })).results.map(row => [row.name, row.mark]);
+  assert.deepEqual([marks("README.md"), marks("b.ts")], [[["检查都过了", "done"]], [["类型检查", "stale"]]]);
   const stale = ended([wrote("w"), wrote("w2")], { checks: { runs: [ran("passed", { call_id: "w" })] } });
   assert.deepEqual(readRound(stale).results.filter(row => row.mark === "stale").map(row => [row.name, row.meta]), [["类型检查", "已通过，之后文件有改动"]]);
 });
@@ -245,7 +252,7 @@ test("each check is told among the steps by the reply it looked at, whose result
     { checks: { runs: [ran("failed", { run_id: "1", call_id: "w1", at: "2026-09-21T00:00:30Z", exit_code: 1, output: "a.ts:3 wrong <type>" }), ran("passed", { run_id: "2", at: "2026-09-21T00:05:30Z" }),
       ran("stopped-step", { run_id: "3", check_id: "guard", display_name: "不碰发布配置", when: "before-step", call_id: "w3", output: "发布配置要走评审" }), ran("not-run", { run_id: "4", check_id: "guard", display_name: "不碰发布配置", when: "before-step", call_id: "c1", reason: "program-missing" })] } });
   const { process, after } = drawRound(run), text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  const order = ["a.ts", "类型检查没过", "a.ts:3 wrong &lt;type&gt;", "b.ts", "类型检查通过"].map(part => text(process).indexOf(part));
+  const order = ["a.ts", "「类型检查」没过", "a.ts:3 wrong &lt;type&gt;", "b.ts", "「类型检查」通过"].map(part => text(process).indexOf(part));
   assert.ok(order.every((place, index) => place >= 0 && (index === 0 || place > order[index - 1]!)), JSON.stringify([order, text(process)]));
   assert.match(text(process + after), /被「不碰发布配置」拦下：发布配置要走评审/);
   assert.match(text(process + after), /「不碰发布配置」没跑成，先停在这一步：找不到要跑的程序/);
@@ -331,4 +338,116 @@ test("the commit is offered on the latest round that changed files, not lost to 
   assert.deepEqual([edited, talk, again].map(run => waitsForCommit(run, [edited, talk, again])), [false, false, true]);
   assert.equal(waitsForCommit(edited, [edited, { ...talk, phase: "running" } as RunView]), false, "a round under way may change them yet");
   assert.equal(waitsForCommit(edited, [edited, { ...talk, commits: { count: 1 } } as unknown as RunView]), false, "committed since");
+});
+
+test("file review is a separate decision from checks and the Git handoff", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const review = (status?: "accepted" | "needs-work") => readRound(ended([wrote("w")], status ? {
+      file_review: { revision: 1, status, at: "2026-12-29T00:00:00Z" },
+    } : {}), {}, locale);
+    const first = review(), back = review("needs-work"), accepted = review("accepted");
+    assert.equal(first.made[0]!.open?.["data-coding-change-open"], "r1");
+    assert.equal(first.made[0]!.actions?.[0]?.attrs?.["data-coding-change-open"], "r1");
+    assert.equal(back.made[0]!.actions?.[0]?.attrs?.["data-coding-change-open"], "r1");
+    assert.equal(accepted.made[0]!.actions?.[0]?.attrs?.["data-coding-commit-round"], "r1");
+    assert.equal(accepted.made[1]!.mark, "done");
+    assert.equal(back.made[1]!.mark, "verify");
+    assert.deepEqual(accepted.results, first.results, "manual acceptance cannot change test receipts");
+    assert.equal(readRound(ended([wrote("w")]), { passive: true }, locale).made[0]!.open, undefined);
+  }
+});
+
+test("check output belongs to its command, stays escaped and never invents a result", () => {
+  const result = readRound(ended([wrote("edit"), command("one", "node test", 2, { output: "<b>failure 1</b>" }),
+    command("two", "node verify", 0, { output: "ok 2" })])).results;
+  assert.equal(result[0]!.mark, "failed");
+  assert.ok(result[0]!.changes?.html?.includes("&lt;b&gt;failure 1&lt;/b&gt;"));
+  assert.equal(result[1]!.mark, "done");
+  assert.ok(result[1]!.changes?.html?.includes("ok 2"));
+  assert.ok(!result[1]!.changes?.html?.includes("failure 1"));
+  assert.notEqual(result[0]!.changes?.id, result[1]!.changes?.id);
+  assert.equal(readRound(ended([wrote("edit"), command("c", "node test", 0)])).results[0]!.changes, undefined);
+});
+
+test("accepting a file keeps the automatic check failure, the unrun checks and their settings beside command output", () => {
+  const run = ended([wrote("w"), command("t", "npm test", 0, { output: "tests passed" })], {
+    checks: { runs: [ran("failed", { exit_code: 2 })], unseen: 1 },
+    file_review: { revision: 1, status: "accepted", at: "2026-12-29T00:00:00Z" },
+  });
+  const { made, results } = readRound(run, { checksHref: "/settings/my-checks" });
+  assert.equal(made[1]!.mark, "done");
+  assert.deepEqual(results.map(row => row.mark), ["failed", "done", "idle"]);
+  assert.equal(results[0]!.meta, "退出码 2");
+  assert.deepEqual(results[0]!.actions?.map(action => action.href ?? action.attrs), [{ "data-coding-fix-check": "types", "data-coding-fix-run": "r1" }, "/settings/my-checks?checks_open=types"]);
+  assert.ok(results[1]!.changes?.html?.includes("tests passed"));
+  assert.equal(results[2]!.actions?.[0]?.href, "/settings/my-checks");
+});
+
+test("a reused call ID cannot swap command output or the rows that expand it", () => {
+  const first = command("repeat", "npm test", 2, { output: "first failure" });
+  const retry = readRound(ended([wrote("edit"), first, command("repeat", "npm test", 0, { output: "retry passed" })])).results;
+  assert.deepEqual(retry.map(row => row.mark), ["done"]);
+  assert.ok(retry[0]!.changes?.html?.includes("retry passed"));
+  assert.ok(!retry[0]!.changes?.html?.includes("first failure"));
+  const separate = readRound(ended([wrote("edit"), first, command("repeat", "npm run lint", 0, { output: "lint passed" })])).results;
+  assert.deepEqual(separate.map(row => row.mark), ["failed", "done"]);
+  assert.ok(separate[0]!.changes?.html?.includes("first failure"));
+  assert.ok(separate[1]!.changes?.html?.includes("lint passed"));
+  assert.notEqual(separate[0]!.changes?.id, separate[1]!.changes?.id);
+  assert.notEqual(separate[0]!.attrs?.["data-reading-key"], separate[1]!.attrs?.["data-reading-key"]);
+});
+
+test("all checks are only said to have passed when nothing that looked, or should have, says otherwise", () => {
+  const names = (activity: Parameters<typeof ended>[0], checks: object) => readRound(ended(activity, { checks })).results.map(row => row.name), passed = ran("passed");
+  assert.deepEqual(names([wrote("w")], { runs: [passed] }), ["检查都过了"]);
+  assert.deepEqual(names([wrote("w"), command("t", "pnpm test", 1)], { runs: [passed] }), ["pnpm test", "「类型检查」通过"], "the AI's own tests did not");
+  assert.deepEqual(names([wrote("w")], { runs: [passed], unseen: 3 }), ["「类型检查」通过", "仓库的 3 条检查没跑"]);
+  assert.deepEqual(names([wrote("w")], { runs: [passed], blind: "background" }), ["「类型检查」通过", "命令改的文件没查"]);
+  assert.deepEqual(names([wrote("w"), command("t", "pnpm test", 0), wrote("x")], { runs: [ran("passed", { call_id: "x" })] }).at(-1), "「类型检查」通过", "the AI's own tests are of before the last change");
+  assert.deepEqual(names([wrote("w")], { runs: [ran("failed", { check_id: "guard", display_name: "守卫", when: "before-step", call_id: "w" }), passed] }).at(-1), "「类型检查」通过", "one step went unguarded");
+  assert.deepEqual(names([wrote("w")], { runs: [passed, ran("running", { check_id: "lint", display_name: "规范" })] }), ["「类型检查」通过"]);
+});
+
+test("a check that came to nothing is not a read that failed, and one that waits for its turn says what it waits for", () => {
+  const late = ran("not-run", { check_id: "lint", display_name: "规范", reason: "timed-out" });
+  for (const [locale, wrong] of [["zh", /未能读取/], ["en", /couldn.t be read/], ["ja", /読み取れず/]] as const) {
+    const { process, results } = readRound(ended([wrote("w")], { checks: { runs: [ran("failed", { exit_code: 1 }), late] } }), {}, locale);
+    assert.doesNotMatch(process!.text, wrong); assert.equal(results.length, 2);
+  }
+  assert.match(line(ended([wrote("w")], { checks: { runs: [ran("failed", { exit_code: 1 }), late] } })), /跑了 1 条检查/);
+  assert.match(drawRound(round([wrote("w")], { checks: { runs: [ran("running", { waiting: true })] } })).process, /「类型检查」在排队/);
+});
+
+test("a check before a step that broke by itself says that nothing was stopped, and one that stopped a step says no more than it did", () => {
+  const guard = (state: string, more: object = {}) => ran(state, { check_id: "guard", display_name: "守卫", when: "before-step", call_id: "w", ...more }), stopped = step("w", "write", "deploy/prod.yml", "failed", { error_code: "HOOK_DENIED" });
+  const broke = readRound(ended([wrote("w")], { checks: { runs: [guard("failed", { exit_code: 1, output: "jq: parse error" })] } })).results.find(row => row.name.includes("守卫"))!;
+  assert.deepEqual([broke.name, broke.meta, broke.mark, broke.changes?.html?.includes("jq: parse error")], ["「守卫」出错了，没有拦", "退出码 1", "verify", true]);
+  const later = readRound(ended([wrote("w"), wrote("x")], { checks: { runs: [guard("failed", { exit_code: 1 }), guard("passed", { call_id: "x" })] } })).results.map(row => row.name);
+  assert.ok(later.includes("「守卫」出错了，没有拦"), "what it let by went by, whatever it judged of the next step");
+  // Nothing of a step that was stopped is in doubt: a round cut off after it can simply be gone on from.
+  assert.equal(readRound(round([stopped], { phase: "reconcile-required", checks: { runs: [guard("stopped-step")] } })).results.at(-1)!.name, "可从中断处继续");
+  const held = (output?: string) => { const { results, process } = readRound(ended([stopped], { checks: { runs: [guard("stopped-step", output === undefined ? {} : { output })] } })); return { row: results[0]!, steps: JSON.stringify(process) }; };
+  assert.equal(held().row.meta, "被「守卫」拦下");
+  assert.deepEqual(held("走评审").row.actions?.map(action => action.href), ["/settings/coding?checks_open=guard"]);
+  const long = held(`走评审\n${"x".repeat(900)}`);
+  assert.equal(long.row.meta, "被「守卫」拦下：走评审"); assert.ok(long.steps.includes("x".repeat(900)), "the rest stands with the step");
+});
+
+test("what a check of the person's found or stopped, and a file kept from the AI, leave its answer open; a command of its own that failed does not", () => {
+  const guard = (state: string, more: object = {}) => ran(state, { check_id: "guard", display_name: "守卫", when: "before-step", call_id: "w", ...more }), kept = (error_code: string) => step("w", "write", "tools/lint.sh", "failed", { error_code });
+  const folded = (activity: Parameters<typeof ended>[0], runs: object[] = []) => readRound(ended(activity, { checks: { runs } })).originalReply !== undefined;
+  assert.deepEqual([folded([wrote("w")], [ran("failed", { exit_code: 1 })]), folded([kept("HOOK_DENIED")], [guard("stopped-step", { output: "走评审" })]), folded([kept("HOOK_DENIED")], [guard("not-run", { reason: "timed-out" })]), folded([kept("ROOT_PATH_PROTECTED")])], [false, false, false, false]);
+  assert.deepEqual([folded([wrote("w"), command("c", "npm test", 1)]), folded([kept("STORAGE_UNAVAILABLE")]), folded([kept("STORAGE_UNAVAILABLE")], [ran("failed", { exit_code: 1 })]), folded([kept("STORAGE_UNAVAILABLE")], [guard("not-run", { reason: "turned-off" })])], [true, true, true, true]);
+});
+
+test("a check that did not pass shows what it wrote and can be handed to the AI, only from the round that can be gone on from", () => {
+  const run = ended([wrote("w")], { checks: { runs: [ran("failed", { exit_code: 1, output: "a.ts:3 <wrong>" })] } }), [row] = readRound(run).results;
+  assert.ok(row!.changes?.html?.includes("a.ts:3 &lt;wrong&gt;"));
+  const labels = (context: object) => readRound(run, context).results[0]!.actions?.map(action => action.label);
+  // What it told of and was mended since is not told again.
+  const each = (file: string, state: string, output = "") => ran(state, { pace: "file", files: [file], output });
+  assert.equal(inWords("zh", () => fixWords([each("a.ts", "failed", "old"), each("b.ts", "failed", "still"), each("a.ts", "passed")] as never, "types")), "「类型检查」没过，把问题修好。它说的是：\n\nstill");
+  assert.equal(inWords("zh", () => fixWords([ran("failed", { output: "old" }), ran("failed", { output: "now" })] as never, "types")), "「类型检查」没过，把问题修好。它说的是：\n\nnow");
+  assert.equal(fixWords([ran("failed"), ran("passed")] as never, "types"), undefined);
+  assert.deepEqual([labels({}), labels({ goesOn: false }), labels({ passive: true })], [["让 AI 修", "看设置"], ["看设置"], undefined]);
 });

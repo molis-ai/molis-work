@@ -54,6 +54,7 @@ export const SET_NAMES: Readonly<Record<EvaluationSetId, { readonly name: string
   sources: { name: "workbench.settings-evaluation.set-sources", about: "workbench.settings-evaluation.set-sources-about" },
   surfaces: { name: "workbench.settings-evaluation.set-surfaces", about: "workbench.settings-evaluation.set-surfaces-about" },
   memory: { name: "workbench.settings-evaluation.set-memory", about: "workbench.settings-evaluation.set-memory-about" },
+  matters: { name: "workbench.settings-evaluation.set-matters", about: "workbench.settings-evaluation.set-matters-about" },
 };
 
 /** A question's title: a shipped one's in the reader's language, the person's own as they wrote it. */
@@ -285,10 +286,21 @@ function judged(run: EvaluationRunView, sample: EvaluationSampleView | undefined
       const showSummaryNotes = result.effective_verdict === "unknown" || Boolean(result.judge_failure?.trim())
         || (result.unknown_reasons?.length ?? 0) > 0 || (result.effective_verdict === "failed" && !hasFailedPoint);
       const notes = showSummaryNotes ? expectationNotes(result) : "";
+      // Points about what was kept stand apart from those about the answer.
+      if (expectation?.source === "evaluator" && expectation.rule.about === "kept") pointRows.unshift(`<div class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.talked-before-kept"))}</div>`);
       return notes ? [...pointRows, `<div class="ev-step">${mark(result.effective_verdict)}<div>${notes}</div></div>`] : pointRows;
     }
     return [`<div class="ev-step">${mark(result.effective_verdict)}<div><div>${esc(known ? globalThis.say.text(known) : expectation?.description ?? result.expectation_id)}</div>${expectationNotes(result)}</div></div>`];
   }).join("");
+}
+
+/** The conversations a question starts from, as the person said them, and what was kept of them. */
+function earlierTalk(sample: EvaluationSampleView | undefined, run: EvaluationRunView): string {
+  const readText = globalThis.t.text, before = sample?.version === run.sample_version ? sample.task?.before : undefined, kept = run.answer?.kept;
+  const said = (before ?? []).map(({ turns }) => `<pre>${turns.map(({ text, incognito }) =>
+    esc(incognito ? readText("common.punctuation.label-value", { label: readText("workbench.settings-evaluation.talked-before-hidden"), value: text }) : text)).join("\n")}</pre>`).join("");
+  return (said ? `<h4>${esc(readText("workbench.settings-evaluation.talked-before"))}</h4>${said}` : "")
+    + (kept ? `<h4>${esc(readText("workbench.settings-evaluation.talked-before-kept"))}</h4><pre data-ev-kept>${esc(kept.map(({ text }) => text).join("\n") || readText("workbench.settings-evaluation.talked-before-none"))}</pre>` : "");
 }
 
 function boardSummary(board: readonly EvaluationBoardTask[]): string {
@@ -367,6 +379,7 @@ function renderQuestionBody(v: QuestionViewState): string {
     ${run.answer && run.answer.ended !== "finished" ? `<p class="ev-small ev-ended">${esc(readText(run.answer.stopped?.model_failure === "context_overflow" ? "workbench.settings-evaluation.ended-too-long" : ENDED[run.answer.ended]))}</p>` : ""}
     ${run.answer ? run.answer.steps.map(stepLine).join("") || `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.no-steps"))}</p>` : `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.from-records", { count: number(run.observed_conditions.record_count) }))}</p>`}
     ${run.answer ? `<button type="button" class="ev-link ev-small" data-ev-full aria-expanded="${full}">${esc(readText("workbench.settings-evaluation.full-record"))}</button>${full ? `<div class="ev-full">
+      ${earlierTalk(asOf(run), run)}
       <h4>${esc(readText("workbench.settings-evaluation.reply"))}</h4><pre>${esc(run.answer.reply || readText("workbench.settings-evaluation.no-reply"))}</pre>
       ${boardSummary(run.answer.board ?? [])}
       ${run.answer.steps.map(step => `<h4>${esc(step.title ?? step.action)}</h4>${step.input ? `<pre>${esc(step.input)}</pre>` : ""}${step.result ? `<pre>${esc(step.result)}</pre>` : ""}`).join("")}</div>` : ""}` : ""}

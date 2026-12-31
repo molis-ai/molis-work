@@ -161,7 +161,7 @@ export class ScheduleRuntime {
       if (asked === "now") this.services.due!.register({ entry_key: settle, due_at: new Date(this.now() + MARGIN_MS).toISOString() });
       let end: RunEnd;
       try {
-        const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${id}:${dueAt}`, title: task.title, text: task.instructions, tell: { done: "done", failed: "failed" }, ...(task.subject ? { about: task.subject } : {}) }, authority);
+        const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${id}:${dueAt}`, title: task.title, text: task.instructions, line: id, tell: { done: "done", failed: "failed" }, ...(task.subject ? { about: task.subject } : {}) }, authority);
         end = { state: "opened", work_id };
         if (asked === "now") this.#cutOff.set(run, end);
       } catch (error) {

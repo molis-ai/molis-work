@@ -211,7 +211,7 @@ export function formatOrigin(caller: MemoryCaller, spaces: readonly string[], so
 }
 
 export function candidateView(record: MemoryCandidateRecord): MemoryCandidate {
-  const { actor_id: _actor, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, fingerprint: _fingerprint, check_first: _checkFirst, why_in_origin: _whyInOrigin, ...view } = record;
+  const { actor_id: _actor, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, fingerprint: _fingerprint, check_first: _checkFirst, why_in_origin: _whyInOrigin, matter: _matter, ...view } = record;
   return view;
 }
 
@@ -357,3 +357,6 @@ export function packageFingerprint(entries: MemoryExportPackage["entries"]): str
 }
 
 export const pairKey = (a: string, b: string, kind: string): string => [kind, ...[a, b].sort()].join("|");
+
+/** A name that went by a habit is told of for ninety days. */
+export const memoryNamesSince = (now: Date): string => new Date(now.getTime() - 90 * 86_400_000).toISOString();

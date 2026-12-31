@@ -1,0 +1,224 @@
+/** 117-4: one issue from the press to the page, with the product's Host, permissions, Assistant and Risk plugin. Only the model's answers are the test's. */
+import assert from "node:assert/strict";
+import { mkdtemp, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
+import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
+import { runningPartitionPlatformServices } from "../apps/local-host/dist/partition-platform-services.js";
+import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
+import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
+
+type Answer = string | { name: string; input: object };
+type Reply = (body: ModelWire) => Answer | Promise<Answer>;
+async function until<T>(what: string, read: () => Promise<T | undefined | false>): Promise<T> {
+  for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) { const value = await read(); if (value) return value; }
+  throw new Error(`Never came: ${what}`);
+}
+async function world(t: TestContext, script: Reply[], space: "project" | "personal" = "project") {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "brief-issue-host-"))), seen: ModelWire[] = [];
+  await recordingTextModel(t, home, async body => {
+    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    seen.push(body);
+    const next = await script.shift()?.(body) ?? "Done.";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  });
+  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined }), project = space === "personal" ? await f.personal([WORK_BRIEF_PLUGIN_ID]) : await f.project("Screening", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
+  const by = person([...WORK_BRIEF_WRITE, ...RISK_WRITE, "agent:run", "notifications:write"], project.project_id), client = f.host.actionClient(project.reference);
+  await f.host.inspectActions(by, project.reference);
+  const action = bindActionClient(client, () => by), view = () => action.invoke(issueActions.read, {}) as Promise<IssuesView>;
+  const timing = { rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5] }, start: "2026-12-01", time: "08:30", time_zone: null };
+  const rhythm = async () => (await action.invoke(issueActions.save, { repeat: timing as never, length: "three" })).rhythm;
+  return { ...f, f, project, by, client, action, seen, view, rhythm, settled: () => until("the issue to be written or not", async () => { const now = await view(); return !now.runs.some(run => run.state === "writing") && now; }) };
+}
+const toolNames = (body: ModelWire) => (body.tools as { name: string }[]).map(tool => tool.name);
+
+test("pressed for now, the Assistant reads, hands one issue in and it stands on what it was read from", { timeout: 120_000 }, async t => {
+  const subject = { kind: "risk", id: "" };
+  const w = await world(t, [
+    () => ({ name: "read-capability", input: { capability_id: riskActions.list.capability_id, provider_id: RISK_PLUGIN_ID, input: {} } }),
+    // By the short name knowledge has for it nothing could be opened from the page: refused with what to give, and the round hands in again.
+    () => ({ name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday.", cites: [{ kind: "knowledge", id: "k42ee04d" }] }] } }),
+    body => { assert.ok(toolNames(body).includes("report-round")); assert.match(JSON.stringify(body.messages.at(-1)), /give_the_subject_not_its_knowledge_ref/u); return { name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday.", cites: [subject] }, { text: "Doors open at 18:30." }], next: [{ text: "Tell the stalls", why: "They come by the north gate", subject }] } }; },
+    body => { assert.match(JSON.stringify(body.messages.at(-1)), /kept/u); return "Handed in."; },
+  ]);
+  const { rhythm_id } = await w.rhythm();
+  subject.id = (await w.action.invoke(riskActions.create, { title: "North gate closed", statement: "Closed on Friday afternoon.", impact: "high", likelihood: "medium" })).risk.risk_id;
+  const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  assert.deepEqual([run.state, typeof run.work_id], ["writing", "string"]);
+  const { issues, runs } = await w.settled(), { version, work_id } = await w.action.invoke(workBriefActions.get, { brief_id: run.run_id });
+  assert.deepEqual([issues.items.map(line => line.brief_id), runs, work_id], [[run.run_id], [], run.work_id]);
+  assert.deepEqual(version!.claims.map(({ text, cites, no_basis }) => [text, cites.map(cite => cite.title), no_basis ?? false]), [["The north gate is closed on Friday.", ["North gate closed"], false], ["Doors open at 18:30.", [], true]]);
+  assert.equal(version!.next[0]!.subject?.id, subject.id);
+  assert.ok(JSON.stringify(w.seen[0]!.messages).includes("Give a daily report to the day's changes"), "the way of writing a report is put before it");
+  assert.equal(toolNames(w.seen[0]!).includes("change-capability"), false);
+});
+
+test("a time that comes with nobody there is written, its whole answer kept where it handed nothing in, and the next time stands again", { timeout: 120_000 }, async t => {
+  const w = await world(t, [() => "The venue moved the doors forward.\n\nDusk is nearly full."]);
+  const { rhythm_id } = await w.rhythm(), { due, timer } = runningPartitionPlatformServices(w.home)!, entry_key = `rhythm:${rhythm_id}`;
+  const kept = () => due.entries({ partition_id: w.project.project_id }).items.find(entry => entry.entry_key === entry_key);
+  const before = kept()!, at = new Date().toISOString();
+  assert.ok(before.repeat, "the platform keeps the clock");
+  due.register({ install_id: before.install_id, plugin_id: before.plugin_id, partition_id: before.partition_id }, { entry_key, due_at: at });
+  timer.arm();
+  const issue = await until("the issue of that time", async () => (await w.view()).issues.items[0]);
+  // Nobody's page asked for it, so its words come in the language the person last used.
+  assert.match(issue.title, /^(?:日报|Daily|日報) · \S/u);
+  assert.match(JSON.stringify(w.seen[0]!.messages), /写这一期日报|Write this issue of the brief|今回の日報/u);
+  assert.deepEqual([issue.issue.raw, issue.opening], [true, "The venue moved the doors forward.\n\nDusk is nearly full."]);
+  assert.deepEqual([kept()?.due_at, Boolean(kept()?.repeat)], [before.due_at, true]);
+  assert.deepEqual((await w.action.invoke(issueActions.running, {})).items.map(item => [item.id, item.state, item.last?.state]), [[rhythm_id, "on", "done"]]);
+});
+
+test("C-09 stopped while it is written, it is gone at once and what the round still hands in is not kept", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), stopped = new Promise<void>(done => { go = done; });
+  const w = await world(t, [async () => { asked(); await stopped; return { name: "report-round", input: { changed: true, claims: [{ text: "Too late." }] } }; }]);
+  const { rhythm_id } = await w.rhythm(), { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  assert.deepEqual(await w.action.invoke(issueActions.stop, { run_id: run.run_id }), { stopped: true });
+  assert.deepEqual((await w.view()).runs, []);
+  go();
+  // The next one is written as if that one had never been.
+  const again = await w.action.invoke(issueActions.write, { rhythm_id });
+  const { issues } = await w.settled();
+  assert.deepEqual(issues.items.map(line => [line.brief_id, line.issue.first]), [[again.run.run_id, true]]);
+});
+
+test("in the personal space the page names the projects the person joined, and a sentence stands on one of them only while it is joined", { timeout: 120_000 }, async t => {
+  const subject = { kind: "project", id: "" };
+  const look = { name: "read-capability", input: { capability_id: overviewReadAction.capability_id, provider_id: OVERVIEW_PROVIDER_ID, input: { kinds: ["task"] } } }, results: string[] = [];
+  /** Asked again while the index is still being read, and once it answers the round hands in. */
+  const reading: Reply = async body => {
+    results.push(JSON.stringify(body.messages.at(-1)));
+    if (results.at(-1)!.includes("Book the terrace") || results.length > 60) return { name: "report-round", input: { changed: true, claims: [{ text: "Riverside sold 206 tickets.", cites: [subject] }] } };
+    script.unshift(reading);
+    await new Promise(done => setTimeout(done, 200));
+    return look;
+  };
+  const script: Reply[] = [reading], w = await world(t, script, "personal");
+  const other = await w.f.project("Riverside", [TODO_PLUGIN_ID]), apart = await w.f.project("Kitchen"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);
+  assert.deepEqual((await w.view()).joined, [], "nothing of another project is named before the person joins it");
+  subject.id = other.project_id;
+  const there = person([...TODO_ACTION_PERMISSIONS], other.project_id);
+  await w.f.host.inspectActions(there, other.reference);
+  await bindActionClient(w.f.host.actionClient(other.reference), () => there).invoke(todoActions.create, { title: "Book the terrace", due_date: "2026-12-30" });
+  await ticks({ join: other.project_id });
+  assert.deepEqual((await w.view()).joined, [{ project_id: other.project_id, title: "Riverside" }]);
+  const { rhythm_id } = await w.rhythm(), { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  await w.settled();
+  // A model reads the day off the text: a to-do for the 30th is for the 30th here, whatever day that is in UTC.
+  assert.match(results.at(-1)!, /2026-12-30T23:59:00[+-]/u);
+  assert.match(results.at(-1)!, /Riverside/u);
+  const cites = async () => (await w.action.invoke(workBriefActions.get, { brief_id: run.run_id })).version!.claims[0]!.cites.map(cite => [cite.title, cite.gap]);
+  assert.deepEqual(await cites(), [["Riverside", undefined]]);
+  await ticks({ project_id: other.project_id, project_enabled: false });
+  assert.deepEqual([await cites(), (await w.view()).joined], [[["", "gone"]], []]);
+  assert.ok(apart.project_id);
+});
+
+test("C-09 in the personal space, a project the person unticks while the issue is written ends it: neither the draft nor the whole answer is kept, and the page says why", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), unticked = new Promise<void>(done => { go = done; });
+  const w = await world(t, [
+    async () => { asked(); await unticked; return { name: "report-round", input: { changed: true, claims: [{ text: "The other project sold 206 tickets." }] } }; },
+    body => { assert.doesNotMatch(JSON.stringify(body.messages.at(-1)), /"kept"/u); return "The other project sold 206 tickets."; },
+  ], "personal");
+  const other = await w.f.project("Riverside"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);
+  await ticks({ join: other.project_id });
+  const { rhythm_id } = await w.rhythm();
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await ticks({ project_id: other.project_id, project_enabled: false });
+  go();
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]]);
+});
+
+test("C-09 Work Brief turned off while an issue is written, and on again: neither the draft nor the whole answer is kept, the page says why at once, and the next one can be written", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), off = new Promise<void>(done => { go = done; });
+  t.after(() => go());
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "Handed in before." }] } }), async () => { asked(); await off; return "The whole answer, afterwards."; }, () => "The next one."]);
+  const { rhythm_id } = await w.rhythm(), at = w.project.project_id;
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await w.web.delete(`/api/settings/projects/${at}/plugins`, { plugin_id: WORK_BRIEF_PLUGIN_ID, expected_revision: await projectPluginRevision(w.web, at) });
+  await addProjectPlugin(w.web, at, WORK_BRIEF_PLUGIN_ID);
+  await w.f.host.inspectActions(w.by, w.project.reference);
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]]);
+  go();
+  const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  assert.deepEqual((await w.settled()).issues.items.map(line => [line.brief_id, line.opening]), [[run.run_id, "The next one."]]);
+});
+
+test("C-09 in the personal space, a project ticked and unticked again while the issue is written ends it too", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), unticked = new Promise<void>(done => { go = done; });
+  const w = await world(t, [async () => { asked(); await unticked; return { name: "report-round", input: { changed: true, claims: [{ text: "The other project sold 206 tickets." }] } }; }, () => "The other project sold 206 tickets."], "personal");
+  const other = await w.f.project("Riverside"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body), { rhythm_id } = await w.rhythm();
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await ticks({ join: other.project_id });
+  await ticks({ project_id: other.project_id, project_enabled: false });
+  go();
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => run.problem?.text)], [[], [{ owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]);
+});
+
+test("C-11 what the person has left alone is not read for an issue, and the issue says so", { timeout: 120_000 }, async t => {
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday." }] } }), body => { assert.match(JSON.stringify(body.messages.at(-1)), /kept/u); return "Handed in."; }]), { rhythm_id } = await w.rhythm();
+  assert.deepEqual((await w.action.invoke(issueActions.read_from, { permission: "feed:read", on: false })).reads.filter(one => !one.on).map(one => one.permission), ["feed:read"]);
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  const { issues: { items: [line] }, runs } = await w.settled();
+  assert.deepEqual([runs, line?.opening, line?.issue.gaps.map(gap => "permission" in gap ? gap.permission : gap.source)], [[], "The north gate is closed on Friday.", ["feed:read"]]);
+});
+
+test("C-11 what was left alone is not read on another road either: not from the Inbox, by a search, from the work records or the list of what waits", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t, { completeText: undefined }), project = await f.project("Screening", [WORK_BRIEF_PLUGIN_ID, FEED_PLUGIN_ID, INBOX_PLUGIN_ID]), TITLE = "ZEBRATITLE", BODY = "ZEBRABODY";
+  const client = f.host.actionClient(project.reference), plugins = [...new Set([FEED_PLUGIN_ID, INBOX_PLUGIN_ID].flatMap(id => shippedOwnerManifest(id)!.permissions.map(one => one.permission)))];
+  const me = person([...LOCAL_OWNER_PERMISSIONS, ...plugins], project.project_id);
+  /** As a round of the Assistant's that a plugin had opened makes its calls. */
+  const round = (reads_without?: readonly string[]): ActionCallContext => ({ ...me, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, answers_plugins: [WORK_BRIEF_PLUGIN_ID], skill_round: { consumer: "assistant", named: [] }, ...(reads_without ? { reads_without } : {}) });
+  const views = [...await f.host.inspectActions(me, project.reference), ...await f.host.inspectActions(round(), project.reference)];
+  const call = (caller: ActionCallContext, capability_id: string, input: object) => client.invoke(caller, { capability_id, provider_id: views.find(view => view.capability_id === capability_id)!.provider.provider_id } as never, input as never);
+  const { subject } = await call(me, "inbox.capture", { title: TITLE, body: BODY, request_id: "one" }) as { subject: { id: string } };
+  await call(round(), "inbox.subject.read", { subject_id: subject.id });
+  const { records } = await client.invoke(me, observationActions.recordsQuery, { newest_first: true }) as { records: readonly { record_id: string; subjects?: unknown }[] }, read = records.filter(record => JSON.stringify(record.subjects).includes("inbox.subject.read"));
+  assert.ok(read.length, "that it was read stands on record");
+  const roads: [string, object][] = [["inbox.subject.read", { subject_id: subject.id }], ["search.query", { query: TITLE }], ["knowledge.search", { query: TITLE }], ["assistant.background.read", {}],
+    ["observation.evidence.list", { record_ids: read.map(record => record.record_id) }]];
+  let last = {};
+  const told = async (caller: ActionCallContext) => last = Object.fromEntries(await Promise.all(roads.map(async ([road, input]) => [road, /ZEBRA/u.test(JSON.stringify(await call(caller, road, input).catch(error => String(error.code)))) ])));
+  // Until the index has it, so that nothing is taken for left out that only was not there yet.
+  await until("each road to have it", async () => Object.values(await told(round())).every(Boolean)).catch(error => { throw new Error(JSON.stringify(last), { cause: error }); });
+  assert.deepEqual(await told(round(["feed:read"])), Object.fromEntries(roads.map(([road]) => [road, false])));
+});
+
+test("an issue that was handed in comes through a stop of the Host before its round was over", { timeout: 150_000 }, async t => {
+  let reached!: () => void;
+  const there = new Promise<void>(done => { reached = done; }), never = new Promise<string>(() => {});
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "The gate is closed." }] } }), () => { reached(); return never; }]), { rhythm_id } = await w.rhythm();
+  const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  await there;
+  await w.f.host.close(); w.f.server.closeAllConnections(); w.f.server.close();
+  const again = await serveHomeRuntime(t, { homeDirectory: w.home, completeText: undefined });
+  await again.host.inspectActions(w.by, w.project.reference);
+  const action = bindActionClient(again.host.actionClient(w.project.reference), () => w.by);
+  const { runs, issues } = await until("it to be settled", async () => { const now = await action.invoke(issueActions.read, {}) as IssuesView; return !now.runs.some(one => one.state === "writing") && now; });
+  assert.deepEqual([runs, issues.items.map(line => [line.brief_id, line.opening])], [[], [[run.run_id, "The gate is closed."]]]);
+});

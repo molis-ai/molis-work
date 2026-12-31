@@ -1,3 +1,5 @@
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { accountTransition } from "../account-transition.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 import { requestTransfer } from "./spatial-transfer.js";
@@ -58,6 +60,8 @@ function selectSurfaceItem(
     (itemId || surface.getAttribute("data-expanded") !== "true")
   )
     return;
+  const asked = askedKey(surface.dataset.workSurface ?? "", itemId ?? ""), at = workspace.askedAt.get(asked);
+  workspace.askedAt.delete(asked);
   const preview = surface.querySelector<HTMLElement>(":scope > [data-own-surface-preview]:not([hidden])");
   if (preview && intent === "restore" && surface.dataset.previewView === (view || "")) {
     const pane = workspace.panes.paneById(surface.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane!);
@@ -79,7 +83,7 @@ function selectSurfaceItem(
     if (frame) frame.hidden = false;
   }
   workspace.lastSelection.set(surface, { paneTab, itemId, view, at: now });
-  surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel, ...(directory && { directory }) } }));
+  surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel, ...(directory && { directory }), ...(at && { at }) } }));
 }
 
 function showSideObjectSurface(
@@ -485,7 +489,20 @@ function selectPluginView(ws: OpeningsWorkspace, pane: Pane, plugin: string, sel
   );
 }
 
+/**
+ * A page that is the person's own (`HostSurfaceRegistration.personal`) opens in their space, from whichever project it is asked for.
+ * An address that asked for it is replaced, so going back does not come through here again.
+ */
+export function opensInPersonalSpace(plugin: string, from: "press" | "address" = "press"): boolean {
+  if (document.body.dataset.projectId === PERSONAL_SPACE_PROJECT_ID || !findTopLevelSurface(plugin)?.hasAttribute("data-personal-page")) return false;
+  const there = objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: plugin });
+  if (from === "address") location.replace(there);
+  else location.assign(there);
+  return true;
+}
+
 function openPluginInWorkspace(ws: OpeningsWorkspace, plugin: string, view?: string, panel?: string, file?: unknown, directory?: SurfaceSelection["directory"]) {
+  if (opensInPersonalSpace(plugin)) return;
   if (ws.openInSide(plugin)) return;
   if (settingsPageOf(ws, plugin)) return void openSettingsPageEvent(plugin);
   if (recallOpening(ws, plugin)) {
@@ -518,15 +535,18 @@ const jumpToRecordInWorkspace = (ws: OpeningsWorkspace, plugin: string, itemId: 
     quiet,
   );
 
+const askedKey = (plugin: string, itemId: string) => JSON.stringify([plugin, itemId]);
 function openItemInWorkspace(
   ws: OpeningsWorkspace,
   plugin: string,
   itemId: string,
   title?: string,
   view?: string,
-  opened?: { from?: string; focus?: boolean } | string,
+  opened?: { from?: string; focus?: boolean; at?: string } | string,
 ) {
   if (plugin === "home") return openPluginInWorkspace(ws, plugin);
+  // A place asked for earlier and not shown is not where this opening goes.
+  if (typeof opened === "object" && opened.at) ws.askedAt.set(askedKey(plugin, itemId), opened.at); else ws.askedAt.delete(askedKey(plugin, itemId));
   const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
   if (ws.openInSide(plugin, itemId, title) || ws.openItemInSide(plugin, itemId, title, from)) return;
   const focus = typeof opened === "object" && opened?.focus;
@@ -553,10 +573,10 @@ function openItemInWorkspace(
 
 function createViewAndRecordActions(workspace: OpeningsWorkspace) {
   return {
-    openPluginRecord(plugin: string, itemId?: string) {
+    openPluginRecord(plugin: string, itemId?: string, page?: number) {
       const spec = workspace.searchRowOf(plugin) || [plugin, "[data-record-row-none]", "none"];
       if (typeof itemId !== "string" || !itemId) return;
-      if (workspace.openInSide(plugin, itemId)) return;
+      if (workspace.openInSide(plugin, itemId, undefined, page)) return;
       workspace.cancelRecordJump?.();
       if (settingsPageOf(workspace, plugin)) {
         const page = document.querySelector<HTMLElement>('[data-settings-page="' + CSS.escape(plugin) + '"]')!;
@@ -656,7 +676,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
     itemId: string,
     title?: string,
     view?: string,
-    opened?: { from?: string; focus?: boolean } | string,
+    opened?: { from?: string; focus?: boolean; at?: string } | string,
   ) => openItemInWorkspace(workspace, plugin, itemId, title, view, opened);
   const navActions = {
     openSettingsPageEvent,

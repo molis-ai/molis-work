@@ -180,8 +180,29 @@ test("a linked folder belongs to one work item and remains available from that i
     await settled();
     const rail = await box("[data-side-panel]");
     assert.equal(rail.width, full.panel.width + 24);
+    await centered(line);
+    const withTool = await box(line);
+    await click(opener);
+    await waitFor("document.querySelector('#mt-contents[data-pinned]:modal [data-ref-close]')?.checkVisibility()");
+    assert.deepEqual(await box(line), withTool, "the preview does not push the line away from an open tool");
+    await click("#mt-contents [data-ref-close]");
+    await waitFor("!document.querySelector('#mt-contents[open]')");
+    assert.deepEqual(await box(line), withTool);
+    assert.ok(await evaluate("document.querySelector('[data-side-block=files]')?.checkVisibility()"));
+    assert.deepEqual(await box("[data-side-panel]"), rail);
+    await evaluate(`document.documentElement.removeAttribute("data-craft-still");
+      window.lineEdges = [];
+      requestAnimationFrame(function sample() {
+        const r = document.querySelector("${line}").getBoundingClientRect();
+        window.lineEdges.push([r.left, r.right]);
+        if (!window.sampled) requestAnimationFrame(sample);
+      })`);
     await click('[data-side-block="files"] [data-side-close]');
     await waitFor("document.body.dataset.sideOpen !== 'true'");
+    await settled();
+    const samples = await evaluate<number[][]>("window.sampled = true; window.lineEdges");
+    assert.ok(samples.length > 1 && samples.every(([l, r]) =>
+      Math.abs(l! - withTool.left) <= 1 && Math.abs(r! - withTool.right) <= 1), JSON.stringify(samples));
     await click(opener);
     await waitFor("!!document.querySelector('#mt-contents[data-pinned][open]')");
     await settled();
@@ -241,13 +262,17 @@ test("a linked folder belongs to one work item and remains available from that i
     await browser.reloadPage();
     await foldConversation(browser);
     await waitFor(opened);
+    await waitFor("document.querySelector('[data-side-block=item-contents] [data-side-ic-empty]')?.checkVisibility()");
     await settled();
     const headerFits = () => evaluate(`(() => {
       const button = document.querySelector('[data-ic-add="${item.item_id}"]');
-      const title = button.parentElement.querySelector('strong');
+      const title = button.closest('[data-side-block]').querySelector('.side-ic-head strong');
+      const hint = button.parentElement.querySelector('[data-side-ic-empty]');
       const action = button.getBoundingClientRect();
       return title.textContent === ${JSON.stringify(name)} && title.clientWidth > 0 && title.scrollWidth <= title.clientWidth
-        && title.scrollHeight <= title.clientHeight && title.getBoundingClientRect().right <= action.left
+        && title.scrollHeight <= title.clientHeight && title.getBoundingClientRect().bottom <= action.top
+        && hint?.getBoundingClientRect().bottom <= action.top && button.textContent.trim() === button.ariaLabel
+        && action.height === 28 && action.left >= button.closest('[data-side-block]').getBoundingClientRect().left
         && action.width > 0 && action.right <= button.closest('[data-side-block]').getBoundingClientRect().right
         && !!button.ariaLabel && button.title === button.ariaLabel;
     })()`);
@@ -255,7 +280,7 @@ test("a linked folder belongs to one work item and remains available from that i
     await shot("restored-plugin");
     await browser.setViewport(800, 860);
     await settled();
-    assert.ok(await headerFits(), "the item name can wrap beside the add action in a narrow column");
+    assert.ok(await headerFits(), "the item name can wrap above the add action in a narrow column");
     await shot("narrow-item");
     await click(`[data-ic-add="${item.item_id}"]`);
     await waitFor("document.querySelector('[data-pick-folder]')?.checkVisibility()");

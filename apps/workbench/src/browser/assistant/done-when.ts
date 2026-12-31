@@ -45,6 +45,8 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
   const box = island.querySelector<HTMLElement>("[data-info-done-when]"), field = box?.querySelector("textarea");
   /** What the person has in the field and is not kept yet, and for which conversation. `sent`: it is on its way. */
   let typed: { readonly of: string | null; readonly at: string; readonly words: string; sent?: boolean } | undefined;
+  /** What could not be kept before the person went to another conversation, by the one it was typed for: it stands there again as they come back. */
+  const unsaved = new Map<string, string>();
   const here = () => session.curId ?? newDraftKey();
   /** Undefined: this conversation keeps none, or it is not read yet. */
   const kept = () => session.curId === null ? targeting.nextDoneWhen.words() : session.view?.work.work_id === session.curId ? session.view.done_when : undefined;
@@ -53,7 +55,12 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
     if (!box || !field) return;
     // Another conversation came to the front with the field never left: what stands in it is the last one's.
     if (typed && typed.at !== here()) { const left = typed; typed = undefined; void keep(left); }
-    const now = kept();
+    const now = kept(), back = now === undefined || typed || session.curId === null ? undefined : unsaved.get(session.curId);
+    if (back !== undefined) {
+      unsaved.delete(session.curId!);
+      typed = { of: session.curId, at: here(), words: back }; field.value = back; window.molisFit?.(field);
+      void keep(typed);
+    }
     box.hidden = now === undefined && !typed;
     if (now !== undefined && !typed && field.value !== now) { field.value = now; window.molisFit?.(field); }
   };
@@ -62,13 +69,22 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
     if (of === null) { if (typed === entry) typed = undefined; return; }
     if (entry.sent) return;
     entry.sent = true;
+    let view: View;
+    try { view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words }); }
+    catch (error) {
+      entry.sent = false;
+      // Still in the field, or typed over there since, it is not lost.
+      if (typed?.of !== of) unsaved.set(of, words);
+      host.showToast?.(error);
+      return;
+    }
+    // Kept from here on: a look that could not be asked for leaves nothing to keep again.
     try {
-      const view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words });
       if (typed === entry) typed = undefined;
       if (!adoptView(of, view)) return;
       paint();
       if (view.done_when && ["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) await api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look")));
-    } catch (error) { entry.sent = false; host.showToast?.(error); }
+    } catch (error) { host.showToast?.(error); }
   };
   field?.addEventListener("input", () => {
     typed = { of: session.curId, at: here(), words: field.value };

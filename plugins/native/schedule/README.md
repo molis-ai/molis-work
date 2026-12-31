@@ -10,9 +10,9 @@ A person writes a task on the page, or the Assistant drafts one, and both call `
 
 On the page the person says it in one line. `schedule.sentence.read` reads the line into a time, a name and what to do with the person's default text model, shows what it understood and keeps nothing; only their yes calls `schedule.tasks.create`. With no model, or when the line says no time, the form opens with their words in it.
 
-The first save of a new task and retries from that same editor, including a sentence continued by hand, share one `request_id`. The plugin records the task ID with the platform request in the same write. A repeated input finds the task in its current state, even after a restart. A different input cannot reuse the request. A fresh editor starts a new request, even for identical words.
+The first save of a new task and retries from that same editor, including a sentence continued by hand, share one `request_id`. The plugin records the task ID with the platform request in the same write. A repeated input finds the task in its current state, even after a restart. If the Assistant is still accepting the chosen plugin, the check waits for the outcome without assigning the work again. A different input cannot reuse the request. A fresh editor starts a new request, even for identical words.
 
-If a reply was lost and the person has since made changes, open the task already created. Keep the new edits for review alongside its saved schedule. Only a further explicit save changes it. Never run the model again to recover an answer or offer a new undo for a recovered task. Verify with the Schedule bench and the isolated page's lost-response scenario.
+If a reply was lost and the person has since made changes, open the task already created. Keep the new edits for review alongside its saved schedule. Only a further explicit save changes its timing, words or choice of plugin. If the task was removed, including after a refused hand-off, keep the draft and require a new press to create it again. Never run the model again to recover an answer or offer a new undo for a recovered task. Verify with the Schedule bench and the isolated page's lost-response scenario.
 
 The rows of others (workflows, sources that are fetched, turns agreed in conversations) come from the platform's `automatic.read`, which `schedule.others.read` asks for as the person (`actions:delegate`). Schedule names none of them: a row can be stopped (`schedule.others.stop`, the platform's `automatic.stop`) when its owner offers that, and is changed at its owner's own place. “Pause until” is `schedule.others.hold`, the platform's `automatic.hold`.
 
@@ -29,7 +29,8 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 | [src/sentence.ts](src/sentence.ts), [prompts/](prompts) | Reading one line into a time and what to do |
 | [src/directory.ts](src/directory.ts) | The directory beside the page: what is still to come |
 | [src/replication.ts](src/replication.ts) | Copying tasks to another device in the personal space |
-| [src/browser/client.ts](src/browser/client.ts), [src/browser/views.ts](src/browser/views.ts) | The page: the table with the open row unfolded in it, the line for a new one and the form |
+| [src/browser/client.ts](src/browser/client.ts), [src/browser/views.ts](src/browser/views.ts) | The task list, its search and filters, and navigation in the order shown |
+| [src/browser/detail.ts](src/browser/detail.ts), [src/browser/editor.ts](src/browser/editor.ts) | Task details, latest result, recent runs, and the dialog for creating or editing a task |
 
 ## Integration and boundaries
 
@@ -46,7 +47,7 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
 - Public entry: `@molis-ai/molis-work-plugin-schedule` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. This package uses Runtime services through contracts and does not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
-  - A task's round is unattended, so it only reads (`assistant.scheduled.run`, decision D-23). What the person says in that conversation afterwards starts rounds like any other. Deleting a task keeps the conversations it opened, and turning Schedule off does not stop one already open: they are the Assistant's.
+  - A task's round is unattended, so it only reads (`assistant.scheduled.run`, decision D-23). What has to be changed goes to the plugin the person chose for the task (`hand_to`, decision 129 ⑨). The Assistant keeps that choice under the task's ID (`assistant.scheduled.arrange`) and reads it back with the runs, so nothing of it is in this database or on another device: there the person chooses again. It holds for the words it was made for: whoever may not choose (an external tool, a workflow, another plugin) and changes them leaves nobody chosen. The page asks for the person's yes by itself after saving (`schedule.tasks.let`); an Agent's call asks before it answers. What the person says in that conversation afterwards starts rounds like any other. Deleting a task keeps the conversations it opened, and turning Schedule off does not stop one already open: they are the Assistant's.
   - One time is carried out once. The run row is written before anything is asked for, and the conversation is opened under a request id made of the task and the time. One of a task's own times that was cut off (the Host stopped, the plugin started again) is asked for again within the grace under the same request, which answers the conversation already opened; after the grace it says it was interrupted. A "run now" is never asked for again: its caller may have called it off (C-09).
   - A project's times are carried out one after another, each waiting at most five minutes for the one before it.
   - What Schedule would not hear of otherwise (a missed time, a run cut off) is caught by the platform's reserved refresh (`OVERVIEW_REFRESH_ENTRY_KEY`), kept for just after the first of them.
@@ -56,9 +57,10 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
   - Deleting is permanent (C-08): the page asks through a danger confirmation that names it.
   - There is no limit on how many tasks are kept, nor on how far ahead a time may be.
 - Personal-space sync can carry tasks. On the receiving device they arrive turned off; the registry's entries and the runs are not copied.
-- The page reads its first screen with the frame (`stage_data`) and again on `host.onRefresh`. A refresh keeps the open row, how far the table was read and what is being written.
+- The page reads its first screen with the frame (`stage_data`) and again on `host.onRefresh`. A refresh keeps the selected task, filters, expanded run, loaded pages and unsaved draft. Search and filters cover loaded tasks and the page offers to load more when needed.
+- An open page follows a run by itself (running, waiting for your reply, done or failed). The Host sends `host.assistant.work.changed@1` to the plugin whose time opened a conversation, and the `directory` view names that event in `refresh.triggers`. The page keeps no timer for it.
 - Run after a change: `node scripts/run-tests.mjs tests/schedule.test.ts tests/schedule-host.test.ts tests/schedule-replication.test.ts tests/schedule-resident-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
-- Also run for page changes (needs local Chrome): `node scripts/run-tests.mjs tests/schedule-isolated-page.e2e.test.ts`
+- Also run for page changes (needs local Chrome): `node scripts/run-tests.mjs tests/schedule-isolated-page.e2e.test.ts tests/schedule-live-status.e2e.test.ts`
 - Related handbooks: [docs/horizontal/scheduler.md](../../../docs/horizontal/scheduler.md), [skills/molis-plugin-dev/elements.md](../../../skills/molis-plugin-dev/elements.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Local development

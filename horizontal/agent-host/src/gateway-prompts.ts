@@ -123,6 +123,9 @@ export const GATEWAY_GUIDES = {
     /** Of a round whose role changes nothing (`AgentDelegation.looks`). */
     looks: internalPrompt("system:agent-host", "tool.delegate.role-looks",
       "The id of one role from the roles directory (\"Available delegates\") whose row is marked `read_only`. This conversation works as a role that changes nothing, so a part goes only to one of those: it is done in the plugin the row names (`works`), with that plugin's own tools and folders, and the person is asked before it goes there. When what is wanted needs a change, hand nothing out: say so, and that the person can turn the role off for this conversation."),
+    /** Of a round nobody is there for (`AgentDelegation.chosen`). */
+    chosen: internalPrompt("system:agent-host", "tool.delegate.role-chosen",
+      "The id of one role from the roles directory (\"Available delegates\"): each works in the plugin the person chose beforehand for this. Choose the one whose way of working fits what has to be done. It works there with that plugin's own tools and folder, and nobody is asked."),
     folder: internalPrompt("system:agent-host", "tool.delegate.folder",
       "Only for a role that works in another plugin and lists `folders`: the name of the one this task is about, going by what the person said and by what you have seen of the work. With several listed, name it: the person sees your choice on the card and can change it there. Leave it out when nothing tells which."),
     requirements: internalPrompt("system:agent-host", "tool.delegate.requirements",
@@ -248,6 +251,8 @@ export const TOOL_PROMPTS = {
     "You can report only the steps directly under the one you hold, so nothing was added. List them side by side without a parent, and use dependsOn for their order."),
   workAdd: internalPrompt("system:agent-host", "tool.work-step.add",
     "Nothing was added. Add a step of this work with board-plan, which makes it yours to report."),
+  planKept: internalPrompt("system:agent-host", "tool.plan-step.kept",
+    "This step is part of the plan the person confirmed, and only they change that plan. Nothing changed. Report the step you hold blocked, and say what should change and why."),
   authorityLost: internalPrompt("system:agent-host", "tool.run.unavailable",
     "The original run is no longer authorized. No tool call was made."),
   checksStopped: internalPrompt("system:agent-host", "tool.checks.stopped",
@@ -313,8 +318,6 @@ export const TOOL_PROMPTS = {
     "Invalid role instruction page. Provide a numeric offset and character count."),
   textSession: internalPrompt("system:agent-host", "tool.read-text.session",
     "This session cannot read the round's original text."),
-  textMissing: internalPrompt("system:agent-host", "tool.read-text.unavailable",
-    "No range is available for this id. Check the supplied range reference or use the text already included with the material."),
   textRange: internalPrompt("system:agent-host", "tool.read-text.invalid",
     "Invalid text range. Use an offset on a UTF-16 character boundary and a length within the declared limit."),
   progress: internalPrompt("system:agent-host", "tool.progress",
@@ -387,7 +390,7 @@ export const WAIT_QUERY = {
   input: internalPrompt("system:agent-host", "tool.wait.query.input",
     "The tool's input, as you would call it."),
   status: internalPrompt("system:agent-host", "tool.wait.query.status",
-    "Use disjoint state lists such as satisfied [\"done\"] and pending [\"running\"]. A pointer such as /status/satisfied/0 identifies the matched entry."),
+    "Disjoint lists, such as satisfied [\"done\"] and pending [\"running\"]. The outcome names the matched entry, as /status/satisfied/0."),
   path: internalPrompt("system:agent-host", "tool.wait.query.path",
     "Field names leading to the state in the answer, like [\"state\"]."),
   satisfied: internalPrompt("system:agent-host", "tool.wait.query.satisfied",
@@ -398,15 +401,22 @@ export const WAIT_QUERY = {
     "States that mean not yet."),
 } as const;
 
+export const WAIT_SESSION = {
+  description: internalPrompt("system:agent-host", "tool.wait.session",
+    "Wait until another AI tool's session, one that sessions.list shows with news, says something new and stops. Read it then; what that tool says is its claim, so check the result."),
+  seen: internalPrompt("system:agent-host", "tool.wait.session.seen",
+    "Its session.news.total when you last read it."),
+} as const;
+
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "Check for a file written since the run started. All paths must be relative to the run's directory, without ~ or parent traversal. Presence alone does not verify contents or prove job success. For dependent work keep the board-wait defaults until=\"success\" and onFailure=\"block\". Use onFailure=\"continue\" only for an explicit follow-up that can proceed after failure."),
+    "Wait for a file written since the run started. Paths are relative to the run's directory, without ~ or parent traversal. That it is there proves neither its contents nor success: for dependent work keep until=\"success\" and onFailure=\"block\"; onFailure=\"continue\" is only for a follow-up that can go on after a failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
-    "The file, relative to the round's directory."),
+    "The file."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",
-    "A file that says it is complete, relative to the round's directory."),
+    "A file that says it is complete."),
   failed_marker: internalPrompt("system:agent-host", "tool.wait.file.failed",
-    "Relative path of the file that signals failure."),
+    "A file that signals failure."),
   non_empty: internalPrompt("system:agent-host", "tool.wait.file.non-empty",
     "Set true to keep waiting while the file is empty."),
 } as const;
@@ -434,6 +444,8 @@ const DELEGATION_REFUSALS = {
     "The selected role is unavailable. Check the available delegates again. Do not substitute another role."),
   delegateLooks: internalPrompt("system:agent-host", "tool.feedback.delegate-looks",
     "This conversation works as a role that changes nothing, so a part goes only to a role marked `read_only`, and is told more or stopped only while it works as one. Nothing was done. If what the person wants needs a change, do not hand it out another way: say so, and that they can turn the role off for this conversation."),
+  delegateChosen: internalPrompt("system:agent-host", "tool.feedback.delegate-chosen",
+    "Nobody is here now, so work goes only to the plugin the person chose for this beforehand, by a role from Available delegates. Nothing was done. Do not hand it out another way: say what is left in your reply."),
   delegateSession: internalPrompt("system:agent-host", "tool.feedback.delegate-session",
     "The person handed over a session of another tool for this, and only whom they chose for it may be given what it says. Nothing was handed over. Do not pass it to another plugin in your own words either: hand the part to the one they named, or do it here, and say so if that is not enough."),
   delegateDeclined: internalPrompt("system:agent-host", "tool.feedback.delegate-declined",
@@ -498,7 +510,7 @@ export const GATEWAY_FEEDBACK = {
   accountReview: internalPrompt("system:agent-host", "tool.feedback.account-review",
     "service.review_required: Nothing was sent. Call change-capability with the same input and identity {{reference}} for the person's approval."),
   readDenied: internalPrompt("system:agent-host", "tool.feedback.read-denied",
-    "Access to this read was denied and nothing came back. The code above is all this answer says about why. Stop this lookup until access changes. Leave actions that depend on the result undone. Report the denial, what its code says and its impact, without guessing a further cause or fix. Continue only independent work."),
+    "Access to this read was denied and nothing came back. What stands above is all this answer says about why. Stop this lookup until access changes. Leave actions that depend on the result undone. Report the denial, what it says and its impact, without guessing a further cause or fix. Continue only independent work."),
   networkOff: internalPrompt("system:agent-host", "tool.feedback.network-off",
     "The person turned the network off for this conversation or its project. Nothing ran. Go on with what is already here. If the work needs the network, tell the person what for and stop there. Do not look for another way to reach it."),
   linkSlip: internalPrompt("system:agent-host", "tool.feedback.link-slip",

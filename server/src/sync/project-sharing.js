@@ -17,9 +17,11 @@ async function directory(origin, bearer, actor) {
     const {data} = await response.json();
     if (!Array.isArray(data?.items)) throw new Error('Invalid directory');
     for (const row of data.items) {
-      if (row.tenantId !== actor.tenant || row.status !== 'ACTIVE' || !text(row.userId)
+      if (row.tenantId !== actor.tenant || !['ACTIVE','LEFT','REMOVED'].includes(row.status) || !text(row.userId)
           || !text(row.membershipId) || !Number.isSafeInteger(row.version)
-          || !['OWNER','ADMIN','MEMBER'].includes(row.role) || rows.has(row.userId)) throw new Error('Invalid membership');
+          || !['OWNER','ADMIN','MEMBER'].includes(row.role)) throw new Error('Invalid membership');
+      if (row.status !== 'ACTIVE') continue;
+      if (rows.has(row.userId)) throw new Error('Invalid membership');
       rows.set(row.userId, {...principal(row), role:row.role, version:row.version, name:row.displayName || row.userId});
     }
     if (data.nextCursor === null) break;

@@ -10,6 +10,11 @@ export type PermissionScope =
   | { readonly kind: "home" }
   | { readonly kind: "partition"; readonly partitionId: string };
 
+/** A missing or empty project id denotes the Home. */
+export function permissionScopeForProject(projectId: string | null | undefined): PermissionScope {
+  return projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+}
+
 /** The stable string key of a scope: what is stored, what `onRevoked` carries, and the opaque scope the Prologue permission port is given. */
 export type PermissionScopeKey = "home" | `partition:${string}`;
 
@@ -436,6 +441,8 @@ export const capability = {
   operateSurface: "operate:surface",
   /** The person's switch for whether AI may use the side-panel browser, the Assistant's and any plugin's: in the `home` scope under `assistant`, on by default; an explicit deny turns it off. */
   operateBrowser: "operate:browser",
+  /** The person's switch for whether a round may act on pages this computer serves without asking (Decision 138): in the `home` scope under `assistant`, on by default; an explicit deny has every step asked again. */
+  operateLocalPage: "operate:local-page",
   /** The person's switch for whether AI may use desktop Computer Control: in the `home` scope under `assistant`, off by default; a lasting allow turns it on. */
   operateComputer: "operate:computer",
   sessionsRead: "sessions:read",
@@ -454,6 +461,12 @@ export const capability = {
    * as it was then, and never a deletion or a send. Without it nothing is asked: the workflow does not run by itself.
    */
   runsByItself: "run:by-itself",
+  /**
+   * While the person tries a plugin, a better version from the same source may take its place without another press (batch 114-2): a lasting
+   * allow in the personal space under `plugin:<uuid>`, recorded with the install sheet that said so. It covers nothing the installed one did
+   * not ask for already. Only the stored allow counts: without it every replacement waits for the person.
+   */
+  renewTrial: "plugin:renew-trial",
   /**
    * The AI of one plugin (or the Assistant) may hand parts of its work to another plugin (115-2A 2A-3): the person's 「以后都行」 on the card that
    * asks, a lasting allow in that project under the plugin that hands out. It is looked at right before each hand-out; withdrawn, the next one
@@ -484,7 +497,7 @@ export const capability = {
  * handing work to another plugin, and who may use the person's memories or open one card of them (`capability.memoryUse`, `memoryCard`, before
  * each memory is handed over).
  */
-export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer
+export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateLocalPage || name === capability.operateComputer
   || name === capability.memoryUse || name.startsWith(capability.memoryCard("")) || name.startsWith(capability.handWork(""));
 
 /** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */

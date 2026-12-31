@@ -35,7 +35,7 @@ export { type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBacken
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
 
-const INCOGNITO_REASON = "Incognito is on. This was not saved to long-term memory.";
+const INCOGNITO_REASON = "This was not added to long-term memory because of incognito mode.";
 
 /** Platform memory service facade over the cohesive domain modules. */
 export class MemoryService {

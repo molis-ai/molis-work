@@ -17,8 +17,9 @@ const PACKS = [
   pack(BOTH, { plugins: [CODING], ask: { prompt: words("叫什么？"), options: [], title: words("{answer}网站"), first_task: words("做{answer}") } }),
 ];
 
+type Message = { text: string; request_id: string };
 /** `named`: the page was opened for a new project the person named. */
-function openRound(t: test.TestContext, named = "") {
+function openRound(t: test.TestContext, named = "", send?: (message: Message, accept: () => Journey) => Journey | Promise<Journey>) {
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
@@ -29,10 +30,14 @@ function openRound(t: test.TestContext, named = "") {
     if (path.endsWith("/folder")) { if (picked) host = { ...host, code_folder: picked }; return { code_folder: picked || null }; }
     if (path.endsWith("/reopen")) return host = { ...host, phase: "selecting" };
     if (path.endsWith("/say")) {
-      said.push(body!.text as string);
-      const { pick: _dropped, ...rest } = host;
-      talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: body!.text as string, phase: "completed", turns: [], awaiting_input: [] }] };
-      return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
+      const message = body as Message;
+      const accept = () => {
+        said.push(message.text);
+        const { pick: _dropped, ...rest } = host;
+        talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: message.text, phase: "completed", turns: [], awaiting_input: [] }] };
+        return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
+      };
+      return send ? send(message, accept) : accept();
     }
     if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
     if (path.endsWith("/apply")) throw new Error("not now");
@@ -45,7 +50,7 @@ function openRound(t: test.TestContext, named = "") {
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
     location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
-    molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)),
+    molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)),
   };
   for (const [name, value] of Object.entries(globals)) {
     const had = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -88,6 +93,61 @@ function openRound(t: test.TestContext, named = "") {
   };
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
+
+test("Retry recovers a lost first reply, while sending the same words again starts another turn", async t => {
+  const sent: Message[] = [], text = "先看  入场安排\n别发公告";
+  const round = openRound(t, "", (message, accept) => {
+    sent.push(structuredClone(message));
+    if (sent.length === 1) { accept(); throw new Error("Reply lost"); }
+    return message.request_id === sent[0]!.request_id ? round.kept() : accept();
+  });
+  const { flow, selection, page, said } = round;
+  await flow.load();
+  selection.journey!.wish = text;
+  await flow.begin();
+  assert.ok(page.error);
+  await flow.again(); await round.read();
+  assert.ok(sent[0]?.request_id);
+  assert.deepEqual(sent[1], sent[0]);
+  assert.deepEqual([page.error, flow.waiting(), flow.talk()?.rounds.length], ["", false, 1]);
+  await flow.tell(text);
+  assert.notEqual(sent[2]?.request_id, sent[0]!.request_id);
+  assert.deepEqual(said, [text, text]);
+});
+
+test("a refused follow-up can be retried but cannot go into a different conversation", async t => {
+  let refuse = false;
+  const round = openRound(t, "", (_message, accept) => {
+    if (refuse) { refuse = false; throw new Error("Not sent"); }
+    return accept();
+  });
+  const { flow, selection } = round;
+  await flow.load();
+  selection.journey!.wish = "筹备放映会";
+  await flow.begin();
+  refuse = true;
+  await flow.tell("换地点");
+  assert.ok(round.page.error);
+  await flow.again();
+  assert.deepEqual([round.page.error, round.said], ["", ["筹备放映会", "换地点"]]);
+  refuse = true;
+  await flow.tell("暂缓");
+  selection.journey!.arrangement!.work_id = "another";
+  await flow.again();
+  assert.deepEqual(round.said, ["筹备放映会", "换地点"]);
+});
+
+for (const target of ["id", "project_id"] as const) test("a late reply cannot replace a new selection after changing " + target, async t => {
+  const reply = Promise.withResolvers<Journey>();
+  const round = openRound(t, "", () => reply.promise);
+  await round.flow.load();
+  const previous = round.selection.journey!, next = { ...previous, [target]: "other", wish: "开读书会" };
+  const pending = round.flow.tell("办放映会");
+  round.selection.journey = next;
+  reply.resolve(previous);
+  await pending;
+  assert.deepEqual(round.selection.journey, next);
+});
 
 test("118-3 where a scene goes is its own say: the Assistant's next plan does not inherit it, and what the person pressed stays", async t => {
   const round = openRound(t), { flow, selection, previews } = round;

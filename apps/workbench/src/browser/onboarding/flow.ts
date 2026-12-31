@@ -66,7 +66,7 @@ interface FlowState {
   sending: boolean;
   timer: number;
   turn: number;
-  unsent: string;
+  retrySend?: () => Promise<void>;
   before: string | null;
   missed: Problem;
 }
@@ -93,12 +93,27 @@ function createFlowConversation(
   const { journeyOf, pack, proposal, planAt, planAhead, works, running, saidWish, asking, watch } = helpers;
 
   const folderOf = (kind: SourceKind) => selection.grants[kind]?.path?.split("/").filter(Boolean).pop() ?? "";
-  async function tell(text: string) {
-    state.sending = true; state.unsent = text; page.error = ""; page.decide = false; replies.clear(); render();
-    const last = lastRound(state.talk)?.run_id ?? "", { project_title, wish } = journeyOf();
-    try { selection.journey = { ...await api<Journey>(requests.endpoint("say"), { text, request_id: crypto.randomUUID() }), project_title, wish }; state.unsent = ""; state.before = last; watch(300); }
-    catch (error) { page.error = keepFailure(error); }
-    finally { state.sending = false; }
+  function tell(text: string) {
+    const message = { text, request_id: crypto.randomUUID() }, before = lastRound(state.talk)?.run_id ?? "";
+    const { id, project_id, arrangement } = journeyOf(), work = arrangement?.work_id;
+    // The first send may itself open the conversation. Only Retry asks the Assistant for the same receipt.
+    const current = (journey = selection.journey) => journey?.id === id && journey.project_id === project_id && (!work || journey.arrangement?.work_id === work);
+    async function send() {
+      state.retrySend = undefined;
+      if (!current()) return;
+      state.sending = true; page.error = ""; page.decide = false; replies.clear(); render();
+      try {
+        const latest = await api<Journey>(requests.endpoint("say"), message);
+        if (!current()) return;
+        if (!current(latest)) throw new Error(say("workbench.context-onboarding.request-failed-try-again"));
+        const { project_title, wish } = journeyOf();
+        selection.journey = { ...latest, project_title, wish };
+        state.before = before; watch(300);
+      } catch (error) {
+        if (current()) { state.retrySend = send; page.error = keepFailure(error); }
+      } finally { state.sending = false; }
+    }
+    return send();
   }
   /** Sources change only while the round is being chosen. Going back to them keeps the conversation and what was read. */
   async function reopen(): Promise<boolean> {
@@ -125,7 +140,7 @@ function createFlowConversation(
     await tell(journeyOf().wish?.trim() && !saidWish() ? journeyOf().wish! : say("workbench.arrange.from-materials"));
   }
   async function read() {
-    page.at = "talk"; state.unsent = ""; render();
+    page.at = "talk"; state.retrySend = undefined; render();
     if (journeyOf().phase === "selecting") {
       if (selection.picked().some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
       for (const source of selection.picked()) if (source.metadata && !included(source).length) source.selected = false;
@@ -265,7 +280,7 @@ function createFlowActions(
  */
 export function createFlow(host: FlowHost) {
   const { selection, page, choices, render, sources, saves, requests } = host;
-  const state: FlowState = { packs: [], space: null, talk: null, sending: false, timer: 0, turn: 0, unsent: "", before: null, missed: "" };
+  const state: FlowState = { packs: [], space: null, talk: null, sending: false, timer: 0, turn: 0, before: null, missed: "" };
   const replies: TalkHost["replies"] = new Map();
   const journeyOf = () => selection.journey!;
   const awaited = () => state.before !== null && (lastRound(state.talk)?.run_id ?? "") === state.before;
@@ -319,7 +334,7 @@ export function createFlow(host: FlowHost) {
   async function start() {
     const old = selection.journey?.id;
     if (old) await host.store.clearJourneyUploads(old);
-    selection.uploads.clear(); state.talk = null; state.before = null; state.unsent = "";
+    selection.uploads.clear(); state.talk = null; state.before = null; state.retrySend = undefined;
     const made = await api<Journey>(contextPath, { id: crypto.randomUUID(), project_id: requests.project || undefined });
     selection.journey = made.existing ? await requests.readJourney(made.id) : made;
     journeyOf().sources = sources.kinds.map(kind => ({ kind, selected: false, days: 30 }));
@@ -377,7 +392,7 @@ export function createFlow(host: FlowHost) {
     load, start, begin: conv.begin, onward: conv.onward, choosePack: conv.choosePack, toMaterials: conv.toMaterials, withoutFolder: conv.withoutFolder,
     reopen: conv.reopen, answer: conv.answer, tell: conv.tell, openPlan: adoption.openPlan, showPlan: adoption.showPlan, adopt: adoption.adopt,
     undoTidy: adoption.undoTidy, land: adoption.land, modelChanged, ...actions,
-    again: () => state.unsent ? conv.tell(state.unsent) : state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward(),
+    again: () => state.retrySend ? state.retrySend() : state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward(),
     readAgain: conv.read,
     decide: async () => { page.decide = true; await conv.settle(journeyOf().phase); },
     where: async () => {

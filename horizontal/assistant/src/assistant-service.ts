@@ -190,7 +190,7 @@ abstract class AssistantRuntimeOperations {
   /** Whom the person can name with @ in a work, or in a new one on this page. Naming says whom they mean and lets nothing happen (S-agent-handover). */
   async nameable(workId: string | undefined, page: LocalHostProjectReference | undefined): Promise<AssistantNameable[]> {
     const work = workId ? this.store.get(this.actorId, workId) : undefined;
-    if (work && (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.arrangement)) return [];
+    if (work && (work.executor.kind === "plugin" || work.reply_target || work.delegated_by)) return [];
     // Who takes work first: asking wakes a plugin, and its roles are there from then on.
     const takers = await this.ports.takers?.list(work ? workPartition(work) : (await this.partitionOf(page)).project_id, true) ?? [];
     return nameableRoles(await this.characters(workId, page), { plugin_id: ASSISTANT_PLUGIN_ID, takers });

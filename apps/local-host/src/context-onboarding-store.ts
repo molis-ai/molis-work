@@ -293,6 +293,18 @@ class ContextJourneyStore {
     const row = this.db.prepare("SELECT body FROM context_onboarding_journeys WHERE json_extract(body, '$.oauth_status') = 'pending' AND json_extract(body, '$.oauth_state') = ?").get(state) as { body: string } | undefined;
     return row ? JSON.parse(row.body) as ContextJourney : null;
   }
+  /**
+   * The round a space's own conversations arrange it in: its latest one with a proposal that no arranging entry opened a conversation for
+   * and that the person has not taken. A conversation never names a round; the space it is in does.
+   */
+  arrangingIn(projectId: string): ContextJourney | null {
+    const row = this.db.prepare(`SELECT body FROM context_onboarding_journeys
+      WHERE json_extract(body, '$.existing') = 1 AND json_extract(body, '$.project_id') = ? AND json_extract(body, '$.phase') = 'arranging'
+      AND json_type(body, '$.arrangement') IS NOT NULL AND json_type(body, '$.arrangement.work_id') IS NULL
+      AND json_type(body, '$.session_keys') IS NULL AND json_type(body, '$.adoption') IS NULL
+      ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId) as { body: string } | undefined;
+    return row ? JSON.parse(row.body) as ContextJourney : null;
+  }
   /** The round whose latest proposal is this change. */
   proposedBy(changeId: string): ContextJourney | null {
     const row = this.db.prepare("SELECT body FROM context_onboarding_journeys WHERE json_extract(body, '$.arrangement.replaced.change_id') = ?").get(changeId) as { body: string } | undefined;

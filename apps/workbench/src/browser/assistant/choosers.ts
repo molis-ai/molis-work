@@ -54,7 +54,7 @@ export function createChoosers({ adoptView, targeting, getWork, api, paintSum, p
   /** Whose instructions it follows, and whether it does. Null: no role is set where it is, or the conversation is somebody else's part. */
   const role = (): { character: AssistantCharacter; on: boolean } | null => {
     const work = getWork(), choice = work ? targeting.pendingChar : targeting.nextChar;
-    if (work && (work.executor.kind === "plugin" || work.delegated_by || work.reply_target || work.arrangement)) return null;
+    if (work && (work.executor.kind === "plugin" || work.delegated_by || work.reply_target)) return null;
     const held = heldRole(), character = held ?? choice ?? usualHere();
     return character && { character, on: choice === undefined ? held !== null : choice !== null };
   };

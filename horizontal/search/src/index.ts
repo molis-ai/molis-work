@@ -90,13 +90,7 @@ export class SearchService {
     if (!query) throw new ActionError("actions.input_invalid", "Search query is empty", { text_key: "workbench.knowledge.error.query-required" });
     const limit = pageSize(input.limit, DEFAULT_LIMIT);
     const scoped = searchScope(access.caller, input.scope);
-    const observedAt = this.changeSeq;
-    const before = await this.sourcesInScope(access, scoped, input);
-    const authority = queryAuthority(access.caller, before.visible, before.views, before.reached, input.kinds,
-      (error, where) => this.options.onError?.(error, where));
-    await this.removeSources(disabledSearchSources(this.options.index, before.all), observedAt);
-    await this.catchUp(before.visible, scoped, access.caller, false, before.reached.map(other => other.project_id));
-    await authority.validate();
+    const { before, authority } = await this.bringCurrent(access, scoped, input);
     const catalog = await this.options.projects?.() ?? [];
     const { views, all, visible: current } = await this.sourcesInScope(access, scoped, input, catalog);
     authority.assertCurrent();
@@ -112,6 +106,23 @@ export class SearchService {
     const degraded = sources.some(source => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
     return { status: !hits.length && pending ? "indexing" : degraded ? "partial" : "complete", hits: hits.slice(0, limit),
       next_cursor: found.next_cursor, sources, ...projects };
+  }
+
+  /** What a search does before it looks: the caller's sources are brought current, and each says how it stands. Nothing is looked up. */
+  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse> {
+    const { before } = await this.bringCurrent(access, searchScope(access.caller, input.scope));
+    return { sources: searchStatuses(this.options, before.all) };
+  }
+
+  private async bringCurrent(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {
+    const observedAt = this.changeSeq;
+    const before = await this.sourcesInScope(access, scoped, input);
+    const authority = queryAuthority(access.caller, before.visible, before.views, before.reached, input?.kinds,
+      (error, where) => this.options.onError?.(error, where));
+    await this.removeSources(disabledSearchSources(this.options.index, before.all), observedAt);
+    await this.catchUp(before.visible, scoped, access.caller, false, before.reached.map(other => other.project_id));
+    await authority.validate();
+    return { before, authority };
   }
 
   open(access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {

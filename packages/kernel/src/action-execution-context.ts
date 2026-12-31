@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import {
-  ActionError, SUBJECT_STATE_TYPE, actionErrorFromAvailability, actionReachesAudience, actionReachesSession, delegationPersonEntry,
+  ActionError, SUBJECT_STATE_TYPE, actionErrorFromAvailability, actionReachesAudience, delegationPersonEntry,
   isReadOnlyEffects, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
   type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSubjectCurrentState, type ActionSubjectState,
@@ -128,9 +128,9 @@ export function callerSees(c: ActionCallContext): (descriptor: HostCapabilityDes
   return descriptor => !!descriptor.action && !!descriptor.action_provider && visibleAction(descriptor as ActionDefinition, descriptor.action_provider, c);
 }
 
-/** Whether an action is for this caller at all: a known actor, in the provider's project, of a session and audience it is declared for. */
+/** Whether an action is for this caller at all: a known actor, in the provider's project, of an audience it is declared for. */
 export function reachesCaller(action: ActionDefinition["action"], provider: ActionProvider, c: ActionCallContext): boolean {
-  return !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id) && actionReachesSession(action, c) && actionReachesAudience(action, c.audience);
+  return !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id) && actionReachesAudience(action, c.audience);
 }
 
 export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: ActionCallContext): boolean {

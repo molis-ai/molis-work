@@ -640,6 +640,28 @@ test("the control surface owns the run state, not the event stream", async () =>
   assert.deepEqual(rig.steers, ["再看一处"]);
 });
 
+test("a session nobody reads is let go of on its own, without another session being opened, and is read back from the ledger", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host/testing");
+  let restored = 0;
+  const adapter = new PrologueAgentAdapter({
+    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }), restore: async () => {
+      restored++;
+      return { title: "Kept", owner: { project_id: BOARD, plugin_id: PLUGIN, install_id: "install-1", actor_id: "tester" }, runs: [] };
+    } }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
+    modelConfiguration: async () => null,
+  });
+  t.after(() => adapter.close());
+  const session = { session_id: "s", runtime_id: "prologue" }, read = async () => { assert.equal((await adapter.readSession(session)).title, "Kept"); return restored; };
+  assert.deepEqual([await read(), await read()], [1, 1], "held while it is read");
+  t.mock.timers.tick(4 * 60_000);
+  assert.equal(await read(), 1);
+  t.mock.timers.tick(4 * 60_000);
+  assert.equal(await read(), 1, "read again within the time, it stays");
+  t.mock.timers.tick(5 * 60_000); t.mock.timers.tick(5 * 60_000);
+  assert.equal(await read(), 2);
+});
+
 test("an unconfigured model is reported as needing setup, not as a failure", async () => {
   const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host/testing");
   const adapter = new PrologueAgentAdapter({

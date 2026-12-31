@@ -218,7 +218,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
       stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());
     }
     work = await chooseCharacter(store, actorId, ports.characters, work, input.character, assertInput);
-    if (created && input.character === undefined && !work.delegated_by && !work.arrangement && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
+    if (created && input.character === undefined && !work.delegated_by && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
     if (materials.some(item => item.reference)) materials = await deps.materials.readReferences(work, materials);
     if (validated.hand_to && work.executor.kind === "plugin") throw assistantErrors.invalid("A plugin's conversation hands nothing on", { key: "common.error.invalid" });
     const methods = await deps.materials.chosenMethods(work, materials);

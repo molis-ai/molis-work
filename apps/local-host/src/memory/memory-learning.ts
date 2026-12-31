@@ -416,7 +416,7 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
     // S-partition-wake-scope: verify project existence and plugin reach at Home level before waking any dormant project/plugin.
     if (input.projectExists && await input.projectExists(payload.owner.project_id) !== true) return;
     const reaches = await input.localHost.projectPluginReach(payload.owner.project_id);
-    if (reaches(payload.owner.plugin_id) === false) throw memoryErrors.forbidden("Source plugin is disabled in this project", { key: "workbench.memory.error.source-disabled" });
+    if (reaches(payload.owner.plugin_id) !== true) throw memoryErrors.forbidden("Source plugin is disabled or unavailable in this project", { key: "workbench.memory.error.source-disabled" });
     if (payload.source_kind === "plugin-conversation") {
       const read = await pluginConversation(input.adapter(), payload);
       if (!read) return;

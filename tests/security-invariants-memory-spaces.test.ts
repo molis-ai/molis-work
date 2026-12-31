@@ -431,6 +431,23 @@ test("P1-15 plugin experience/fact on everywhere cards stays locked to current p
   assert.equal((await promoteWith("fact", ["*"])).allowed, false, "plugin promote of fact into ['*'] is denied");
   assert.equal((await promoteWith("experience", ["project-a"])).allowed, true, "plugin promote of experience into own project is allowed");
   assert.equal((await promoteWith("preference", ["*"])).allowed, true, "plugin promote of preference into ['*'] is allowed");
+
+  // P1-C: Assistant acting `for_plugin` (no `plugin_id`) is also constrained by `reachesPlugin` on both `save` and `promote`.
+  const forPluginCaller: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", for_plugin: TABLES, purpose: "task", spaces: ["*", "project-a"] };
+  const asstOp = (operation: "save" | "promote", kind: string, spaces: string[]) => policy.authorize(
+    forPluginCaller,
+    { appId: "io.molis.work", action: operation === "promote" ? "approve" : "write", operation, origin: "app", context: { consumer: "assistant", currentScene: "assistant", purpose: "task" }, scopes: [STORE] } as never,
+    undefined,
+    { meta: { kind, applies_when: { spaces } } } as never,
+  );
+  for (const op of ["save", "promote"] as const) {
+    for (const kind of ["fact", "experience"] as const) {
+      assert.equal((await asstOp(op, kind, ["*"])).allowed, false, `for_plugin ${op} of ${kind} into ['*'] is denied`);
+      assert.equal((await asstOp(op, kind, [PERSONAL])).allowed, false, `for_plugin ${op} of ${kind} into [personal] is denied`);
+      assert.equal((await asstOp(op, kind, ["project-a"])).allowed, true, `for_plugin ${op} of ${kind} into own project is allowed`);
+    }
+    assert.equal((await asstOp(op, "preference", ["*"])).allowed, true, `for_plugin ${op} of preference into ['*'] is allowed`);
+  }
 });
 
 test("P2-8① namesBy omits naming records for a memory while hidden in the forgetting take-back window", { timeout: 60_000 }, async t => {

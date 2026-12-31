@@ -8,6 +8,7 @@ import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/tes
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService, identifySessionDirectory, type CodexThreadReadResponse, type SessionNewsRead, type SessionsPorts } from "@molis-ai/molis-work-service-sessions";
+import { newsOfWhole, readLineNews } from "../horizontal/sessions/dist/adapters/shared.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "web", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -552,4 +553,35 @@ test("P2-7④: turning on follow with 0 new messages populates board told tool n
   await s.service().projectAiReadSet({ allowed: true }, PERSON);
   await s.service().follows.assertAwaitable(session_key, "web");
   assert.ok(told.some(one => one.ref.session_key === session_key && one.news.tool === "Claude Code" && one.news.new_count === 0), "assertAwaitable also ensures board told tool name is populated");
+});
+
+test("P2-3: readLineNews and newsOfWhole return cursor: null (never 'null') when empty, preserving { since } filtering", async t => {
+  const since = "2026-12-30T06:00:00.000Z";
+
+  // 1. newsOfWhole on empty entries returns cursor: null, so a later { since } call skips pre-since entries and advances cursor on new entries.
+  const emptyWhole = newsOfWhole([], { since });
+  assert.deepEqual([emptyWhole.cursor, emptyWhole.lost, emptyWhole.added], [null, false, []]);
+  const populatedWhole = newsOfWhole([
+    { position: "m0", role: "tool", at: "2026-12-29T00:00:00.000Z", text: "old", truncated: false },
+    { position: "m1", role: "tool", at: "2026-12-30T06:05:00.000Z", text: "fresh", truncated: false },
+  ], emptyWhole.cursor !== null ? { cursor: emptyWhole.cursor } : { since });
+  assert.ok(populatedWhole.cursor !== null && populatedWhole.cursor !== "null");
+  assert.deepEqual(populatedWhole.added.map(e => e.position), ["m1"]);
+
+  // 2. readLineNews on an empty / incomplete-line file returns cursor: null, preserving { since } until a complete line lands.
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-sessions-empty-line-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "empty.jsonl");
+  await writeFile(filePath, '{"partial":true');
+  const basePorts = createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, { homeRoot: root, env: { HOME: root } });
+  const parse = (line: { line: string }) => {
+    const row = JSON.parse(line.line) as { id: string; at: string };
+    return [{ position: row.id, role: "tool" as const, at: row.at, message_id: null }];
+  };
+  const emptyLines = await readLineNews(basePorts.files, root, "empty.jsonl", { since }, AbortSignal.any([]), parse);
+  assert.deepEqual([emptyLines.cursor, emptyLines.lost, emptyLines.added], [null, false, []]);
+  await writeFile(filePath, `${JSON.stringify({ id: "l0", at: "2026-12-29T00:00:00.000Z" })}\n${JSON.stringify({ id: "l1", at: "2026-12-30T06:05:00.000Z" })}\n`);
+  const populatedLines = await readLineNews(basePorts.files, root, "empty.jsonl", emptyLines.cursor !== null ? { cursor: emptyLines.cursor } : { since }, AbortSignal.any([]), parse);
+  assert.ok(populatedLines.cursor !== null && populatedLines.cursor !== "null");
+  assert.deepEqual(populatedLines.added.map(e => e.position), ["l1"]);
 });

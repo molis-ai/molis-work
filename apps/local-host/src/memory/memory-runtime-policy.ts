@@ -203,7 +203,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   const stored = target?.meta ?? (operation === "promote" ? target?.changing?.[0] : undefined);
   const ownNamespaceRequired = caller.consumer === "plugin" && operation === "save";
   if (stored && caller.person !== true && ((ownNamespaceRequired || Boolean(stored.namespace)) && stored.namespace !== caller.plugin_id
-    || Boolean(caller.plugin_id) && !pluginReadsKind(stored.kind, stored.applies_when?.spaces ?? [], here))) return deny;
+    || reachesPlugin(caller) && !pluginReadsKind(stored.kind, stored.applies_when?.spaces ?? [], here))) return deny;
   return { allowed: true };
 }
 

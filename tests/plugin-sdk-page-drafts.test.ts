@@ -239,14 +239,22 @@ test("a change made again on another view's value stops after three tries in a r
 test("a draft left out when putting one back is not written over unseen, and taking a draft away leaves another view's", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts();
-  storage.saved.set("form-draft:note:r9", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } }));
-  const form = noteForm();
-  const draft = formDraft(new DraftStore(storage), "note:r9", asForm(form));
-  form.fields[0]!.value = "typed title"; // changed after the page drew the form, so the kept title is left out
-  assert.equal(await draft.restore(), true);
-  await settled();
-  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r9")!).fields.title, "kept title");
-  assert.equal(form.fields[0]!.kept, false);
+  const key = "form-draft:note:r9";
+  const remote = JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } });
+  storage.saved.set(key, remote);
+  const afterClear = new DraftStore(storage);
+  await afterClear.clear(key);
+  for (const current of [new DraftStore(storage), afterClear]) {
+    const form = noteForm(), draft = formDraft(current, "note:r9", asForm(form));
+    const restoring = draft.restore();
+    form.fields[0]!.value = "typed title"; // changed after the page drew the form, so the kept title is left out
+    assert.equal(await restoring, true);
+    await settled();
+    assert.equal(form.fields[0]!.value, "typed title");
+    assert.equal(form.fields[1]!.value, "kept body");
+    assert.equal(storage.saved.get(key), remote);
+    assert.equal(form.fields[0]!.kept, false);
+  }
 
   const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other));
   assert.equal(await mine.restore(), false);

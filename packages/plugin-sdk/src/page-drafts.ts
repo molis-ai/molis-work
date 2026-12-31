@@ -58,11 +58,11 @@ type Base = string | null | typeof STALE;
 type Outcome = { readonly kind: "made" } | { readonly kind: "elsewhere" } | { readonly kind: "failed"; readonly error: unknown; readonly back: Base | undefined };
 const MADE: Outcome = { kind: "made" }, ELSEWHERE: Outcome = { kind: "elsewhere" };
 /**
- * What the module's own `formDraft` needs of a store besides its public face: each key's base, who hears a key's save settle, and each
- * form key's baseline (what its fields held when the page drew them, see `formDraft`).
+ * The store and its forms share each key's base, current writes, save listeners and original field values.
  */
 interface Inside {
   readonly bases: Map<string, Base>;
+  readonly latest: ReadonlyMap<string, unknown>;
   readonly settled: Map<string, Set<(kept: boolean) => void>>;
   readonly baselines: Map<string, Map<string, string>>;
 }
@@ -92,9 +92,9 @@ export class DraftStore {
   readonly #reads = new Map<string, Promise<DraftEntry<unknown>>>();
   readonly #writing = new Set<Promise<void>>();
   readonly #failures = new Map<string, { reason: unknown; write: boolean; retry(): Promise<unknown> }>();
-  readonly #inside: Inside = { bases: new Map(), settled: new Map(), baselines: new Map() };
   /** Each key's latest write: its monotonic sequence token, what it wrote, and how it settled. */
   readonly #latest = new Map<string, { token: number; raw: string | null; outcome: Promise<Outcome> }>();
+  readonly #inside: Inside = { bases: new Map(), latest: this.#latest, settled: new Map(), baselines: new Map() };
   #writeSeq = 0;
   /** Failed reads never shown to the person, and reads currently on their way. */
   readonly #readFailed = new Set<string>();
@@ -387,7 +387,7 @@ export interface FormDraft {
  * back to the same record), keeps that baseline; `clear` lets it go, so the next `formDraft` for the key takes what the page draws then.
  */
 export function formDraft(store: DraftStore, key: string, root: HTMLElement, options: FormDraftOptions = {}): FormDraft {
-  const storeKey = FORM_KEY + key, { bases, settled, baselines } = inside.get(store)!;
+  const storeKey = FORM_KEY + key, { bases, latest, settled, baselines } = inside.get(store)!;
   const entry = store.entry<SavedForm>(storeKey), listening = new AbortController();
   // A stable id follows a named control across reorders. Without one, repeated names use form order.
   const keys = new WeakMap<DraftField, string>();
@@ -459,7 +459,7 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
         back.push(field);
       }
       // Words of the kept draft left out are not this view's to write over: its first write is told the key holds other words.
-      if (passed && entry.saved === null) bases.set(storeKey, STALE);
+      if (passed && !latest.has(storeKey)) bases.set(storeKey, STALE);
       if (!back.length) return false;
       restoring = true;
       try { for (const field of back) field.dispatchEvent(new Event("input", { bubbles: true })); }

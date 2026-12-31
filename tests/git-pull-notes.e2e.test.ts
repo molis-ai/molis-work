@@ -78,6 +78,7 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   await git.evaluate("document.querySelector('[data-pull-note=n2]').scrollIntoView({ block: 'end' })"); await shot("going");
 
   // Turned off where it was turned on, what goes on stops.
+  await git.click(".pr-back");
   await git.click(".git-more > summary");
   await git.click("[data-git-signing-open]");
   await shows(`document.querySelector('${SWITCH}')?.checked === true`);

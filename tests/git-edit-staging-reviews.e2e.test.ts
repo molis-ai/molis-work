@@ -110,6 +110,15 @@ test("91B-3 Git stages the picked changes and then the rest at a press, says wha
   await frame.waitFor("document.querySelectorAll('[data-git-group=changes] [data-git-path]').length === 4", 30_000);
   const staged = () => git("diff", "--cached", "--name-only").split("\n").filter(Boolean);
 
+  // The row action only moves that file. The list stays on screen and the reverse action is available there.
+  const single = (action: string) => `[data-git-path][title="one.txt"] [data-git-single="${action}"]`;
+  for (const [action, next, expected] of [["stage", "unstage", ["one.txt"]], ["unstage", "stage", []]] as const) {
+    await frame.click(single(action));
+    await frame.waitFor(`document.querySelector('${single(next)}')?.checkVisibility() && !document.querySelector('${single(next)}').disabled`, 30_000);
+    assert.deepEqual(staged(), expected);
+    assert.equal(await frame.evaluate("document.querySelector('[data-git-results]').checkVisibility()"), false);
+  }
+
   // Two of them first, picked in the list.
   // A row shows its box once the pointer is on it.
   for (const name of ["one.txt", "two.txt"]) await frame.evaluate(`document.querySelector('[data-git-group=changes] [title="${name}"] .mw-check').click()`);

@@ -34,10 +34,10 @@ export function mount(root: HTMLElement): void {
     const said = document.createElement("p"); said.className = "settings-form-error"; said.setAttribute("role", "alert");
     body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { retry: () => void read().catch(failed) });
   };
-  /** One after another: each is told from what the one before left. */
-  const then = (run: () => Promise<unknown>) => { busy = busy.then(run).then(read).then(() => { document.dispatchEvent(new CustomEvent("molis-work:proactive-changed")); }).catch(async failure => { await read().catch(() => {}); failed(failure); }); };
-  const prefer = (part: Partial<AssistantProactive>) => then(() => molisWorkRequest("/api/assistant/preferences", { body: {
-    key: ASSISTANT_PROACTIVE_SETTING, layer: "personal", expected_revision: preference!.revision, change: { set: { ...value(), ...part } }, request_id: crypto.randomUUID() } }));
+  /** One after another: each is told from what the one before left. `done`: what is said once it was kept. */
+  const then = (run: () => Promise<unknown>, done?: () => void) => { busy = busy.then(run).then(read).then(() => { done?.(); document.dispatchEvent(new CustomEvent("molis-work:proactive-changed")); }).catch(async failure => { await read().catch(() => {}); failed(failure); }); };
+  const prefer = (part: Partial<AssistantProactive>, done?: () => void) => then(() => molisWorkRequest("/api/assistant/preferences", { body: {
+    key: ASSISTANT_PROACTIVE_SETTING, layer: "personal", expected_revision: preference!.revision, change: { set: { ...value(), ...part } }, request_id: crypto.randomUUID() } }), done);
   const change = (body: ProactiveChange) => then(() => molisWorkRequest("/api/assistant/proactive/change", { body }));
   const went = (words: string, undo: () => void) => window.molisToast?.(words, { undo });
 
@@ -53,7 +53,7 @@ export function mount(root: HTMLElement): void {
   });
   root.addEventListener("change", event => {
     const field = event.target as HTMLInputElement | HTMLSelectElement, [what, given] = (field.dataset.proactive ?? "").split(":"), on = field instanceof HTMLInputElement && field.checked;
-    if (what === "off") { prefer({ enabled: false }); went(t.text("workbench.proactive.turned-off"), () => prefer({ enabled: true })); }
+    if (what === "off") prefer({ enabled: false }, () => went(t.text("workbench.proactive.turned-off"), () => prefer({ enabled: true })));
     else if (what === "speak-up") prefer({ speak_up: on });
     else if (what === "a-day") prefer({ daily_suggestions: Number(field.value) });
     else if (what === "kind") { const { install_id, skill_id } = status!.kinds[Number(given)]!; change({ do: "kind", install_id, skill_id, on }); }

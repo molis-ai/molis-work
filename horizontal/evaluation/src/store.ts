@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type {
   EvaluationExperimentListInput,
@@ -23,7 +24,7 @@ import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services
 import { canonicalJsonText, redactSecrets, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTablesExist, homeTransaction, readKeysetPage, sqlPlaceholders, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
-import { evaluationErrors, EVALUATION_HOME_TABLES } from "./schema.js";
+import { deleteRuns, evaluationErrors, EVALUATION_HOME_TABLES } from "./schema.js";
 
 interface StoredSampleRow {
   readonly sample_id: string;
@@ -440,8 +441,7 @@ export class EvaluationStore {
     this.use(db => homeTransaction(db, () => {
       db.prepare(`DELETE FROM evaluation_samples WHERE ${of.replace("sample_version", "version")}`).run(...params);
       if (!withRuns) return;
-      db.prepare(`DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE ${of})`).run(...params);
-      db.prepare(`DELETE FROM evaluation_runs WHERE ${of}`).run(...params);
+      deleteRuns(db, of, ...params);
     }, EVALUATION_HOME_TABLES.owner));
   }
 
@@ -467,12 +467,19 @@ export class EvaluationStore {
     });
   }
 
-  insertRun(run: EvaluationRunView, outcomeCounts: StoredRunWithOutcomes["outcomeCounts"], hold: { holdId: string | null; heldCount: number }): void {
+  insertRun(run: EvaluationRunView, outcomeCounts: StoredRunWithOutcomes["outcomeCounts"], hold: { holdId: string | null; heldCount: number }, bundle?: PluginPackageBundle): void {
     this.use(db => homeTransaction(db, () => {
+      if (bundle) db.prepare("INSERT INTO evaluation_run_packages (run_id, bundle_json) VALUES (?, ?)").run(run.run_id, JSON.stringify(bundle));
       if (hold.holdId) db.prepare("UPDATE evaluation_samples SET hold_id = ?, held_record_count = ? WHERE sample_id = ? AND version = ?").run(hold.holdId, hold.heldCount, run.sample_id, run.sample_version);
       db.prepare(`INSERT INTO evaluation_runs (run_id, sample_id, sample_version, sample_purpose, work_mode, project_id, execution_kind, automated_verdict, effective_verdict, verdict_source, evaluated_at, duration_ms, outcome_counts, run_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(run.run_id, run.sample_id, run.sample_version, run.sample_purpose, run.work_mode, run.project_id, run.execution_kind, run.automated_verdict, run.effective_verdict, run.verdict_source, run.evaluated_at, run.duration_ms, JSON.stringify(outcomeCounts), JSON.stringify(run));
     }, EVALUATION_HOME_TABLES.owner));
+  }
+
+  /** The plugin a run had made. */
+  packageOf(runId: string): PluginPackageBundle | null {
+    const row = this.use(db => rowsAs<{ readonly bundle_json: string }>(db.prepare("SELECT bundle_json FROM evaluation_run_packages WHERE run_id = ?").all(runId))[0]);
+    return row ? readRow(row, ({ bundle_json }) => JSON.parse(bundle_json) as PluginPackageBundle) : null;
   }
 
   getRun(runId: string): EvaluationRunView | null {
@@ -604,8 +611,7 @@ export function forgetPluginQuestions(home: string, purge: { readonly provider_i
       try { spec = JSON.parse(row.spec_json) as Pick<EvaluationSampleInput, "task"> | null; }
       catch { continue; }
       if (!Array.isArray(spec?.task?.capabilities) || !spec.task.capabilities.some(capability => providers.has(capability?.provider_id))) continue;
-      db.prepare("DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE sample_id = ? AND sample_version = ?)").run(row.sample_id, row.version);
-      db.prepare("DELETE FROM evaluation_runs WHERE sample_id = ? AND sample_version = ?").run(row.sample_id, row.version);
+      deleteRuns(db, "sample_id = ? AND sample_version = ?", row.sample_id, row.version);
       db.prepare("DELETE FROM evaluation_samples WHERE sample_id = ? AND version = ?").run(row.sample_id, row.version);
     }
   });

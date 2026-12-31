@@ -904,7 +904,7 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
       allRuns: [],
       lastRun: { ref: { run_id: "run-1" }, phase: "running", frozen: { instructions: { trusted: true, files: [] } } },
       state: { sessions: [], models: [], workspaces: [] },
-      materialSelections: new Map(),
+      materialSelections: new Map(), brought: new Map(),
       characterSelections: new Map(),
       mcpSourceSelections: new Map(),
       methodSelections: new Map(),
@@ -954,13 +954,14 @@ for (const [now, pictures, chosen, went] of [["running", 0, {}, true], ["complet
   const mod = runInContext(bundleModule("plugins/native/coding/src/browser/main/composer-mount.ts"), context) as { mountCodingComposer: (page: unknown, id: string) => void };
   const run = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "builder", provider_id: "p", model_id: "m" } }), root = doc.createElement("div"), box = { refresh() {}, hold() {}, setRunning() {} };
   const s = { current: "a", sessionOnShow: true, composerDrawn: "", intent: pick.intent ?? "execute", writes: true, allRuns: [], lastRun: run("before", "completed"), state: { sessions: [], models: [], workspaces: [] }, follow: { resume() {} }, generation: 1,
-    materialSelections: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
+    materialSelections: new Map(), brought: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
     // The page reads the conversation again and finds what goes on there.
     loading: true, get reading() { s.lastRun = run("after", now); return Promise.resolve("read"); } };
   const page = { root, input: doc.createElement("textarea"), readText: (key: string) => key, q: () => root, host: { openItem() {} }, lifetime: makeScope(), s,
     refs: { composerModels: { value: () => pick.model ?? "[\"p\",\"m\"]", effort: () => pick.effort ? { reasoning_effort: pick.effort } : {}, current: () => null, sighted: () => "", summary: () => "", controls() {} }, draft: { flush: async () => {}, adapter: () => ({}), owns: () => false, sending() {}, took: async () => {} },
       inputReceipts: { open: async () => { throw Object.assign(new Error("busy"), { code: "agent.session_busy" }); }, inDoubt: () => false, settled: () => "not-sent",
-        steer: async (...given: unknown[]) => { steered.push(given.slice(0, 5)); (given[5] as () => void)(); return "sent"; } },
+        // The page runs in a realm of its own: what it hands over is compared by value.
+        steer: async (...given: unknown[]) => { steered.push(JSON.parse(JSON.stringify(given.slice(0, 5))) as unknown[]); (given[5] as () => void)(); return "sent"; } },
       commandsUi: { run: async () => {} }, mentions: async () => [], controls() {}, composer: box, nextRound() {} } };
   mod.mountCodingComposer(page, "a");
   Object.assign(page.refs, { images: { take: () => Array.from({ length: pictures }, () => ({})), waiting: () => "", notice: () => null } });

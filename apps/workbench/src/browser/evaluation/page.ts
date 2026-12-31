@@ -14,6 +14,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationSettingsView } from "@molis-ai/molis-work-contracts/services/observation";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { EVALUATION_SETS_APART } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { type ApartSet, installMade, isApart, readApart, renderApart, startApart, tickApart } from "./apart.js";
 import { platformChangeReader } from "../shell-event-stream.js";
 import { openForm, openImportPicker } from "./form.js";
 import {
@@ -46,6 +48,10 @@ interface State {
   recent?: EvaluationRoundDetail;
   unreadable: { rounds: number; own: number; tries: number };
   loaded: boolean;
+  /** The sets run by themselves, each with its own latest results. */
+  apart: readonly ApartSet[];
+  /** Runs whose made plugin was handed to the install sheet from this page. */
+  handed: ReadonlySet<string>;
   own: readonly EvaluationSampleView[];
   ownResults: EvaluationSampleListOutput["results"];
   tries: readonly EvaluationExperimentView[];
@@ -57,7 +63,10 @@ interface State {
   busy: boolean;
 }
 
-const SETS = Object.keys(SET_NAMES) as EvaluationSetId[];
+const SETS = (Object.keys(SET_NAMES) as EvaluationSetId[]).filter(set_id => !EVALUATION_SETS_APART.has(set_id));
+/** Which made plugins went to the install sheet, for as long as this window is open: installing happens on another page. */
+const HANDED_KEY = "molis-work:evaluation-handed";
+const handedRuns = (): Set<string> => { try { return new Set(JSON.parse(sessionStorage.getItem(HANDED_KEY) ?? "[]") as string[]); } catch { return new Set(); } };
 const ROUND_PAGES = 10;
 const finishedAll = (round: EvaluationRoundView) => round.scope.kind === "all" && round.state === "completed";
 const modelKey = (model: EvaluationModelChoice) => model.provider_id + "\u0000" + model.model_id;
@@ -206,7 +215,7 @@ function renderEarlier(state: State): string {
     ? renderButton({ variant: "ghost", label: readText("workbench.settings-evaluation.compare"), attrs: { "data-ev-against": round.round_id } }) : ""}</div>`).join("")}${unreadableNote(state.unreadable.rounds)}`;
 }
 
-function renderHowAndGo(state: State, models: readonly EvaluationModelOption[]): string {
+function renderHowAndGo(state: State, models: readonly EvaluationModelOption[], busy: boolean): string {
   const readText = globalThis.t.text;
   const scopeList = scopesOf(state);
   const chosenScope = scopeList.find(option => JSON.stringify(option.scope) === state.scope) ?? scopeList[0]!;
@@ -232,7 +241,7 @@ function renderHowAndGo(state: State, models: readonly EvaluationModelOption[]):
       ? readText("workbench.settings-evaluation.cost-last-no-usage", { minutes })
       : readText("workbench.settings-evaluation.cost-last", { minutes, tokens: tokens(same.usage.input_tokens + same.usage.output_tokens) + (same.usage.requests_without_usage > 0 ? partialMark() : "") })
     : readText("workbench.settings-evaluation.cost-first");
-  return `${how}<div class="ev-go">${renderButton({ label: readText("workbench.settings-evaluation.start"), attrs: { "data-ev-start": "" }, disabled: state.busy })}<span class="ev-low">${esc(cost)}</span></div>`;
+  return `${how}<div class="ev-go">${renderButton({ label: readText("workbench.settings-evaluation.start"), attrs: { "data-ev-start": "" }, disabled: busy })}<span class="ev-low">${esc(cost)}</span></div>`;
 }
 
 async function listAllRounds(): Promise<{ rounds: EvaluationRoundView[]; unreadable: number }> {
@@ -253,7 +262,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
   const readText = globalThis.t.text;
   const body = root.querySelector<HTMLElement>("[data-ev-body]")!;
   const models: readonly EvaluationModelOption[] = JSON.parse(root.dataset.evModels ?? "[]");
-  const state: State = { allowed: null, rounds: [], against: null, own: [], ownResults: {}, tries: [], openSet: null, openTry: null, model: null,
+  const state: State = { allowed: null, rounds: [], against: null, apart: [], handed: handedRuns(), own: [], ownResults: {}, tries: [], openSet: null, openTry: null, model: null,
     scope: JSON.stringify({ kind: "all" }), times: 1, busy: false, unreadable: { rounds: 0, own: 0, tries: 0 }, loaded: false };
   let reading = 0, pending = false;
   let pendingDraft: string | null = root.dataset.evDraft || null;
@@ -271,23 +280,33 @@ export function mountEvaluation(root: HTMLElement): () => void {
     right: number(detail.round.tally.passed), total: number(detail.round.tally.total), when: when(detail.round.started_at) }))}</strong>
     <div>${detail.questions.map(question => questionRow(question, readText("workbench.settings-evaluation.open-question"), detail.round.round_id)).join("")}</div></div>`;
 
+  /** The time a question has taken moves on by itself, for as long as one is under way and this page is there to show it. */
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  const stopTime = () => { clearInterval(ticking); ticking = undefined; };
+  const keepTime = () => {
+    if (!state.apart.some(set => set.current?.round.state === "running")) stopTime();
+    else ticking ??= setInterval(() => { if (root.isConnected) tickApart(body); else stopTime(); }, 30_000);
+  };
+
   function draw() {
-    const { latest, current } = state;
+    keepTime();
+    const { latest, current } = state, busy = state.busy || state.rounds.some(round => round.state === "running");
+    const apart = () => state.apart.map(set => renderApart(set, { running: renderRunning, busy, handed: state.handed })).join("");
     if (state.allowed === false) {
       paint(`<p class="ev-lead">${esc(readText("workbench.settings-evaluation.needs-records"))}</p><div class="ev-box ev-row"><div class="ev-grow"><strong>${esc(readText("workbench.settings-evaluation.records-off"))}</strong>
         <div class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.records-off-note"))}</div></div>${renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.allow"), attrs: { "data-ev-allow": "" } })}</div>`);
       return;
     }
     if (!latest && !current) {
-      paint(`${state.recent ? recentBox(state.recent) : `<p class="ev-lead">${esc(readText("workbench.settings-evaluation.first"))}</p>`}${renderHowAndGo(state, models)}${renderMine(state)}${renderTries(state)}${unreadableNote(state.unreadable.rounds)}`);
+      paint(`${state.recent ? recentBox(state.recent) : `<p class="ev-lead">${esc(readText("workbench.settings-evaluation.first"))}</p>`}${renderHowAndGo(state, models, busy)}${apart()}${renderMine(state)}${renderTries(state)}${unreadableNote(state.unreadable.rounds)}`);
       return;
     }
     const top = latest ? `<div class="ev-row ev-top">${tallyHtml(latest.round.tally)}${latest.against ? delta(latest.against.compared.after.passed, latest.against.compared.before.passed) : ""}
       ${latest.round.tally.unknown ? `<span class="ev-low">${esc(readText("workbench.settings-evaluation.also-cannot-tell", { count: number(latest.round.tally.unknown) }))}</span>` : ""}</div>
       <p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.done-when", { when: when(latest.round.started_at), line: roundLine(latest.round) }))}${latest.against?.differences.length
         ? " " + esc(readText("workbench.settings-evaluation.rough-compare")) : ""}</p>` : "";
-    paint(`${current ? renderRunning(current) : state.recent ? recentBox(state.recent) : ""}${top}${latest ? renderSets(latest, state.openSet) + renderChanged(latest) : ""}${renderMine(state)}${latest ? renderCosts(latest) : ""}
-      ${current?.round.state === "running" ? "" : `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.again"))}</h2>${renderHowAndGo(state, models)}`}
+    paint(`${current ? renderRunning(current) : state.recent ? recentBox(state.recent) : ""}${top}${latest ? renderSets(latest, state.openSet) + renderChanged(latest) : ""}${apart()}${renderMine(state)}${latest ? renderCosts(latest) : ""}
+      ${current?.round.state === "running" ? "" : `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.again"))}</h2>${renderHowAndGo(state, models, busy)}`}
       ${renderTries(state)}${renderEarlier(state)}<p class="ev-low ev-small ev-foot">${esc(readText("workbench.settings-evaluation.kept-here"))}</p>`);
   }
 
@@ -299,18 +318,19 @@ export function mountEvaluation(root: HTMLElement): () => void {
         callEvaluation<EvaluationSampleListOutput>("samples/list", { purpose: "own", with_results: true }),
         callEvaluation<EvaluationExperimentListOutput>("experiments/list", { page_size: 20 }),
       ]);
-      const list = rounds.rounds, latest = list.find(finishedAll);
+      const all = rounds.rounds, list = all.filter(round => !isApart(round)), latest = list.find(finishedAll);
       const current = list.find(round => round.state === "running" || round.state === "stopped" && round.tally.passed + round.tally.failed + round.tally.unknown < round.tally.total);
       const recent = list.find(round => round.state === "completed" && !finishedAll(round) && (!latest || round.started_at > latest.started_at));
       const against = (state.against && state.against !== latest?.round_id ? state.against : null)
         ?? list.find(round => finishedAll(round) && round.round_id !== latest?.round_id)?.round_id ?? null;
       const detail = (round: EvaluationRoundView | undefined, compared?: string | null) =>
         round ? callEvaluation<EvaluationRoundDetail>("rounds/get", { round_id: round.round_id, ...(compared ? { against: compared } : {}) }) : undefined;
-      const [latestDetail, currentDetail, recentDetail] = await Promise.all([
+      const [apart, latestDetail, currentDetail, recentDetail] = await Promise.all([
+        Promise.all([...EVALUATION_SETS_APART].map(set_id => readApart(set_id, all))),
         detail(latest, against), detail(current?.round_id !== latest?.round_id ? current : undefined), detail(recent && recent.round_id !== current?.round_id ? recent : undefined),
       ]);
       if (ticket !== reading) return;
-      Object.assign(state, { allowed: settings.uses.evaluation === true, rounds: list, latest: latestDetail, current: currentDetail, recent: recentDetail, own: own.samples,
+      Object.assign(state, { allowed: settings.uses.evaluation === true, rounds: all, apart, latest: latestDetail, current: currentDetail, recent: recentDetail, own: own.samples,
         ownResults: own.results ?? {}, tries: tries.experiments, loaded: true,
         unreadable: { rounds: rounds.unreadable, own: own.unreadable_rows ?? 0, tries: tries.unreadable_rows ?? 0 } });
       draw();
@@ -328,7 +348,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
   };
 
   root.addEventListener("click", event => {
-    const target = (event.target as Element).closest<HTMLElement>("[data-ev-set],[data-ev-try],[data-ev-start],[data-ev-stop],[data-ev-resume],[data-ev-question],[data-ev-write],[data-ev-import],[data-ev-against],[data-ev-allow],[data-ev-pick],[data-ev-retry]");
+    const target = (event.target as Element).closest<HTMLElement>("[data-ev-set],[data-ev-try],[data-ev-start],[data-ev-stop],[data-ev-resume],[data-ev-question],[data-ev-write],[data-ev-import],[data-ev-against],[data-ev-allow],[data-ev-pick],[data-ev-retry],[data-ev-apart-start],[data-ev-install],[data-ev-decide]");
     if (!target || !body.contains(target)) return;
     const data = target.dataset;
     if (data.evRetry !== undefined) void read();
@@ -338,6 +358,16 @@ export function mountEvaluation(root: HTMLElement): () => void {
     else if (data.evAllow !== undefined) void act(() => callObservation("settings/set", { uses: { evaluation: true } }));
     else if (data.evStop !== undefined) void act(() => callEvaluation("rounds/stop", { round_id: data.evStop }));
     else if (data.evResume !== undefined) void act(() => callEvaluation("rounds/resume", { round_id: data.evResume }));
+    else if (data.evApartStart !== undefined) void act(() => startApart(data.evApartStart as EvaluationSetId, data.evOnly, chosenModel()));
+    else if (data.evDecide !== undefined) void act(() => callEvaluation("reviews/record", { run_id: data.evRun, verdict: data.evDecide }));
+    else if (data.evInstall !== undefined) {
+      const run_id = data.evInstall;
+      void act(async () => {
+        await installMade(run_id);
+        state.handed = new Set([...state.handed, run_id]);
+        try { sessionStorage.setItem(HANDED_KEY, JSON.stringify([...state.handed])); } catch { /* no storage here: the row offers to install again */ }
+      });
+    }
     else if (data.evStart !== undefined) {
       const model = chosenModel(), { scope } = chosenScope();
       void act(() => callEvaluation("rounds/start", { scope, times: state.times, ...(model ? { model: { provider_id: model.provider_id, model_id: model.model_id } } : {}) }));
@@ -379,7 +409,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
     void read();
   };
   const stream = globalThis.molisWorkSubscribeShellEvents?.(platformChangeReader("evaluation", refresh));
-  function stop() { stream?.close(); }
+  function stop() { stream?.close(); stopTime(); }
   globalThis.addEventListener?.("pagehide", stop, { once: true });
   void read();
   return () => { if (!root.isConnected) stop(); else { pending = false; void read(); } };

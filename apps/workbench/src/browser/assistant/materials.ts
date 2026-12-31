@@ -23,7 +23,7 @@ interface StripItem {
 interface Landing extends Pick<AssistantLanding, "plugin_id" | "position" | "object"> {
   targets?: { text: string }[]; surroundings?: { heading_path?: string[]; before?: string };
 }
-interface TakenMaterials {
+export interface TakenMaterials {
   tray: AssistantMaterial[]; files: AssistantMaterial[]; selection: SelectedText | null;
   removed: string[]; joined: string[];
 }

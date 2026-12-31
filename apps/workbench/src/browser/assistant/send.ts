@@ -5,10 +5,10 @@ import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import { beforeSendFailure, type createDrafts, type Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
-import type { createMaterials } from "./materials.js";
+import type { createMaterials, TakenMaterials } from "./materials.js";
 import { inputRound, needsReceiptCheck, requireSendReceipt } from "./receipts.js";
 import { linkedRecovery, problemOf, type createRender } from "./render.js";
-import type { Api, Editor, Host, Problem, Question, ReadText, Round, SelectedText, Selection, Session, Store, Tray, WorkItem } from "./types.js";
+import type { Api, Editor, Host, Problem, Question, ReadText, Round, Selection, Session, Store, Tray, WorkItem } from "./types.js";
 
 type Body = AssistantSendInput & { submission_id: string; materials: AssistantMaterial[] };
 type Stored = { partition: string; edit?: string; page?: string; id: string; submission_id: string; target: string; route: string; work: string | null };
@@ -20,10 +20,9 @@ export interface Extra {
   /** The matter this new conversation belongs to, when it is not the one in hand. */
   work_item_id?: string;
 }
-export interface Intent {
+export interface Intent extends TakenMaterials {
   body: Body; fromMatter?: boolean; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
-  partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
-  files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
+  partition: string; target: string; route: string; character?: AssistantCharacter | null;
   /** What counts as done in the conversation it begins, as it stands now: the person may go on typing while it is on its way. */
   doneWhen?: ReturnType<Selection["nextDoneWhen"]["leave"]>;
 }
@@ -241,7 +240,11 @@ export function createSend(options: Options) {
     const rejected = recovering && kept.page === page && kept.id ? receipts.retryable.get(kept.id)?.intent : undefined;
     const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
-    const intent: Intent = again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+    // An unchanged retry keeps the request, but consumes the picks present at this click.
+    const intent: Intent = {
+      ...(again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character }),
+      tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined],
+    };
     if (recovering && !again) {
       const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
       unknown.delete(kept.id!);

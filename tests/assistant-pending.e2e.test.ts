@@ -643,12 +643,23 @@ for (const optional of [false, true]) test(`CUI-18: a receipt respects the next 
     await choose();
     await barrier.release(first);
     await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
-    await browser.waitFor(idle);
+    await browser.waitFor(`${idle} && !document.querySelector('[data-assistant-composer] [data-composer-stop]')`);
     await putInput(browser, "再看第二版"); await browser.click(send);
     const second = await barrier.next();
     const included = [first, second].map(post => (JSON.parse(post.request.postData!) as AssistantSendInput).context?.selection?.text);
     assert.deepEqual(included, optional ? ["周五交稿", "周五交稿"] : [undefined, undefined]);
-    await barrier.release(second);
+    if (!optional) { await barrier.release(second); return; }
+    await barrier.drop(second);
+    await browser.waitFor(`document.querySelector('${check}')`); await browser.click(check);
+    await browser.waitFor(`!document.querySelector('${check}') && ${field}.value === '再看第二版'`);
+    await choose();
+    await browser.click(send);
+    const retry = await barrier.next();
+    assert.deepEqual(JSON.parse(retry.request.postData!), JSON.parse(second.request.postData!));
+    await barrier.release(retry);
+    await waitWork(browser, id, view => view.rounds.length === 3 && view.work.state === "completed");
+    await browser.waitFor(idle);
+    assert.equal(await browser.evaluate(`!!document.querySelector('${picked}:not(.is-optional)')`), false);
   } finally { await barrier.close(); }
 });
 

@@ -25,6 +25,7 @@ import {
   readContextualJudgment, ruleScores, type JudgmentWording,
 } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { fragmentOffersInput } from "../apps/local-host/dist/contextual/contextual-service.js";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
 import { handleContextualHttp, recallForJudgment, surfaceKinds, surfaceObject } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -96,7 +97,7 @@ test("fragment offers: declarations are checked at registration; the real Pages 
 });
 
 // The shipped browser bundle on a manual clock. Keep requests pending even after abort to exercise late replies.
-function selectionPage(t: TestContext) {
+function selectionPage(t: TestContext, object = focus().object) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
   const window = new EventTarget();
   let passage = "", view: ToolbarView | undefined, controls!: Parameters<MakeToolbar>[0];
@@ -105,7 +106,7 @@ function selectionPage(t: TestContext) {
     nodeType = 1;
     isConnected = true;
     getClientRects() { return [{}]; }
-    getAttribute() { return JSON.stringify({ plugin_id: PAGES_PLUGIN_ID, object: focus().object }); }
+    getAttribute() { return JSON.stringify({ plugin_id: PAGES_PLUGIN_ID, object }); }
     matches() { return false; }
     contains() { return true; }
     closest(selector: string) { return selector === "[data-assistant-context]" ? this : null; }
@@ -955,20 +956,20 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.match(spark!.summary!, /Save to Lingguang:/);
 });
 
-for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragment offers localize titles, summaries and reasons in " + locale, async () => withPageText(locale, ["lingguang", "todo"], async () => {
-  const fragment = {
-    request_id: "loc-1",
-    fragment: {
-      object: { kind: "pages_document", id: "d1", title: "Spec" },
-      granularity: "blocks" as const,
-      targets: [{ kind: "text_range" as const, text: "Follow up on launch checklist" }],
-    },
-  };
+for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => withPageText(locale, ["lingguang", "todo"], async () => {
+  const page = selectionPage(t, { kind: "pages_document", id: "d1", title: "Spec" });
+  const words = "Follow up on launch checklist  \n\n  Attach the price list";
+  page.select(words);
+  await page.tick(120);
+  const fragment = fragmentOffersInput(page.requests[0]!.body.focus, "loc-1");
   const [spark] = prepareLingguangFragmentOffers(fragment);
   const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
-  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; reason?: string }> };
+  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; reason?: string; input: { notes: string; sources: { excerpt: string }[] } }> };
   const [todo] = todoResult.offers;
   assert.ok(spark && todo);
+  assert.equal((spark.input as { body: string }).body, words);
+  assert.equal(todo.input.notes, words);
+  assert.equal(todo.input.sources[0]!.excerpt, words);
   if (locale === "en") {
     assert.doesNotMatch(spark.title, /[\u4e00-\u9fff]/, "English Lingguang offer title has no hardcoded Chinese");
     assert.doesNotMatch(spark.summary ?? "", /[\u4e00-\u9fff]/, "English Lingguang offer summary has no hardcoded Chinese");

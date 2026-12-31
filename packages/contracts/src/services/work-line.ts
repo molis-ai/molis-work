@@ -151,6 +151,8 @@ export interface WorkPath {
   ahead: WorkPathAhead[];
   /** Open matters nothing on this line belongs to, in the person's own order. */
   idle: string[];
+  /** What was left open (`WorkEvent.left_open`) and is in no matter, the latest first. In one it is the matter that rests. */
+  resting: WorkPathStep[];
 }
 export interface WorkPathInput {
   events: readonly WorkLineEvent[];
@@ -160,6 +162,8 @@ export interface WorkPathInput {
   nameOf?(item: string): string | undefined;
   /** The one open matter a subject is in. */
   itemOf(subject: ActionSubject): string | undefined;
+  /** Open matters their own plugin calls done: they are never idle. */
+  finished?: readonly string[];
   /** Kinds whose owner can mark one done from here: a day of theirs is something to do, any other day is only a time. */
   completes: ReadonlySet<string>;
   putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark" | "until">[];
@@ -197,14 +201,17 @@ export function mergeInOrder<Step>(line: readonly Step[], more: readonly Step[],
  * matter is more important. What waits for another matter stands ahead until that is done, unless they choose it. The page runs it on what it has
  * already read and the service for the Assistant, so both say the same.
  */
-export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
+export function workPathOf({ mainline, itemOf, nameOf, finished = [], completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
   const { events, tasks } = toldOnce(line);
   const today = dayOf(now);
   const asking = taskStopped, wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
   const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
   const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => actionSubjectKey(one) === actionSubjectKey(subject)));
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
-  const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), now: [], ahead: [], idle: [] };
+  const behind = events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+  const rests = (event: WorkLineEvent) => event.left_open === true && itemOf(event.subject) === undefined;
+  const path: WorkPath = { done: behind.filter(event => !rests(event)), now: [], ahead: [], idle: [],
+    resting: behind.filter(rests).map(event => ({ key: actionSubjectKey(event.subject), subject: event.subject, title: event.title, event, asks: [] })) };
   const { waits, turns } = ordersNow(mainline), waited = new Map<string, string>();
   // Of a chain only its head is waited for, also where it had its own turn: what is behind another one itself is not the person's to go on with yet.
   for (const [then, first] of waits) if (!waits.has(first) && !waited.has(first)) waited.set(first, then);
@@ -269,7 +276,7 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   // What only came is in the order they gave their matters before the day it came.
   path.now.sort((a, b) => (a.reason.code === "arrived" && b.reason.code === "arrived" ? apart(place(a), place(b)) : 0) || reasonOrder(a.reason, b.reason) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
   path.ahead.sort((a, b) => wayOrder(a.way, b.way) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
-  const met = new Set([...path.now, ...path.ahead].map(step => step.item_id));
+  const met = new Set([...finished, ...[...path.now, ...path.ahead].map(step => step.item_id)]);
   path.idle = [...order.keys()].filter(id => !met.has(id));
   return path;
 }

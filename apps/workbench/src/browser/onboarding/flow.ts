@@ -392,7 +392,12 @@ export function createFlow(host: FlowHost) {
     load, start, begin: conv.begin, onward: conv.onward, choosePack: conv.choosePack, toMaterials: conv.toMaterials, withoutFolder: conv.withoutFolder,
     reopen: conv.reopen, answer: conv.answer, tell: conv.tell, openPlan: adoption.openPlan, showPlan: adoption.showPlan, adopt: adoption.adopt,
     undoTidy: adoption.undoTidy, land: adoption.land, modelChanged, ...actions,
-    again: () => state.retrySend ? state.retrySend() : state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward(),
+    again() {
+      if (state.retrySend) return state.retrySend();
+      // Read the accepted message now in place of the scheduled poll.
+      if (state.missed) { clearTimeout(state.timer); return look(); }
+      return state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward();
+    },
     readAgain: conv.read,
     decide: async () => { page.decide = true; await conv.settle(journeyOf().phase); },
     where: async () => {

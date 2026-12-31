@@ -22,7 +22,9 @@ type Message = { text: string; request_id: string };
 function openRound(t: test.TestContext, named = "", send?: (message: Message, accept: () => Journey) => Journey | Promise<Journey>) {
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
+  let missed = "";
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
+    if (path === missed) throw new Error("Could not read the result");
     if (path === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
     if (path.endsWith("/library")) return { packs: PACKS };
     if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
@@ -88,7 +90,11 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
       await this.read();
     },
     /** The read the page had put down for later, coming back now. */
-    async read() { due?.(); for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve)); },
+    async read(fail = "") {
+      missed = fail; due?.();
+      for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve));
+      missed = "";
+    },
     kept: () => host,
   };
 }
@@ -113,6 +119,22 @@ test("Retry recovers a lost first reply, while sending the same words again star
   await flow.tell(text);
   assert.notEqual(sent[2]?.request_id, sent[0]!.request_id);
   assert.deepEqual(said, [text, text]);
+});
+
+for (const first of [true, false]) test("Retry only reads an accepted " + (first ? "first message" : "follow-up"), async t => {
+  const round = openRound(t), { flow, page, selection } = round;
+  await flow.load();
+  selection.journey!.wish = "筹备放映会";
+  await flow.begin();
+  if (!first) { await round.read(); await flow.tell("换地点"); }
+  await round.read(first ? "/api/onboarding/context/round" : "/api/assistant/works/work");
+  assert.ok(page.error);
+  page.error = ""; // The click handler clears it before calling again().
+  await flow.again();
+  const expected = first ? ["筹备放映会"] : ["筹备放映会", "换地点"];
+  assert.deepEqual(round.said, expected);
+  assert.deepEqual(flow.talk()?.rounds.map(turn => turn.text), expected);
+  assert.equal(flow.waiting(), false);
 });
 
 test("a refused follow-up can be retried but cannot go into a different conversation", async t => {

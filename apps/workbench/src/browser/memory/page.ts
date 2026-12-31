@@ -7,7 +7,7 @@ import { openSide } from "./open.js";
 import type { OpenItem } from "./open-said.js";
 import { mountPast } from "./past.js";
 import { change, changeCards, forget, moveBack, restoreBatch, say, settle, store, takeBack } from "./store.js";
-import { act, activeAlwaysCount, ALWAYS_USAGE_NOTICE_AT, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, NAMING_CARD_ID, onCards, samePlaces, shortDay, tagOf, UNFILED } from "./words.js";
+import { act, activeAlwaysCount, ALWAYS_USAGE_NOTICE_AT, awayWords, byItsCard, cardPath, cardsById, e, glyphAct, icon, isOver, NAMING_CARD_ID, onCards, samePlaces, shortDay, tagOf, UNFILED } from "./words.js";
 
 interface PageState {
   category: string;
@@ -37,14 +37,14 @@ const list = (rows: readonly string[]) => `<ul class="memory-list" role="list">$
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 
 /** 近期未使用: what an AI noted and nobody looked at for long is folded away, still given to an AI. Never the person's own, one given every time, or all a card has. */
-function lately(rows: readonly MemoryBoardRow[]): { live: MemoryBoardRow[]; idle: MemoryBoardRow[] } {
+function lately(rows: readonly MemoryBoardRow[], given = byItsCard(store.board)): { live: MemoryBoardRow[]; idle: MemoryBoardRow[] } {
   const since = new Date(Date.now() - MEMORY_FOLDED_AFTER_DAYS * 86_400_000).toISOString();
-  const idle = rows.filter(row => row.source === "auto" && !row.always && !store.leaving(row.memory_id) && row.looked_at !== null && row.looked_at < since);
+  const idle = rows.filter(row => row.source === "auto" && !row.always && !given(row) && !store.leaving(row.memory_id) && row.looked_at !== null && row.looked_at < since);
   return idle.length === rows.length ? { live: [...rows], idle: [] } : { live: rows.filter(row => !idle.includes(row)), idle };
 }
 
 export function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean, alwaysTotal = 0, given = false): string {
-  const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
+  const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at), given ? () => true : undefined), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
   live.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern));
   const always = live.filter(row => row.always), regular = live.filter(row => !row.always);
   const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
@@ -89,7 +89,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
       : `<header class="memory-head"><h1>${e(say("workbench.memory-page.title"))}</h1></header><p class="memory-none" role="status">${e(say("workbench.memory-page.reading"))}</p><div class="memory-waiting" aria-hidden="true">${Array.from({ length: 7 }, () => renderSkeleton()).join("")}</div>`;
     if (state.query !== undefined) return `<header class="memory-head"><h1>${e(say("workbench.memory-page.find"))}</h1><div class="memory-tools">${act(say("workbench.memory-page.find-done"), "find-done", "", { variant: "ghost" })}</div></header>
       <input class="mw-input memory-find" type="search" data-memory-find autocomplete="off" aria-label="${e(say("workbench.memory-page.find-what"))}" value="${e(state.query)}"><div data-memory-found aria-live="polite">${results(board)}</div>`;
-    const here = category(board), rows = store.rows(), cards = cardsById(board), alwaysTotal = activeAlwaysCount(rows, id => store.leaving(id));
+    const here = category(board), rows = store.rows(), cards = cardsById(board), alwaysTotal = activeAlwaysCount(rows, id => store.leaving(id), board);
     const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true, alwaysTotal, card.always)).join("")
       : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false, alwaysTotal);
     const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";

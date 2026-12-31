@@ -134,10 +134,10 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
   // only what applies to it.
   const reading = ctx.located(caller, { deciding: caller.purpose !== "task" });
   const read = (await (caller.person ? reading : refusedAsNothing(reading))).filter(one => usedIn(one.meta.spaces, wanted));
-  const out = skippedHere(ports, caller), oldest = new Date(ports.now().getTime() - MEMORY_LAST_AFTER_DAYS * 86_400_000).toISOString(), last = new Set<string>();
+  const out = skippedHere(ports, caller), oldest = new Date(ports.now().getTime() - MEMORY_LAST_AFTER_DAYS * 86_400_000).toISOString(), last = new Set<string>(), every = ports.cards.always(caller.actor_id);
   const all = read.filter(one => !out.has(one.entry.memory_id)).map(one => {
     const item = ctx.item(caller, one);
-    if (!item.always && item.looked_at !== null && item.looked_at < oldest) last.add(item.memory_id);
+    if (!item.always && !item.cards.some(id => every.has(id)) && item.looked_at !== null && item.looked_at < oldest) last.add(item.memory_id);
     return ctx.shown(caller, item);
   }), named = request.card_id !== undefined || !!request.query?.trim();
   // An AI finds its way by the directory first: only a card it names, or words it looks for, bring the memories themselves. All of it is
@@ -281,21 +281,24 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
  * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
  * the runtime carries as many as the round has room for.
  */
-async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
+async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe, situation: MemorySituation | undefined): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
   if (!automatic.length) return { pinned: [] };
   const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = new Set(recipe.skipped);
   const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) && !out.has(entry.memory_id));
   const { cards, unfiled } = ctx.ports.cards.directory(reader, readable.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) })));
-  const given = ctx.ports.cards.always(caller.actor_id);
+  const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
+  const mine = [...always], before = opened.filter(id => there.has(id) && !always.has(id));
+  // What is on a card that is always given: what holds here and can be gone by as it stands. One to check first, or that another contradicts, says so only in the look-up.
+  const switched = ctx.ports.cards.always(caller.actor_id), at = new Set(openConflicts(ctx.ports.ledger.pairs(caller.actor_id), readable).flatMap(pair => pair.map(one => one.entry.memory_id)));
+  const onCard = readable.map(one => ({ one, id: one.entry.memory_id, cards: cardsOf(one.entry.memory_id) })), named = new Set([...mine, ...before]);
+  const brought = onCard.filter(({ one, id, cards: on }) => !named.has(id) && on.some(card => switched.has(card)) && applies(one.meta.applies, situation, now) && !checkFirst(one.entry.meta) && !at.has(id)).map(({ one }) => one).sort(newestFirst).map(one => one.entry.memory_id);
+  // The directory says of a card that it is given only where nothing on it is left for the AI to open it for.
+  const pinned = new Set([...named, ...brought]), partly = new Set(onCard.flatMap(({ id, cards: on }) => pinned.has(id) ? [] : on)), given = new Set([...switched].filter(card => !partly.has(card)));
   // Without the counts: one more memory on a card would have the whole directory said again.
   const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when, ...(given.has(card_id) ? { given: true as const } : {}) })), unfiled: unfiled > 0 };
-  const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
-  // Then what is on a card that is always given: what holds with no condition, and says nothing another one contradicts. Those the AI finds on the card itself.
-  const others = new Set([...always, ...opened]), onGiven = readable.filter(({ entry, meta }) => !others.has(entry.memory_id) && applies(meta.applies, undefined, now) && cardsOf(entry.memory_id).some(id => given.has(id)));
-  const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), readable), brought = onGiven.filter(({ entry }) => holds.has(entry.memory_id)).sort(newestFirst);
-  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id })),
-    ...brought.map(({ entry: { memory_id } }) => ({ ...place!, memory_id, always: true as const }))], ...(readable.length ? { directory } : {}) };
+  const from = (memory_id: string) => ({ ...place!, memory_id });
+  return { pinned: [...mine.map(id => ({ ...from(id), always: true as const })), ...before.map(from), ...brought.map(from)], ...(readable.length ? { directory } : {}) };
 }
 
 /** What is summed up first, then the latest: where not all of them fit, those are the ones to have. */
@@ -458,7 +461,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     forRun: async (caller, request, unread) => {
       // Said also where nothing is brought: what an earlier round was given still stands in the conversation, and is refused by this.
       const recipe: MemoryRunRecipe = { ...buildRunRecipe(rule, caller, request), skipped: [...skippedHere(ports, caller)] };
-      return { ...recipe, ...await openingOf(readCtx, caller, recipe).catch((error: unknown) => {
+      return { ...recipe, ...await openingOf(readCtx, caller, recipe, request.situation).catch((error: unknown) => {
         caller.signal?.throwIfAborted();
         if (!unread) throw error;
         unread(error); return { unread: true as const };

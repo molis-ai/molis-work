@@ -182,6 +182,12 @@ test("User Decision 5 memory card renders naming empty guidance and always-refer
   const atThreshold = cardHtml("c1", "写通知", [row(1)], emptyState, undefined, true, ALWAYS_USAGE_NOTICE_AT);
   assert.match(atThreshold, /data-memory-always-notice/u);
   assert.match(atThreshold, new RegExp(`已设置 ${ALWAYS_USAGE_NOTICE_AT} 条「每次都参考」`, "u"));
+
+  // What goes along with its card is in use every day, though no AI ever has to look it up.
+  const noted = (n: number, looked_at: string) => ({ ...row(n), always: undefined, source: "auto" as const, looked_at }), rows = [noted(1, "2000-01-01T00:00:00.000Z"), noted(2, new Date().toISOString())];
+  assert.match(cardHtml("c1", "工作方式", rows, emptyState, undefined, true), /近期未使用/u);
+  const given = cardHtml("c1", "工作方式", rows, emptyState, undefined, true, 0, true);
+  assert.doesNotMatch(given, /近期未使用/u); assert.match(given, /data-memory-card-always/u);
 });
 
 test("P2-6(1) kit selection applyBatch stops posting setState once disposed or kit changes", async () => {

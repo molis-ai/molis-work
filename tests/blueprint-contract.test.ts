@@ -97,6 +97,7 @@ test("SPC-C03: structural objects are closed to installation identity, credentia
   rejectAt({ ...blueprint, purpose: {} }, "$.purpose.first_result");
   rejectAt({ ...blueprint, steps: Array(1) }, "$.steps[0]");
   rejectAt({ ...blueprint, example_task: null }, "$.example_task");
+  rejectAt({ ...blueprint, example_task: { ...blueprint.example_task, prefill: "false" } }, "$.example_task.prefill");
 });
 
 test("SPC-C03: each proposal checks its own fields and reuses role and bounded JSON validation", () => {

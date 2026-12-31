@@ -36,7 +36,7 @@ const AUTH_KINDS = new Set(["oauth", "token", "none"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
-  "outbound_note", "setup_links", "additional_scopes", "scope_upgrade", "account_reader", "origins", "account_origins", "tenant", "request_credential", "parameter_headers", "refresh",
+  "outbound_note", "setup_links", "additional_scopes", "scope_upgrade", "account_reader", "origins", "account_origins", "tenant", "request_credential", "parameter_headers", "tells_of", "refresh",
   "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note", "does"]);
@@ -212,6 +212,8 @@ export function serviceProblems(
   if (value.parameter_headers !== undefined && (!Array.isArray(value.parameter_headers) ||
     !value.parameter_headers.every(actionHeader(value.request_credential))))
     problems.push("Invalid parameter headers for " + id);
+  if (value.tells_of !== undefined && (!Array.isArray(value.tells_of) || !value.tells_of.every(permission => typeof permission === "string" && permission)))
+    problems.push(`Connection service ${id}: tells_of must list permissions`);
   if (value.refresh !== undefined && value.refresh !== "host" && value.refresh !== "none") {
     problems.push(`Connection service ${id}: refresh can only be host or none`);
   }

@@ -4,6 +4,9 @@ import { compareCodeUnits } from "../platform/json.js";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, Mainline, WorkLineEvent } from "./mainline.js";
 import type { NotificationPutOff } from "./notifications.js";
 
+/** A cited project on the personal work line. Page clients need only the kind, not the service's action schemas. */
+export const PROJECT_KIND = "project";
+
 const DAY_MS = 86_400_000;
 /** The stretch of time a project's line covers: every reader asks for the same one, so what one of them shows the others find. */
 export const workLineWindow = (now = Date.now()): WorkEventWindow => ({ from: new Date(now - 30 * DAY_MS).toISOString(), to: new Date(now + 14 * DAY_MS).toISOString(), now: new Date(now).toISOString() });

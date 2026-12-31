@@ -205,11 +205,12 @@ export const TASK_BOARD_STYLES = `
   }
   .mw-step-words:focus-within > .mw-step-words__send { opacity: 1; pointer-events: auto; }
   /* What else can change of the step, under its line: each choice is its own words, quiet until pointed at, with its menu under them. The
-     block comes down from its line and takes its room over --dur-move; where the engine cannot move to a height it is there at once. */
+     block comes down from its line as it appears. No size is animated for it: the lines after it are carried to their new place by the
+     board's own script (board-hand.ts), which moves them and never the layout. */
   .mw-step-change {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0; margin: 0 0 6px calc(var(--depth, 0) * 24px + 24px); font-size: 13px; overflow: clip; overflow-clip-margin: 4px; interpolate-size: allow-keywords;
-    transition: opacity var(--dur-move) var(--ease-quint), translate var(--dur-move) var(--ease-quint), height var(--dur-move) var(--ease-quint);
-    @starting-style { opacity: 0; translate: 0 -4px; height: 0; }
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0; margin: 0 0 6px calc(var(--depth, 0) * 24px + 24px); font-size: 13px;
+    transition: opacity var(--dur-move) var(--ease-quint), translate var(--dur-move) var(--ease-quint);
+    @starting-style { opacity: 0; translate: 0 -4px; }
   }
   /* What comes first has a line to itself; who does it shares the next with taking the step off, at that line's far end. */
   .mw-step-pick {

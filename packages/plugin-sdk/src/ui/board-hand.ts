@@ -185,19 +185,20 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     return row instanceof HTMLElement ? row.dataset.task : undefined;
   };
   const about = (id: string | undefined) => { if (id === undefined) delete hand.on; else hand.on = id; };
-  /** The step whose changes are open, as drawn: how much room its line and what stands under it take. None where the page keeps still. */
-  const room = () => {
-    const row = place.querySelector<HTMLElement>(".mw-task-line[data-step]");
-    if (!row || isCraftStill()) return undefined;
-    const end = place.querySelector<HTMLElement>(".mw-step-change") ?? row;
-    return { id: row.dataset.step ?? "", height: end.getBoundingClientRect().bottom + (Number.parseFloat(getComputedStyle(end).marginBottom) || 0) - row.getBoundingClientRect().top };
-  };
-  /** What closed gives its room back the way it took it: the lines after it come up over `--dur-hover`, not at once. */
-  const giveBack = (was: ReturnType<typeof room>) => {
-    const row = was && [...place.querySelectorAll<HTMLElement>(".mw-task-line")].find(one => one.dataset.task === was.id);
-    if (!row || row.hasAttribute("data-step")) return;
-    const left = was!.height - row.getBoundingClientRect().height;
-    if (left > 1) row.animate([{ marginBottom: `${left}px` }, { marginBottom: "0px" }], { duration: motionDuration("--dur-hover", 130), easing: motionCurve() });
+  /**
+   * Opening or closing a step's changes puts the lines after it somewhere else at once. They are carried there instead: where each part of
+   * the board stood is noted before it is drawn anew, and each one that moved is brought from there, down over `--dur-move` as the changes
+   * come and up over `--dur-hover` as they go. Only the part is moved, never a size or a margin (specs/visual-ui-experience §5). Nothing
+   * is noted where the page keeps still.
+   */
+  const stood = () => place.querySelector("[data-task]") && !isCraftStill()
+    ? new Map(Array.from(place.querySelectorAll<HTMLElement>("[data-task]"), part => [part.dataset.task ?? "", part.getBoundingClientRect().top])) : undefined;
+  const carry = (was: ReturnType<typeof stood>) => {
+    if (!was) return;
+    for (const part of place.querySelectorAll<HTMLElement>("[data-task]")) {
+      const from = was.get(part.dataset.task ?? ""), by = from === undefined ? 0 : from - part.getBoundingClientRect().top;
+      if (Math.abs(by) > 1) part.animate([{ translate: `0 ${by}px` }, { translate: "0 0" }], { duration: by < 0 ? motionDuration("--dur-move", 250) : motionDuration("--dur-hover", 130), easing: motionCurve() });
+    }
   };
   /** `field`: the words the person sent. One that writes a new step is there again for the next. A choice is drawn from the board, so one that was not taken shows what holds. */
   const send = async (change: AgentBoardChange, field?: HTMLFormElement) => {
@@ -229,9 +230,9 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       if ((error as { code?: unknown }).code === "agent.board_step_started") { hand.at = NEW_STEP; about(NEW_STEP); }
     } finally {
       delete hand.busy;
-      const was = room();
+      const was = stood();
       does.redraw();
-      giveBack(was);
+      carry(was);
       if (hand.at === NEW_STEP) toNewStep(place); else if (held && hand.at === undefined) land();
       // The choice was drawn anew with what holds now: the keyboard stays on it.
       else if (held && (change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
@@ -252,9 +253,9 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     if (at === undefined) delete hand.at; else hand.at = at;
     delete hand.words;
     delete hand.said;
-    const was = room();
+    const was = stood();
     does.redraw();
-    giveBack(was);
+    carry(was);
     if (at === NEW_STEP) toNewStep(place);
     else if (at !== undefined) toWords(place);
     else if (held) land(left);

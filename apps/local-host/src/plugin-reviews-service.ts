@@ -1,6 +1,6 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import path from "node:path";
-import { asksNobody, invalidActionInput as invalid, type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asksNobody, invalidActionInput as invalid, type ActionCallContext, ActionError, wasSetOffByItself } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -364,7 +364,7 @@ async function preparePluginReview<Result>(
     }
     if (parsed.commitAs) document = { ...document, fields: [...document.fields ?? [], ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
     assertCallCurrent();
-    const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
+    const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), alone = !unattended && wasSetOffByItself(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
     const pushesTo = repository === undefined ? undefined : { remote: parsed.pushesTo!, repository };
     const lets = agent && repository !== undefined ? sendPermission(projectId, { plugin_id: agent, provider_id: manifest.plugin_uuid, capability_id: scope.definition.capability_id, object: repository, place: repository }) : undefined;
     const operation: AgentPluginOperation = {
@@ -445,9 +445,9 @@ async function preparePluginReview<Result>(
     if (!pressed) {
       if (!lets && !unattended) return { review_id: stored.review_id };
       const waits = () => standing()?.status === "pending", refuse = (source: Parameters<AgentReviewQueue["respondAutomatically"]>[1]) => queue.respondAutomatically(stored, source, assertCallCurrent, undefined, "reject").catch(() => undefined);
-      // What the person let this AI do for good, or told it not to, answers for them. With neither, or once it was taken back, the card is theirs (C-09);
+      // What the person let this AI do for good, or told it not to, answers for them. With neither, once it was taken back (C-09), or where nobody set the round off, the card is theirs;
       // in work a time they set gave out nobody is asked, and it is left undone.
-      const refused = lets && waits() ? queue.refusal(lets) : undefined, kept = lets && waits() && !refused ? await queue.matchRule(lets, true) : undefined;
+      const refused = lets && waits() ? queue.refusal(lets) : undefined, kept = lets && waits() && !refused && !alone ? await queue.matchRule(lets, true) : undefined;
       if (refused) await refuse(refused);
       if (kept) await queue.respondAutomatically(stored, kept.source, () => { assertCallCurrent(); kept.assertCurrent(); }, () => scope.caller.beforeEffect()).catch(() => undefined);
       if (waits() && unattended) await refuse(nobodyAsked());

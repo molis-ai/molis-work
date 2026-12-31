@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { askingNobody, bindActionClient, setOffByItself, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { gitActions, type GitRemoteOperation } from "@molis-ai/molis-work-plugin-git";
@@ -71,6 +71,15 @@ test("S-push-standing what the person lets one AI push to for good is one reposi
   assert.deepEqual([next.outcome, ours.head()], ["succeeded", head()], "to the same repository nobody is asked");
   const { decided_by, source } = reviews().receipt(next.review_id)!;
   assert.deepEqual([decided_by, source?.kind], [person.actor_id, "policy"], "it is on record as the person's standing answer");
+
+  // With nobody there it stands only for the times the person set (`askingNobody`); set off by itself, the card is theirs as ever.
+  const scheduled = as({ audience: "agent", principal: { kind: "assistant" }, pieces_of_work: askingNobody([]) }), alone = as({ audience: "agent", principal: { kind: "assistant" }, pieces_of_work: setOffByItself([]) });
+  assert.deepEqual([(await push(scheduled)).outcome, ours.head()], ["succeeded", head()]);
+  const itself = await push(alone);
+  assert.deepEqual([itself.outcome, waits(itself.review_id)], [undefined, true]);
+  await withdraw(itself.review_id);
+  const unasked = await push(as({ audience: "agent", principal: { kind: "plugin", plugin_uuid: builtinPluginUuid("coding") }, pieces_of_work: askingNobody([]) })), done = ours.head();
+  assert.deepEqual([unasked.outcome, waits(unasked.review_id), reviews().receipt(unasked.review_id)?.source?.kind, done === head()], ["denied", false, "policy", false], "not let, it is left undone at once and nobody is asked");
 
   const pull = await push(assistant, { action: "pull", remote: "origin", branch: "main" } as GitRemoteOperation).catch((error: { code?: string }) => error);
   if ("review_id" in pull) { assert.deepEqual([waits(pull.review_id), await keep(pull.review_id)], [true, []], "a pull is no push"); await withdraw(pull.review_id); }

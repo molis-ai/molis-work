@@ -9,7 +9,7 @@ import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-app
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
-import { asksNobody, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asksNobody, wasSetOffByItself, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentReviewLaterStep, AgentReviewWords, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -59,16 +59,17 @@ const attemptOf = async (deps: ReviewDeps, pending: Pending) => {
   const index = await deps.index.read(pending.origin!.session!);
   return { index, attempt: index?.attempts.find(item => item.run_id === pending.origin!.run) };
 };
-/** Whether this is work a time the person set gave out, where nobody is asked (`asksNobody`): said by the round, or by the one it is a sub-task of. */
-async function inScheduledWork(deps: ReviewDeps, { origin }: Pending): Promise<boolean> {
-  let at = origin?.session && origin.run ? { session_id: origin.session as string, run_id: origin.run as string | undefined } : undefined;
+/** Whether nobody is there in the round this is asked in: `by-itself`, nobody set it off; `scheduled`, a time the person set gave it out and nobody is asked. Said by the round, or by the one it is a sub-task of. */
+async function nobodyIn(deps: ReviewDeps, { origin }: Pending): Promise<"scheduled" | "by-itself" | undefined> {
+  let at = origin?.session && origin.run ? { session_id: origin.session as string, run_id: origin.run as string | undefined } : undefined, alone = false;
   for (const seen = new Set<string>(); at && !seen.has(at.session_id);) {
     seen.add(at.session_id);
-    const index = await deps.index.read(at.session_id), run_id = at.run_id;
-    if (asksNobody(index?.attempts.find(item => item.run_id === run_id)?.pieces_of_work)) return true;
+    const index = await deps.index.read(at.session_id), run_id = at.run_id, pieces = index?.attempts.find(item => item.run_id === run_id)?.pieces_of_work;
+    if (asksNobody(pieces)) return "scheduled";
+    alone ||= wasSetOffByItself(pieces);
     at = index?.parent_run;
   }
-  return false;
+  return alone ? "by-itself" : undefined;
 }
 const jsonObject = (input: string, message: string) => {
   const args = JSON.parse(input);
@@ -362,10 +363,12 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       // A check of the person's wants them asked about this very step: nothing answers it for them.
       const step = effect?.proposal.origin, theirs = Boolean(step?.run && step.toolCall && state.askedSteps.has(`${step.run}\0${step.toolCall}`));
       const refused = permission && options.reviewQueue?.refusal(permission);
-      const rule = theirs || refused ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      // What they let an AI do for good is for while somebody is there, but for what they let go out to one repository at the times they set (S-push-standing).
+      const nobody = await nobodyIn(deps, pending), left_out = nobody !== undefined && permission?.action !== undefined && !(nobody === "scheduled" && action?.view.action.to_repository);
+      const rule = theirs || refused || left_out ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = theirs || refused ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent };
-      const left = refused || automatic || !await inScheduledWork(deps, pending) ? undefined : nobodyAsked();
+      const left = refused || automatic || nobody !== "scheduled" ? undefined : nobodyAsked();
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); checked()?.assertCurrent();
         if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });

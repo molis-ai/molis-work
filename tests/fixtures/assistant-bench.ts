@@ -62,7 +62,7 @@ export async function bench(t: TestContext, script: { assistant: Reply[]; maker:
         client.invoke(action as never, (action.capability_id.endsWith("run.start") ? { ...input, caller_tells: handed?.tells } : action.capability_id.endsWith("run.control") ? { ...input, relayed: handed?.relayed } : input) as never, ...during)) as typeof client.invoke }), projectTitle: async () => "项目", keptFromAi: () => kept_from_ai.on, attachments: assistantAttachments(home), ...(handedSession ? { handedSession } : {}), ...(due ? { due } : {}), scopeActions: async () => ({ discover: async () => [], invoke: async () => ({}) }) as never,
       ...(skill ? { methods: { roles: async () => [], skills: async () => [{ ref: skill, name: "周报", description: "写周报", resources: [], state: "manual", availability: { available: true }, pack: { plugin_id: "p", title: "p" } }], readRole: () => { throw new Error("no roles"); },
         readSkills: async (_work: unknown, refs: readonly object[]) => refs.map(ref => ({ ok: true, ref, name: "周报", body: "SKILL_BODY" })), recordSkillUse: () => {} } as never } : {}),
-      authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, role?.looks ? service.delegation(work)?.looking?.() : service.delegation(work)) }, "web-user");
+      authority: async work => assistantRoundActions(local, work, undefined, undefined, role?.looks ? service.delegation(work)?.looking?.() : service.delegation(work)) }, "web-user");
     opened.push({ service, adapter });
     return service;
   };

@@ -75,7 +75,7 @@ async function trialHome(t: TestContext) {
   /** The person takes back, in Settings, that later versions come by themselves. */
   const takeBack = async () => {
     const [grant] = agreement();
-    await f.web.post("/api/settings/authorizations", { owner: "trial-renewal", id: grant!.grantId, kind: "revoke", expected: grant!.grantId });
+    await f.web.post("/api/settings/authorizations", { owner: "trial-renewal", id: grant!.grantId, expected: `${grant!.grantId}:allow`, answer: null });
   };
   return { f, maker, other, personal, project, home, at, open, sheet, version, agree, record, service, agreement, renew, notes, view, state, takeBack };
 }

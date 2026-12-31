@@ -215,6 +215,8 @@ export interface CreateGoalIntentResult {
   observed_event_cursor: number;
   recorded: true;
   completion_effect: false;
+  /** The links made with the goal. */
+  relation_ids: string[];
 }
 
 export interface GoalEventReportSummary {

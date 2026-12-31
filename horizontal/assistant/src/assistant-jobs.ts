@@ -7,7 +7,7 @@ import { jobToFollow, type JobToFollow, withReportedJobs, type AgentHost } from 
 import { ASSISTANT_AGENT, assistantRoleOf } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import { ownerOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
-import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 

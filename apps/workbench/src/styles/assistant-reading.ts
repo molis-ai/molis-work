@@ -41,6 +41,13 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     & .assistant-card[data-review] .assistant-card-kicker,
     & .mw-ix-question .mw-ix-badge:not(:empty) { font-size:12px; color:var(--amber); background:none; padding:0 }
     & .assistant-card[data-review] .assistant-state-ring { border-radius:50%; background:var(--amber-soft); width:26px; height:26px }
+    & .assistant-review-group { display:grid; gap:2px; margin:0; padding:0; list-style:none; font-size:13px; line-height:1.55 }
+    & .assistant-review-group__item { display:flex; align-items:flex-start; gap:10px; min-height:30px; padding:4px 0; cursor:pointer }
+    & .assistant-review-group__item > input { flex:none; margin-top:3px }
+    & .assistant-review-group__name { min-width:0; overflow-wrap:anywhere }
+    & .assistant-review-group__item:has(input:not(:checked)) .assistant-review-group__name { color:var(--muted); text-decoration:line-through }
+    & .assistant-review-group details { padding-left:24px; color:var(--muted); font-size:12px }
+    & .assistant-review-group summary { cursor:pointer }
     & .assistant-card-actions > .mw-btn, & .mw-ix-question .mw-btn--primary { min-height:var(--compact-h); padding-inline:10px }
     & .mw-ix-question .mw-ix-label { white-space:pre-line; line-height:1.6; color:var(--ink-soft) }
     & .mw-ix-question .mw-ix-options { grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); margin-block:4px }
@@ -93,4 +100,5 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${PANEL} .assistant-library-card > h4 { margin:0 8px 6px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px }
   ${PANEL} > .assistant-made-menu { position:fixed; inset:auto; margin:0; min-width:168px }
   @media(pointer:coarse) { ${PANEL} .assistant-library-key { min-height:44px } }
+  @media(max-width:760px),(pointer:coarse) { ${PANEL} .assistant-review-group__item { display:flex; align-items:center; min-height:44px; min-width:44px } ${PANEL} .assistant-review-group__item > input { margin-top:0 } }
 `;

@@ -3,9 +3,9 @@ import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/pl
 import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type FormKind, type PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PICTURE_HEIGHTS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
   type HomePiece, type HomePieceContent, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
-import { invalidInput, isValidTimestamp } from "./ports.js";
+import { invalidInput, isValidTimestamp, surfaceErrors } from "./ports.js";
 import type { SurfaceCorrection } from "./stores.js";
 
 /**
@@ -133,6 +133,7 @@ const pieceOf = (row: PieceRow): HomePiece => ({ piece_id: row.piece_id, content
 export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_id: actorId }: Pick<ActionCallContext, "actor_id">) {
   const row = () => database.prepare<[string], LayoutRow>("SELECT layout_json, previous_json, updated_at FROM home_layouts WHERE actor_id = ?").get(actorId);
   const state = (found: LayoutRow | undefined): HomeLayoutState => ({ layout: parseLayout(found?.layout_json ?? null), can_undo: found?.previous_json != null });
+  const changeOf = (found: LayoutRow) => sha256Json([found.layout_json, found.previous_json, found.updated_at]);
   const kept = () => new Map(database.prepare<[string], PieceRow>("SELECT piece_id, content_json, created_at FROM home_pieces WHERE actor_id = ?").all(actorId).map(piece => [piece.piece_id, piece.content_json]));
   const write = (control: WriteControl, now: () => string, next: (found: LayoutRow | undefined) => { layout: string; previous: string | null } | undefined, pieces: HomeLayoutSave["pieces"] = []) =>
     runWriteTransaction(database, control, assertCurrent => {
@@ -153,7 +154,8 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
         .run(actorId, change.layout, change.previous, at);
       const reachable = new Set([...asked, ...homePieceIds(parseLayout(change.previous))]);
       for (const id of before.keys()) if (!reachable.has(id)) database.prepare("DELETE FROM home_pieces WHERE actor_id = ? AND piece_id = ?").run(actorId, id);
-      return state(row());
+      const written = row()!;
+      return { ...state(written), change_id: changeOf(written) };
     });
   return {
     read: (): HomeLayoutState => state(row()),
@@ -190,11 +192,14 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
         return next === found?.layout_json ? undefined : { layout: next, previous: found?.layout_json ?? encodeLayout(null) };
       }, pieces),
     /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */
-    undo: (control: WriteControl, now: () => string) =>
-      write(control, now, found => found?.previous_json == null ? undefined : { layout: found.previous_json, previous: found.layout_json }),
+    undo: (control: WriteControl, now: () => string, { change_id }: { change_id?: string } = {}) =>
+      write(control, now, found => {
+        if (change_id !== undefined && (!found || changeOf(found) !== change_id)) throw surfaceErrors.layout_changed("The home layout changed since", { key: "common.error.conflict" });
+        return found?.previous_json == null ? undefined : { layout: found.previous_json, previous: found.layout_json };
+      }),
     /** The default arrangement again; the one it replaces can still be brought back once. */
     reset: (control: WriteControl, now: () => string) =>
-      write(control, now, found => ({ layout: encodeLayout(null), previous: found?.layout_json ?? encodeLayout(null) })),
+      write(control, now, found => found && found.layout_json !== encodeLayout(null) ? { layout: encodeLayout(null), previous: found.layout_json } : undefined),
   };
 }
 

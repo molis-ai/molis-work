@@ -12,7 +12,7 @@ import { keepPicture, keepPictures, missingPictures, readPicture, sweepPictures,
 import { pagesNodeJSON } from "./schema.js";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord, PagesRemovedFolder } from "./contract.js";
+import type { PagesBatchUndo, PagesBody, PagesCommentThread, PagesFolder, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
 import type { PluginRequestWriter, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -76,6 +76,7 @@ const IMPORT_REPLAY: PagesReplay = {
   removed: () => pagesErrors.unavailable("An imported document was deleted before replay", { key: "pages.error.import-removed" }),
 };
 const CHANGE_RETENTION_DAYS = 14;
+const REMOVAL_RETENTION_DAYS = 30;
 
 /**
  * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/<plugin_uuid>.db`, that partition's documents and
@@ -201,7 +202,8 @@ export class PagesStore extends PagesGenerationStore {
 
   missingPictures(refs: readonly string[]): string[] { return missingPictures(this.db, refs); }
 
-  sweepPictures(): void { this.atomically(() => sweepPictures(this.db)); }
+  /** Once per start: deleted documents past their time go for good, and then the pictures nothing shows any more. */
+  sweep(): void { this.atomically(() => { sweepRemovals(this.db); sweepPictures(this.db); }); }
 
   /** A template by the id `pages.templates` gives it: a built-in one, or a document kept as one here. */
   private template(id: string): Pick<PagesRecord, "title" | "body"> | undefined {
@@ -259,6 +261,25 @@ export class PagesStore extends PagesGenerationStore {
         try { return this.get(id); }
         catch (error) { throw isActionError(error, "pages.not_found") ? removed() : error; }
       });
+    });
+  }
+
+  /** The same, and what takes the new documents back; a retry made none, so it carries nothing. */
+  importUndoable(input: Omit<PagesImportDocumentsInput, "replay">): { documents: PagesRecord[]; undo?: PagesBatchUndo } {
+    let undo: PagesBatchUndo | undefined;
+    const documents = this.importDocuments({ ...input, replay: { ...IMPORT_REPLAY, onCreate: made => { undo = { created: this.keepCreations(made) }; } } });
+    return { documents, ...(undo ? { undo } : {}) };
+  }
+
+  private keepCreations(made: readonly PagesRecord[]): PagesBatchUndo["created"] {
+    return made.map(document => ({ id: document.id, creation_token: this.keepCreation(document) }));
+  }
+
+  /** Takes back what one request made and changed: all of it, or nothing when any of it was touched since. */
+  revertBatch({ change_id, created }: PagesBatchUndo): void {
+    this.atomically(() => {
+      for (const { id, creation_token } of created) this.discard(id, creation_token);
+      if (change_id) this.revertChange(change_id);
     });
   }
 
@@ -357,12 +378,36 @@ export class PagesStore extends PagesGenerationStore {
     });
   }
 
-  delete(id: string): void {
-    this.atomically(() => {
-      this.get(id);
+  /** Taken out of every list and reader with its comments, and kept to be put back by the id answered. */
+  delete(id: string): string {
+    return this.atomically(() => {
+      const { template_key } = this.get(id), removalId = crypto.randomUUID();
+      sweepRemovals(this.db);
+      this.db.run("INSERT INTO page_removals (removal_id, page_id, row_json, comments_json, template_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [removalId, id, JSON.stringify(this.db.get("SELECT * FROM pages WHERE id = ?", [id])),
+          JSON.stringify(this.db.all("SELECT thread_id, body, created_at FROM page_comments WHERE page_id = ?", [id])), template_key ?? null, new Date().toISOString()]);
       clearPageLedgers(this.db, id, false);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
       this.changed?.("document", id);
+      return removalId;
+    });
+  }
+
+  /** A deleted document as it was, at its next version. Its folder may have gone since: then it is at the top level. */
+  restore(removalId: string): PagesRecord {
+    return this.atomically(() => {
+      const removed = this.db.get("SELECT * FROM page_removals WHERE removal_id = ?", [removalId]);
+      if (!removed) throw pagesErrors.not_found("Deleted document is no longer kept", { key: "pages.error.removal-gone", args: { days: REMOVAL_RETENTION_DAYS } });
+      const id = String(removed.page_id), row = JSON.parse(String(removed.row_json)) as Record<string, string | number>;
+      if (this.db.get("SELECT 1 FROM pages WHERE id = ?", [id])) throw pagesErrors.conflict("Document is there again", { key: "common.error.conflict" });
+      this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id, row.title!, row.body_json!, row.block_stamps_json!, this.db.get("SELECT 1 FROM folders WHERE id = ?", [row.folder_id!]) ? row.folder_id! : "", row.starred!, row.goal_id!, row.created_at!, row.updated_at!, Number(row.version) + 1]);
+      if (removed.template_key) this.keepTemplate(id, String(removed.template_key));
+      for (const thread of JSON.parse(String(removed.comments_json)) as { thread_id: string; body: string; created_at: string }[])
+        this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)", [id, thread.thread_id, thread.body, thread.created_at]);
+      this.db.run("DELETE FROM page_removals WHERE removal_id = ?", [removalId]);
+      this.changed?.("document", id);
+      return this.get(id);
     });
   }
 
@@ -408,20 +453,7 @@ export class PagesStore extends PagesGenerationStore {
   /** Take back a document just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discard(id: string, creationToken: string): void {
     this.atomically(() => {
-      const createdVersion = PAGE_CREATION_TOKENS.consume(tokenDb(this.db), id, creationToken, {
-        readCurrentVersion: created => {
-          const current = this.get(id);
-          if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
-            throw pagesErrors.conflict("Cannot discard a document with comments", { key: "pages.error.discard-comments" });
-          }
-          if (current.version !== created) {
-            throw pagesErrors.conflict("Document changed after creation", {
-              key: "pages.error.discard-changed", args: { title: pagesDisplayTitle(current), version: current.version },
-            });
-          }
-          return current.version;
-        },
-      });
+      const createdVersion = PAGE_CREATION_TOKENS.consume(tokenDb(this.db), id, creationToken, { readCurrentVersion: created => this.untouched(id, created) });
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
       if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
@@ -429,14 +461,38 @@ export class PagesStore extends PagesGenerationStore {
     });
   }
 
-  extract(id: string): { document: PagesRecord; cards: number; created: PagesRecord[] } {
+  /** Take back a document whose maker was only told its id: only one still at its first version, without comments. */
+  discardUntouched(id: string): void {
+    this.atomically(() => {
+      this.untouched(id, 1);
+      clearPageLedgers(this.db, id, false);
+      this.db.run("DELETE FROM pages WHERE id = ?", [id]);
+      this.changed?.("document", id);
+    });
+  }
+
+  private untouched(id: string, created: number): number {
+    const current = this.get(id);
+    if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
+      throw pagesErrors.conflict("Cannot discard a document with comments", { key: "pages.error.discard-comments" });
+    }
+    if (current.version !== created) {
+      throw pagesErrors.conflict("Document changed after creation", {
+        key: "pages.error.discard-changed", args: { title: pagesDisplayTitle(current), version: current.version },
+      });
+    }
+    return current.version;
+  }
+
+  extract(id: string): { document: PagesRecord; cards: number; created: PagesRecord[]; undo?: PagesBatchUndo } {
     return this.atomically(() => {
       const current = this.get(id);
       const extracted = extractFromPagesBody(current.title, current.body);
       const document = this.update(id, { body: extracted.body });
       const created = unpublishedKnowledgePages(this.db.all("SELECT title FROM pages").map(row => String(row.title)), extracted.knowledge)
         .map(page => this.create({ ...page, folder_id: current.folder_id }));
-      return { document, cards: extracted.cards, created };
+      const change = document.version === current.version ? {} : { change_id: this.keepChange(current, document) };
+      return { document, cards: extracted.cards, created, ...(change.change_id || created.length ? { undo: { ...change, created: this.keepCreations(created) } } : {}) };
     });
   }
 
@@ -473,10 +529,12 @@ export class PagesStore extends PagesGenerationStore {
     return next;
   }
 
-  deleteFolder(id: string): PagesRemovedFolder {
+  /** With `made`, only the folder just made then: neither renamed nor used since. */
+  deleteFolder(id: string, made?: string): PagesRemovedFolder {
     return this.atomically(() => {
-      const { title } = this.getFolder(id);
+      const { title, updated_at } = this.getFolder(id);
       const moved = this.db.all("SELECT id FROM pages WHERE folder_id = ?", [id]);
+      if (made !== undefined && (updated_at !== made || moved.length)) throw folderChanged();
       this.db.run("UPDATE pages SET folder_id = '', version = version + 1, updated_at = ? WHERE folder_id = ?", [new Date().toISOString(), id]);
       this.db.run("DELETE FROM folders WHERE id = ?", [id]);
       for (const row of moved) this.changed?.("document", String(row.id));
@@ -485,9 +543,13 @@ export class PagesStore extends PagesGenerationStore {
     });
   }
 
-  /** Takes a folder's deletion back: the same folder, holding those of its documents nobody filed elsewhere since. */
-  restoreFolder(removed: PagesRemovedFolder): PagesFolder {
+  /** Takes a folder's deletion back: the same folder, holding those of its documents nobody filed elsewhere since. With `renamed`, only its name, last given then. */
+  restoreFolder(removed: PagesRemovedFolder, renamed?: string): PagesFolder {
     return this.atomically(() => {
+      if (renamed !== undefined) {
+        if (this.getFolder(removed.id).updated_at !== renamed) throw folderChanged();
+        return this.updateFolder(removed.id, { title: removed.title });
+      }
       if (this.db.get("SELECT 1 FROM folders WHERE id = ?", [removed.id])) throw pagesErrors.conflict("Folder is already there", { key: "common.error.conflict" });
       const now = new Date().toISOString();
       this.db.run("INSERT INTO folders (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)", [removed.id, removed.title, now, now]);
@@ -499,6 +561,11 @@ export class PagesStore extends PagesGenerationStore {
       return this.getFolder(removed.id);
     });
   }
+}
+
+const folderChanged = () => pagesErrors.conflict("Folder changed since", { key: "pages.error.folder-changed" });
+function sweepRemovals(db: PagesSql): void {
+  db.run("DELETE FROM page_removals WHERE created_at < ?", [new Date(Date.now() - REMOVAL_RETENTION_DAYS * 24 * 3600_000).toISOString()]);
 }
 
 function clearPageLedgers(db: PagesSql, id: string, includeEditorVersion: boolean): void {

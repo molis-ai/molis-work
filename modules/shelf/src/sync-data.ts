@@ -38,7 +38,7 @@ export const SHELF_PORTABLE_CHILD_FIELDS = ["relative", "name", "kind", "size_by
 
 /** What this version keeps on its own device. A copy that carries one of these is refused, not kept as a field of a newer version. */
 const LOCAL_CATALOG_FIELDS = ["version", "seeded_sample", "clipboard", "current_clip_id", "settings", "preferences", "replication"];
-const LOCAL_ITEM_FIELDS = ["relative_path", "origin_realpath", "retained_paths", "sensitive", "reference_only", "failure_reason", "origin_project_deleted"];
+const LOCAL_ITEM_FIELDS = ["relative_path", "origin_realpath", "retained_paths", "previous", "sensitive", "reference_only", "failure_reason", "origin_project_deleted"];
 const LOCAL_JOB_FIELDS = ["runtime", "isolation", "execution", "error"];
 
 const kinds = ["pdf", "image", "text", "markdown", "url", "website", "file", "folder"];

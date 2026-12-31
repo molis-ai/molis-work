@@ -58,7 +58,7 @@ test("a document holds several large pictures, and every way out of the library 
   assert.equal((await elsewhere.request("/pictures/" + refOf(first).slice(8))).status, 200, "and the other space has the bytes");
 });
 
-test("a picture no document shows any more is kept 14 days, whether it was taken out or its document was deleted", async t => {
+test("a picture no document shows any more is kept 14 days, whether it was taken out or its document went for good", async t => {
   const pages = await servePages(t), { http, request } = pages;
   const shared = noisePng(30, "shared"), own = noisePng(30, "own"), removed = noisePng(30, "removed");
   const there = async (bytes: Buffer) => (await request("/pictures/" + refOf(bytes).slice(8))).status === 200;
@@ -78,8 +78,10 @@ test("a picture no document shows any more is kept 14 days, whether it was taken
   sweepPictures(sql, day(1)); sweepPictures(sql, day(14)); assert.equal(await there(removed), true);
   sweepPictures(sql, day(16)); assert.deepEqual([await there(removed), await there(own), await there(shared)], [false, true, true]);
   await http("/" + again.id + "/delete", {});
-  sweepPictures(sql, day(17)); assert.equal(await there(own), true, "not with its document");
-  sweepPictures(sql, day(32)); assert.deepEqual([await there(own), await there(shared)], [false, true]);
+  sweepPictures(sql, day(17)); sweepPictures(sql, day(32)); assert.equal(await there(own), true, "a deleted document can be put back with its pictures");
+  database.exec("DELETE FROM page_removals");
+  sweepPictures(sql, day(33)); assert.equal(await there(own), true, "not with its document");
+  sweepPictures(sql, day(48)); assert.deepEqual([await there(own), await there(shared)], [false, true]);
 });
 
 test("the text keeps its own limit whatever the pictures weigh, and a picture over the limit is refused with the reason", async t => {

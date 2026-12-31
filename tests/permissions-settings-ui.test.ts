@@ -18,9 +18,9 @@ const projects = [
 
 test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-D across zh/en/ja", () => {
   for (const [locale, expected] of [
-    ["zh", { title: "权限与授权", askMe: "需要我审批的事项", past: "审批记录", empty: "当前没有长期授权", floor: "密码、钥匙串和系统设置", spacePill: "单个空间" }],
-    ["en", { title: "Permissions", askMe: "Require approval first", past: "Approval history", empty: "No ongoing permissions yet", floor: "Passwords, the keychain, and system settings", spacePill: "One space" }],
-    ["ja", { title: "権限と許可", askMe: "事前に承認を求める操作", past: "承認履歴", empty: "常時許可はまだありません", floor: "パスワード、キーチェーン、システム設定", spacePill: "個別スペース" }],
+    ["zh", { title: "权限与授权", askMe: "由我确认的事项", past: "审批记录", empty: "还没有单独设置过", floor: "密码、钥匙串和系统设置", spacePill: "单个空间" }],
+    ["en", { title: "Permissions", askMe: "Things I confirm myself", past: "Approval history", empty: "Nothing set one by one yet", floor: "Passwords, the keychain, and system settings", spacePill: "One space" }],
+    ["ja", { title: "権限と許可", askMe: "自分で確認する事項", past: "承認履歴", empty: "個別の設定はまだありません", floor: "パスワード、キーチェーン、システム設定", spacePill: "個別スペース" }],
   ] as const) {
     const html = runWithLocale(locale, () => renderAuthorizationSettings(projects, "proj-alpha", true));
     assert.ok(html.includes("data-authorization-settings"), locale);
@@ -28,8 +28,9 @@ test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-
     assert.ok(html.includes("data-authorization-scope-bar"), locale + ": 4-way scope bar");
     assert.ok(html.includes(`data-authorization-scope="space" aria-pressed="true">${expected.spacePill}</button>`), locale + ": 4th scope pill uses space wording");
     assert.ok(html.includes("data-authorization-project"), locale + ": compact scope/project dropdown");
-    assert.ok(html.includes("data-authorization-summary"), locale + ": origin summary bar");
-    assert.ok(html.includes("data-authorization-origin"), locale + ": origin filter");
+    assert.ok(html.includes("data-authorization-summary"), locale + ": the count of each answer");
+    assert.ok(html.includes("data-authorization-answer"), locale + ": the list can be narrowed to one answer");
+    assert.ok(html.includes("data-authorization-defaults"), locale + ": what goes where nothing was said (decision 143)");
     assert.ok(html.includes("data-authorization-empty"), locale + ": Draft D dashed empty box");
     assert.ok(html.includes("data-authorization-rule-form"), locale + ": Draft A Ask-me-first section");
     assert.ok(!html.includes('name="reason"'), locale + ": User 12-06 no mandatory reason box");
@@ -109,7 +110,8 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       owner: new StubNode("select", ""),
       client: new StubNode("select", ""),
       search: new StubNode("input", ""),
-      origin: new StubNode("select", ""),
+      answer: new StubNode("select", ""),
+      defaults: new StubNode("div"),
       "scope-bar": new StubNode("div"),
       "rules-section": Object.assign(new StubNode("div"), { hidden: true }),
       "rule-form": new StubNode("form"),
@@ -196,7 +198,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     return parts;
   };
 
-  const calm = { auth: async () => ({ entries: [], owners: [], clients: [] }), dir: async () => ({ grants: [] }), rules: async () => ({ project_default_requires_person: false, rules: [] }) };
+  const calm = { auth: async () => ({ entries: [], defaults: [], clients: [] }), dir: async () => ({ grants: [] }), rules: async () => ({ project_default_requires_person: false, rules: [] }) };
   const selected = await runScenario(calm);
   const toggle = (scope: string) => selected["scope-bar"]!.children.find(btn => btn.dataset.authorizationScope === scope)!.click();
   toggle("all");
@@ -235,7 +237,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
 
   // 2. Directory grants failure is NOT silently masked as empty state.
   const dirFail = await runScenario({
-    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    auth: async () => ({ entries: [], defaults: [], clients: [] }),
     dir: async () => { throw new Error("dir-grants-failed"); },
     rules: async () => ({ project_default_requires_person: false, rules: [] }),
   });
@@ -245,7 +247,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
 
   // 3. Project rules failure shows rules section with explicit error and disables switch instead of hiding section.
   const rulesFail = await runScenario({
-    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    auth: async () => ({ entries: [], defaults: [], clients: [] }),
     dir: async () => ({ grants: [] }),
     rules: async () => { throw new Error("rules-load-failed"); },
   });
@@ -256,7 +258,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
 
   // 4. Genuine empty success still renders empty state with hidden banners.
   const genuineEmpty = await runScenario({
-    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    auth: async () => ({ entries: [], defaults: [], clients: [] }),
     dir: async () => ({ grants: [] }),
     rules: async () => ({ project_default_requires_person: false, rules: [] }),
   });
@@ -268,7 +270,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
 
   // 5. A command tier that cannot be read keeps its section and says so, instead of looking cautious.
   const tierFail = await runScenario({
-    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    auth: async () => ({ entries: [], defaults: [], clients: [] }),
     dir: async () => ({ grants: [] }),
     rules: async () => ({ project_default_requires_person: false, rules: [] }),
     tier: async () => { throw new Error("tier-load-failed"); },

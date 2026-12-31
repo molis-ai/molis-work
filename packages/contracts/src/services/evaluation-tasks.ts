@@ -171,6 +171,9 @@ export interface EvaluationMade {
   readonly answered: readonly { readonly asked: string; readonly answer: string }[];
   /** Each build QA checked, in the order it did, by its last word on each requirement. More than one: it was sent back in between, which the person never sees and counts for nothing. */
   readonly checks: readonly { readonly passed: number; readonly failed: number; readonly unverifiable: number }[];
+  /** Where it is not done: the creation assistant's own last words, and why its last round ended if not by itself. What the person would find in the Studio. */
+  readonly last_said?: string;
+  readonly stopped?: { readonly category: AgentStopCategory; readonly model_failure?: ModelProviderCheckReason };
   readonly took_ms: number;
   /** What making it cost. The run's own `usage` is what using it cost. */
   readonly usage: EvaluationRunUsage;

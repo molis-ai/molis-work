@@ -82,9 +82,10 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
   const say = (text: string, refs: unknown[] = []) => call(pluginStudioActions.sessionSend, { build_uuid, text, request_id: randomUUID(), ...(refs.length ? { attachments: refs } : {}) } as never);
   await say(make.words, attachments);
 
-  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, broke: string | undefined;
+  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, broke: string | undefined, last: AgentRunView | null = null;
   while (!ended) {
-    const facts = await call(pluginStudioActions.sessionGet, { build_uuid }) as StudioProgress, last = latestRound(facts), waiting = asked(facts);
+    const facts = await call(pluginStudioActions.sessionGet, { build_uuid }) as StudioProgress, waiting = asked(facts);
+    last = latestRound(facts);
     if (last && !working(facts) && onTheModel(last)) {
       // Much is made in one question. A connection that broke once is gone on from, as the person would with the page's own button; broken again
       // before a round got through, the next question would fare no better.
@@ -122,8 +123,10 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
 
   const qa = await call(pluginStudioActions.requirementsGet, { build_uuid }) as StudioQaState, verdict = studioQaVerdict(qa);
   ended ??= verdict === "met" ? "made" : verdict === "park" ? "to_try" : "unfinished";
-  const now = await call(pluginStudioActions.get, { build_uuid });
+  const now = await call(pluginStudioActions.get, { build_uuid }), done = ended === "made" || ended === "to_try";
+  const last_said = done ? undefined : last?.turns.filter(({ kind, text }) => kind === "assistant" && text.trim()).at(-1)?.text.trim();
   const made = { plugin_id: plugin_uuid, name: now.draft.title, ended, answered, took_ms: Date.now() - began,
+    ...(last_said ? { last_said } : {}), ...(!done && last?.stop_category ? { stopped: { category: last.stop_category, ...(last.model_failure ? { model_failure: last.model_failure } : {}) } } : {}),
     checks: new StudioQa(home).checks(build_uuid).map(({ passed, failed, unverifiable }) => ({ passed, failed, unverifiable })),
     requirements: qa.requirements.map(({ statement, expected, result, evidence }) => ({ statement, expected, result, ...(evidence === undefined ? {} : { evidence }) })) };
   if (ended === "asked" || ended === "timed_out") return { made: { ...made, installed: false } };

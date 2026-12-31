@@ -80,8 +80,9 @@ export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
 /**
  * A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept.
  * `model_selection`: the model chosen for the conversation's next round; without one, the model its latest round used.
+ * When idle, use the folder chosen for the next round. The Host resolves both IDs. A running round keeps its own folder.
  */
-export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }>; model_selection?: { provider_id: string; model_id: string } }
+export interface AgentAsideInput { session: AgentSessionRef; question: string; folder_selection?: { workspace_id: string; worktree_id?: string }; earlier?: ReadonlyArray<{ question: string; answer: string }>; model_selection?: { provider_id: string; model_id: string } }
 
 /** Whether an aside answer finished normally or stopped early at the model's output limit. */
 export type AgentConversationAskKept = "complete" | "truncated";
@@ -287,6 +288,7 @@ export const agentConversationActions = {
     action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included, and from the files of the folder it works in. It uses the conversation's model, changes nothing and leaves no trace in the conversation.",
       kind: "query", effect: "read", scheduling: "concurrent", execution: { cost: "metered" }, ...own, permissions: ["model:invoke"],
       input_schema: inputSchemaFor<AgentAsideInput>()({ type: "object", required: ["session", "question"], properties: { session, question: text,
+        folder_selection: { type: "object", required: ["workspace_id"], properties: { workspace_id: id, worktree_id: id } },
         earlier: { type: "array", items: { type: "object", required: ["question", "answer"], properties: { question: text, answer: { type: "string" } } } }, model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: id, model_id: id } } } }),
       output_schema: { type: "object", required: ["answer", "kept"], properties: { answer: { type: "string" }, kept: { enum: [...AGENT_CONVERSATION_ASK_KEPT] } } } },
   } as ActionDefinition<AgentAsideInput, AgentConversationAskResult>,

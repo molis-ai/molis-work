@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -50,6 +54,59 @@ test("S-side-question a question beside a conversation looks through the project
   await c.f.restart();
   const kept = await c.read(id), listed = await c.ok<{ items: unknown[] }>("?archived=false");
   assert.deepEqual([kept.run_count, listed.items.length], [1, 1], "nor does anything after a restart");
+});
+
+test("115-5 a side question follows the selected folder of an idle branch, including before its first turn", { timeout: 120_000 }, async t => {
+  const busy = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  t.after(() => finish.resolve());
+  let reading = false;
+  const c = await codingPage(t, async request => {
+    if (aside(request)) {
+      if (!toolsOf(request).length) return cogniaModelResponse("这次没有文件。");
+      reading = !reading;
+      if (reading) return codingToolResponse("read", { path: "screenings.ts" });
+    } else if (JSON.stringify(request).includes("保持运行")) { busy.resolve(); await finish.promise; }
+    return cogniaModelResponse("好的。");
+  });
+  const id = await c.make(), { directory, workspaceId, project: { project_id: project } } = c.f;
+  await writeFile(join(directory, "screenings.ts"), "const source = 1357;");
+  const git = promisify(execFile);
+  for (const args of [["init", "-b", "main"], ["config", "user.name", "Fixture"], ["config", "user.email", "fixture@example.invalid"], ["add", "."], ["commit", "-m", "base"]]) await git("git", args, { cwd: directory });
+  await c.round(id, "查看场次");
+  const branch = (await c.ok<{ session: { session_id: string } }>(`/${id}/fork`, {})).session.session_id;
+  const endpoint = `/api/plugins/${CODING_PLUGIN_ID}/workspaces/${workspaceId}/worktrees`;
+  const prepared = await c.f.call<{ review_id: string }>(project, endpoint, { operation_id: randomUUID() });
+  assert.equal(prepared.status, 200, JSON.stringify(prepared.body));
+  const { review_id } = prepared.body;
+  const list = await c.f.call<{ reviews: { request: { review_id: string; reference: { version: string } } }[] }>(project, "/api/agent/reviews?workspace_id=" + workspaceId);
+  const version = list.body.reviews.find(item => item.request.review_id === review_id)!.request.reference.version;
+  assert.equal((await c.f.call(project, "/api/agent/reviews/decide", { review_id, version, decision: "approve" })).status, 200);
+  const tree = (await c.f.call<{ worktrees: { worktree_id: string; canonical_path: string }[] }>(project, endpoint)).body.worktrees[0]!;
+  await writeFile(join(tree.canonical_path, "screenings.ts"), "const source = 2468;");
+  const choose = (worktree_id?: string) => c.ok(`/${branch}`, { configuration: { workspace_id: workspaceId,
+    ...(worktree_id ? { worktree: { worktree_id, canonical_path: directory } } : {}), provider_id: "fixture", model_id: "fixture-model", intent: "execute" } }, "PATCH");
+  const ask = async (number: number) => {
+    await c.ok(`/${branch}/ask`, { question: "场次数量？" });
+    const response = JSON.stringify(c.f.requests.filter(aside).at(-1));
+    assert.ok(response.includes(`source = ${number}`), "read the selected copy");
+  };
+  await choose(tree.worktree_id); // The stored display path deliberately points at the wrong copy.
+  await ask(2468);
+  await choose();
+  await ask(1357);
+  const { run } = await c.ok<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(`/${branch}/runs`,
+    { task: "保持运行", intent: "execute", workspace_id: workspaceId, worktree_id: tree.worktree_id, provider_id: "fixture", model_id: "fixture-model" });
+  await busy.promise;
+  await ask(2468);
+  finish.resolve();
+  assert.equal((await c.f.ended(run.ref)).phase, "completed");
+  await choose(tree.worktree_id);
+  await ask(2468);
+  await choose();
+  await ask(1357);
+  await choose("missing");
+  await c.ok(`/${branch}/ask`, { question: "场次数量？" });
+  assert.deepEqual(toolsOf(c.f.requests.filter(aside).at(-1)!), [], "a missing selection never opens the previous folder");
 });
 
 test("S-side-question a folder taken back while a side question looks through it ends the answer before anything more of it is sent", { timeout: 120_000 }, async t => {

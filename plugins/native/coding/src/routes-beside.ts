@@ -48,6 +48,7 @@ function askRoute(a: CodingActivation): PluginRouteBinding {
     const chosen = savedConfiguration(execution.sessions.configuration(record.session_id));
     return codingActions(a.context, beforeWrite).invoke(agentConversationActions.ask, { session: runtimeSession(record), question: question.trim(),
       earlier: earlier.map(({ question, answer }) => ({ question, answer })),
+      ...(chosen?.workspace_id ? { folder_selection: { workspace_id: chosen.workspace_id, ...(chosen.worktree ? { worktree_id: chosen.worktree.worktree_id } : {}) } } : {}),
       ...(chosen?.provider_id && chosen.model_id ? { model_selection: { provider_id: chosen.provider_id, model_id: chosen.model_id } } : {}) });
   });
 }

@@ -88,10 +88,10 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   // An HTTP body is not typed: a value outside the three is refused, not taken as the default.
   const unknownValue = JSON.parse('{"delivery":"now"}') as { delivery: "interrupt" };
   await assert.rejects(service.send({ work_id: workId, text: "现在", request_id: id("unknown"), ...unknownValue }, {}), code("assistant.invalid"), "UIC-12 an unknown value is refused");
-  await assert.rejects(service.send({ work_id: workId, text: "改方向", request_id: id("other-run"), delivery: "interrupt", steer_run_id: "previous-run" }, {}), code("assistant.stale"), "CUI-17 the wrong round cannot be interrupted");
-  await assert.rejects(service.send({ work_id: workId, text: "下一轮", request_id: id("targetless"), delivery: "after-run", steer_run_id: "" }, {}), code("assistant.invalid"));
   const goOn = (goes_on_run: string) => service.send({ work_id: workId, text: "继续整理周报", request_id: id("setup"), written_by: "page", goes_on_run, only_if_last: true }, {});
   await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "a setup finishing early cannot steer a running round");
+  await assert.rejects(service.send({ work_id: workId, text: "改方向", request_id: id("other-run"), delivery: "interrupt", steer_run_id: "previous-run" }, {}), code("assistant.stale"), "CUI-17 the wrong round cannot be interrupted");
+  await assert.rejects(service.send({ work_id: workId, text: "下一轮", request_id: id("targetless"), delivery: "after-run", steer_run_id: "" }, {}), code("assistant.invalid"));
   assert.equal(sent.length, 0, "UIC-12 nothing reached the round");
 
   // UIC-03: each choice reaches the runtime as made; absent stays 补充.
@@ -112,6 +112,10 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   assert.deepEqual(sent.slice(3).map(input => [input.text, input.mode]), [["打断它", "interrupt"], ["排到下一轮", "after-run"]], "UIC-03 the mode reaches the runtime as chosen");
   const waiting = (await service.read(workId)).queued_inputs?.map(input => input.text) ?? [];
   assert.ok(["做完再加一页总结", "打断它", "排到下一轮"].every(text => waiting.includes(text)), `UIV-17 all three wait for the next round: ${JSON.stringify(waiting)}`);
+  await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "applying a setup cannot consume the person's next round");
+  const heldForNext = await service.read(workId);
+  assert.equal(heldForNext.rounds.length, rounds);
+  assert.deepEqual(heldForNext.queued_inputs?.map(input => input.text), waiting);
   // Redelivery after a lost response crosses the actual SDK boundary, bypassing the page request cache.
   const run = await adapter.read({ session_id: store.get("web-user", workId).session_id!, run_id: started.run_id! });
   const key = id("fixed");

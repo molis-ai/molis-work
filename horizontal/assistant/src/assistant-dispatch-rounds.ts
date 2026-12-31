@@ -30,7 +30,7 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
   const target = intent?.steer_run_id ?? intent?.only_after;
-  if (target && (!latest || latest.ref.run_id !== target || (intent?.only_after && !agentRoundOver(latest))))
+  if (target && (!latest || latest.ref.run_id !== target || (intent?.only_after && !isTerminalAgentPhase(latest.phase))))
     throw assistantErrors.stale("The addressed run is no longer current", { key: "workbench.assistant-send.run-changed" });
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !agentRoundOver(latest)))
     throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
@@ -269,6 +269,9 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   assertSendCurrent(stillCurrent);
   const latest = session.latest_run;
   assertDispatchTarget(latest, intent);
+  // Starting a round takes the queue. An automatic follow-up needs to know it is empty.
+  if (intent?.only_after && (session.queued_inputs?.length !== 0 || session.unsettled_write || session.unsettled_below || session.checkpoint_busy))
+    throw assistantErrors.stale("The conversation has pending work", { key: "workbench.assistant-send.run-changed" });
   // A round that ended on a write nobody knows the outcome of is over: the person is heard, and only writing waits for their word on it.
   if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
     if (latest.phase === "reconcile-required" && !agentRoundOver(latest)) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });

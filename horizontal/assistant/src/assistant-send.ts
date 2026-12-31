@@ -215,6 +215,9 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
       throw assistantErrors.stale("The original conversation is unavailable", { key: "workbench.assistant-send.run-changed" });
     if ((!author || input.reask !== undefined || input.board_go_on || input.only_if_last) && work.executor.kind === "assistant") {
       inputHold = service.continuations.begin(work, author ? undefined : text, { writeDraft: draftCurrent() });
+      // A setup finishing later must not release a pause left by the person's Send.
+      if (input.only_if_last && work.continuation_hold)
+        throw assistantErrors.stale("The conversation is on hold", { key: "workbench.assistant-send.run-changed" });
       work = inputHold.work; savedDraft = work.draft_revision;
       const previous = stillCurrent;
       stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());

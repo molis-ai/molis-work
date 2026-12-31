@@ -512,7 +512,7 @@
     "feed.actions.sources-stop.title": "停止自动拉取",
     "feed.actions.sources-stop.description": "停止该来源的自动拉取。已收到的消息会保留，可在「订阅」中重新开启。",
     "feed.actions.sources-list.title": "列出全部来源",
-    "feed.actions.sources-list.description": "列出当前空间的全部来源，附上次拉取时间与结果，以及是否自动拉取。仅读取，不会拉取新内容。",
+    "feed.actions.sources-list.description": "列出当前空间的全部来源，以及各自上次拉取的时间、结果和是否自动拉取。仅读取，不会拉取新内容。",
     "feed.actions.sources-running.title": "列出自动拉取的来源",
     "feed.actions.sources-running.description": "列出开启自动拉取的来源，附拉取频率、下次拉取时间及上次结果。",
     "feed.actions.sources-schedule.title": "设置拉取计划",

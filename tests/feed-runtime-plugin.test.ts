@@ -2157,11 +2157,14 @@ test("118-6 every source followed is listed, fetched by itself or not, without s
   // A failed fetch keeps the time of the last one that went through.
   feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, manual), last_sync_at: at, last_outcome: "failed", last_error_code: "rss.unreachable", status: "error" });
 
+  // One that broke off reached no result: the outcome before it stands, and the error tells.
+  feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, timed), last_outcome: "completed", last_error_code: "feed.sync_interrupted", status: "error" });
+
   const { items, next_cursor } = await list(), row = (id: string) => items.find(item => item.source_id === id);
   assert.equal(next_cursor, null);
   assert.deepEqual(items.map(item => item.source_id).sort(), [manual, timed, paused, f.sourceId].sort());
   assert.deepEqual(row(manual), { source_id: manual, name: "手动的", kind: "rss", account: false, state: "error", last_fetched_at: at, last_outcome: "failed", last_error: "rss.unreachable", every_minutes: null, next_fetch_at: null });
-  assert.deepEqual([row(timed)!.every_minutes, row(timed)!.last_fetched_at, row(timed)!.last_outcome], [60, null, null]);
+  assert.deepEqual([row(timed)!.every_minutes, row(timed)!.last_fetched_at, row(timed)!.state, row(timed)!.last_outcome, row(timed)!.last_error], [60, null, "error", "completed", "feed.sync_interrupted"]);
   assert.ok(Date.parse(row(timed)!.next_fetch_at!) > Date.now());
   assert.deepEqual([row(paused)!.state, row(paused)!.every_minutes, row(paused)!.next_fetch_at], ["paused", null, null], "a paused one is not fetched by itself, whatever its schedule");
   assert.deepEqual(row(f.sourceId), { source_id: f.sourceId, name: "GitHub", kind: "github", account: true, state: "active", last_fetched_at: at, last_outcome: "completed", last_error: null, every_minutes: null, next_fetch_at: null });

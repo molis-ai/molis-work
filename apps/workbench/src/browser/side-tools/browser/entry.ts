@@ -69,6 +69,8 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
     return;
   }
   if (action === "back" || action === "forward") {
+    // They go there instead of to what they had begun to type.
+    delete chrome.address.dataset.typed;
     sendRaw({ type: "history", delta: action === "back" ? -1 : 1 });
     return;
   }
@@ -202,10 +204,12 @@ function bindBrowserDom(
   root.addEventListener("submit", (event) => {
     event.preventDefault();
     navigate(chrome.address.value);
+    delete chrome.address.dataset.typed;
     chrome.address.blur();
     focusPage();
   });
   chrome.address.addEventListener("input", () => {
+    chrome.address.dataset.typed = "";
     chrome.picker.hidden = true;
     session.submittedAddress = null;
   });
@@ -221,6 +225,7 @@ function bindBrowserDom(
   chrome.address.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && session.state) {
       chrome.address.value = session.state.url || "";
+      delete chrome.address.dataset.typed;
       event.stopPropagation();
       event.preventDefault();
       focusPage();
@@ -314,7 +319,9 @@ export function mountBrowser() {
       if (session.state) chrome.renderControl(session.state);
       recheck();
     },
+    inUse: () => root.contains(document.activeElement),
   });
+  root.addEventListener("focusout", () => { setTimeout(pages.left, 0); });
   chrome.placed(() => pages.place);
   const { copied, lifted, invalidateCopy, focusPage } = bindPageInput({
     root,

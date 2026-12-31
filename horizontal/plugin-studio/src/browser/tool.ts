@@ -10,7 +10,7 @@ type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly
 const same = (a: Shown | null, b: Shown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** The tool as it stands. A build that failed changes nothing here: the last one that worked stays until the next does. */
-export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement, head: HTMLElement) {
+export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement, head: HTMLElement, trialChanged: () => void) {
   const tool = (act: string, icon: PluginIconName, label: string) => press(act, label, { icon, iconOnly: true, attrs: { title: label } });
   head.innerHTML = `<div class="as-cap" data-cap></div><span class="as-tools" data-show hidden>${tool("show-part", "pin", t("plugin-builder.page.tool.point"))}${tool("show-drawing", "edit", t("plugin-builder.page.tool.draw"))}${tool("open-plugin", "external", t("plugin-builder.page.open-plugin"))}</span>`;
   root.innerHTML = `<div class="as-stage"><div class="as-slot" data-place></div></div>`;
@@ -32,13 +32,29 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
   let gone: MutationObserver | null = null;
   function mind(facts: StudioFacts, place: HTMLElement): void {
     gone?.disconnect();
-    gone = new MutationObserver(() => { gone?.disconnect(); if (closed || slot() !== place) return; shown = null; turn += 1; tell(facts, t("plugin-builder.page.tool.changing")); });
+    gone = new MutationObserver(() => {
+      gone?.disconnect();
+      if (closed || slot() !== place) return;
+      const trial = onTrial();
+      shown = null;
+      turn += 1;
+      tell(facts, t("plugin-builder.page.tool.changing"));
+      if (trial) trialChanged();
+    });
     gone.observe(place, { childList: true, characterData: true, subtree: true });
   }
   async function embed(facts: StudioFacts, target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
     const place = fresh(), one = host.view.embed(place, target);
     held = one;
-    try { await one.ready; if (held === one) { mind(facts, place); if (shown?.kind !== "qa") settled(true); } return true; } catch { if (mine === turn && !closed) shown = null; return false; }
+    try {
+      await one.ready;
+      if (held === one) {
+        mind(facts, place);
+        if (shown?.kind !== "qa") settled(true);
+        if (onTrial()) trialChanged();
+      }
+      return true;
+    } catch { if (mine === turn && !closed) shown = null; return false; }
   }
   async function preview(facts: StudioFacts, version: string, mine: number) {
     tell(facts, t("plugin-builder.page.tool.opening"));
@@ -60,7 +76,10 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     if (version !== found.version && mine === turn) shown = null;
   }
 
+  // The installation may already have changed while its replacement frame is still opening.
+  const onTrial = () => shown?.kind === "plugin" && shown.trial && !tools.hidden ? shown.content : null;
   return {
+    onTrial,
     /** Whether this stage has a tool to stand beside the conversation at all. */
     has: (at: StudioStage, facts: StudioFacts) => at === "make" || at === "trial" || at === "kept" || facts.builds.length > 0 && (at !== "pick" || doesSomething(facts)),
     async show(facts: StudioFacts, at: StudioStage, qa: string | null) {

@@ -439,8 +439,9 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       },
       steer: async input => {
         const taken = await deps.effects.untilInputReceipt(() => control.steer(input));
-        // Only the person's own words end a wait for the page: a note of the Host's is read whenever the round goes on.
-        if (input.source !== "app") at.surface.words?.accepted(taken.steerId);
+        // The person's words end a wait for the page, also those the Host hands on with what came with them (a file, a selection, a Skill). A note of
+        // the Host's own is read whenever the round goes on.
+        if (input.source !== "app" || input.original?.source === "person") at.surface.words?.accepted(taken.steerId);
         return taken;
       },
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),

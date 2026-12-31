@@ -104,6 +104,8 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
   }
   await waitFor(`document.activeElement.matches('${card} [data-market-open]')`);
   await setViewport(390, 840, true);
+  // The list opened just above rises into place for 250ms; mid-move its position is fractional and a 44px box can read 43.99998.
+  await waitFor(`!document.querySelector('${installed}').getAnimations({ subtree: true }).length`);
   for (const selector of [installed + " summary", shortcut]) {
     assert.ok(await evaluate(`document.querySelector('${selector}').getBoundingClientRect().height >= 44`), selector);
   }

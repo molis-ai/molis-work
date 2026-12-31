@@ -1,22 +1,35 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { HomeLayoutState, HomePiece } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { BAR_FIELD, sayBelow, sendBelow } from "./fixtures/home-box.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-test("a person draws on the home and drops a picture onto it: both are there after a reload, and one step back brings back what was there", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"] }); if (!b) return;
+async function openHome(t: TestContext, projectPlugins: string[]) {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins }); if (!b) return;
   const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`;
   const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
-  const open = async () => {
-    await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
-    await b.waitFor(`document.querySelector('[data-home-group]') && !document.querySelector('[data-home-control="adjust"]').hidden`, 25_000);
-  };
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  const open = () => b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  await open();
   await ask({ layout: { change: "save", layout: { blocks: [{ id: "note", kind: "text", body: "先看这里" }] } } });
   await open();
+  await b.waitFor(`document.querySelector('[data-home-cell="note"]') && !document.querySelector('[data-home-control="adjust"]').hidden`, 25_000);
+  const contents = async () => {
+    const { layout, pieces } = await ask<HomeLayoutState & { pieces: Record<string, HomePiece> }>({ layout: { change: "read" } });
+    return layout!.blocks.flatMap(block => block.kind === "piece" ? [{ name: block.name, content: pieces[block.piece_id]!.content }] : []);
+  };
+  return { b, ask, open, contents };
+}
+
+const flush = `const writes = [];
+  document.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: save => writes.push(save) } }));
+  await Promise.all(writes);`;
+
+test("a person draws on the home and drops a picture onto it: both are there after a reload, and one step back brings back what was there", { timeout: 120_000 }, async t => {
+  const page = await openHome(t, ["todo", "dataset"]); if (!page) return;
+  const { b, open, contents } = page;
+  await b.waitFor(`document.querySelector('[data-home-group]')`, 25_000);
   await b.click('[data-home-control="adjust"]');
   await b.click('[data-home-control="add:ink"]');
   await b.waitFor(`document.querySelector('svg[data-home-ink]')`);
@@ -56,29 +69,42 @@ test("a person draws on the home and drops a picture onto it: both are there aft
   await b.waitFor(`document.querySelector('.home-picture img').offsetHeight === 360 && getComputedStyle(document.querySelector('.home-picture img')).objectFit === "cover"`);
   await b.click('[data-home-control$=":whole:true"]');
   await b.waitFor(`getComputedStyle(document.querySelector('.home-picture img')).objectFit === "contain"`);
-  await b.evaluate(`(() => { const caption = document.querySelector('[data-home-cell-caption]'); caption.value = "门口"; caption.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await b.evaluate(`(async () => {
+    const caption = document.querySelector('[data-home-cell-caption]');
+    caption.value = "门口"; caption.dispatchEvent(new Event("change", { bubbles: true }));
+    ${flush}
+  })()`);
   await b.waitFor(`document.querySelector('.home-picture img')?.alt === "门口"`);
   await b.click('[data-home-control="layout:done"]');
 
   await open();
-  await b.waitFor(`document.querySelector('.home-picture img')?.naturalWidth === 1 && ${strokes} === 2`);
+  await b.waitFor(`document.querySelector('[data-home-group]') && !document.querySelector('[data-home-control="adjust"]').hidden
+    && document.querySelector('.home-picture img')?.naturalWidth === 1 && document.querySelector('.home-picture img').alt === "门口" && ${strokes} === 2`, 25_000);
   assert.equal(await b.evaluate(`!!(document.querySelector('.home-picture').compareDocumentPosition(document.querySelector('.home-text-block')) & Node.DOCUMENT_POSITION_FOLLOWING)`), true, "it stands where it was let go");
   assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('.home-ink path')].map(path => path.dataset.tone)`), ["ink", "red"]);
 
-  const undone = await ask<HomeLayoutState & { pieces: Record<string, HomePiece> }>({ layout: { change: "undo" } });
-  const picture = undone.layout!.blocks.flatMap(block => block.kind === "piece" ? [undone.pieces[block.piece_id]!.content] : []).find(content => content.kind === "picture");
-  assert.equal(picture?.kind === "picture" && picture.alt, "", "one step back is the picture before its caption");
+  // After a reload only the current picture is here. Change its title in the same turn as undoing its caption.
+  await b.click('[data-home-control="adjust"]');
+  await b.click('[data-home-cell]:has(.home-picture) .home-cell__title');
+  assert.deepEqual(await b.evaluate(`(async () => {
+    document.querySelector('[data-home-control="layout:undo"]').click();
+    const caption = document.querySelector('[data-home-cell-caption]'), title = document.querySelector('[data-home-cell-name]');
+    caption.focus(); const canCaption = document.activeElement === caption;
+    title.focus(); const canName = document.activeElement === title;
+    title.value = "店铺"; title.dispatchEvent(new Event("change", { bubbles: true }));
+    ${flush}
+    return [canCaption, canName];
+  })()`), [false, true]);
+  await b.waitFor(`document.querySelector('.home-picture img')?.alt === "" && document.querySelector('[data-home-cell-name]')?.value === "店铺"`);
+  const picture = (await contents()).find(({ content }) => content.kind === "picture");
+  assert.equal(picture?.name, "店铺");
+  assert.equal(picture?.content.kind === "picture" && picture.content.alt, "", "one step back is the picture before its caption");
 });
 
 test("what a person made on the home outlives a save that fails, a page that is left, and a drawing that is redrawn under the pen", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;
-  const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`;
-  const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
+  const page = await openHome(t, ["todo"]); if (!page) return;
+  const { b, ask, contents } = page;
   const saved = async () => (await ask<HomeLayoutState>({ layout: { change: "read" } })).layout!;
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
-  await ask({ layout: { change: "save", layout: { blocks: [{ id: "note", kind: "text", body: "先看这里" }] } } });
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
-  await b.waitFor(`document.querySelector('[data-home-cell="note"]') && !document.querySelector('[data-home-control="adjust"]').hidden`, 25_000);
   await b.evaluate(`(() => { const send = globalThis.fetch; globalThis.lost = false; globalThis.answers = [];
     globalThis.fetch = async (address, init) => { const body = typeof init?.body === "string" && String(address).includes("surface-home") ? JSON.parse(init.body) : {};
       if (body.draw) { await new Promise(resolve => globalThis.answers.push(resolve)); return new Response(JSON.stringify({ name: "倒数", html: "<p>还有三天</p>", css: "", js: "" }), { headers: { "content-type": "application/json" } }); }
@@ -132,7 +158,7 @@ test("what a person made on the home outlives a save that fails, a page that is 
   assert.equal(await b.evaluate("document.querySelectorAll('.home-ink path').length"), 1);
   const sheet = await b.evaluate("document.querySelector('svg[data-home-ink]').dataset.homeInk");
   await b.click('[data-home-control="layout:done"]');
-  const inks = async () => { const { layout, pieces } = await ask<HomeLayoutState & { pieces: Record<string, HomePiece> }>({ layout: { change: "read" } }); return layout!.blocks.flatMap(block => block.kind === "piece" ? [pieces[block.piece_id]!.content] : []).flatMap(content => content.kind === "ink" ? [content.strokes.length] : []); };
+  const inks = async () => (await contents()).flatMap(({ content }) => content.kind === "ink" ? [content.strokes.length] : []);
   for (let tries = 0; tries < 40 && (await inks())[0] !== 1; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(await inks(), [1]);
 
@@ -141,9 +167,7 @@ test("what a person made on the home outlives a save that fails, a page that is 
   await b.click(`[data-home-control="cell:open:${sheet}"]`);
   await b.evaluate(`(async () => {
     document.querySelector('[data-home-control^="own:clear:"]').click();
-    const writes = [];
-    document.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: save => writes.push(save) } }));
-    await Promise.all(writes);
+    ${flush}
   })()`);
   assert.deepEqual(await inks(), [0]);
 });

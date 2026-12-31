@@ -400,6 +400,8 @@ async function arrangeHomeLayout(
     if (!shared[0]) return;
     // A newer optimistic drag/edit has already moved the page forward: do not overwrite it with this earlier response.
     if (page.superseded()) {
+      // A queued edit may still need the restored pieces. A save never sends them back.
+      if (page.saved && pieces) shared[0] = { ...shared[0], pieces: { ...shared[0].pieces, ...pieces }, stays_here };
       if (priorRows !== JSON.stringify(rowOverridesOf(state.layout))) page.markRowSync();
       return;
     }
@@ -524,7 +526,7 @@ export function mountHome(host: HomeHost) {
     // Leaving releases the view, not the changes it already accepted. Losing access cancels those too.
     if (!leaving) accessTurn++;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
-    layoutTurn++; pendingRowSync = false; removedOnUndo = [];
+    layoutTurn++; pendingRowSync = false; removedOnUndo = undefined;
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
@@ -630,7 +632,7 @@ export function mountHome(host: HomeHost) {
   }
   let layoutMoved = false, layoutTurn = 0, pendingRowSync = false;
   // A redraw can replace the field while its content is being taken back.
-  let removedOnUndo: string[] = [];
+  let removedOnUndo: string[] | undefined;
   const paused = new Map<string | null, Promise<boolean>>();
   function pauseTarget(target: string | null) {
     const cell = target ? groups.querySelector<HTMLElement>(target) : groups;
@@ -1028,7 +1030,8 @@ export function mountHome(host: HomeHost) {
       });
       if (saving && key !== "layout:save-again") {
         const until = saving;
-        for (const target of key === "layout:reset" ? [null] : removedOnUndo) {
+        // After reopening, only the Host knows which picture will come back.
+        for (const target of key === "layout:reset" ? [null] : removedOnUndo ?? ["[data-home-cell-caption]"]) {
           paused.set(target, until); pauseTarget(target);
           void until.then(() => {
             if (paused.get(target) === until) { paused.delete(target); pauseTarget(target); }

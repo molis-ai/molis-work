@@ -320,8 +320,6 @@ export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; 
 export interface AssistantHeldDraft { id: string; text: string }
 
 export interface AssistantWork {
-  /** This conversation arranges a space (118-2): its rounds hold the arranging tools of this arrangement and no others. */
-  arrangement?: { id: string };
   /** This work replies into an owner-held discussion; its scope cannot become global. */
   reply_target?: AssistantReplyTarget;
   work_id: string;
@@ -541,8 +539,6 @@ export interface AssistantWorkView {
   done_when?: string;
   /** 无痕 of this work's conversation. Absent: it has no such switch (a comment's reply), or this Home keeps no memory. */
   remembering?: MemoryConversation;
-  /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
-  archived_permission_ended?: true;
   /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
   handoff_checks?: AssistantHandoffCheck[];
   handoff?: AssistantHandoffFact[];
@@ -962,7 +958,7 @@ export interface AssistantReplyDelivery {
 }
 
 /** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
-export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
+export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring" | "space-setup"): SkillRef =>
   ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });
 
 /** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */

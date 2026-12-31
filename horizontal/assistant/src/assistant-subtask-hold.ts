@@ -1,6 +1,6 @@
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
+import { holdAssistantWorkLifetime } from "./assistant-work-lifetimes.js";
 
 /**
  * What the person changes a sub-task under, of either kind: nothing else changes whose the conversation is meanwhile, what lets it run still does, and

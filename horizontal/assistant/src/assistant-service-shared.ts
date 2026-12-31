@@ -65,8 +65,6 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   chosenFolder?: (project: string, workspaceId: string) => ReturnType<import("./assistant-hosted.js").HoldFolder>;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
-  /** A draft in a Home whose runtime has been used can have a grant before its first round. */
-  hostForDraftPermissions?(): Promise<AgentHost | undefined>;
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
   lastLocale?(): UiLanguageTag;
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
@@ -150,7 +148,7 @@ export interface AssistantCaller {
   reply_locale?: UiLanguageTag;
   /** Set by the discussion controller, never read from HTTP input. */
   thread_request?: string;
-  /** The arrangement a new work belongs to (118-2). Set by the arranging entry, never read from HTTP input. */
+  /** The round of arranging a new work was opened for (118-2): what its arranging tools work on, where that is not the work's own space. It gives the work nothing else. Set by the arranging entry, never read from HTTP input. */
   arrangement?: string;
   /**
    * The comment's document and thread as their owner read them for this reply, recorded with the round. Set by the discussion controller,
@@ -358,8 +356,8 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
 
 /** The project's side panel is the person's work surface: the Assistant's own conversation may use it; a work delegated in the
  * background, a reply in a thread and a report never drive it. The Host attaches it only where this says so (`sidePanel`). */
-export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target" | "arrangement">, reportOnly: boolean | undefined): boolean {
-  return !(work.delegated_by || work.reply_target || work.arrangement || reportOnly);
+export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target">, reportOnly: boolean | undefined): boolean {
+  return !(work.delegated_by || work.reply_target || reportOnly);
 }
 
 /**

@@ -12,6 +12,7 @@ import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { STORE } from "./fixtures/memory-service-home.js";
 import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
+import { assistantLifetime } from "./fixtures/work-lifetimes.js";
 
 // Real protected HTTP -> Assistant remember -> Node SDK/SQLite. Hooks only hold
 // existing calls and then delegate: no memory result, permission or receipt is fabricated.
@@ -104,14 +105,13 @@ for (const { boundary, action } of scenarios) {
     assert.equal((await formal()).length, 0);
     assert.equal((await candidates()).length, 0);
     if (action === "stop" || action === "pause") {
-      const workDelegation = async () => (await system.agentHost.workDelegations?.("prologue")?.list())?.find(entry =>
-        entry.subject.kind === "work" && entry.subject.work.id === sent.work.work_id);
+      const lifetime = () => assistantLifetime(system.agentHost, current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id));
       const listed = async () => { const work = (await current.service.list()).find(({ work_id }) => work_id === sent.work.work_id); return [work?.state, work?.pending_control]; };
       let lifecycleAtStop: string | undefined;
       if (action === "stop") {
         const control = adapter.control.bind(adapter);
         t.mock.method(adapter, "control", async (...args: Parameters<typeof control>) => {
-          if (args[0].run_id === sent.run_id && args[1].kind === "stop") lifecycleAtStop = (await workDelegation())?.lifecycle;
+          if (args[0].run_id === sent.run_id && args[1].kind === "stop") lifecycleAtStop = (await lifetime())?.lifecycle;
           return control(...args);
         });
       }
@@ -127,8 +127,8 @@ for (const { boundary, action } of scenarios) {
       }
       assert.equal(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).continuation_hold, action === "stop" ? "stopped" : "paused");
       if (action === "stop") {
-        assert.equal(lifecycleAtStop, "ending", "the delegation is ending before the original Run processes Stop");
-        await untilSetup(async () => (await workDelegation())?.lifecycle === "ended" || undefined, "the delegation ends on the Run receipt while the memory owner is still held");
+        assert.equal(lifecycleAtStop, "ending", "the work is ending before the original Run processes Stop");
+        await untilSetup(async () => (await lifetime())?.lifecycle === "ended" || undefined, "the work ends on the Run receipt while the memory owner is still held");
         const receipt = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
         assert.equal(receipt.phase, "reconcile-required", "the dispatched write has no owner result at Stop");
         assert.ok(receipt.ended_at, "the original Run has ended");
@@ -136,12 +136,11 @@ for (const { boundary, action } of scenarios) {
         assert.deepEqual(await listed(), ["stopped", undefined],
           "a stopped conversation also stays stopped in the list while the memory owner checks the write");
         assert.equal(captured?.[0].signal?.aborted, true, "the held owner can no longer commit");
-        const owner = system.agentHost.workDelegations("prologue")!;
+        const owner = system.agentHost.workLifetimes("prologue")!;
         const unavailable = t.mock.method(owner, "read", async () => { throw new Error("Stop receipt unavailable"); });
         try {
           const checking = await home.web.get<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}`);
           assert.equal(checking.work.state, "needs-check", "a missing stop receipt proves no final outcome");
-          assert.equal(checking.archived_permission_ended, undefined);
           const original = checking.rounds.find(row => row.run_id === sent.run_id);
           assert.equal(original?.phase, "reconcile-required");
           assert.equal(original.text, text, "history remains readable while the owner receipt is missing");

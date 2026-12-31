@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions as actions, pagesCommentActions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 import { ActionError, bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -116,6 +116,11 @@ test("extract rolls back both source and new knowledge pages when any insert fai
       assert.equal(result.cards, 1); assert.equal(result.created.length, 1);
       const retry = await bound.invoke(actions.extract, { id: document.id });
       assert.equal(retry.cards, 0); assert.equal(retry.created.length, 0);
+      // S-agent-undo: the cards and the page it made go together.
+      assert.equal(retry.undo, undefined);
+      await bound.invoke(actions.revertBatch, undoInput(actions.extract, actions.revertBatch, result));
+      assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
+      assert.deepEqual(pagesBodyContent((await bound.invoke(actions.get, { id: document.id })).document.body).content, pagesBodyContent(document.body).content);
     } finally { db.close(); }
   });
 });
@@ -562,3 +567,56 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     }, mode === "missing" ? null : provider);
   });
 }
+
+test("S-agent-undo a deleted document comes back once with its comments and folder", async () => {
+  await fixture(async ({ bound }) => {
+    const { folder } = await bound.invoke(actions.createFolder, { title: "资料" });
+    const { document } = await bound.invoke(actions.create, { title: "草稿", body: body("原文"), folder_id: folder.id, starred: true });
+    await bound.invoke(pagesCommentActions.append, { page_id: document.id, thread_id: "thread-1", request_id: "comment-1", body: "留着" });
+    const comments = await bound.invoke(pagesCommentActions.list, { page_id: document.id });
+    const gone = await bound.invoke(actions.delete, { id: document.id });
+    await assert.rejects(bound.invoke(actions.get, { id: document.id }), { code: "pages.not_found" });
+    const undo = undoInput(actions.delete, actions.restore, gone);
+    const { version, ...back } = (await bound.invoke(actions.restore, undo)).document, { version: before, ...was } = document;
+    assert.deepEqual([back, version], [was, before + 1]);
+    assert.deepEqual(await bound.invoke(pagesCommentActions.list, { page_id: document.id }), comments);
+    await assert.rejects(bound.invoke(actions.restore, undo), { code: "pages.not_found" });
+  });
+});
+
+test("S-agent-undo an import, an extraction and a handed-in document are taken back whole, or not at all once one of them changed", async () => {
+  await fixture(async ({ bound }) => {
+    const titles = async () => (await bound.invoke(actions.list, {})).items.map(item => item.title).sort(), conflict = { code: "pages.conflict" };
+    const asked = (request_id: string) => ({ request_id, request_hash: request_id, documents: [{ title: request_id + " 一", body: body("一") }, { title: request_id + " 二", body: body("二") }] });
+    const first = await bound.invoke(actions.importDocuments, asked("import-1"));
+    assert.equal((await bound.invoke(actions.importDocuments, asked("import-1"))).undo, undefined, "a retry made nothing");
+    await bound.invoke(actions.revertBatch, undoInput(actions.importDocuments, actions.revertBatch, first));
+    assert.deepEqual(await titles(), []);
+    const second = await bound.invoke(actions.importDocuments, asked("import-2"));
+    await bound.invoke(actions.update, { id: second.documents[1]!.id, title: "改过" });
+    await assert.rejects(bound.invoke(actions.revertBatch, undoInput(actions.importDocuments, actions.revertBatch, second)), conflict);
+    assert.equal((await titles()).length, 2, "none of them went");
+
+    const kept = await bound.invoke(content.receive, { title: "交来的", body: "一", request_id: "hand-1" }), taken = await bound.invoke(content.receive, { title: "又交来的", body: "二", request_id: "hand-2" });
+    await bound.invoke(actions.update, { id: kept.subject.id, title: "接着写" });
+    await assert.rejects(bound.invoke(actions.discardUntouched, undoInput(content.receive, actions.discardUntouched, kept)), conflict);
+    await bound.invoke(actions.discardUntouched, undoInput(content.receive, actions.discardUntouched, taken));
+    assert.ok(!(await titles()).includes("又交来的"));
+  });
+});
+
+test("S-agent-undo a new folder and a folder's name are taken back only while nobody changed or used it", async () => {
+  await fixture(async ({ bound }) => {
+    const conflict = { code: "pages.conflict" }, made = await bound.invoke(actions.createFolder, { title: "资料" });
+    const renamed = await bound.invoke(actions.updateFolder, { id: made.folder.id, title: "素材" });
+    const back = await bound.invoke(actions.restoreFolder, undoInput(actions.updateFolder, actions.restoreFolder, renamed));
+    assert.equal(back.folder.title, "资料");
+    assert.equal((await bound.invoke(actions.updateFolder, { id: made.folder.id, title: "资料" })).previous, undefined, "nothing changed");
+    const used = await bound.invoke(actions.createFolder, { title: "用着的" });
+    await bound.invoke(actions.create, { title: "在里面", folder_id: used.folder.id });
+    await assert.rejects(bound.invoke(actions.deleteFolder, undoInput(actions.createFolder, actions.deleteFolder, used)), conflict);
+    const empty = await bound.invoke(actions.createFolder, { title: "空的" });
+    await bound.invoke(actions.deleteFolder, undoInput(actions.createFolder, actions.deleteFolder, empty));
+    assert.deepEqual((await bound.invoke(actions.folders, {})).items.map(item => item.title).sort(), ["用着的", "资料"].sort());
+  });
+});

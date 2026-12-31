@@ -119,7 +119,7 @@ test("QEA-91 Inbox lets the event loop turn between two entries judged without w
   const entry = (entry_key: string) => ({ entry_key, status: "open", reason: entry_key, detail: null, subject_type: "note", subject_id: entry_key });
   const judgments = { availability: () => ({ available: true }), check: async () => {}, judge: async (input: { content: string }) => { asked.push(input.content); return { status: "ok", suggested_behavior_ids: [] }; },
     record: (input: { subject: { id: string } }) => ({ judgment_id: randomUUID(), subject: input.subject }) } as unknown as PluginJudgmentsClient;
-  const inbox = createInboxJudgments({ projectId: "project", judgments, slot: { get: () => ({ rule, enabled: true, revision: "1" }) as never, save: async () => {} },
+  const inbox = createInboxJudgments({ projectId: "project", judgments, slot: { get: () => ({ rule, enabled: true, revision: "1" }) as never, save: async () => null, restore: async () => {} },
     entry, entries: () => ["first", "second"].map(entry), content: async () => assert.fail("a note has no Feed text"),
     recordEvent: async (_caller, judgment) => { recorded.push(judgment.subject.id); if (recorded.length === 1) setImmediate(() => controller.abort(cancellation)); } });
   const caller = { actor_id: "owner", project_id: "project", audience: "user", permissions: [], signal: controller.signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
@@ -232,7 +232,9 @@ test("FI-1 RAC-482 Inbox is given a saved rule through its own action, which ref
     }));
     await actions.discover(caller); // the project's plugins register the uses they judge in, and a use's rule is written when it does
     const typed = bindActionClient(actions, () => caller), slot = async () => (await typed.invoke(inboxActions.judgmentSlots, {})).slots[0]!;
-    assert.deepEqual(await actions.invoke(caller, inboxActions.writeJudgment, { function_key: target.function_key }), { function_key: "fi1_target" });
+    const { change, ...written } = await typed.invoke(inboxActions.writeJudgment, { function_key: target.function_key }) as { change?: unknown };
+    assert.deepEqual(written, { function_key: "fi1_target" });
+    assert.ok(change, "what it replaced, to take it back");
     const used = await slot();
     assert.deepEqual([used.rule, used.enabled], [{ capability_id: "functions.rule.fi1_target", provider_id: "system.functions" }, true]);
     for (const [key, code] of [[pageless.function_key, "actions.binding_invalid"], ["fi1_missing", "actions.binding_invalid"], ["system_admit_inbox", "actions.judgment_incompatible"]] as const) {

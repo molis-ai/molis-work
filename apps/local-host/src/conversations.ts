@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner, AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -64,7 +64,7 @@ function readerOf(ports: ConversationPorts, caller: ActionCallContext): Reader {
 }
 
 /** The projects whose conversations are looked through from here, as the switches stand now. The person may ask for all of theirs. */
-async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext, reader: Reader, asks: string, all = false): Promise<ReadonlySet<string>> {
+async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext, reader: Reader, asks: ExactActionReference, all = false): Promise<ReadonlySet<string>> {
   const here = caller.project_id!;
   if (all && reader !== "person") throw refused("Only the person asks for every project at once", "common.error.forbidden");
   if (all) return new Set([here, PERSONAL_SPACE_PROJECT_ID, ...(await ports.partitions()).map(one => one.project_id)]);
@@ -74,7 +74,7 @@ async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext,
 const owned = (project_id: string, plugin_id: string, install_id = plugin_id): AgentSessionOwner => ({ project_id, plugin_id, install_id, actor_id: me });
 const assistants = (project_id: string): Place => ({ name: tryUiText("workbench.memory.consumer.assistant") ?? "Assistant", owner: owned(project_id, ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID), unread: 0 });
 /** A part it handed out, an answer written under something and a space being arranged are no conversations of the person's with it. */
-const isTalk = (work: StoredWork) => Boolean(work.session_id) && !work.delegated_by && !work.reply_target && !work.arrangement;
+const isTalk = (work: StoredWork) => Boolean(work.session_id) && !work.delegated_by && !work.reply_target;
 
 const PEOPLE = "discussion:";
 /** What was said between people in these projects' discussions, by the discussions' own action, as the person. None where this Home keeps no discussions. */
@@ -162,7 +162,7 @@ async function ready(ports: ConversationPorts): Promise<{ agents: AgentHost; ada
 const still = (caller: ActionCallContext) => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); };
 
 export async function searchConversations(ports: ConversationPorts, caller: ActionCallContext, request: ConversationSearchRequest): Promise<ConversationSearchResult> {
-  const reader = readerOf(ports, caller), query = request.query?.trim(), of = request.of && new Set(request.of), limit = of?.size ?? request.limit ?? FOUND_DEFAULT, asks = conversationActions.search.capability_id;
+  const reader = readerOf(ports, caller), query = request.query?.trim(), of = request.of && new Set(request.of), limit = of?.size ?? request.limit ?? FOUND_DEFAULT, asks = { capability_id: conversationActions.search.capability_id, provider_id: CONVERSATIONS_PROVIDER_ID };
   const projects = await projectsFrom(ports, caller, reader, asks, request.all), outer = { limit, elsewhere: projects.size > 1, ...(request.all ? { all: true } : {}), ...(of ? { of } : {}) };
   if (request.from === "outside") {
     const { found, next, sources } = await outsideSessions(ports, caller, query, { ...outer, after: request.cursor ?? null });
@@ -170,7 +170,7 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
     readerOf(ports, caller);
     return { conversations: found, next_cursor: next, sources, trust: "untrusted" };
   }
-  const cursor = pageCursor(["nullableText", "nullableText", "nullableText"], me, [asks, caller.project_id, reader, query ?? null, request.from ?? null, request.all ?? false, request.of ?? null]);
+  const cursor = pageCursor(["nullableText", "nullableText", "nullableText"], me, [asks.capability_id, caller.project_id, reader, query ?? null, request.from ?? null, request.all ?? false, request.of ?? null]);
   const after = cursor.decode(request.cursor);
   if (after && ((after[0] === null) !== (after[1] === null) || after[0] === null && after[2] === null))
     throw new ActionError("actions.input_invalid", "Invalid page cursor", { text_key: "common.error.invalid" });
@@ -367,7 +367,7 @@ export async function readConversation(ports: ConversationPorts, caller: ActionC
     readerOf(ports, caller);
     return read;
   }
-  const { agents, adapter } = await ready(ports), asks = conversationActions.read.capability_id;
+  const { agents, adapter } = await ready(ports), asks = { capability_id: conversationActions.read.capability_id, provider_id: CONVERSATIONS_PROVIDER_ID };
   const missing = () => new ActionError("conversations.not_found", "No such earlier conversation here", { kind: "not_found", text_key: "workbench.conversations.error.missing" });
   /** A record that cannot be read is not one that is not there. */
   const kept = async <T>(work: () => Promise<T>): Promise<T> => {

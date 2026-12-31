@@ -41,6 +41,13 @@ export const createInput = { type: "object", oneOf: [freshInput, contentInput] }
 export type FreshRule = DeepReadonly<InferActionInput<typeof freshInput>>;
 /** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
 export type RuleContent = DeepReadonly<InferActionInput<typeof contentInput>>;
+/** Every field a save can change, as it was before one. */
+export const beforeSchema = { ...patchSchema, required: ["name", "function_key", "instructions", "criteria", "use_id", "use_owner", "subject_kinds", "option_map", "action_map"] } as const;
+export type RuleBefore = InferActionInput<typeof beforeSchema>;
+export const ruleBefore = ({ name, function_key, instructions, criteria, use_id, use_owner, subject_kinds, option_map, action_map }: JudgmentRuleRecord): RuleBefore =>
+  ({ name, function_key, instructions, criteria, use_id, use_owner, subject_kinds, option_map, action_map: action_map ?? {} }) as RuleBefore;
+/** A rule as its creation answered it: one saved or given samples since is no longer that. */
+export type RuleAsCreated = DeepReadonly<{ updated_at: string; samples: InferActionInput<typeof samplesSchema> }>;
 export const addSampleInput = objectSchema({ id, input: text, label: text }, ["id", "input"]);
 export type SampleInput = Omit<InferActionInput<typeof addSampleInput>, "id">;
 

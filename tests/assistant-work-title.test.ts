@@ -58,3 +58,23 @@ test("A3: a kept title is stored with its mark beside it, and the person's renam
   const renamed = renameWork(store, "web-user", work.work_id, "  我起的名字  ");
   assert.deepEqual([renamed.title, renamed.renamed, Object.hasOwn(store.get("web-user", work.work_id), "title_kept")], ["我起的名字", true, false]);
 });
+
+test("122-4 the same answer says whether the person goes on with it: kept for what they asked themselves, whatever it is called by then, and never over what was said since", async () => {
+  const answer = (structured: object) => titler({ value: JSON.stringify(structured), structured }).title();
+  assert.deepEqual([await answer({ title: "找场地", goes_on: true }), await answer({ title: "译一句", goes_on: false }), await answer({ title: "找场地" })],
+    [{ title: "找场地", goes_on: true }, { title: "译一句", goes_on: false }, { title: "找场地" }], "an answer without it is still a title");
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const titled = async (asked: boolean, meanwhile?: (id: string) => void, goes_on = true) => {
+    const work = store.create({ actor_id: "web-user", title: "找场地", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }), over = Promise.withResolvers<void>();
+    titleWork(store, "web-user", work, "找场地", async () => { meanwhile?.(work.work_id); return { title: "读书会场地", goes_on }; }, { signal: new AbortController().signal, asked }, over.reject);
+    await Promise.race([over.promise, new Promise<void>(resolve => { setImmediate(resolve); })]);
+    const { title, goes_on: kept } = store.get("web-user", work.work_id);
+    return [title, kept];
+  };
+  assert.deepEqual(await titled(true), ["读书会场地", true]);
+  assert.deepEqual(await titled(true, undefined, false), ["读书会场地", undefined], "no is what stands already");
+  assert.deepEqual(await titled(false), ["读书会场地", undefined], "a time they set or a part of other work is nothing they go on with");
+  assert.deepEqual(await titled(true, id => { renameWork(store, "web-user", id, "我起的名字"); }), ["我起的名字", true]);
+  assert.deepEqual(await titled(true, id => { store.update("web-user", id, null, { goes_on: false }, false); }), ["读书会场地", false]);
+  assert.deepEqual(await titled(true, id => { store.update("web-user", id, null, { archived: true }, false); }), ["找场地", undefined]);
+});

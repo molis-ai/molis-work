@@ -114,9 +114,7 @@ test("APR-12: persisted person and policy sources are distinct; historical actor
 });
 
 test("APR-12: approval history shows the recorded automatic source in both languages", () => {
-  const delegation = { id: "grant", revision: 2, work_epoch: "work-epoch", grantor_id: "original-grantor" };
   const sources = [
-    [{ kind: "delegation", delegation }, "沿用授权", "Delegated authority"],
     [{ kind: "policy", owner: "agent.session-rule", id: "rule", revision: 1, set_by: "original-grantor", set_at: "2026-09-19T14:00:00Z" },
       "按规则自动处理", "Automatic rule"],
   ] as const;

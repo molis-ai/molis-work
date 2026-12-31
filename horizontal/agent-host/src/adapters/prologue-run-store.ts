@@ -163,6 +163,8 @@ export class PrologueRunStore {
   readonly #following = new Map<string, RunRecord["listeners"]>();
   /** When each held session was last read or written (ms), for letting a rested one go. */
   readonly #touched = new Map<string, number>();
+  /** Looks for rested sessions while any is held, whether or not anything is read meanwhile. */
+  #resting: ReturnType<typeof setTimeout> | undefined;
   readonly #runtime: PrologueRuntimePort;
   readonly #approvals: PrologueApprovalBridge | undefined;
   readonly now: () => Date;
@@ -348,14 +350,29 @@ export class PrologueRunStore {
 
   #touch(sessionId: string): void {
     this.#touched.set(sessionId, this.now().getTime());
+    this.#watchRested();
   }
+
+  /** One look after the time a session rests; another follows for as long as one is held. */
+  #watchRested(): void {
+    if (this.#resting || !this.#runtime.sessions.restore) return;
+    this.#resting = setTimeout(() => {
+      this.#resting = undefined;
+      this.#releaseRested();
+      if (this.#sessions.size) this.#watchRested();
+    }, IDLE_SESSION_MS);
+    this.#resting.unref?.();
+  }
+
+  /** The runtime closes: nothing is let go after it. */
+  close(): void { clearTimeout(this.#resting); this.#resting = undefined; }
 
   /**
    * Let go of sessions nobody has read for `IDLE_SESSION_MS` and that hold nothing live: every round ended and saved, no one
    * following a round, no start or restore under way. Only a runtime that can restore a session from its ledger gets this;
    * `keep` is the session being read now.
    */
-  #releaseRested(keep: string): void {
+  #releaseRested(keep?: string): void {
     if (!this.#runtime.sessions.restore) return;
     const cutoff = this.now().getTime() - IDLE_SESSION_MS;
     for (const [sessionId, session] of this.#sessions) {

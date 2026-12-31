@@ -115,6 +115,26 @@ export function requireSynchronous<T>(value: T, message = "This operation requir
   return value as Exclude<T, PromiseLike<unknown>>;
 }
 
+/** What a check made of others asks: a signal that must not have aborted, or a function, with the words it is asked with. */
+export type CheckPart = AbortSignal | (() => unknown) | { readonly ask: (word: string) => unknown; readonly word: string };
+/** Shared by the symbol registry: a plugin's package carries its own copy of this file. */
+export const CHECK_PARTS: unique symbol = Symbol.for("molis.work.checkParts") as never;
+
+/**
+ * One check that asks others in order and nothing else; the first that throws ends it. It says what it asks (`CHECK_PARTS`), so where the
+ * Host holds a plugin's check that only asks the Host's own functions, it asks them itself instead of waiting for the plugin's process
+ * to ask them back (`extension-host/peer.ts`). A check with anything of its own to decide is written as a plain function.
+ */
+export function checkAll(...asked: readonly (CheckPart | undefined)[]): () => void {
+  const parts = asked.flatMap((part): readonly CheckPart[] => !part ? [] : typeof part === "function" ? (part as { readonly [CHECK_PARTS]?: readonly CheckPart[] })[CHECK_PARTS] ?? [part] : [part]);
+  return Object.defineProperty(() => {
+    for (const part of parts) {
+      if ("throwIfAborted" in part) part.throwIfAborted();
+      else requireSynchronous(typeof part === "function" ? part() : part.ask(part.word), "Final authority check must be synchronous");
+    }
+  }, CHECK_PARTS, { value: parts });
+}
+
 /** Minimal caller shape checked by `assertCallerCurrent`: any `ActionCallContext`, `ActionExecutionContext`, or execution control. */
 export type CallerCurrentCheck = {
   readonly signal?: AbortSignal;

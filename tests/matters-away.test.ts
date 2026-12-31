@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
+import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { createAway } from "../apps/workbench/src/browser/matters/away.js";
-import { buildPathView, readPath } from "../apps/workbench/src/browser/matters/model.js";
+import { asSaid, buildPathView, readPath } from "../apps/workbench/src/browser/matters/model.js";
 import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
 import { createRelationReader, linkedNow, markOf, matterKin, sceneView } from "../apps/workbench/src/browser/matters/relations.js";
+import { renderMenuPath, renderPath } from "../apps/workbench/src/matters-parts.js";
 import { projectLineNow } from "../apps/workbench/src/arrival/project-line.js";
 import { dayWithin, dayWords, sentences } from "../apps/workbench/src/matters-words.js";
 import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
@@ -16,7 +18,7 @@ import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/pag
 const row = (title: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title, subjects: [{ kind: "todo_item", id: title }], way, open: null, ...more });
 const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: "2026-12-20T02:00:00.000Z", past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
 const inChinese = <T>(run: () => T): T => withPagePacks("zh", chinesePagePacks(), run);
-const empty: WorkPath = { done: [], now: [], ahead: [], idle: [] };
+const empty: WorkPath = { done: [], now: [], ahead: [], idle: [], resting: [] };
 
 /** The page's side of the read: each call waits until it is answered here. */
 function page() {
@@ -95,7 +97,7 @@ test("an open project that does not answer is said not to have, not that it was 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {
   const { away, calls } = page(), waits = (title: string) => row(title, { code: "after", first: "x" }, { other: `${title}的前一件` });
   void away.now(); await calls[0]!.answer([project("甲", { line: { ...project("甲").line!, rows: [waits("送印"), waits("寄出")] } }), project("乙", { line: { ...project("乙").line!, rows: [waits("开工")] } })]);
-  const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, sources: [], makes: [] };
+  const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, counts: { items: {}, groups: {} }, sources: [], makes: [] };
   const { ahead } = inChinese(() => buildPathView({ view, path: away.into(empty), just: undefined, starting: "", askingDay: undefined, earlierOpen: false, open: "", settled: [], things: new Map(), pluginTitle: () => "", questions: () => [], linked: undefined, kin: () => "", away } as never));
   assert.deepEqual(ahead.map(one => [one.title, one.of]), [["送印", "项目甲"], ["寄出", "项目甲"], ["开工", "项目乙"]]);
 });
@@ -153,7 +155,7 @@ test("pure YYYY-MM-DD calendar dates do not shift back a day or append a time un
     assert.equal(line?.now?.reason.code, "due", "projectLineNow keeps today's YYYY-MM-DD as due, not overdue");
 
     const path = readPath(
-      { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, subject_items: {}, task_items: {}, sources: [{ kind: "todo_item", complete: true }], makes: [] } as never,
+      { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, counts: { items: {}, groups: {} }, subject_items: {}, task_items: {}, sources: [{ kind: "todo_item", complete: true }], makes: [] } as never,
       {
         state: "ready",
         events: [{ event_id: "e1", id: "e1", subject: { kind: "todo_item", id: "t1" }, title: "交表", summary: "", content: "", facts: [], category: "personal", placement: "active", occurred_at: "2026-12-28T09:00:00.000Z", scheduled_at: "2026-12-28", needs_attention: false, open: null, source: { capability_id: "todo.events", provider_id: "todo" }, origin: { surface: "todo", title: "待办", icon: "check" }, wing: "next", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] } }],
@@ -184,7 +186,10 @@ test("122-3 what is said of two matters is what happened to them: which of the t
   const says = (did: string) => { const relation = order({ evidence: [{ who: "conversation", item_id: "a", did: "changed", at }, { who: "conversation", item_id: "b", did, at }] }); return inChinese(() => sceneView({ relation, a: "a", b: "b" }, "a", id => id)).caption; };
   assert.deepEqual([says("changed"), says("wants")], ["两个事项都修改过同一项内容", "两个事项都要修改同一项内容"]);
   // Done as its own plugin says it, a matter is not on the line: what the page picks to draw has both of its rows.
-  const view = (done: boolean) => ({ mainline: { groups: [{ items: [{ item_id: "a" }, { item_id: "b" }, { item_id: "c" }] }], items: [] }, resolved: { a: { state: "ok", presentation: { done } } } }) as never, open = (relation_id: string, a: string, b: string) => order({ relation_id, kind: "contention", state: "open", a: { item_id: a, title: a }, b: { item_id: b, title: b } });
+  const view = (done: boolean) => ({ mainline: { groups: [{ items: [{ item_id: "a" }, { item_id: "b" }, { item_id: "c" }] }], items: [] }, resolved: {}, counts: { items: {}, groups: {}, done: done ? ["a"] : [] } }) as never, open = (relation_id: string, a: string, b: string) => order({ relation_id, kind: "contention", state: "open", a: { item_id: a, title: a }, b: { item_id: b, title: b } });
+  // Records that are past their time were cleared; where the app stopped short, what came before that is still there.
+  const gap = (code: "expired" | "lost") => inChinese(() => matterKin({ relations: [], since: at, missing: [{ code, from: at, to: "2026-12-21T02:00:00.000Z" }] }, false, "a"));
+  assert.deepEqual([gap("expired").includes("已清除"), gap("lost").includes("已清除"), gap("lost").includes("有一段时间没有工作记录")], [true, false, true]);
   const found = { relations: [open("one", "a", "b"), open("two", "b", "c")], since: at, missing: [] };
   assert.deepEqual([false, true].map(done => linkedNow(found, view(done), "", undefined)?.relation.relation_id), ["one", "two"]);
 });
@@ -194,4 +199,34 @@ test("122-3 in English a day inside a sentence is written small, and two sentenc
   assert.deepEqual(english(() => [dayWithin(at(20), now), dayWithin(at(19), now), dayWords(at(20), now)].map(one => one.split(" ")[0])), ["today", "yesterday", "Today"]);
   assert.equal(english(() => sentences(["One.", "Two.", "Three."])), "One. Two. Three.");
   assert.equal(inChinese(() => sentences(["一。", "二。"])), "一。二。");
+});
+
+test("122-4 a conversation the person just finished or put back moves at once, until the line that is read says it too", () => {
+  const event = (id: string, left_open?: boolean) => ({ id, ...(left_open === undefined ? {} : { left_open }) }) as WorkLineEvent, line = (...events: WorkLineEvent[]) => ({ events, tasks: [], putOffs: [], state: "ready" as const });
+  const said = new Map([["a", false], ["b", true], ["gone", false], ["runs", false]]), shown = (read: ReturnType<typeof line>) => asSaid(read, said).events.map(one => [one.id, one.left_open]);
+  assert.deepEqual(shown(line(event("a", true), event("b", false), event("runs"), event("c", true))), [["a", false], ["b", true], ["runs", undefined], ["c", true]]);
+  assert.deepEqual([...said.keys()], ["a", "b"], "under way again, or no longer there, nothing is left to say");
+  assert.deepEqual(shown(line(event("a", false), event("b", false))), [["a", false], ["b", true]]);
+  // Left open again somewhere else since: what was pressed here says nothing over that.
+  assert.deepEqual(shown(line(event("a", true), event("b", true))), [["a", true], ["b", true]]);
+});
+
+test("122-4 what was left open is one of the paused rows, with a way on and a way to finish it; finished, it can be put back, and one in a matter has neither", () => {
+  const over = (id: string, left_open: boolean) => ({ id, subject: { kind: "assistant_work", id }, title: id, summary: "14:20 已回复", occurred_at: "2026-12-20T02:00:00.000Z", left_open }) as WorkLineEvent;
+  const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, subject_items: { "assistant_work:inside": "A" }, task_items: {}, counts: { items: {}, groups: {} }, sources: [], makes: [] };
+  const path: WorkPath = { ...empty, done: [over("ended", false), over("inside", false)], resting: [{ key: "k1", subject: { kind: "assistant_work", id: "speaker" }, title: "找嘉宾", event: over("speaker", true), asks: [] }] };
+  const build = (path: WorkPath, more: object = {}) => inChinese(() => buildPathView({ view, path, just: undefined, starting: "", earlierOpen: false, open: "", settled: [], pluginTitle: () => "", questions: () => "", detail: () => "", linked: undefined, ...more } as never));
+  const shown = build(path);
+  assert.deepEqual([shown.resting, shown.earlier.map(one => [one.title, one.back])], [[{ key: "k1", title: "找嘉宾", note: "14:20 已回复", left: true as const }], [["inside", undefined], ["ended", true]]]);
+  const page = inChinese(() => renderPath(shown)), menu = inChinese(() => renderMenuPath(shown, new Map(), false));
+  assert.deepEqual([...page.matchAll(/data-mt-(carry|over|back-open)="([^"]+)"/gu)].map(one => one.slice(1)), [["back-open", "ended"], ["carry", "k1"], ["over", "k1"], ["carry", "k1"]]);
+  assert.match(page, /aria-label="将「找嘉宾」标为完成"/u);
+  assert.match(menu, /data-mt-carry="k1"/u);
+  assert.doesNotMatch(page + menu, /data-mt-start/u, "it is no matter that could be started");
+  assert.doesNotMatch(page, /data-mt-resting-more/u);
+  // Months of them do not push what has not started off the page: the latest stand there, and the rest are one press away.
+  const many: WorkPath = { ...path, resting: Array.from({ length: 8 }, (_, at) => ({ ...path.resting[0]!, key: `k${at}` })) }, few = build(many), all = build(many, { restingOpen: true });
+  assert.deepEqual([few.resting.length, few.restingMore, all.resting.length, all.restingMore], [5, 3, 8, 0]);
+  assert.match(inChinese(() => renderMenuPath(few, new Map(), false)), /data-mt-resting-more/u);
+  assert.match(inChinese(() => renderPath(few)), /data-mt-resting-more[^>]*>[\s\S]*显示其余 3 段对话/u);
 });

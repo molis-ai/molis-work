@@ -16,10 +16,15 @@ const running = defineSelfRunningAction("assistant.followups.running", "List sch
 export const assistantRunningActions = {
   list: { ...running, provider_id: PROVIDER, action: { ...running.action, title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-running.title" },
     description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-running.description" } } },
-  stop: { ...createActionDefinition<InferActionInput<typeof stopInput>, { stopped: true }>("assistant.followups.stop", "local_write", { title: "Call off a scheduled turn",
+  stop: { ...createActionDefinition<InferActionInput<typeof stopInput>, { stopped: true; followup_id: string }>("assistant.followups.stop", "local_write", { title: "Call off a scheduled turn",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-stop.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-stop.description" },
     description: "Call off one scheduled turn of a conversation in this project, by an ID from assistant.followups.running. The conversation stays.",
-    scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: [], input_schema: stopInput, output_schema: { type: "object", properties: { stopped: { const: true } }, required: ["stopped"] } }), provider_id: PROVIDER },
+    scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: [], input_schema: stopInput, output_schema: { type: "object", properties: { stopped: { const: true }, followup_id: stopInput.properties.followup_id }, required: ["stopped", "followup_id"] },
+    undo: { capability_id: "assistant.followups.resume", input: { followup_id: "followup_id" } } }), provider_id: PROVIDER },
+  resume: { ...createActionDefinition<InferActionInput<typeof stopInput>, { resumed: true }>("assistant.followups.resume", "local_write", { title: "Put a called-off turn back",
+    title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-resume.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-resume.description" },
+    description: "Put back a scheduled turn that assistant.followups.stop called off. Refused once its only time has passed or its conversation is gone.",
+    scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: stopInput, output_schema: { type: "object", properties: { resumed: { const: true } }, required: ["resumed"] } }), provider_id: PROVIDER },
 };
 
 const HOW = { started: "done", failed: "failed" } as const;
@@ -43,7 +48,14 @@ export function assistantRunningRegistration(followUps: () => AssistantFollowUps
       if (!followUps().running(project).some(({ followUp }) => followUp.followup_id === followup_id)) throw assistantErrors.not_found("Follow-up missing from this project", { key: "workbench.assistant.error.schedule-gone" });
       await caller.beforeEffect(); assertCallerCurrent(caller);
       await followUps().remove(followup_id);
-      return { stopped: true as const };
+      return { stopped: true as const, followup_id };
+    }),
+    bindActionHandler(assistantRunningActions.resume, async ({ followup_id }, caller) => {
+      const project = here(caller.project_id);
+      if (followUps().removedIn(followup_id) !== project) throw assistantErrors.not_found("Follow-up missing from this project", { key: "workbench.assistant.error.schedule-gone" });
+      await caller.beforeEffect(); assertCallerCurrent(caller);
+      followUps().restore(followup_id);
+      return { resumed: true as const };
     }),
   ] };
 }

@@ -72,6 +72,7 @@ The public entry is [src/index.ts](src/index.ts) (the integration-test stand-in 
 | [src/index.ts](src/index.ts) | `AgentHost` registration, the capability matrix and the frozen start authority |
 | [src/run-launch.ts](src/run-launch.ts) | Staged run preparation, capability/prompt freezing and runtime launch (`launchAgentRun`) |
 | [src/reviews.ts](src/reviews.ts) | The `AgentReviewQueue` review queue, one-time consumption and receipts |
+| [src/adapters/prologue-later-steps.ts](src/adapters/prologue-later-steps.ts) | What a round's reply asks for further on, and what the person answered to it on the card of the first |
 | [src/capability-registration.ts](src/capability-registration.ts) | The public Agent actions a plugin can call and the grant boundary |
 | [src/agent-actions.ts](src/agent-actions.ts) | Continuing a session turn, supplementary input (`agent.inputs.send` / `withdraw`), `agent.evidence.check` and recovery queries |
 | [src/tool-catalog.ts](src/tool-catalog.ts) | The full `AGENT_TOOLS` set, Host/SDK tool name mapping, and child role tool narrowing |

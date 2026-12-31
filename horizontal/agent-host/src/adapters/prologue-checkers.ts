@@ -24,7 +24,7 @@ export interface OwnedConditionChecker {
   readonly id: string;
   readonly params: Readonly<Record<string, unknown>>;
   checkParams(params: unknown): string | undefined;
-  /** Recheck ownership and current grants at registration and before and after every read. Throws to refuse. */
+  /** Recheck ownership and current grants at registration and before and after every read. Throws to refuse; `actions.conflict` where they changed while it checked, which refuses only this look. */
   authorize(scope: OwnedCheckScope, params: unknown): Promise<void>;
   read(scope: OwnedCheckScope, params: unknown, signal: AbortSignal): Promise<{
     status: "pending" | "satisfied" | "failed" | "unknown"; note?: string; source?: { ref: string };
@@ -32,6 +32,15 @@ export interface OwnedConditionChecker {
     factAtMs?: number;
   }>;
 }
+
+/**
+ * The Host, or the project's runtime in it, is closing: who may look cannot be told any more, which is no refusal. The runtime keeps a refusal for
+ * good, and what waits there would never go on after the restart; an unknown look is made again then.
+ */
+const HOST_CLOSING: ReadonlySet<unknown> = new Set(["actions.host_closed", "host.closed", "host.project_closing"]);
+const hostClosing = (error: unknown) => HOST_CLOSING.has((error as { code?: unknown } | undefined)?.code);
+/** What the owner checks changed while it checked (`actions.conflict`): it has not said no either, and is asked again at the next look. */
+const changedMeanwhile = (error: unknown) => (error as { code?: unknown } | undefined)?.code === "actions.conflict";
 
 function ownedConditionChecks(checkers: readonly OwnedConditionChecker[], owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined>) {
   const entries = new Map(checkers.map(checker => [checker.id, checker]));
@@ -46,20 +55,22 @@ function ownedConditionChecks(checkers: readonly OwnedConditionChecker[], owner:
     entries,
     async authorized(id: string, sessionId: string, params: unknown): Promise<boolean> {
       try { await entries.get(id)!.authorize(await scopeOf(sessionId), params); return true; }
-      catch { return false; }
+      // Registering reads nothing, and every look checks again: only a no keeps the wait from being registered.
+      catch (error) { return changedMeanwhile(error); }
     },
     async check(id: string, sessionId: string, params: unknown, signal: AbortSignal): Promise<CheckerResult> {
       const checker = entries.get(id)!;
       let scope: OwnedCheckScope;
       const denied: CheckerResult = { status: "unknown", refused: { code: agentErrors.collaboration_check_refused("Wait checker authorization refused", { key: "common.error.forbidden" }).code } };
+      const notAuthorized = (error: unknown): CheckerResult => { signal.throwIfAborted(); return hostClosing(error) || changedMeanwhile(error) ? { status: "unknown" } : denied; };
       try { scope = await scopeOf(sessionId); await checker.authorize(scope, params); }
-      catch { signal.throwIfAborted(); return denied; }
+      catch (error) { return notAuthorized(error); }
       signal.throwIfAborted();
       let result: CheckerResult;
       try { result = await checker.read(scope, params, signal); }
       catch { signal.throwIfAborted(); return { status: "unknown" }; }
       try { await checker.authorize(scope, params); }
-      catch { signal.throwIfAborted(); return denied; }
+      catch (error) { return notAuthorized(error); }
       signal.throwIfAborted();
       // The SDK repeats its note in the model's next turn. The owner's UI note may contain an account or display name.
       return { status: result.status, source: result.source, ...(result.factAtMs === undefined ? {} : { factAtMs: result.factAtMs }) };
@@ -115,8 +126,6 @@ export interface PrologueCheckPorts {
    * `no-git` when the folder is no Git repository; none when its files could not be listed.
    */
   folderState?(directory: string): Promise<ReadonlyMap<string, string> | "no-git" | undefined>;
-  /** Hold the original writable directory by owner and canonical path through the actual command. */
-  holdCommandWorkspace?(projectId: string, workspaceId: string, directory: string, worktreeId?: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity?: string }) | undefined>;
   /** Same project output or owned worktree, held through the accepting write or actual dispatch. */
   holdWorkspaceDirectory?(projectId: string, directory: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity: string }) | undefined>;
   /** Narrow, read-only owner checks whose current grants can be proven from durable domain facts. */
@@ -372,6 +381,8 @@ export function createPrologueConditionCheckers(deps: {
   readonly selectPrompt?: (runId: string) => SelectPrompt | undefined;
   readonly runtime: () => Runtime; readonly online: (sessionId: string) => boolean; readonly ports?: PrologueCheckPorts; readonly project: (sessionId: string) => Promise<string | undefined>; readonly owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined> }) {
   const rounds = new Map<string, Remembered>(), ended = new Set<string>(), offs: Array<() => void> = [];
+  /** Rounds being started, by session: one can ask for a wait before its start has answered with its id. */
+  const starting = new Map<string, Promise<void>>();
   const ports = deps.ports ?? {};
   const owned = ownedConditionChecks(ports.owned ?? [], deps.owner);
   const looks = new Map<string, Look>([[ACTION_QUERY_CHECKER.id, lookAtAction], [FILE_PRESENT_CHECKER.id, filePresentLook(ports, deps.project)]]);
@@ -383,7 +394,7 @@ export function createPrologueConditionCheckers(deps: {
   /** The round's own check first, every time: its plugin instance, its Character. */
   const roundRefusal = async (round: Remembered | undefined, sessionId: string): Promise<CheckerResult | undefined> => {
     if (!round || round.session_id !== sessionId) return refused(REFUSED);
-    try { await round.beforeDispatch?.(); } catch (error) { return refused(codeOf(error, REFUSED)); }
+    try { await round.beforeDispatch?.(); } catch (error) { return hostClosing(error) ? { status: "unknown" } : refused(codeOf(error, REFUSED)); }
     return undefined;
   };
   /** Registering: whether the round could look at this now, without looking (no action is called, no file is read). */
@@ -454,6 +465,7 @@ export function createPrologueConditionCheckers(deps: {
       const id = one.checker;
       // An unknown checker or parameters it does not take: the SDK refuses those itself, with what is wrong.
       if (!problems.has(id) || problems.get(id)!(one.params ?? null) !== undefined) continue;
+      if (runId && !rounds.has(runId)) await starting.get(sessionId);
       const why = await couldLook(runId ? rounds.get(runId) : undefined, sessionId, id, one.params);
       if (why) return toolReply(why, runId ? deps.selectPrompt?.(runId) : undefined);
     }
@@ -461,6 +473,12 @@ export function createPrologueConditionCheckers(deps: {
   };
   return {
     checkers,
+    /** `start` starts a round of the session and remembers it (`remember`): what the round asks for meanwhile waits for that. */
+    async starting<T>(sessionId: string, start: () => Promise<T>): Promise<T> {
+      const work = start(), settled = work.then(() => undefined, () => undefined);
+      starting.set(sessionId, settled);
+      try { return await work; } finally { if (starting.get(sessionId) === settled) starting.delete(sessionId); }
+    },
     /** A round started: what its waits will be checked against, until it is over and nothing it registered still waits. */
     remember(runId: string, authority: RoundCheckAuthority, events: { subscribe(listener: (event: { type: string }) => void): () => void }) {
       rounds.set(runId, { ...authority, started_at_ms: Date.now(), online: () => deps.online(authority.session_id) });

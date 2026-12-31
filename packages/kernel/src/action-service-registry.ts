@@ -2,7 +2,7 @@ import {
   ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable, readsWithout,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding,
   type ActionProvider, type ActionProviderRegistration, type ActionReference,
-  type ActionSchema, type EffectClass,
+  type ActionSchema, type ActionMetadata,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -61,9 +61,6 @@ function validateProviderRegistration(
     throw new ActionError("actions.provider_invalid", "Only system actions outside a project can be Home-only", { text_key: "common.error.invalid" });
   }
   const { definitions, judgment_uses } = registration;
-  if (registration.provider.kind !== "system" && definitions.some(definition => definition.action.agent_session !== undefined)) {
-    throw new ActionError("actions.definition_invalid", "Only system actions belong to one kind of conversation", { text_key: "common.error.invalid" });
-  }
   const checked = checkedDefinitions.has(definitions);
   const problems = inspectActionDeclarations(checked ? undefined : definitions, judgment_uses);
   // A command may be replaced independently of its unchanged status or review query.
@@ -101,7 +98,7 @@ function createSourceAvailability(
   };
 }
 
-type WorkflowIrreversiblePolicy = (context: ActionCallContext, effect: EffectClass) => ActionAvailability | undefined;
+type WorkflowIrreversiblePolicy = (context: ActionCallContext, action: Pick<ActionMetadata, "effect" | "deletes">) => ActionAvailability | undefined;
 
 function registerActionDefinition(
   state: ActionServiceState,
@@ -147,7 +144,7 @@ function registerActionDefinition(
       if (!state.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "No permission service for the delegated action");
       return { available: false, code: "actions.plugin_permission", reason: `Plugin lacks an action grant${definition.action.permissions.length ? `; the action names ${definition.action.permissions.join(", ")}` : ""}`, text_key: "workbench.kernel.error.plugin-permission" };
     }
-    const waits = workflowRefusal(context, definition.action.effect);
+    const waits = workflowRefusal(context, definition.action);
     // The workflow editor needs the specific manual step, not the generic unavailable message.
     if (waits) return waits;
     if (definition.action.scope === "project" && !context.project_id) return projectRequired();

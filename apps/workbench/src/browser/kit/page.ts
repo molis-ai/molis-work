@@ -1,6 +1,6 @@
 import type { SkillSceneSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { markdownToggle } from "../settings/markdown.js";
-import { directoryEntries, sceneDirectory, stateFilters } from "./directory.js";
+import { assignmentBar, directoryEntries, sceneDirectory, stateFilters } from "./directory.js";
 import { directoryKeys, selectionAction } from "./selection.js";
 import { actionLibrary, actionReader, readAction } from "./library.js";
 import { changeReading, prepareReading, rememberScroll } from "./reading.js";
@@ -229,7 +229,15 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const states = tools?.querySelector<HTMLElement>("[data-kit-group]");
   if (states && !tools?.hidden) states.innerHTML = stateFilters(view);
   const count = root.querySelector<HTMLElement>("[data-kit-count]");
-  if (count) count.textContent = scenes && !view.assignment ? "" : String(directoryEntries(rt.kit, view).length);
+  const assignment = root.querySelector<HTMLElement>("[data-kit-assignment]");
+  if (assignment) {
+    assignment.hidden = !view.assignment;
+    assignment.innerHTML = view.assignment ? assignmentBar(rt.kit, view) : "";
+  }
+  if (count && (!scenes || view.assignment)) {
+    const total = directoryEntries(rt.kit, view).length;
+    count.textContent = scenes ? readText("workbench.kit.skill-results", { count: total }) : String(total);
+  }
   root.classList.toggle("kit-batching", Boolean(view.batch));
   const detail = action ? actionReader(action) : asking || entry && pack ? `<section class="kit-detail"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project, view.from)}</section>` : "";
   const oldRail = body.querySelector<HTMLElement>(".kit-rail");

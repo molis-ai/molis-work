@@ -259,10 +259,8 @@ export async function readPendingReviews(store: WorkReadsStore, actorId: string,
   const rows = await host.reviews.readMany(pending.map(review => review.review_id));
   return rows.flatMap(row => {
     if (row.receipt?.status !== "pending") return [];
-    const { keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
-    const review = projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once);
-    if (lasts && !keep && once.approve.available && host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
-    return [review];
+    const { keep: _keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
+    return [projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once)];
   });
 }
 
@@ -428,7 +426,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     pending_control: pendingAssistantControl(work, state),
     held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, terminal_hidden: work.terminal_hidden,
     character: storedCharacter(work.character),
-    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, arrangement: work.arrangement,
+    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
   };
   // An optional field is in the view only when the work has it.
   for (const key of Object.keys(optional) as Array<keyof typeof optional>) if (optional[key] !== undefined) Object.assign(view, { [key]: optional[key] });

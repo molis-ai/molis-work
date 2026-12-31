@@ -185,7 +185,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
     body: JSON.stringify({ status: "done" }),
   });
   assert.equal(completed.status, 200);
-  const completedBody = await completed.json() as { entry: { status: string; revision: number } };
+  const completedBody = await completed.json() as typeof finished;
   assert.deepEqual([completedBody.entry.status, completedBody.entry.revision], ["done", startedBody.entry.revision]);
 
   const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
@@ -334,6 +334,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const working = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "in_progress" });
   const finished = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "done" });
   await assert.rejects(inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, working)), { code: "inbox.conflict" });
+  assert.equal(finished.entry.revision, completedBody.entry.revision);
+  await assert.rejects(inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, completedBody)), { code: "inbox.conflict" }, "same revision and status, different handling");
   assert.equal(await statusOf(), "done", "a later handling is kept");
   await inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, finished));
   assert.equal(await statusOf(), "in_progress");

@@ -297,7 +297,8 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
 
   const mountInteractive = (opts: {
     still?: boolean;
-    onWrite?: (key: string, status: string, seen: unknown) => Promise<{ revision: number; status: string }>;
+    onWrite?: (key: string, status: string, seen: unknown) => Promise<unknown>;
+    onUndo?: (input: unknown) => void;
     onRefreshEntries?: () => Promise<unknown>;
   } = {}) => {
     let alive = true;
@@ -381,8 +382,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
             const match = /\/entries\/([^/]+)\/status$/u.exec(url);
             const key = match ? decodeURIComponent(match[1]!) : "";
             const status = String(init.body?.status ?? "done");
-            const entry = opts.onWrite ? await opts.onWrite(key, status, init.body?.seen_revision) : { revision: 2, status };
-            return { entry };
+            return opts.onWrite?.(key, status, init.body?.seen_revision) ?? { entry: { revision: 2, status } };
           }
           return { items: [], next_cursor: null };
         },
@@ -419,7 +419,8 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
       openItem() {},
       openPlugin() {},
       surfaceFor: () => null,
-      invokeAction: async () => {
+      invokeAction: async ({ capability_id }: { capability_id: string }, input: unknown) => {
+        if (capability_id === "inbox.entry.status.undo") return opts.onUndo?.(input);
         refreshCalls += 1;
         if (opts.onRefreshEntries) return opts.onRefreshEntries();
         return { entries: [], subjects: [], judgments: [] };
@@ -510,7 +511,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
       onWrite: async (_key, status) => {
         writes += 1;
         if (writes === 2) throw new DOMException("Aborted", "AbortError");
-        return { revision: 2, status };
+        return { entry: { revision: 2, status } };
       },
     });
     m.clickTarget(m.list, m.rows[0]!.row, { ctrlKey: true });
@@ -523,21 +524,21 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     assert.equal(m.toasts.length, 0, "aborted batch must not show undo or error toast");
   }
 
-  // 5. Undo gives an entry the status it had: one in progress goes back through open, each write by the revision the last one left.
-  for (const [from, back] of [["open", [["open", 2]]], ["in_progress", [["open", 2], ["in_progress", 3]]]] as const) {
-    const writes: [string, unknown][] = [];
-    const m = mountInteractive({ still: true, onWrite: async (_key, status, seen) => {
-      writes.push([status, seen]);
-      return { revision: writes.length + 1, status };
+  // 5. The list still says open. Only the write knows what it actually changed.
+  for (const before of ["open", "in_progress", undefined]) {
+    const writes: unknown[] = [], undos: unknown[] = [];
+    const after = { status: "done", revision: 1, handled_at: "2026-02-04T10:00:00Z" };
+    const m = mountInteractive({ still: true, onUndo: input => undos.push(structuredClone(input)), onWrite: async (key, status, seen) => {
+      writes.push([key, status, seen]);
+      return before ? { entry: after, before, after } : { entry: after };
     } });
-    m.rows[0]!.row.dataset.inboxStatus = from;
     m.clickTarget(m.list, m.rows[0]!.mark);
     await drain();
-    assert.deepEqual(writes, [["done", 1]], from);
     const { undo } = m.toasts.at(-1)!.options as { undo?: () => void };
-    assert.ok(undo, "handling an entry offers the way back");
-    undo();
+    assert.equal(Boolean(undo), Boolean(before), "no undo when the entry was already handled");
+    undo?.();
     await drain();
-    assert.deepEqual(writes.slice(1), back, from);
+    assert.deepEqual(writes, [["e1", "done", 1]], "no extra status writes");
+    assert.deepEqual(undos, before ? [{ entry_key: "e1", status: before, after }] : []);
   }
 });

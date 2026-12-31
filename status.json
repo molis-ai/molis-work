@@ -1,9 +1,9 @@
 {
-  "revision": "1c7eea3bee8097949b123b520c633f39457e8358",
-  "generatedAt": "2026-12-31T06:54:31Z",
+  "revision": "138cba76b219dcd1f7bba1a1bba5834df3686a93",
+  "generatedAt": "2026-12-31T07:17:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 8,
+    "active": 7,
     "next": 8,
     "ready": 1,
     "design": 0,
@@ -18,8 +18,7 @@
       "115-12",
       "116-4",
       "117-5",
-      "118-6",
-      "122-4"
+      "118-6"
     ],
     "next": [
       "73-B",
@@ -7477,22 +7476,21 @@
       "batch": "122",
       "title": "主线整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4717",
         "4784",
         "4790"
       ],
       "openPrs": [
-        "4784",
         "4790"
       ],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4784 lane/122-4-signoff、#4790 lane/fix-122-4-review。此前走查、修正、评测基线和独立评审做完；剩一骏本人试用签认、桌面版本体。",
+      "who": "",
+      "note": "走查、修正、评测基线和独立评审已随 #4717 合入；一骏 2026-12-30 签认。桌面版本体、真手指触屏、读屏和 MiniMax 没有走 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9134,7 +9132,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1c7eea3bee8097949b123b520c633f39457e8358/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/138cba76b219dcd1f7bba1a1bba5834df3686a93/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9502,7 +9500,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、115-15 等 9 项",
+      "condition": "等 114-4、115-15 等 8 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9517,8 +9515,7 @@
         "118-7",
         "119-8",
         "120-6",
-        "121-5",
-        "122-4"
+        "121-5"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9531,7 +9528,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 40 项",
+      "condition": "等 57、73-B 等 39 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9576,7 +9573,6 @@
         "120-6",
         "121-4",
         "121-5",
-        "122-4",
         "126-3",
         "121-4A"
       ],
@@ -10178,10 +10174,6 @@
       "title": "逐包精简 37 · 统一创作台的数据库访问入口"
     },
     {
-      "number": 4780,
-      "title": "发布待办到项目时，联系人邮箱和上次催办时间留在个人空间"
-    },
-    {
       "number": 4782,
       "title": "工作流 · 对齐纵向编排，简化步骤内的正文核对"
     },
@@ -10204,6 +10196,14 @@
     {
       "number": 4789,
       "title": "备用模型和听写设置保存断线后只核对当前选择，避免重提"
+    },
+    {
+      "number": 4791,
+      "title": "问卷只提交点击时的答案，保留后写内容并避免重复收卷"
+    },
+    {
+      "number": 4792,
+      "title": "docs: 清理全仓历史媒体、过期记录与已完成 spec，并同步现行文档与路线图基线"
     }
   ]
 }

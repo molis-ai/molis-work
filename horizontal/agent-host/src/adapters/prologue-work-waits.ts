@@ -399,9 +399,13 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       await end();
     }),
     goOn, lookedAt,
-    /** What the sub-tasks of a work brought back or ask that its round has not heard; of any other conversation, those of each of its steps. */
-    returned: async (graph: string, asking?: boolean) => stepOf(runtime, graph, root) ? nativeSubagentsBack(runtime, index, graph, root, asking)
-      : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.map(({ id }) => nativeSubagentsBack(runtime, index, graph, id, asking)))).flat(),
+    /** Whether an earlier round had this step wait for something in its own words, and not for parts or helpers: no other round ends that wait. */
+    heldByOwn: (graph: string, { id }: Node): boolean => openWaitsOf(runtime, graph, id).some(wait => waiterOf(wait) === "agent" && !forHelpers(wait)),
+    /** What the sub-tasks of a conversation brought back or ask that its round has not heard: those of each of its steps. A work's parts hold steps of its board too, and what theirs bring is theirs. */
+    returned: async (graph: string, asking?: boolean) => {
+      const { nodes } = runtime.boards.get(boardRef(graph)), own = nodes.find(({ id }) => id === root)?.assignee;
+      return (await Promise.all(nodes.filter(({ assignee }) => !own || assignee?.id === own.id).map(({ id }) => nativeSubagentsBack(runtime, index, graph, id, asking)))).flat();
+    },
     /** A round of the conversation is over, or its owner is back: a sub-task that came back meanwhile moves it on. */
     look: wakeMixed,
     hold: (input => serially(input.taskboard_id, () => holdWorkGraphWaits(runtime, root, input))) satisfies AgentConversationBoardPort["hold"],

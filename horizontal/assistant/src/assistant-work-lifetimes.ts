@@ -10,6 +10,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
+import type { AssistantContinuations } from "./assistant-continuations.js";
 
 /** The Assistant is a Host service with a fixed built-in identity. Plugin executors keep their own installation owner. */
 export function assistantAgentWork(work: StoredWork): AgentStartExecution["work"] {
@@ -200,7 +201,7 @@ export async function stopOriginalRun(adapter: AgentRuntimeAdapter, run: AgentRu
 
 /** Assistant owns the business decision; only its own SDK Session follows that decision. */
 export async function changeAssistantSessionLifecycle(store: AssistantStore, ports: AssistantServicePorts, actorId: string,
-  reads: AssistantWorkReads, followUps: AssistantFollowUps<StoredWork>, starting: ReadonlyMap<string, string>, work: StoredWork,
+  reads: AssistantWorkReads, followUps: AssistantFollowUps<StoredWork>, continuations: Pick<AssistantContinuations, "withdraw">, starting: ReadonlyMap<string, string>, work: StoredWork,
   group: readonly StoredWork[], archived: boolean, caller?: AgentActionReviewControl, transfer?: import("./assistant-handoff.js").SessionTransfer): Promise<StoredWork> {
   let expected = work;
   const workId = work.work_id;
@@ -228,13 +229,13 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     }
   }
   const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member.work_id === workId ? expected : member, true))) : [];
-  // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
+  // A running round is stopped first; one paused or waiting on the person or a check is dealt with first. One that only waits for something else has nobody to deal with it: what it waits for is given up below.
   if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
   if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
   // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
   // Only the source's ended writes are transferable. Never relax normal archive or a delegated work's checks.
   const carrying = transfer?.checking || sessionArchived && !!store.successor(actorId, workId)?.handoff?.checks.length;
-  if (states.some((state, i) => assistantUnderWay(state) && !(carrying && group[i]?.work_id === workId && state === "needs-check"))) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
+  if (states.some((state, i) => state !== "waiting" && assistantUnderWay(state) && !(carrying && group[i]?.work_id === workId && state === "needs-check"))) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
   if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", { key: "workbench.handoff.closed" });
   if (adapter) {
     const view = await adapter.readSession(sessionRef(expected));
@@ -249,6 +250,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     });
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
+      await continuations.withdraw(member, "The user archived this conversation", assistantEndControl(store, member, control));
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,
         { adapter: host.adapter(RUNTIME), control: assistantEndControl(store, member, control) });
       assertAssistantSessionSettled(host, member);

@@ -144,7 +144,7 @@ test("assistant close while reading delegated results prevents a hand-back reque
   assert.deepEqual({ notices: toldNow(store.notices).length, rounds: store.rounds(work.work_id).length }, { notices: 0, rounds: 1 });
 });
 
-test("a work that waits for what ends by itself goes on, and nobody is asked anything; one that waits for the person's word, answer or account is theirs", async t => {
+test("a work that waits for what ends by itself says that it waits, and nobody is asked anything; one that waits for the person's word, answer or account is theirs", async t => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "等文件", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
   store.update("web-user", work.work_id, null, { session_id: "s" }, false);
   store.addRound(work.work_id, { run_id: "r", text: "等文件", materials: [], context: null, started_at: work.created_at });
@@ -159,8 +159,8 @@ test("a work that waits for what ends by itself goes on, and nobody is asked any
     service.notices.notice(now, state);
     return [state, toldNow(store.notices).map(({ text }) => "key" in text && text.key)];
   };
-  const file = { kind: "external", ref: "molis.file-present" }, theirs = ["waiting-input", ["workbench.assistant-notice.waiting-input"]], goesOn = ["running", []];
-  assert.deepEqual([await look(file), await look({ kind: "command", ref: "c" }), await look({ kind: "envelope", ref: "e" }), await look(file, { auto: true })], [goesOn, goesOn, goesOn, goesOn]);
+  const file = { kind: "external", ref: "molis.file-present" }, theirs = ["waiting-input", ["workbench.assistant-notice.waiting-input"]], waits = ["waiting", []];
+  assert.deepEqual([await look(file), await look({ kind: "command", ref: "c" }), await look({ kind: "envelope", ref: "e" }), await look(file, { auto: true })], [waits, waits, waits, ["running", []]]);
   assert.deepEqual([await look(file, { auto: false }), await look({ kind: "pending", ref: "q" }), await look({ kind: "external", ref: "molis.connector-setup" })], [theirs, theirs, theirs]);
 });
 

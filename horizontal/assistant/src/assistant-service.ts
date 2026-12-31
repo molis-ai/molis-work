@@ -389,7 +389,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     const children = this.store.delegatedBy(this.actorId, original, "any");
     const release = this.store.permissionTransitions.holdWorkPermissions([workId, ...children.map(item => item.work_id)], true, archived ? "archive" : "restore");
     let work: StoredWork;
-    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller, transfer); }
+    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.continuations, this.starting, original, [original, ...children], archived, caller, transfer); }
     finally { release(); }
     const hasSession = work.session_id || work.executor.kind === "plugin" && work.executor.session_id;
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");

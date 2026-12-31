@@ -322,11 +322,11 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
   const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, chosen, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
-  // Before the wait is withdrawn: what the person says now may take up what it was for.
+  // What waited as the person spoke: their words may take up what it was for.
   const waiting = intent?.byHost && !intent.only_after ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
   if (intent?.only_after && waiting.length)
     throw assistantErrors.stale("The conversation is waiting for a reply", { key: "workbench.assistant-send.run-changed" });
-  const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "The user updated the task; proceed with the latest instructions", inputEffect);
+  const over = intent?.byHost ? [] : await link.continuations.heard(work, inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
@@ -337,7 +337,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
-    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
+    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, { open: await link.continuations.waits(work), over }, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
     prepared = ready;
     deps.prepared(ready);
     authority = { ...authority, ...(ready.earlierText ? { readHeldText: ready.earlierText } : {}), ...(ready.sourceStands ? { sourceStands: ready.sourceStands } : {}) };

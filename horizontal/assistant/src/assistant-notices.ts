@@ -3,7 +3,7 @@ import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { assistantAsksPerson, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantWaitsOnPerson, type AssistantSavedText, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantAsksPerson, assistantCanStop, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantWaitsOnPerson, type AssistantSavedText, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { callerTells } from "@molis-ai/molis-work-service-agent-host";
 import { stillHosted } from "./assistant-hosted.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -51,7 +51,7 @@ export class AssistantNotices {
     if (work.look) { if (!assistantRoundOpen(state)) this.link.lookOver(work); return; }
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
-    if ((state === "running" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
+    if ((state === "running" || state === "waiting" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
@@ -77,7 +77,9 @@ export class AssistantNotices {
     else if (state === "failed" && before !== "needs-check") raise("unfinished");
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/platform-notices.ts`).
     else if (state === "waiting-input") raise("asks");
-    else if (state === "completed" && assistantRoundOpen(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
+    else if (state === "completed" && assistantCanStop(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
+    // What still waits here was asked for before: what the person said since then is answered.
+    else if (state === "waiting" && round !== "none") this.#unlessItWaits(work, round, still, () => raise("done"));
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
@@ -141,6 +143,11 @@ export class AssistantNotices {
   /** While something it handed out is still to come back it goes on from that, and is not done. Not knowing is no reason to say nothing. */
   #unlessPartsAreOut(work: StoredWork, rounds: readonly string[], still: () => boolean, tell: () => void): void {
     void this.link.continuations.fromParts(work, rounds).catch(() => null).then(out => { if (!out && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
+  }
+
+  /** A round that ended to wait for something is not done; that another one here still waits says nothing of it. Not knowing is no reason to say it is done. */
+  #unlessItWaits(work: StoredWork, round: string, still: () => boolean, tell: () => void): void {
+    void this.link.continuations.waiting(work).then(rounds => { if (!rounds.includes(round) && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
   }
 
   /** A round that ended to wait is over, and learned as any other, though the work goes on: what comes after the wait is a round of its own. */

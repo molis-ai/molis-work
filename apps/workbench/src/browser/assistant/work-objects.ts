@@ -182,7 +182,7 @@ export function goOnRequest({ curId, view }: Pick<Session, "curId" | "view">, te
 export const atRest = (view: View): boolean => !view.work.archived && view.work.executor.kind === "assistant" && ["failed", "completed", "stopped"].includes(view.work.state) && !view.unsettled_writes?.length && !view.reviews.length
   && !view.unsettled?.some(one => one.state === "pending") && !view.rounds.some(round => round.awaiting_input.some(question => question.answerable !== false)) && !view.delegated_questions?.length && !view.delegated?.some(part => !part.taken_back && OPEN.has(part.state));
 
-const OPEN = new Set<string>(["queued", "running", "waiting-input", "waiting-review", "needs-check", "paused"]);
+const OPEN = new Set<string>(["queued", "running", "waiting", "waiting-input", "waiting-review", "needs-check", "paused"]);
 /**
  * The step the person has said the outcome of since the last round began, while nothing runs and nothing else waits: then 「接着做」 is offered
  * with it, for the AI does not go on by itself. One the person stopped has its own way on.

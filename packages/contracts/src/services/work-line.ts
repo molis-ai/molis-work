@@ -60,11 +60,13 @@ export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap
   if (event.suggestion) return event;
   // What was settled on the way is behind now, whatever its subject is doing: the subject's own event says that.
   const tasks = event.along_the_way ? [] : bySubject.get(actionSubjectKey(event.subject)) ?? [];
-  const stopped = tasks.filter(taskStopped), waiting = stopped.length, running = tasks.filter(task => !taskStopped(task) && underway.includes(task.state)).length;
+  const stopped = tasks.filter(taskStopped), waiting = stopped.length, going = tasks.filter(task => !taskStopped(task) && underway.includes(task.state)), running = going.length;
   const wing = { occurred: "done", active: "now", today: "next" } as const;
   const { line_state: _prior, ...source } = event;
   // What it asks the person still stands while something else of it is under way; a failure is being seen to.
-  const state = waiting ? stopped.some(task => task.waiting) ? "answer" : stopped[0]!.state : event.state && WORK_LINE_ASKING.has(event.state) ? event.state : running ? "running" : event.state;
+  const state = waiting ? stopped.some(task => task.waiting) ? "answer" : stopped[0]!.state : event.state && WORK_LINE_ASKING.has(event.state) ? event.state
+    // With nothing of it at work, it only waits.
+    : running ? going.every(task => task.state === "waiting") ? "waiting" : "running" : event.state;
   return { ...source, wing: waiting || running ? "now" : wing[event.placement], ...(state ? { line_state: state } : {}),
     waiting: waiting > 0 || event.needs_attention && stoppedForPerson(state), tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
 }

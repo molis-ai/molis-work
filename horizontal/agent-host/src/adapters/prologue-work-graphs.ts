@@ -453,7 +453,9 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       }
       if (at.node || !(await isWorkGraph(at.board))) return at;
       const ref = boardRef(at.board), step = runtime.boards.get(ref).nodes.find(node => node.id === ROOT && !node.parent);
-      if (!step) return at;
+      // A step has one wait. What an earlier round waits for on this one stays there, and the step with it: this round stands on none, and takes up one of its
+      // own to wait or to hand work out.
+      if (!step || waits.heldByOwn(at.board, step)) return at;
       // Ending the conversation (archive) cancelled the root; restoring it and starting a round goes on on the same board.
       if (step.state === "cancelled") await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT,
         human: { kind: "human", id: actor }, note: tryUiText("workbench.agent-host.work.restarted") ?? "You restarted this work", atMs: now() });

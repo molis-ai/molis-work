@@ -50,7 +50,7 @@ export interface AssistantHostParts {
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
-  setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
+  setupMaterial?(work: StoredWork, offered: readonly ActionView[]): AgentTextMaterial | undefined;
   /** What a session the person handed over says, asked of its owner once more for the plugin they chose; none where it may not be read any more. */
   handedSession?(work_id: string, material: Pick<ReadMaterial, "material_id" | "handed_over">): Promise<string | undefined>;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */

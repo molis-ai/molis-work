@@ -1210,6 +1210,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-followups-remove.description": "取消这项工作的一次定时安排。",
     "workbench.capability-library.system-assistant-rules--assistant-followups-restore.title": "恢复已取消的定时",
     "workbench.capability-library.system-assistant-rules--assistant-followups-restore.description": "把刚取消的定时安排放回来。只跑一次且时间已过的，无法恢复。",
+    "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.title": "不再等一件事",
+    "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.description": "这段对话不再等其中一件事，等到了也不会接着办。那件事本身不受影响。",
     "workbench.capability-library.system-assistant-rules--assistant-methods-read.title": "读取角色资料",
     "workbench.capability-library.system-assistant-rules--assistant-methods-read.description": "读取所选角色的资料正文。资料仅供当前任务参考，不会授予任何权限。",
     "workbench.capability-library.system-assistant-rules--assistant-events.title": "助理事件",

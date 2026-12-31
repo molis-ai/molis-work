@@ -115,7 +115,7 @@ const isOver = (state: RunState): boolean => !OPEN_RUN_STATES.includes(state);
 const stoodAt = (run: Pick<WorkflowRun, "steps">): RunState | undefined => { const back = run.steps.find(step => step.back)?.back; return back && isOver(back) ? back : undefined; };
 /** The step the run stands at: the first that is not behind it. A step one thing of which is done again is behind it all the same. */
 export const currentStep = (run: Pick<WorkflowRun, "steps">): number => run.steps.findIndex(step => !step.back && !PASSED.includes(step.state));
-/** What a run has still to do, the steps inside one that is done for each thing with it. */
+/** What a run may still come to, on any path not yet left aside, the steps inside one that is done for each thing with it. */
 export const stepsAhead = (run: Pick<WorkflowRun, "steps" | "definition">): WorkflowStep[] =>
   run.steps.flatMap((step, index) => { const one = definitionAt(run, index); return PASSED.includes(step.state) ? [] : one.type === "each" ? flatSteps([one]) : [one]; });
 /** Every step at which something can still happen: those one thing of which is done again, and the one the run stands at. */

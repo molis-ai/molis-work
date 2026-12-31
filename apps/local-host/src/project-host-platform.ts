@@ -21,6 +21,7 @@ import { lettersProvider } from "./page-letters.js";
 import { accountSessionForHost } from "./account-host.js";
 import type { ActionCallLog } from "./action-call-log.js";
 import { actionUsagesProvider, type UsageHome } from "./action-usages.js";
+import { characterOriginalsProvider } from "./characters-host.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
 import { promptsActionProvider } from "./agent-definitions/skill-settings-http.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -230,6 +231,7 @@ export function buildHostPlatformProviders(parts: {
     const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
+      characterOriginalsProvider(home),
       lettersProvider(home, localHost, callerClient, resolveProject),
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),

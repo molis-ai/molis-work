@@ -155,6 +155,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-characters--characters-subject-read.description" } },
   "system.characters/characters.update": { title: { key: "workbench.capability-library.system-characters--characters-update.title" },
     description: { key: "workbench.capability-library.system-characters--characters-update.description" } },
+  "system.characters/characters.originals.usages": { title: { key: "workbench.capability-library.system-characters--characters-originals-usages.title" },
+    description: { key: "workbench.capability-library.system-characters--characters-originals-usages.description" } },
   "system.characters/characters.usages": { title: { key: "workbench.capability-library.system-characters--characters-usages.title" },
     description: { key: "workbench.capability-library.system-characters--characters-usages.description" } },
   "system.connectors/connectors.account.read": { title: { key: "workbench.capability-library.system-connectors--connectors-account-read.title" },

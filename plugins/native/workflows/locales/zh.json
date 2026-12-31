@@ -453,7 +453,7 @@
     "workflows.test.plain": "简单条件",
     "workflows.test.rules": "判断规则",
     "workflows.test.than": "比较值",
-    "workflows.usage.run": "{workflow} · 这次运行还要执行第 {step} 步",
+    "workflows.usage.run": "{workflow} · 这次运行还可能执行第 {step} 步",
     "workflows.usage.start": "{workflow} · 启动条件",
     "workflows.usage.step": "{workflow} · 第 {step} 步",
     "workflows.value.all": "全部结果",

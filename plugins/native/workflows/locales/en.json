@@ -477,7 +477,7 @@
     "workflows.test.plain": "Simple condition",
     "workflows.test.rules": "Judgment rules",
     "workflows.test.than": "Compare with",
-    "workflows.usage.run": "{workflow} · this run still has step {step} to do",
+    "workflows.usage.run": "{workflow} · this run may still reach step {step}",
     "workflows.usage.start": "{workflow} · what starts it",
     "workflows.usage.step": "{workflow} · step {step}",
     "workflows.value.all": "the whole result",

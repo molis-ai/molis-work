@@ -27,12 +27,12 @@ function usedIn(step: WorkflowStep, asked: ActionUsagesInput, toolsOf: RoleTools
 
 /**
  * What the roles that steps are given to may use, read only when a step is. Whoever may not read the roles gets the answer without them: the roles'
- * own owner is asked beside this one, and is named there as not answering.
+ * own owner is asked beside this one, and is named there as not answering. A role a plugin brings lists no actions; the plugin it comes from is in its reference.
  */
 async function roleTools(reach: ActionReach, steps: readonly WorkflowStep[]): Promise<RoleTools> {
   if (!steps.some(workingRole)) return () => [];
   const roles = await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null);
-  const tools = new Map<string, readonly ActionReference[]>([...roles?.originals ?? [], ...roles?.plugin_roles ?? []].map(({ ref, action_tools }) => [characterRefKey(ref), action_tools ?? []]));
+  const tools = new Map<string, readonly ActionReference[]>((roles?.originals ?? []).map(({ ref, action_tools }) => [characterRefKey(ref), action_tools ?? []]));
   for (const { role, action_tools } of roles?.members ?? []) tools.set(characterRefKey(role.current), action_tools ?? []);
   return key => tools.get(key) ?? [];
 }

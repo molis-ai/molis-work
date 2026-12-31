@@ -21,21 +21,19 @@ import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
 /** `issues` says, in the reader's words, whom nothing could be learnt from: what they hold is unknown, not none. */
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }
-/** The person's whole Home: what is kept once for all of it, each open space the plugin is on in, and those not open now, which are named and not opened for this. */
-export interface PluginUsagesResult {
-  everywhere: ActionUsagesResult;
-  spaces: ({ project_id: string; title: string } & ActionUsagesResult)[];
-  not_open: { project_id: string; title: string }[];
-}
+/** A space the plugin is in. `off`: turned off or taken out there with its data kept, so what names it there does not work now. */
+interface PluginSpace { project_id: string; title: string; off?: true }
+/** The person's whole Home: what is kept once for all of it, each open space the plugin is in, and those not open now, which are named and not opened for this. */
+export interface PluginUsagesResult { everywhere: ActionUsagesResult; spaces: (PluginSpace & ActionUsagesResult)[]; not_open: PluginSpace[] }
 
 const RESULT = { type: "object", properties: { usages: { type: "array", items: { ...ACTION_USAGE_SCHEMA, properties: { ...ACTION_USAGE_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, reporter: { type: "string" } },
   required: [...ACTION_USAGE_SCHEMA.required, "source", "reporter"] } }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] };
-const SPACE = { project_id: { type: "string" }, title: { type: "string" } };
+const SPACE = { project_id: { type: "string" }, title: { type: "string" }, off: { const: true } };
 const PLUGIN_INPUT = { type: "object", properties: { plugin_id: { type: "string", minLength: 1 } }, required: ["plugin_id"] } as const;
 
 export const actionUsageActions = {
   read: { capability_id: "actions.usages.read", operation: "query", action: {
-    title: "Read capability usages", description: "Find saved references to one capability, or with plugin_id to anything of one plugin, in this space: workflow steps, triggers and runs under way, role scopes, the home page, navigation and external grants. Each usage lists in uses which actions, views, blocks, objects or roles of the plugin it needs. issues names owners that could not be asked: treat those as unknown, never as unused. Do not invoke the capability.",
+    title: "Read capability usages", description: "Find saved references to one capability, or with plugin_id to anything of one plugin, in this space: workflow steps, triggers and runs under way, role scopes, the home page, navigation and external grants. Each usage lists in uses which actions, views, blocks, objects or roles of the plugin it needs. issues says who could not be asked and which places are left out for you: treat those as unknown, never as unused. Do not invoke the capability.",
     kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: [], subject_kinds: [],
     input_schema: ACTION_USAGES_INPUT_SCHEMA, output_schema: RESULT } } as ActionDefinition<InferActionInput<typeof ACTION_USAGES_INPUT_SCHEMA>, ActionUsagesResult>,
   plugin: { capability_id: "actions.usages.plugin", operation: "query", action: {
@@ -54,20 +52,24 @@ export interface UsageHome {
 
 const reports = ({ action }: Pick<ActionDefinition | ActionView, "action">) => action.input_type === ACTION_USAGES_INPUT_TYPE && action.output_type === ACTION_USAGES_OUTPUT_TYPE;
 
+/** The plugins this space has or had: those it uses, those turned off and those taken out with their data kept. None when its membership cannot be read. */
+async function pluginsOf(home: string, projectId: string): Promise<ReadonlySet<string>> {
+  const read = await readPartitionPluginMembershipSet(home, projectId);
+  return new Set(read.state === "known" ? [...read.value.members, ...read.value.disabled, ...read.value.removed] : []);
+}
+
 /**
- * The plugins of this space that keep such references and do not run here now: turned off, taken out with their data kept, or not started. They have
- * no row in the directory, so they would pass for owners with nothing to say. One that runs and is missing there is one this caller may not read.
+ * The plugins of this space that keep such references and have no row in the caller's directory, so they would pass for owners with nothing to say:
+ * those that do not run here, and for the person also one that runs with its reading turned off. Anyone else is not told of what they may not read.
  */
 async function silentOwners({ directory: home, host }: UsageHome, caller: ActionCallContext, asked: ActionUsagesInput, answering: readonly ActionView[]): Promise<string[]> {
   if (!caller.project_id) return [];
-  const read = await readPartitionPluginMembershipSet(home, caller.project_id);
-  if (read.state !== "known") return [];
-  const here = new Set([...answering.map(view => view.provider.provider_id), ...host.projectPluginInstalls(caller.project_id).map(({ plugin_id }) => plugin_id)]);
-  const installed = homeInstallationDirectory(home);
-  return [...new Set([...read.value.members, ...read.value.disabled, ...read.value.removed])].flatMap(id => {
-    const manifest = here.has(id) || id === asked.plugin_id ? undefined : installed.get(id)?.manifest;
+  const plugins = await pluginsOf(home, caller.project_id), answers = new Set(answering.map(view => view.provider.provider_id));
+  const running = new Set(host.projectPluginInstalls(caller.project_id).map(({ plugin_id }) => plugin_id)), installed = homeInstallationDirectory(home), person = isDirectLocalPerson(caller);
+  return [...plugins].flatMap(id => {
+    const manifest = answers.has(id) || id === asked.plugin_id || running.has(id) && !person ? undefined : installed.get(id)?.manifest;
     if (!manifest?.actions?.some(definition => reports(definition) && definition.action.audiences.includes(caller.audience))) return [];
-    return [readWorkbenchText("workbench.action-usages.issue.not-running", caller.locale, textArgs({ plugin: pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest, home), caller.locale)).name }))];
+    return [readWorkbenchText(running.has(id) ? "workbench.action-usages.issue.not-readable" : "workbench.action-usages.issue.not-running", caller.locale, textArgs({ plugin: pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest, home), caller.locale)).name }))];
   });
 }
 
@@ -98,7 +100,10 @@ async function usagesFor(client: ActionClient, caller: ActionCallContext, asked:
       report(name, error);
     }
   }
-  return { usages, issues: home ? [...issues, ...await silentOwners(home, caller, asked, reporters)] : issues };
+  if (home) issues.push(...await silentOwners(home, caller, asked, reporters));
+  // The sidebar and what clients may call, for one, are the person's alone to read, and have no row in anyone else's directory.
+  if (caller.audience !== "user") issues.push(readWorkbenchText("workbench.action-usages.issue.person-only", caller.locale));
+  return { usages, issues: [...new Set(issues)] };
 }
 
 /** Every space is asked as the person there, one after another: opening none, and finding in each only what that space lets them read. */
@@ -115,17 +120,20 @@ async function pluginUsages(home: UsageHome, asked: { plugin_id: string }, calle
   const said = new Set([...everywhere.usages.map(key), ...everywhere.issues]);
   const found: PluginUsagesResult = { everywhere, spaces: [], not_open: [] };
   for (const { project_id, display_name: title } of await host.partitions()) {
-    if (!(await host.projectPluginReach(project_id))(asked.plugin_id)) continue;
+    // A personal plugin is on in every space without being its member. Where it is off it is still installed, and goes or changes there too.
+    const on = (await host.projectPluginReach(project_id))(asked.plugin_id) === true;
+    if (!on && !(await pluginsOf(home.directory, project_id)).has(asked.plugin_id)) continue;
+    const space: PluginSpace = { project_id, title, ...(on ? {} : { off: true }) };
     const open = host.projects().find(project => project.project_id === project_id && project.state === "ready");
-    if (!open) { found.not_open.push({ project_id, title }); continue; }
+    if (!open) { found.not_open.push(space); continue; }
     try {
       const { usages, issues } = await ask(open);
       // What is kept once for the whole Home answers in every space.
-      found.spaces.push({ project_id, title, usages: usages.filter(usage => !said.has(key(usage))), issues: issues.filter(issue => !said.has(issue)) });
+      found.spaces.push({ ...space, usages: usages.filter(usage => !said.has(key(usage))), issues: issues.filter(issue => !said.has(issue)) });
     } catch (error) {
       caller.signal?.throwIfAborted();
       assertCallerCurrent(caller);
-      found.spaces.push({ project_id, title, usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable", caller.locale)] });
+      found.spaces.push({ ...space, usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable", caller.locale)] });
     }
   }
   assertCallerCurrent(caller);
@@ -160,22 +168,22 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
 async function grantUsages(service: UnifiedPermissionService, { action, plugin_id }: ActionUsagesInput, caller: ActionCallContext): Promise<ActionUsage[]> {
   const provider = action ? action.provider_id : plugin_id;
   const prefix = !provider ? capability.action("") : action ? capability.mcpAction(provider, action.capability_id) : capability.mcpAction(provider, "").slice(0, -"\"]".length);
-  const places = new Map<string, { client: string; allowed: boolean; uses: { kind: "action"; id: string }[] }>();
+  const places = new Map<string, { client: string; allowed: Set<string>; refused: Set<string> }>();
   for (const grant of await listClientGrants(service, caller, prefix)) {
     const target = mcpActionReference(grant.capability), client = grantClientId(grant);
     if (!target || action && target.capability_id !== action.capability_id || provider && target.provider_id !== provider || grantProjectId(grant) !== caller.project_id) continue;
     const id = JSON.stringify([client, caller.project_id, target.provider_id]);
     let place = places.get(id);
-    if (!place) places.set(id, place = { client, allowed: false, uses: [] });
-    place.allowed ||= grant.effect === "allow";
-    if (!place.uses.some(use => use.id === target.capability_id)) place.uses.push({ kind: "action", id: target.capability_id });
+    if (!place) places.set(id, place = { client, allowed: new Set(), refused: new Set() });
+    (grant.effect === "allow" ? place.allowed : place.refused).add(target.capability_id);
   }
-  return [...places].map(([usage_id, { client, allowed, uses }]) => ({
-    usage_id, uses, enabled: allowed,
+  // A client that may call some is a place that uses those; one that may call none is listed as turned off.
+  return [...places].map(([usage_id, { client, allowed, refused }]) => ({
+    usage_id, uses: [...allowed.size ? allowed : refused].map(id => ({ kind: "action", id })), enabled: allowed.size > 0,
     title: client === "agent:prologue"
       ? readWorkbenchText("workbench.action-usages.grant.builtin-ai", caller.locale)
       : readWorkbenchText("workbench.action-usages.grant.mcp-client", caller.locale, textArgs({ client })),
-    detail: readWorkbenchText(allowed ? "workbench.action-usages.grant.enabled" : "workbench.action-usages.grant.disabled", caller.locale),
+    detail: readWorkbenchText(allowed.size ? "workbench.action-usages.grant.enabled" : "workbench.action-usages.grant.disabled", caller.locale),
     href: `/settings/runtimes?${new URLSearchParams({ client, ...(caller.project_id ? { project: caller.project_id } : {}) })}`,
   }));
 }

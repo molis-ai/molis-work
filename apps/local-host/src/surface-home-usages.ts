@@ -1,4 +1,4 @@
-import type { ActionUsage, ActionUsagePart, ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isSubjectReader, type ActionUsage, type ActionUsagePart, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
@@ -21,11 +21,13 @@ export function homeUsages(asked: ActionUsagesInput, layouts: Pick<ReturnType<ty
   const worded = (original: string | undefined, ref: TextRef | undefined) => manifest && resolveManifestText(pluginTextOwner(manifest), original ?? name!, ref, resolve);
   const figure = (id: string) => { const block = manifest?.presentation?.blocks?.find(one => one.id === id); return block ? worded(undefined, block.title) : name; };
   const view = (id: string) => { const found = manifest?.ui.views?.find(one => one.view_id === id); return found ? worded(found.title, found.title_text) : name; };
-  /** What one item of a kept card has of it, and what the card calls that. An object is told by the kinds the plugin declares. */
+  // An object on a card names no plugin: it is told by the kinds the plugin reads for others, or shows as its own.
+  const kinds = new Set(asked.plugin_id ? [...manifest?.presentation?.objects.map(one => one.kind) ?? [], ...manifest?.actions?.flatMap(({ action }) => isSubjectReader(action) ? action.subject_kinds : []) ?? []] : []);
+  /** What one item of a kept card has of it, and what the card calls that. */
   const onCard = (item: HomeCardItem): { part: ActionUsagePart; title: string | undefined } | undefined => {
     if (item.kind === "action") return referencesAction(item.reference, asked) ? { part: { kind: "action", id: item.reference.capability_id }, title: item.title } : undefined;
     if (item.kind === "figure") return item.plugin_id === asked.plugin_id ? { part: { kind: "block", id: item.block_id }, title: figure(item.block_id) } : undefined;
-    return asked.plugin_id && manifest?.presentation?.objects.some(one => one.kind === item.subject.kind) ? { part: { kind: "object", id: item.subject.kind }, title: name } : undefined;
+    return kinds.has(item.subject.kind) ? { part: { kind: "object", id: item.subject.kind }, title: name } : undefined;
   };
   const stands = asked.plugin_id && plugin?.on && manifest?.presentation?.overview && manifest.ui.views?.length ? [asked.plugin_id] : [];
   return homeBlocks(layouts.read().layout, stands).flatMap((block): ActionUsage[] => {

@@ -453,7 +453,7 @@
     "workflows.test.plain": "基本条件",
     "workflows.test.rules": "判断ルール",
     "workflows.test.than": "比較する値",
-    "workflows.usage.run": "{workflow} · 今回の実行でこのあとステップ {step} を行います",
+    "workflows.usage.run": "{workflow} · 今回の実行でこのあとステップ {step} に進む可能性があります",
     "workflows.usage.start": "{workflow} · 開始条件",
     "workflows.usage.step": "{workflow} · ステップ {step}",
     "workflows.value.all": "結果全体",

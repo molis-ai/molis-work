@@ -5,9 +5,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { TODO_ORGANIZER_ROLE } from "@molis-ai/molis-work-plugin-todo";
 import { homeLayoutActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { charactersActions as c } from "@molis-ai/molis-work-module-characters";
+import { charactersActions as c, originalUsagesAction } from "@molis-ai/molis-work-module-characters";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
@@ -15,6 +17,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, writeNavigationPins } from "@molis-ai/molis-work-app-local-host/testing";
 import { actionUsageActions, type ActionUsagesResult, type PluginUsagesResult } from "../apps/local-host/dist/action-usages.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
 
 test("where a capability is used comes from each owner of saved references: workflow steps, Character scopes and client grants", { timeout: 120_000 }, async t => {
@@ -53,12 +56,12 @@ test("where a capability is used comes from each owner of saved references: work
 
     const { usages, issues } = await usagesOf();
     assert.deepEqual(issues, []);
-    const inRole = usages.find(usage => usage.source.capability_id === c.usages.capability_id)!;
+    const inRole = usages.find(usage => usage.source.capability_id === originalUsagesAction.capability_id)!;
     const used = usages.find(usage => usage.source.provider_id === WORKFLOWS_PLUGIN_ID);
     assert.deepEqual([used?.title.includes("完成事项"), used?.detail], [true, `${ability.group} · ${ability.title}`]);
     assert.equal(inRole.title, 'Role "收尾员"');
     assert.equal(inRole.enabled, true);
-    const named = async (locale: string) => (await usagesOf(target, { ...owner, locale })).usages.find(usage => usage.source.capability_id === c.usages.capability_id)!.reporter;
+    const named = async (locale: string) => (await usagesOf(target, { ...owner, locale })).usages.find(usage => usage.source.capability_id === originalUsagesAction.capability_id)!.reporter;
     assert.deepEqual([await named("zh"), await named("en")], ["角色", "Roles"], "each owner is named in the reader's language");
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.equal(grant.enabled, true);
@@ -71,6 +74,10 @@ test("where a capability is used comes from each owner of saved references: work
     const whole = await client.invoke(owner, actionUsageActions.read, { plugin_id: target.provider_id }) as ActionUsagesResult, says = (title: string) => whole.usages.filter(usage => usage.title === title).map(usage => usage.uses!.map(({ kind, id }) => `${kind} ${id}`).sort());
     assert.deepEqual(says('Role "收尾员"'), [[`action ${target.capability_id}`]]);
     assert.deepEqual(says("MCP 客户端「client-x」"), [[inboxActions.list, status].map(({ capability_id }) => `action ${capability_id}`).sort()]);
+    await served.revoke("client-x", project.project_id, [status]);
+    const left = (await client.invoke(owner, actionUsageActions.read, { plugin_id: target.provider_id }) as ActionUsagesResult).usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
+    assert.deepEqual([left.enabled, left.uses], [true, [{ kind: "action", id: inboxActions.list.capability_id }]], "what it may not call any more is not what it uses");
+    await served.grant("client-x", project.project_id, [status]);
 
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages.map(usage => usage.title), ["MCP 客户端「client-x」"]);
     // Owners the caller may not read stay out of its answer; an owner that is there but refuses this caller is named.
@@ -110,6 +117,12 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   // One block the person placed and named, one they hid.
   await inTrips.actions.invoke(homeLayoutActions.save, { layout: { blocks: [{ id: "due", kind: "plugin", plugin_id: TODO, name: "本月报销" }, { id: "again", kind: "plugin", plugin_id: TODO, hidden: true }] } });
 
+  // One role of the person's own, whichever space is open, and the plugin's role that new tasks take by default in one space.
+  const { character } = await inTrips.actions.invoke(c.create, { title: "记账的", instructions: "记账", host_tools: null });
+  await home.grant("agent:prologue", trips.project_id, [{ capability_id: step.action.capability_id, provider_id: TODO }]);
+  await inTrips.actions.invoke(c.update, { id: character.character_id, title: "记账的", instructions: "记账", host_tools: null, action_tools: [step.action] });
+  await inFilms.actions.invoke(characterRoleActions.defaults, { layer: "project", selection: { kind: "plugin", plugin_id: TODO, role_id: TODO_ORGANIZER_ROLE } });
+
   const ask = async (locale?: string) => await host.homeActionClient().invoke({ ...await host.localPersonContext(), ...(locale ? { locale } : {}) }, actionUsageActions.plugin, { plugin_id: TODO }) as PluginUsagesResult;
   writeNavigationPins(home.home, [WORKFLOWS, TODO]);
   await inFilms.switched(WORKFLOWS, false);
@@ -123,6 +136,8 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   assert.deepEqual(from(space(before, trips), "system.surfaces").map(({ usage_id, enabled, title }) => [usage_id, enabled, title.includes("本月报销")]), [["due", true, true], ["again", false, false]]);
   assert.equal(from(space(before, films), "system.surfaces").length, 1, "its own block stands on a home nobody arranged");
   assert.deepEqual(from(before.everywhere, "system.projects").map(usage => usage.usage_id), [TODO], "the sidebar is one for the whole Home");
+  assert.deepEqual(from(before.everywhere, "system.characters").map(({ usage_id, uses }) => [usage_id, uses]), [[`original:${character.character_id}`, [{ kind: "action", id: step.action.capability_id }]]]);
+  assert.deepEqual([trips, films].map(row => from(space(before, row), "system.characters").map(({ usage_id, enabled, uses }) => [usage_id, enabled, uses])), [[], [["default", true, [{ kind: "role", id: TODO_ORGANIZER_ROLE }]]]]);
   assert.deepEqual(before.everywhere.issues, []);
   assert.ok(before.spaces.every(row => from(row, "system.projects").length === 0), "and is not said again in each space");
 
@@ -141,13 +156,32 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   assert.ok(!host.projects().some(project => project.project_id === shut.project_id), "asking opened nothing");
   assert.ok(![...after.spaces, ...after.not_open].some(row => row.project_id === elsewhere.project_id), "a space without it is not asked");
 
+  // A running owner whose reading the person turned off is unknown to them too, and says why.
+  const reading = (enabled: boolean) => setServiceSwitch(host.permissions!.service, WORKFLOWS, trips.project_id, "workflows:read", enabled);
+  await reading(false);
+  const closed = space(await ask("en"), trips);
+  assert.deepEqual([from(closed, WORKFLOWS), closed.issues], [[], ["Workflows can't be read right now, so whether it uses this can't be checked"]]);
+  await reading(true);
+
+  // Where the plugin is off it is still installed: what names it there is told, and that it is off.
+  await inFilms.switched(TODO, false);
+  const off = await ask();
+  assert.deepEqual([space(off, films).off, from(space(off, films), WORKFLOWS).length, from(space(off, films), "system.characters").map(({ enabled }) => enabled), space(off, trips).off], [true, 1, [false], undefined]);
+  await inFilms.switched(TODO, true);
+
   // One space answers whoever may read there; the others are the person's alone.
   const { usages } = await inTrips.actions.invoke(actionUsageActions.read, { plugin_id: TODO });
-  assert.deepEqual(new Set(usages.map(usage => usage.source.provider_id)), new Set([WORKFLOWS, "system.surfaces", "system.projects"]));
+  assert.deepEqual(new Set(usages.map(usage => usage.source.provider_id)), new Set([WORKFLOWS, "system.surfaces", "system.projects", "system.characters", "system.action-usages"]));
+  const agent = await host.actionClient(trips.reference).invoke({ ...await host.localPersonContext(trips.reference), actor_id: "agent:runtime", audience: "agent", principal: { kind: "assistant" }, locale: "en" } as ActionCallContext, actionUsageActions.read, { plugin_id: TODO }) as ActionUsagesResult;
+  assert.ok(agent.issues.includes("Some places can only be read by the person and weren't checked"), "the assistant cannot take the sidebar's silence for an answer");
   const person = await host.localPersonContext();
   const refused = (caller: object, code: string) => assert.rejects(host.homeActionClient().invoke(caller as ActionCallContext, actionUsageActions.plugin, { plugin_id: TODO }), { code });
   await refused({ ...person, delegated_by: WORKFLOWS }, "actions.plugin_permission");
   await refused({ ...person, actor_id: "agent:runtime", audience: "agent", principal: { kind: "assistant" } }, "actions.forbidden");
   await refused({ ...person, actor_id: "someone-else" }, "actions.forbidden");
   await assert.rejects(inTrips.actions.invoke(actionUsageActions.read, {}), { code: "actions.input_invalid" });
+
+  for (const { reference } of [trips, films, elsewhere]) await host.closeProject(reference);
+  const none = await ask();
+  assert.deepEqual([none.spaces, none.not_open.length, from(none.everywhere, "system.characters").length], [[], 3, 1], "with nothing open the person's own are still answered");
 });

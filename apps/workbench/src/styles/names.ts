@@ -38,14 +38,16 @@ export const NAMES_SETTINGS_STYLES = `${LOOK_PICKER_STYLES}
   .names-meet { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; &:hover { color: var(--ink); } }
   .names-caret { inline-size: 30px; block-size: 7px; background: var(--ink); animation: names-blink 1.1s steps(1) infinite; }
   @keyframes names-blink { 50% { opacity: 0; } }
-  .names-field {
-    inline-size: 100%; block-size: 32px; padding: 0; border: 0; border-block-end: 1.5px solid transparent; border-radius: 0; background: none; outline: none;
+  .names-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  /* Words the person changes where they stand: a line under them appears, no box. */
+  .names-settings.names-settings input.names-field {
+    inline-size: 100%; min-block-size: 0; block-size: 32px; box-shadow: none; padding: 0; border: 0; border-block-end: 1.5px solid transparent; border-radius: 0; background: none; outline: none;
     color: inherit; font: inherit; transition: border-color var(--dur-hover);
-    &:hover { border-color: var(--line); }
-    &:focus { border-color: var(--ink); }
+    &:hover { border-block-end-color: var(--line); }
+    &:is(:focus, :focus-visible) { border-block-end-color: var(--ink); outline: none; box-shadow: none; }
     &::placeholder { color: var(--muted); opacity: 1; }
   }
-  .names-field--name { block-size: auto; padding-block: 2px 4px; font-size: 34px; font-weight: 680; letter-spacing: -.03em; }
+  .names-settings.names-settings input.names-field--name { block-size: auto; padding-block: 2px 4px; font-size: 34px; font-weight: 680; letter-spacing: -.03em; }
   .names-settings .mw-look-shapes, .names-settings .mw-look-colors { margin-inline-start: -8px; }
   .names-settings .mw-manners { display: grid; margin-inline: -12px; }
   .names-settings .mw-manners > button {
@@ -68,8 +70,8 @@ export const NAMES_SETTINGS_STYLES = `${LOOK_PICKER_STYLES}
   @media (max-width: 760px) {
     .names-head { gap: 16px; }
     .names-face { inline-size: 64px; block-size: 64px; }
-    .names-field--name { font-size: 27px; }
-    .names-field { min-block-size: 44px; }
+    .names-settings.names-settings input.names-field--name { font-size: 27px; }
+    .names-settings.names-settings input.names-field { min-block-size: 44px; }
     .names-settings .mw-manners > button { grid-template-columns: 48px minmax(0, 1fr) 16px; min-block-size: 48px; }
   }
   @media (prefers-reduced-motion: reduce) { .names-caret { animation: none; } }

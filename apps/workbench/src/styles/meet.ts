@@ -16,7 +16,7 @@ export const MEET_STYLES = `${LOOK_PICKER_STYLES}
 @keyframes meet-in { from { opacity: 0; } }
 .meet-inner { --letter: clamp(56px, 11cqw, 150px); --figure: clamp(200px, 43cqh, 360px); position: absolute; inset: 0; inline-size: min(1120px, calc(100% - 88px)); margin-inline: auto; }
 /* On the stage nothing is drawn around the words (the caret says where the keyboard is), and a shape has no line. */
-.meet.meet.meet :is(input, textarea):focus-visible { outline: none; box-shadow: none; }
+.meet.meet.meet :is(input, textarea):is(*, :focus, :focus-visible) { border: 0; border-radius: 0; outline: none; background: none; box-shadow: none; }
 .meet.meet svg :is(path, rect) { stroke: none; }
 .meet button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .meet-skip { position: absolute; inset-block-start: 34px; inset-inline-end: 0; z-index: 3; min-block-size: 28px; font-size: 13.5px !important; color: var(--muted) !important; transition: color var(--dur-hover), opacity .5s; &:hover { color: var(--ink) !important; } }

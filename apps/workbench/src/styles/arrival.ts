@@ -46,7 +46,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-compose[data-dropping] { outline: 2px dashed var(--accent); outline-offset: 2px; }
   .ob-compose textarea { width: 100%; min-height: 72px; max-height: 32vh; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: none; }
   /* The keyboard's place is a thin neutral line a step away from the control. A writing field says it with its own card's edge. */
-  body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival :is(button, a, summary, input, .ob-token):focus-visible { outline: 1.5px solid color-mix(in srgb, var(--ink) 62%, transparent); outline-offset: 2px; box-shadow: none; }
+  body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival :is(button, a, summary, input, .ob-token):where(:not(.meet *)):focus-visible { outline: 1.5px solid color-mix(in srgb, var(--ink) 62%, transparent); outline-offset: 2px; box-shadow: none; }
   body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival .ob-pick:not([aria-pressed="true"], [aria-current="true"]):focus-visible, body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival .ob-pack:focus-visible { box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   body.immersive-workbench.arrival-page .ob-compose textarea:focus-visible { outline: none; box-shadow: none; }
   .ob-compose textarea::placeholder { color: var(--faint); }

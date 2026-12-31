@@ -49,11 +49,11 @@ export function renderNamesBody(identity: AssistantIdentity, about: readonly { r
   const { name, face, manner, call } = identity;
   return `<div class="names-head"><span class="names-face" data-names-face>${face ? renderAssistantFace(identity) : '<i class="names-caret"></i>'}</span>
       <div>${nameField("name", name, t("workbench.names.name"), t("workbench.names.no-name"))}
-        <p class="mw-settings-section__note">${name ? t("workbench.names.name-about") : t("workbench.names.no-name-about")}
+        <p class="names-note">${name ? t("workbench.names.name-about") : t("workbench.names.no-name-about")}
           <button type="button" class="names-meet" data-names-meet>${name || face ? t("workbench.names.meet-again") : t("workbench.names.meet")}</button></p></div></div>
     ${renderSettingsSection({ title: t.text("workbench.names.look"), id: "names-look-title", body: renderLookPicker(identity) })}
     ${renderSettingsSection({ title: t.text("workbench.names.manner"), id: "names-manner-title", body: renderMannerPicker(manner) })}
-    ${renderSettingsSection({ title: t.text("workbench.names.you"), id: "names-you-title", lead: `<a class="mw-btn mw-btn--ghost mw-btn--sm" href="${escapeHtml(memoryHref)}">${t("workbench.names.see-memory")}</a>`,
+    ${renderSettingsSection({ title: t.text("workbench.names.you"), id: "names-you-title", action: `<a class="mw-btn mw-btn--ghost mw-btn--sm" href="${escapeHtml(memoryHref)}">${t("workbench.names.see-memory")}</a>`,
       body: `<dl class="names-you"><div><dt>${t("workbench.names.call")}</dt><dd>${nameField("call", call, t("workbench.names.call-label"), t("workbench.names.call-label"))}</dd></div>
         <div><dt>${t("workbench.names.about")}</dt><dd>${about === null ? `<p class="mw-settings-section__note">${t("workbench.names.about-unread")}</p>` : about.map(one => `<p>${escapeHtml(one.text)}</p>`).join("")}
           <form data-names-add><input class="names-field" data-mw-plain-input name="said" autocomplete="off" aria-label="${t("workbench.names.say-more")}" placeholder="${t("workbench.names.say-more")}"></form></dd></div></dl>` })}`;

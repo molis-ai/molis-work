@@ -67,7 +67,7 @@ test("117-6 the name, the look and the picture follow the person to another devi
   const out = replica(here.db), into = replica(there.db);
   for (let revision = 1, next = out.next(); next; next = out.next(), revision++) {
     assert.ok(revision < 5, "two records, sent once each");
-    out.acknowledge(next.operationId, revision);
+    out.acknowledge(next.key, next.operationId, revision);
     into.receive({ key: next.key, operationId: next.operationId, revision, value: next.value } as never);
   }
   assert.deepEqual(there.store.preferences.identity(ACTOR), met);

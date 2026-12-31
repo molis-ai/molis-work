@@ -28,9 +28,9 @@ test("117-6 an introduction is taken apart by the model, and only what rests on 
 
 test("117-6 an introduction kept whole is sorted the first night there is a model, told once, and nothing the person wrote is lost", { timeout: 60_000 }, async t => {
   let at = Date.parse("2026-12-20T10:00:00.000Z");
-  const env = await memoryServiceHome(t, { projects: ["p"], now: () => new Date(at), cards: { brought: () => [{ provider_id: "system.assistant", name: "Assistant", categories: [{ category_id: "conversation",
+  const env = await memoryServiceHome(t, { projects: ["p"], now: () => new Date(at), cards: { opens: () => "usual", closed: () => false, brought: () => [{ provider_id: "system.assistant", name: "Assistant", categories: [{ category_id: "conversation",
     shown: { name: "对话", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false, cards: [{ card_id: "about-you", always: true, shown: { name: "关于你", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false }] }] }] } } as never);
-  const { service } = env, person: MemoryCaller = { actor_id: ACTOR, project_id: null, consumer: "ui", person: true }, card = "system.assistant/conversation/about-you";
+  const service = await env.open(), person: MemoryCaller = { actor_id: ACTOR, project_id: null, consumer: "ui", person: true }, card = "system.assistant/conversation/about-you";
   const keep = async (text: string, nth: string) => (await service.write({ ...person, operation_id: nth }, { text, said: text, spaces: [MEMORY_EVERYWHERE], card_id: card, kind: "fact" }, { originals: [text] })).memory!.memory_id;
   const rows = async () => (await service.list(person)).items.map(one => ({ text: one.text, state: one.state, basis: one.basis, cards: one.cards }));
   const id = await keep(INTRO, "intro");

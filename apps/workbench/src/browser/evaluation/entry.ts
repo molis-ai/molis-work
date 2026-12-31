@@ -64,6 +64,7 @@ const STYLES = `
   .ev-mark--no { color: var(--red); }
   .ev-foot { margin-top: 12px; }
   .ev-apart__score { gap: 4px 14px; align-items: baseline; }
+  .ev-run + .ev-apart__score { margin-top: 20px; }
   .ev-apart__score + .ev-small, .ev-items + .ev-small { margin: 0; }
   .ev-apart__score + .ev-small { margin-top: -8px; }
   .ev-apart__score strong { font-size: 20px; line-height: 28px; font-weight: var(--weight-title, 600); color: var(--ink); font-variant-numeric: tabular-nums; }

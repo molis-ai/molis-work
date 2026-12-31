@@ -54,7 +54,7 @@ export function newTalk(page: Page): void {
  */
 export async function settleHome(page: Page): Promise<void> {
   const { lifetime, s } = page;
-  if (s.sessionOnShow || !s.stateLoaded || s.creating || !lifetime.visible) return;
+  if (s.aside || s.sessionOnShow || !s.stateLoaded || s.creating || !lifetime.visible) return;
   if (s.state.sessions.some(item => item.session_id === s.current && item.unstarted)) return;
   try {
     let next = s.state.sessions.find(item => item.unstarted);
@@ -66,7 +66,7 @@ export async function settleHome(page: Page): Promise<void> {
       s.state = { ...s.state, sessions: [next, ...s.state.sessions] };
     }
     // Another conversation was opened meanwhile.
-    if (s.sessionOnShow) return;
+    if (s.sessionOnShow || s.aside) return;
     await load(page, next.session_id);
   } catch (error) {
     if (lifetime.alive && !s.sessionOnShow) homeStatus(page, error);

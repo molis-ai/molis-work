@@ -12,10 +12,11 @@ const reply = (value: unknown) => new Response(JSON.stringify(value), { headers:
 test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real provider records, with a separate content grant", async t => {
   const home = await openTestHome(t);
   await homeIntegrationRegistry(home.home);
-  const [selected, other, identityOnly] = withConnectorConnections(home.home, store => [
+  const [selected, other, identityOnly, mail] = withConnectorConnections(home.home, store => [
     store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-work-records" }),
     store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-personal-records" }),
     store.createToken({ serviceId: "adobe", displayName: "Identity only", token: "fixture-adobe-records" }),
+    store.createToken({ serviceId: "outlook", displayName: "Mail", token: "fixture-mail-records" }),
   ]);
   const urls: string[] = [];
   oauthNetwork(t, async (input: string | URL | Request, init?: RequestInit) => {
@@ -42,6 +43,10 @@ test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real prov
   assert.equal(result.result.items[0]!.title, "work/project · Release checklist");
   assert.equal(result.result.items[0]!.url, "https://github.com/work/project/issues/7");
   assert.doesNotMatch(JSON.stringify(result), /fixture-work-records|fixture-personal-records/);
+  const sent = urls.length, noMail = { ...caller, reads_without: ["feed:read"] };
+  await assert.rejects(read(mail!.connection_id, noMail), { code: "actions.forbidden" }, "C-11: a mailbox's records are letters");
+  assert.equal(urls.length, sent);
+  assert.equal((await read(selected!.connection_id, noMail) as typeof result).result.record_count, 1, "another account's are not");
   const before = urls.length;
   await assert.rejects(read(identityOnly!.connection_id), { code: "connector.records.unsupported" });
   withConnectorConnections(home.home, store => store.setEnabled(selected!.connection_id, false));

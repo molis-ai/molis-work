@@ -1,4 +1,4 @@
-import { ACCOUNT_READ_AUDIENCES, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCOUNT_READ_AUDIENCES, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, bindActionHandler, defineErrorCodes, requireSynchronous, readsWithout } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -314,6 +314,10 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
       const service = connection.service_id;
       const registry = await connectorHost().integrations.running(home);
       if (!supportsConnectorRecords(connection, registry)) throw recordActionErrors.unsupported("No record reader for this connection", { key: "workbench.connectors.error.records-unsupported" });
+      // What is in an account is for its service to say.
+      if (readsWithout(caller, { permissions: [], tells_of: registry.connectionService(service)?.declaration.tells_of })) {
+        throw new ActionError("actions.forbidden", "The caller goes without what this account's records tell of", { text_key: "common.error.forbidden" });
+      }
       const provider = accountProviderGuard(registry, connection, true);
       const current = async () => {
         await beforeEffect(); signal.throwIfAborted(); provider();

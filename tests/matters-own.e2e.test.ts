@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
-import { openWork, readWork, seedWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, readWork, seedWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { pageText } from "./fixtures/page-text.js";
 
 /**
@@ -61,4 +61,14 @@ test("decision 150: a new conversation says which work item it went into, in thr
   assert.equal(await words(`${line} .mw-note`), pageText("zh")("workbench.assistant-conversation.taken-out", { name }));
   await shot("own-undone");
   assert.deepEqual(await held(), [], "out of the item, which stays");
+
+  // Sent from the input, with nothing read again: the line comes by itself, once.
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await waitFor("!document.querySelector('[data-assistant-thread] [data-round], .assistant-thread [data-round]')");
+  await putInput(page, "答谢会的签到表也帮我做一张");
+  await waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
+  await click("[data-assistant-composer] [data-composer-send]");
+  await waitFor(`document.querySelector(${JSON.stringify(line + " button")})?.checkVisibility()`);
+  assert.equal(await evaluate(`document.querySelectorAll(${JSON.stringify(line)}).length`), 1);
+  assert.equal((await held()).length, 1);
 });

@@ -22,7 +22,7 @@ import {
   pluginManifestDigest,
   type PluginActiveInstance,
   type PluginContributionSource,
-  type PluginHostLifecycle, boundedErrorCode
+  type PluginHostLifecycle, addListener, boundedErrorCode
 } from "./lifecycle.js";
 import {
   resolvePluginActivation,
@@ -481,8 +481,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   /** Notified after a Plugin becomes running, so a durable queue can resume for it. */
   observeActivation(listener: (pluginId: string) => void): () => void {
-    this.#s.activationListeners.add(listener);
-    return () => { this.#s.activationListeners.delete(listener); };
+    return addListener(this.#s.activationListeners, listener);
   }
 
   contract(pluginId: string): PluginEventContract | undefined { return this.#s.contracts.get(pluginId); }

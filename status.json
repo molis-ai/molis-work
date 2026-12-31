@@ -1,6 +1,6 @@
 {
   "revision": "a45ddf09fc5b826d17470e7ace38be54c9bc9469",
-  "generatedAt": "2026-12-31T04:57:06Z",
+  "generatedAt": "2026-12-31T05:03:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10190,6 +10190,10 @@
     {
       "number": 4765,
       "title": "逐包精简 30 · 复用 Agent 启动与评审输入校验"
+    },
+    {
+      "number": 4766,
+      "title": "逐包精简 31 · 合并插件运行时内的监听注册和取消"
     }
   ]
 }

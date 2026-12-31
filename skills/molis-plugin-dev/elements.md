@@ -50,7 +50,7 @@ A new version of a plugin opens the database the version before it filled. The p
 
   Each old row is copied once, and that it was is recorded with it. Do not copy with an `INSERT … SELECT` of your own at every start: what the person deleted from the new table would come back from the old one the next time the plugin starts, which is after every ten idle minutes. A row that cannot be copied is left out alone, comes back in `failed` with its error and is tried again at the next start. The person does not see it meanwhile, so say on the page how many are missing. What the old row cannot tell is kept as not given (`NULL` here) and shown so: neither guess it nor drop the row.
 
-  `copy` may be called more than once for the same row, so let it write only through `tx` and keep nothing between calls. Rows go to the database a batch at a time. A copy that only writes, or looks something up before its first write, stays that fast. One that reads after a write, uses `changes` or opens a savepoint works too, but runs row by row, and tens of thousands of rows then take minutes.
+  `copy` may be called more than once for the same row, so let it write only through `tx` and keep nothing between calls. Rows go to the database a batch at a time as long as a copy only writes. One that also reads, uses `changes` or opens a savepoint works too, but talks to the database for every row, and tens of thousands of rows then take minutes. Read what the copies look up once, before `moveRows`, and keep it in a `Map`.
 
 When you copy rows to a new table:
 

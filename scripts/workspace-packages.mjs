@@ -434,7 +434,7 @@ export const WORKSPACE_PACKAGES = [
       "agent.conversations.v1",
       "agent.subagents.v1",
       "agent.collaboration.v1",
-      "agent.delegations.v1",
+      "agent.work-lifetimes.v1",
       "agent.mcp.v1"
     ],
     extraWorkspaceDependencies: [

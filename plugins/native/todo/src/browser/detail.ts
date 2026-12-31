@@ -376,7 +376,7 @@ export function installDetail(page: TodoPage): void {
     page.field("waiting.since").value = item.waiting?.since ?? "";
     page.field("waiting.address").value = item.waiting?.contact?.address ?? "";
     titleError(false); fitArea(title); fitArea(notes);
-    if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; }
+    if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; state.worksError = null; }
     renderSources(page, item); renderLinks(page, item); renderHistory(page); paintOtherEdits(page); renderWorks(page);
     page.detailHint(""); page.paintSave();
     el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach(row => row.classList.toggle("is-current", row.dataset.todoRow === item.id));

@@ -1,4 +1,4 @@
-import { defineErrorCodes, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, defineErrorCodes, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,6 +15,9 @@ export const riskErrors = defineErrorCodes("risk", {
   not_found: "not_found",
   /** A closed risk is read-only until it is reopened. */
   closed: "conflict",
+  /** What is to be taken back changed again since. */
+  changed: "conflict",
+  undo_missing: "not_found",
   /** Schedule, which keeps a risk's reviews, is not installed in the project or does not answer. */
   review_unavailable: "conflict",
 });
@@ -62,6 +65,8 @@ export const RISK_DATABASE: PartitionPluginDatabaseDeclaration = {
       at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS risk_events_risk_idx ON risk_events(risk_id, at);
+    -- One-time tokens a new risk or note answers with, for risk.discard and risk.notes.discard (C-08).
+    CREATE TABLE risk_creations (token TEXT PRIMARY KEY, object_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE risk_editor_versions (risk_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
   `,
   read_permission: "storage:private",
@@ -75,6 +80,12 @@ const text = (row: PluginSqlRow, key: string) => String(row[key]);
 const maybe = (row: PluginSqlRow, key: string) => (row[key] === null ? null : String(row[key]));
 const subjectOf = (row: PluginSqlRow): ActionSubject => ({ kind: text(row, "subject_kind"), id: text(row, "subject_id") });
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
+
+export const changedSince = () => riskErrors.changed("Changed again since the change to take back", { key: "risk.error.undo-changed" });
+const CREATIONS = createCreationTokenStore({ table: "risk_creations", idColumn: "object_id", versionColumn: "created_revision", errors: {
+  invalidToken: () => riskErrors.undo_missing("Creation token is missing or does not match", { key: "risk.error.undo-missing" }),
+  edited: changedSince,
+} });
 
 function recordOf(row: PluginSqlRow): RiskRecord {
   return { risk_id: text(row, "risk_id"), title: text(row, "title"), statement: text(row, "statement"), impact: text(row, "impact") as RiskLevel,
@@ -193,6 +204,30 @@ export class RiskStore {
     return this.get(riskId, tx);
   }
 
+  /** Puts the fields one update replaced back, only while each still holds what that update left. */
+  restore(tx: PluginDatabaseTransaction, riskId: string, previous: RiskChanges, left: RiskRecord, actorId: string, now: string): RiskRecord {
+    const current = this.get(riskId, tx);
+    if (RISK_EDIT_FIELDS.some(key => previous[key] !== undefined && current[key] !== left[key])) throw changedSince();
+    return this.update(tx, riskId, previous, actorId, now);
+  }
+
+  /** The one-time token that takes back what was just made: a risk at its first revision, or a note, which never changes. */
+  keepCreation(tx: PluginDatabaseTransaction, objectId: string, now: string): string {
+    return CREATIONS.keep(tx, objectId, 1, { createdAt: now });
+  }
+
+  discard(tx: PluginDatabaseTransaction, riskId: string, token: string): void {
+    CREATIONS.consume(tx, riskId, token, { readCurrentVersion: () => this.get(riskId, tx).revision });
+    tx.run("DELETE FROM risk_items WHERE risk_id = ?", [riskId]);
+  }
+
+  discardNote(tx: PluginDatabaseTransaction, riskId: string, eventId: string, token: string, now: string): void {
+    this.requireOpen(tx, riskId, "removing a note");
+    CREATIONS.consume(tx, eventId, token, { readCurrentVersion: () => 1 });
+    if (Number(tx.run("DELETE FROM risk_events WHERE event_id = ? AND risk_id = ? AND kind = 'note'", [eventId, riskId]).changes) !== 1) throw changedSince();
+    this.touch(tx, riskId, now);
+  }
+
   setStatus(tx: PluginDatabaseTransaction, riskId: string, status: RiskStatus, note: string | null, actorId: string, now: string): RiskRecord {
     const current = this.get(riskId, tx);
     if (current.status === status) return current;
@@ -221,8 +256,10 @@ export class RiskStore {
     this.touch(tx, riskId, now);
   }
 
-  unlink(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string): void {
+  /** `addedAt` takes back one link: one made again since is another link, and stays. */
+  unlink(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string, addedAt?: string): void {
     this.requireOpen(tx, riskId, "changing links");
+    if (addedAt !== undefined && this.links(riskId, tx).some(link => sameSubject(link.subject, subject) && link.added_at !== addedAt)) throw changedSince();
     const removed = tx.run("DELETE FROM risk_links WHERE risk_id = ? AND subject_kind = ? AND subject_id = ?", [riskId, subject.kind, subject.id]).changes;
     if (Number(removed) === 0) return;
     this.event(tx, riskId, "unlinked", { subject }, actorId, now);

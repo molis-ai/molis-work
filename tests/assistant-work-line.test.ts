@@ -257,7 +257,7 @@ test("122-4 a conversation left open rests by itself only while it is in no work
 
 test("S-notification-source putting something off waits for the person each time; joining an item and a note say how they are undone", () => {
   const offered = Object.values(ASSISTANT_WORK_LINE_ACTIONS).map(definition => ({ ...definition, provider: { provider_id: definition.provider_id }, availability: { available: true } }) as unknown as ActionView);
-  const direct = offered.filter(view => directEligible(view, offered, new Set())).map(view => view.capability_id);
+  const direct = offered.filter(view => directEligible(view, offered, () => true)).map(view => view.capability_id);
   assert.deepEqual(direct, ["assistant.work-item.join", "assistant.work-line.note", "assistant.conversation.finish"]);
 });
 

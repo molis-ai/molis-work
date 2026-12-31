@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, defineJudgmentSlotActions, bindActionHandler, type ActionCallContext, type JudgmentSlot, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, defineJudgmentSlotActions, bindActionHandler, type ActionCallContext, type ActionDefinition, type JudgmentSlot, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
@@ -92,7 +92,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
       if (!action.action.audiences.includes(caller.audience)) continue;
       // A workflow never runs a delete at all; that earlier refusal is the workflow test's in this file.
       if (caller.audience === "workflow" && action.action.effect === "destructive") continue;
-      await assert.rejects(as(caller).invoke(action, input as never), { code: "functions.edit_not_allowed" }, `${name} ${action.capability_id}`);
+      await assert.rejects(as(caller).invoke(action as ActionDefinition, input), { code: "functions.edit_not_allowed" }, `${name} ${action.capability_id}`);
     }
   }
   assert.deepEqual(rules.get(rule.id), kept, "nothing changed");

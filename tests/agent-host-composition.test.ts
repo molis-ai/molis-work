@@ -885,7 +885,6 @@ test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when U
   const actions = await assistantRoundActions(
     hostWithoutPermissions,
     { work_id: "work-no-ups", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never,
-    () => new Set(),
   ).actions!("prologue", { validate: () => {} });
   await assert.rejects(() => actions.discover(), { code: "assistant.authority" });
 });

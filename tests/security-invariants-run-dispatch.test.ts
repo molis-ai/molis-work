@@ -119,103 +119,6 @@ test("APR-11: cancelling an approved background command during dispatch preparat
   await assert.rejects(readFile(join(f.root, "effect.txt")), { code: "ENOENT" });
 });
 
-test("APR-07/08/11: the original command is reused across rounds and restart; changed argv stays pending", { timeout: 65_000 }, async t => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-command-permission-")));
-  const owner = { project_id: "project", plugin_id: "c98a12f7-caa4-43e3-b535-3de7599dedf7", install_id: "fixture", actor_id: "person" };
-  const directory = { canonical_path: root, realpath_verified: true };
-  const output = "original-output";
-  const longArgument = "Reviewed argument ".repeat(750) + "END";
-  const pending = [{ name: "run-command", input: { executable: "node", argv: ["-e", "require('node:fs').appendFileSync('receipt.txt', 'ran\\n')", longArgument] } }];
-  let send = true, directoryAvailable = true, waitDispatch = false, waiting = false;
-  const barrier = deferred();
-  const modelEndpoint = await loopbackModel(t, async () => {
-    if (send) { send = false; return cogniaScriptedResponse(pending[0]); }
-    return cogniaScriptedResponse(undefined, "Finished checking the command receipt.");
-  });
-  const check = () => { if (!directoryAvailable) throw new Error("original directory revoked"); };
-  const permissionDb = memoryPermissionDatabase();
-  const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
-  await permissions.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: owner.project_id }, owner.project_id, "cautious");
-  const make = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }) });
-    const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
-      storageRoot: join(root, "runtime"), reviewQueue: queue,
-      checks: { holdCommandWorkspace: async (project, id, path) => {
-        assert.deepEqual([project, id, path], [owner.project_id, output, root]);
-        check();
-        return { assertCurrent: check, beforeEffect: check };
-      } },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
-      resolveCredential: () => "test-only" });
-    return { queue, adapter };
-  };
-  let { adapter, queue } = await make();
-  t.after(async () => { barrier.resolve(); await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, title: "Original Coding session" });
-  const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id,
-    work: { owner_id: owner.plugin_id, id: session.session_id },
-    executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, role_id: "worker", installation_generation: "original" } };
-  const start = async (beforeDispatch?: () => Promise<void>) => {
-    send = true;
-    return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified local fixture.", budget: { max_turns: 2 },
-      role: { role_id: "worker", execution: "operate", prompts: [], host_tools: ["run-command"],
-        directories: { default: output, read_write: [output], read: [], directories_revision: "original", execution: { kind: "folder", workspace_id: output } } } }, {
-      delegation: { subject, session_owner_id: owner.project_id }, beforeDispatch,
-    });
-  };
-  const settle = (run: Awaited<ReturnType<typeof start>>) => until(async () => {
-    const view = await adapter.read(run.ref);
-    return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined;
-  }, "the original command round did not settle");
-  const proposal = (run: Awaited<ReturnType<typeof start>>) => until(async () => queue.list(owner.project_id, "pending").find(row =>
-    row.run?.run_id === run.ref.run_id && queue.hasExactPermission(row.review_id)), "no live original command candidate");
-  const first = await start(), review = await proposal(first);
-  await assert.rejects(readFile(join(root, "receipt.txt")), { code: "ENOENT" });
-  const held = queue.exactPermission(review.review_id, review.reference.version)!;
-  assert.equal(held.scope.kind, "command-exact");
-  assert.deepEqual(JSON.parse(held.scope.input_json).args, pending[0]!.input.argv);
-  assert.deepEqual(held.subject, subject);
-  const previous = (await adapter.delegations.read(subject))!;
-  const control = { assertCurrent: held.assertPending, beforeEffect: held.beforeEffect };
-  const selected = await adapter.delegations.grant(subject, { expected_version: previous.storage_version, mode: "automatic",
-    scopes: [held.scope], expires_at: null }, control);
-  await settle(first);
-  await assert.rejects(readFile(join(root, "receipt.txt")), { code: "ENOENT" });
-
-  for (const restart of [false, true]) {
-    if (restart) { await adapter.close(); ({ adapter, queue } = await make()); }
-    const run = await start();
-    await settle(run); await queue.refresh(owner.project_id);
-    const actual = queue.list(owner.project_id).find(row => row.run?.run_id === run.ref.run_id);
-    assert.ok(actual);
-    const receipt = queue.receipt(actual.review_id);
-    assert.equal(receipt?.source?.kind, "delegation", JSON.stringify(receipt));
-    if (receipt.source?.kind === "delegation") assert.equal(receipt.source.delegation.id, selected.selection_id);
-    assert.equal(await readFile(join(root, "receipt.txt"), "utf8"), "ran\n".repeat(restart ? 2 : 1));
-  }
-
-  const originalArgs = pending[0]!.input.argv;
-  pending[0]!.input.argv = ["-e", "require('node:fs').writeFileSync('different.txt', 'new input')"];
-  const different = await start(), differentReview = await proposal(different);
-  await assert.rejects(readFile(join(root, "different.txt")), { code: "ENOENT" });
-  await queue.respond({ review_id: differentReview.review_id, version: differentReview.reference.version, actor_id: owner.actor_id, decision: "reject" });
-  await settle(different);
-  pending[0]!.input.argv = originalArgs;
-  waitDispatch = true;
-  const same = await start(async () => {
-    const row = queue.list(owner.project_id).at(-1);
-    if (waitDispatch && row && queue.receipt(row.review_id)?.source?.kind === "delegation") {
-      waiting = true;
-      await barrier.promise;
-    }
-  });
-  await until(async () => waiting ? true : undefined, "authorized command did not reach the dispatch boundary");
-  directoryAvailable = false;
-  barrier.resolve();
-  await settle(same);
-  assert.equal(await readFile(join(root, "receipt.txt"), "utf8"), "ran\nran\n", "loss of the exact directory at the final wait prevents a new process");
-});
-
 type GuardStore = Parameters<typeof createCommandDispatchGuard>[0];
 type GuardControl = NonNullable<ReturnType<GuardStore["getStore"]>>;
 
@@ -656,7 +559,7 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
   });
   await entered.promise;
 
-  // Per-action switch changes (assistant:disabled:*) remain handled by AssistantActionPolicies without aborting the live round.
+  // Per-action switch changes (an answer about one action) are asked at each call without aborting the live round.
   await permissions.patchToggle(human, {
     scope: { kind: "partition", partitionId: owner.project_id },
     subjectKey: assistantSubject,
@@ -664,7 +567,7 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
     enabled: false,
   });
   await new Promise(resolve => setTimeout(resolve, 40));
-  assert.equal(aborted, false, "per-action assistant:disabled:* toggle does not kill unrelated live round");
+  assert.equal(aborted, false, "an answer about one action does not kill unrelated live round");
   // The switches for the side panel are asked before each look and act there: turned off, the round goes on without it.
   for (const name of [capability.operateBrowser, capability.operateComputer]) for (const enabled of [true, false]) {
     await permissions.patchToggle(human, { scope: { kind: "home" }, subjectKey: assistantSubject, capability: name, enabled });

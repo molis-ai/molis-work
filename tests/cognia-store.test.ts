@@ -429,3 +429,39 @@ test("the conclusions to look at again come a page at a time, the latest first",
   assert.deepEqual([...found].sort(), [...made].sort());
   assert.equal(new Set(found).size, 5);
 }));
+
+test("each change of the library is taken back whole, and refused once anything it touched changed", fixture((store) => {
+  const library = () => ({ domains: store.domains(), sources: store.sources().filter(({ id }) => id !== "manual" && id !== "knowledge").map(({ id, name, domain_id }) => ({ id, name, domain_id })).sort((a, b) => a.id.localeCompare(b.id)), drafts: store.drafts(),
+    materials: store.materials().map(({ id, title, body, domain_id, source_id, hash }) => ({ id, title, body, domain_id, source_id, hash })).sort((a, b) => a.id.localeCompare(b.id)) });
+  const undone = (change: () => object) => {
+    const before = library(), { undo_id } = store.undoable(change);
+    assert.notDeepEqual(library(), before);
+    store.restore(undo_id!);
+    assert.deepEqual(library(), before);
+    assert.throws(() => store.restore(undo_id!), { code: "cognia.conflict", text_key: "cognia.error.undo-changed" }, "once");
+  };
+  const domain = store.createDomain("场地"), material = store.createMaterial({ title: "露台", body: "可坐 120 人", domain_id: domain.id });
+  const { source_id } = store.commit(preview(store, [text("a.md", "# A"), text("b.md", "# B")]).id);
+  store.addDraft({ id: "draft-undo", title: "结论", body: "够坐", domain_id: domain.id, mode: "synthesize", saved_id: null, created_at: new Date().toISOString(),
+    references: [{ label: "S1", material_id: material.id, revision: 1, title: "露台", path: material.path, body: "可坐 120 人" }] });
+
+  undone(() => store.createDomain("别处"));
+  undone(() => store.renameDomain(domain.id, "新名"));
+  undone(() => ({ deleted: store.deleteDomain(domain.id) }));
+  undone(() => store.renameSource(source_id, "改名"));
+  undone(() => ({ deleted: store.deleteSource(source_id) }));
+  undone(() => store.createMaterial({ title: "新", body: "新" }));
+  undone(() => store.updateMaterial(material.id, { title: "露台", body: "改了" }));
+  undone(() => ({ deleted: store.deleteMaterial(material.id) }));
+  undone(() => store.saveDraft("draft-undo"));
+  undone(() => ({ archived: store.archiveDraft("draft-undo") }));
+  const next = preview(store, [text("a.md", "# A 改"), text("c.md", "# C")]);
+  undone(() => store.commit(next.id));
+  assert.throws(() => store.commit(next.id), { code: "cognia.not_found" }, "its receipt does not answer for what is no longer there");
+  assert.equal(store.undoable(() => store.createDomain("场地")).undo_id, undefined, "a domain that was there is not taken away");
+
+  const made = store.undoable(() => store.createDomain("后来有用")), edited = store.undoable(() => store.updateMaterial(material.id, { title: "露台", body: "一" }));
+  store.updateMaterial(material.id, { title: "露台", body: "二", domain_id: made.id });
+  for (const { undo_id } of [made, edited]) assert.throws(() => store.restore(undo_id!), { code: "cognia.conflict" });
+  assert.deepEqual([store.read(material.id).body, store.read(material.id).domain_id], ["二", made.id], "the later edit stays");
+}));

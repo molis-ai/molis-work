@@ -475,7 +475,7 @@ class StudioSandbox implements StudioSandboxPort {
       if (ok) answers.set(id, shownIn(output));
       else lost("read-failed", `${id}: ${error?.text ?? ""} (${error?.code ?? ""})`);
     }
-    for (const id of outOfSight(answered, answers)) lost("read-empty", `${id} answered entries with the installed version and answers none of them now: read them from where they are, or move them in start`);
+    for (const id of outOfSight(answered, answers)) lost("read-empty", `${id} answered entries with the installed version and answers none of them now: read them from where they are, or copy them in start with moveRows`);
     const refused = await draft.tables?.oneMore(ask, report.placed ?? []);
     if (refused) lost("write-failed", refused);
     return { ok: problems.length === 0, problems };

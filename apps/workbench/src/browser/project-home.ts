@@ -5,7 +5,7 @@ import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contr
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import type { EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SURFACE, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlock, HomeLayout, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey } from "./browser-utils.js";
@@ -372,7 +372,7 @@ async function arrangeHomeLayout(
     repaint(next: SurfaceHomeDisplay): void;
     drop(): void;
     unsaved(change: HomeLayoutSave | null): void;
-    saved?(): void;
+    saved?(layout: HomeLayout | null): void;
     undone(back: boolean): boolean;
     beforeRows?: string;
     superseded(): boolean;
@@ -393,7 +393,7 @@ async function arrangeHomeLayout(
     const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal, change.change === "read");
     if (request.signal.aborted) return;
     // Only an explicit action settles an edit. Taking back an unconfirmed one reads what actually stood.
-    if (page.saved) { page.unsaved(null); page.saved(); }
+    if (page.saved) { page.unsaved(null); page.saved(state.layout); }
     const moved = JSON.stringify(before?.layout) !== JSON.stringify(state);
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
@@ -524,7 +524,7 @@ export function mountHome(host: HomeHost) {
     // Leaving releases the view, not the changes it already accepted. Losing access cancels those too.
     if (!leaving) accessTurn++;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
-    layoutTurn++; pendingRowSync = false;
+    layoutTurn++; pendingRowSync = false; justAdded = [];
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
@@ -628,6 +628,9 @@ export function mountHome(host: HomeHost) {
     } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
   }
   let layoutMoved = false, layoutTurn = 0, pendingRowSync = false;
+  let justAdded: string[] = [];
+  // Only edits queued across a step back or reset need to start from what that step returned.
+  let restored: { layout?: HomeLayout | null } | undefined;
   /** A new edit and an unsaved edit on return both stand over what was read. */
   function withEdit(read: SurfaceHomeDisplay, { layout, pieces }: HomeLayoutSave): SurfaceHomeDisplay {
     const next = { ...read, layout: { layout, can_undo: true } };
@@ -641,7 +644,8 @@ export function mountHome(host: HomeHost) {
     const superseded = () => layoutTurn !== startTurn;
     await arrangeHomeLayout(host, groups, status, shared, change, edit?.focus, {
       sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; },
-      saved, beforeRows: edit?.beforeRows, superseded,
+      saved: saved && (layout => { if (restored) restored.layout = layout; saved(); }),
+      beforeRows: edit?.beforeRows, superseded,
       markRowSync: () => { pendingRowSync = true; },
       takeRowSync: () => { const had = pendingRowSync; pendingRowSync = false; return had; },
       unsaved: held => {
@@ -674,7 +678,14 @@ export function mountHome(host: HomeHost) {
     const start = accessTurn;
     let finish!: (saved: boolean) => void;
     const receipt = saving = new Promise<boolean>(resolve => { finish = resolve; });
-    const settle = (saved: boolean) => { if (saving === receipt) saving = undefined; finish(saved); };
+    const settle = (saved: boolean) => {
+      if (saving === receipt) {
+        saving = undefined;
+        // If the block disappeared, further typing still must not bring it back without a decision.
+        if (!unsaved || restored?.layout !== undefined) restored = undefined;
+      }
+      finish(saved);
+    };
     return inTurn(async () => {
       try { if (start === accessTurn) await step(() => settle(true)); }
       finally { settle(false); }
@@ -708,22 +719,37 @@ export function mountHome(host: HomeHost) {
   const edit = (change: LayoutEdit, focus?: string, added: NonNullable<HomeLayoutSave["pieces"]> = [], stands?: (taken: boolean) => void) => {
     // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
     if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, added)); return; }
-    const before = shared[0];
-    const layout = editLayout(blocks(), change, rowOverridesOf(before.layout?.layout));
-    if (!layout) { stands?.(true); return; }
+    const before = shared[0], owners = plugins();
+    const apply = (base?: HomeLayout | null) => editLayout(homeBlocks(base, owners), change, rowOverridesOf(base));
+    const shown = apply(before.layout?.layout);
+    if (!shown) { stands?.(true); return; }
+    justAdded = change.kind === "add" ? change.blocks.map(block => block.id) : [];
     undone = false;
     const turn = ++layoutTurn;
-    const nextDisplay = withEdit(before, { layout, pieces: added });
+    const nextDisplay = withEdit(before, { layout: shown, pieces: added });
     shared[0] = nextDisplay;
     repaint(nextDisplay);
     if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
     stands?.(true);
     const beforeRows = JSON.stringify(rowOverridesOf(before.layout?.layout));
     void writeInTurn(saved => {
+      // An undo can remove both the words in the old layout and pieces it referred to. Carry only this edit across.
+      const applied = restored ? restored.layout !== undefined && apply(restored.layout) : shown;
+      const layout = applied || shown;
       // What an earlier change brought and could not save goes with this one, where the page still shows it.
       const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
       const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
-      return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, saved, { focus, beforeRows, turn });
+      const next = { layout, ...(pieces.length ? { pieces } : {}) };
+      if (!applied) {
+        // The read failed or the block is no longer there. Leave the edits here for the person to resolve.
+        restored = {}; unsaved = next; redraw();
+        return;
+      }
+      if (restored) {
+        restored.layout = layout;
+        if (shared[0] && layoutTurn === turn) { shared[0] = withEdit(shared[0], { layout }); redraw(); }
+      }
+      return arrange({ change: "save", ...next }, saved, { focus, beforeRows, turn });
     });
   };
   const redraw = () => { if (shared[0]) repaint(shared[0]); };
@@ -986,11 +1012,20 @@ export function mountHome(host: HomeHost) {
     if (key === "layout:undo" || key === "layout:reset" || key === "layout:save-again") {
       if (key !== "layout:save-again") own.flush();
       const turn = layoutTurn;
-      return writeInTurn(saved => {
+      const pending = writeInTurn(saved => {
         if (key === "layout:save-again") return unsaved ? arrange({ change: "save", ...unsaved }, saved, { turn }) : saved();
         // A save ahead of us may still succeed or fail. Never undo an earlier change in its place.
+        restored = {};
         return arrange({ change: key === "layout:reset" ? "reset" : unsaved ? "read" : "undo" }, saved, { turn });
       });
+      if (saving && key !== "layout:save-again") {
+        const removing = key === "layout:reset" ? [groups] : justAdded.map(id => groups.querySelector<HTMLElement>(`[data-home-cell="${CSS.escape(id)}"]`));
+        for (const cell of removing) if (cell) {
+          cell.inert = true;
+          void saving.then(() => { cell.inert = false; });
+        }
+      }
+      return pending;
     }
     if (own.act(key)) return;
     if (key.startsWith("ask:")) return askFor(key);

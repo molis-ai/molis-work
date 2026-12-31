@@ -337,7 +337,6 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       if (!names || !found || !freshStage || !freshLine || JSON.parse(found.textContent || "{}").loadError) { button.disabled = false; return; }
       data.loadError = false;
       dataNode.textContent = found.textContent;
-      stage.dataset.selected = freshStage.dataset.selected ?? PERSONAL;
       stage.dataset.projects = freshStage.dataset.projects ?? "0";
       list.replaceChildren(...[...names.children].map((node) => document.importNode(node, true)));
       $$("template[data-line-of]").forEach((one) => one.remove());

@@ -104,7 +104,9 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
 });
 
 test('Schedule keeps the submitting draft stable, retries failures, and opens the created task once', { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
+  // Use the same model-free Host for the browser and the other window's edits.
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!b) return;
+  assert.ok(b.localHost && b.projectId);
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b, SCHEDULE = builtinPluginUuid("schedule");
   const child = await pluginFrameBrowser(t, b, SCHEDULE);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
@@ -173,8 +175,8 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   assert.match(await child.evaluate<string>(notice), /9:30/);
   assert.match(await child.evaluate<string>(`document.querySelector('${current} .sch-when').textContent`), /9:30/);
   // Another window changes the words before the person confirms the new time.
-  const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });
-  const client = typedActionClient(b.localHost!.actionClient(ref)), person = await b.localHost!.localPersonContext(ref);
+  const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  const client = typedActionClient(b.localHost.actionClient(ref)), person = await b.localHost.localPersonContext(ref);
   const saved = async () => (await client.invoke(person, scheduleActions.get, { id: task })).item;
   const time = (at: string) => child.evaluate<string>(`new Date(${form}.elements.date.value + 'T${at}').toISOString()`);
   const title = '核对发货\n和退货', instructions = '同时列出\r\n已退货的订单';

@@ -293,7 +293,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-waiting__row .home-waiting__note { inline-size: min(150px, 60%); block-size: 10px; margin-block-start: 13px; }
   .home-waiting__row:nth-child(even) .home-waiting__name { inline-size: min(180px, 70%); }
   /* The frame of a project that is opening (opening-page.ts): over the page until its scripts take over. */
-  .opening { position: fixed; inset: 0; z-index: 1; background: var(--paper); pointer-events: none; }
+  .opening { position: fixed; inset: 0; z-index: 80; background: var(--paper); pointer-events: none; }
   .opening .tab-pane-body.opening-home { --mw-page-center: 50%; position: absolute; inset: 52px 0 0; }
   /* Moved in the document, it would be seen arriving a second time. */
   .opening[data-opening="behind"] * { animation: none !important; }

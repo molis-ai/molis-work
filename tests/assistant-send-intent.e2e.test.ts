@@ -24,7 +24,7 @@ test("CUI-18: the first message cannot acquire the next attachment while its met
     { urlPattern: "*/api/assistant/send", requestStage: "Request" },
   ]);
   try {
-    await browser.reloadPage();
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
     await browser.waitFor("document.body.hasAttribute('data-home-start')");
     await browser.click("[data-assistant-composer] textarea");
     const methods = await barrier.next();

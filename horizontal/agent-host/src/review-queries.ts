@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits, isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { capability, subjectKeyOf, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { deepFreeze } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   AgentReviewDecisionInput,
   AgentReviewDecisions,
@@ -186,11 +187,15 @@ export function recentReviewAuthorizationUses(state: ReviewQueueState): Map<stri
   return uses;
 }
 
+/** The queue's own copy of a proposal, read-only all the way down, so that a listing can hand it out as it is. */
+export const keptReviewRequest = (request: AgentReviewRequest): AgentReviewRequest => deepFreeze(structuredClone(request));
+
+/** The kept proposals themselves, not copies: every proposal ever asked is in here with its whole document, and most readers look for a few. */
 export function listReviews(state: ReviewQueueState, projectId: string, status?: AgentReviewStatus): AgentReviewRequest[] {
   return [...state.rows.values()]
     .filter((row) => row.request.project_id === projectId
       && (status === undefined || row.receipt.status === status))
-    .map((row) => structuredClone(row.request))
+    .map((row) => row.request)
     .sort((left, right) => compareCodeUnits(left.requested_at, right.requested_at));
 }
 

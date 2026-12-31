@@ -334,6 +334,13 @@ test("a long paste is saved whole, including what is added while the new card is
   await f.page.click(settings);
   await f.until(`${f.at(edit)}?.textContent === ${JSON.stringify(keeps + more)}`);
   assert.equal((await cards()).find(card => card.card_id === id)?.keeps, keeps + more);
+  // What is on any card can go along every time: it is a switch of the card, and the card says so.
+  const every = '[data-side-memory] [data-memory-switch="card_always"]', says = `[data-memory-card="${id}"] [data-memory-card-always]`;
+  assert.deepEqual(await f.page.evaluate(`[${f.at(every)}.checked, !!${f.at(says)}]`), [false, false]);
+  await f.page.click(every); await f.until(f.at(says)!);
+  assert.equal((await cards()).find(card => card.card_id === id)?.always, true);
+  await f.page.click(every); await f.until(`!${f.at(says)}`);
+  assert.equal((await cards()).find(card => card.card_id === id)?.always, false);
 });
 
 test("forgotten from the list it stays in place with a minute to take it back; the keyboard walks, marks and forgets", { timeout: 120_000 }, async t => {

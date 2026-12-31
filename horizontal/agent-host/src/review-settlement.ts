@@ -31,6 +31,7 @@ import {
 import {
   getReviewReceipt,
   getReviewRequest,
+  keptReviewRequest,
   notifyWaitingListeners,
   pendingReviewRow,
   releaseReview,
@@ -58,7 +59,7 @@ export function awaitReviewPerson(state: ReviewQueueState, reviewId: string): vo
 export function admitReview(state: ReviewQueueState, request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
   if (state.closed) throw agentErrors.capability_unavailable("Review queue is closed", { key: "common.error.invalid" });
   assertAdmissibleReview(request, authority);
-  const stored = structuredClone(request);
+  const stored = keptReviewRequest(request);
   const existing = state.rows.get(request.review_id);
   if (existing) {
     if (!isDeepStrictEqual(existing.request, stored)) {
@@ -103,7 +104,7 @@ export function projectStoredDecision(state: ReviewQueueState, record: ReviewDec
 function projectHistoricalDecision(state: ReviewQueueState, request: AgentReviewRequest, decision: HistoricalDecision | null): void {
   if (decision && !["approved", "rejected", "cancelled"].includes(decision.status)) throw new Error("Invalid historical review decision");
   const row = state.rows.get(request.review_id)!;
-  row.request = structuredClone(request);
+  row.request = keptReviewRequest(request);
   if (!decision) return;
   const { status, decided_by, decided_at, note } = decision;
   row.receipt = { ...row.receipt, status, decided_by, decided_at, note };
@@ -129,7 +130,7 @@ export function restoreRecordedReviewDecision(state: ReviewQueueState, saved: St
   if (!state.rows.has(saved.request.review_id)) admitReview(state, saved.request);
   projectStoredDecision(state, saved.record);
   const row = state.rows.get(saved.request.review_id)!;
-  row.request = structuredClone(saved.request);
+  row.request = keptReviewRequest(saved.request);
   if (!row.receipt.effect_settled && !row.receipt.effect_error) row.receipt.delivery_error = reviewNotice({ code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.checking-delivery" });
   state.claims.delete(saved.request.review_id);
   if (saved.record.decision === "approve") state.consumed.add(saved.request.review_id);

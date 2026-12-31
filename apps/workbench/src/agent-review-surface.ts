@@ -305,7 +305,20 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
       <div class="mw-empty" data-agent-review-empty><span class="mw-empty__mark">${p.icon("check")}</span><p>${p.escape(uiText.text("workbench.agent-review.empty"))}</p></div>
     </section>`;
   }
-  const sorted = [...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at));
+  // Pending asks from one external session sit at the foot of its transcript and stay in arrival order: a second ask arrives below the first, never above it.
+  const sessionOf = (row: AgentReviewRow) => reviewPriority(row) === 0 && row.request.operation?.kind === "external-session" ? row.request.operation.session_id ?? "" : "";
+  const sessionLatest = new Map<string, string>();
+  for (const row of model.rows) {
+    const session = sessionOf(row);
+    if (session && (!sessionLatest.has(session) || row.request.requested_at.localeCompare(sessionLatest.get(session)!) > 0)) sessionLatest.set(session, row.request.requested_at);
+  }
+  const groupAt = (row: AgentReviewRow) => { const session = sessionOf(row); return session ? sessionLatest.get(session)! : row.request.requested_at; };
+  const sorted = [...model.rows].sort((a, b) =>
+    reviewPriority(a) - reviewPriority(b)
+    || groupAt(b).localeCompare(groupAt(a))
+    || sessionOf(a).localeCompare(sessionOf(b))
+    || (sessionOf(a) ? a.request.requested_at.localeCompare(b.request.requested_at) : b.request.requested_at.localeCompare(a.request.requested_at)),
+  );
   // 105-1b scheme D: what a round still asks of the person is decided one card at a time, the round's cards kept together.
   const decks = new Map<string, AgentReviewRow[]>();
   for (const row of sorted) { const deck = deckOf(row); if (deck) decks.set(deck, [...decks.get(deck) ?? [], row]); }

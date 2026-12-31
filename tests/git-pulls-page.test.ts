@@ -3,10 +3,11 @@ import test from "node:test";
 import { format, installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/schemas.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
+import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 
 // The page's modules read the page's own words once, as they load.
 Object.assign(globalThis, { t: uiText, say, format });
-const { leftCount, sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js"), { NO_REVIEW } = await import("../plugins/native/git/src/browser/pull-writes-view.js");
+const { sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js"), { NO_REVIEW } = await import("../plugins/native/git/src/browser/pull-writes-view.js");
 type State = Parameters<typeof sectionHtml>[0];
 
 const HEAD = "c".repeat(40);
@@ -23,16 +24,34 @@ const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready",
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
+test("a directory jump to a different folder opens the requested pull number only there", async t => {
+  const reads: string[] = [];
+  const page = mountGitClientHarness(t, (path, _method, _body, query) => {
+    const id = query.get("workspace_id") ?? "first", workspace = { workspace_id: id, name: id };
+    if (path === "/git/state") return { workspace, elsewhere: id !== "first", items: [], handed: [], next_cursor: null, view: { phase: "ready", counts: { staged: 0, changes: 0, conflicts: 0 } } };
+    if (path === "/git/summary") return { workspace, summary: null };
+    if (path === "/git/pulls") return state().answer;
+    if (path === "/git/pulls/sends") { reads.push(id); return { sends: [], now: "2026-12-31T00:00:00Z" }; }
+    assert.fail(path);
+  });
+  page.blocked.add("GET /git/pulls/detail");
+  page.blocked.add("GET /git/pulls/discussion");
+  page.setVisible(true);
+  await waitUntil(() => !!page.root.querySelector(".pr-row"), "first folder lists #18");
+  page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: 'folder:["second","pull:18"]' } });
+  await waitUntil(() => reads.length > 0, "a pull was opened");
+  assert.deepEqual(reads, ["second"]);
+});
+
 test("the title of an open pull request counts exactly what is listed before its merge", () => {
   const html = drawn();
-  assert.equal(withPageText("zh", ["git"], () => leftCount(state())), 3);
   assert.match(words(html), /合并前还剩 3 项待处理.*1 项检查未通过 phone.*1 条未处理讨论 lixiang.*lixiang 还没有批准.*1 项检查已通过.*提交.*pickup/u);
   assert.ok(words(html).includes(pageText("zh", "git")("git.pulls.unsigned", { count: 1 })));
   // GitHub holds it back and nothing listed says why.
   const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
   assert.match(words(held), /合并前还剩 1 项待处理.*GitHub 暂不允许合并/u);
   // Counted before the discussion is read as well, from what GitHub said with the pull request.
-  assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
+  assert.match(words(drawn({ talk: null })), /合并前还剩 3 项待处理.*1 条未处理讨论 正在加载讨论/u);
   const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
   assert.match(words(unreadable), /无法读取检查状态 已连接的账号缺少读取检查状态的权限/u, "not being allowed to read the checks is not having none");
 });
@@ -64,6 +83,10 @@ test("a pull request that can be merged is said to be ready only by what was rea
   for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) {
     const html = said({}, unread);
     for (const claim of [ready, unchecked, text("git.pulls.nothing-left")]) assert.ok(!html.includes(claim));
+    if (unread.talkFailed) {
+      assert.ok(html.includes(text("git.pulls.talk-failed")) && html.includes(text("git.pulls.try-again")));
+      assert.ok(!html.includes(text("git.pulls.nobody-said")));
+    }
   }
   // A review nobody requires is told, and does not stand before the merge.
   const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });

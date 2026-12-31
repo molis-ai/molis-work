@@ -222,13 +222,15 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   // Without knowing what is on its way, the page cannot offer to write.
   if (first && !known) { state.detailFailed = true; draw(page); return; }
   if (known) clearPosted(writes(page, state));
-  const talk = request<PullTalk>(page, query("/pulls/discussion")).then(value => { if (here()) { state.talk = value; state.talkFailed = false; } }, error => { if (here() && !isAbort(error)) state.talkFailed = true; });
+  // Read both in parallel, but never attach a discussion to a different commit, whichever reply comes back first.
+  const talk = request<PullTalk>(page, query("/pulls/discussion")).catch(error => isAbort(error) ? undefined : null);
   try {
     const detail = await request<PullDetail>(page, query("/pulls/detail"));
     if (!here()) return;
     // What the person approves, or writes about, is the commit on show: while a card is open or the page holds still, it goes on from a push only afterwards.
     if (state.detail && state.detail.head_sha !== detail.head_sha && (state.card && state.card.stage !== "sent" || heldStill(page))) { state.behind = true; return; }
     if (state.detail && state.detail.head_sha !== detail.head_sha) { state.patches.clear(); state.checks.clear(); for (const path of state.files) void readFile(page, state, path, detail); }
+    if (state.talk && state.talk.head_sha !== detail.head_sha) { state.talk = null; state.talkFailed = false; }
     state.detail = detail; state.detailFailed = false;
     const answer = state.answer;
     if (answer?.state === "ready") state.answer = { ...answer, open: answer.open.map(pull => pull.number === number ? { ...pull, ...summaryOf(detail) } : pull), merged: answer.merged.map(pull => pull.number === number ? { ...pull, ...summaryOf(detail) } : pull) };
@@ -246,8 +248,12 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   }
   draw(page);
   if (first) reveal(page, "open");
-  await talk;
-  if (!here()) return;
+  const discussion = await talk;
+  if (!here() || discussion === undefined) return;
+  if (discussion && discussion.head_sha === state.detail?.head_sha) {
+    state.talk = discussion;
+    state.talkFailed = false;
+  } else state.talkFailed = true;
   draw(page);
   const again = () => { if (!here()) return; if (page.lifetime.visible && !inItem(page)) void readDetail(page, state, number); else wait(); };
   // While a file is open over the list it only waits on: what is on show then is not this.
@@ -314,9 +320,12 @@ export function hasPull(page: GitPage): boolean {
 }
 /** Asked for before the list that has it was read, as when this page is opened on it: the folder is not known yet then. */
 const wanted = new WeakMap<GitPage, number>();
-/** Opens one pull request in its place in the list. The list is read anew when it is not in it, as one that was just made is not. */
+// The directory chooses the folder before its read completes. A number alone might also exist in the previous repository.
+const inRequestedFolder = (page: GitPage) => page.folder === undefined ? !page.elsewhere : page.workspace === page.folder;
+/** Opens a pull request from the selected repository, reading its list again for a newly created one. */
 export async function showPull(page: GitPage, number: number): Promise<void> {
   wanted.set(page, number);
+  if (!inRequestedFolder(page)) return;
   if (page.workspace && listed(stateOf(page), number)) openWanted(page); else await readPulls(page, true);
 }
 /** The person went to something else meanwhile. */
@@ -333,7 +342,7 @@ export function leavePull(page: GitPage): void {
 const listed = ({ answer }: Held, number: number) => answer?.state === "ready" && [...answer.open, ...answer.merged].some(pull => pull.number === number);
 function openWanted(page: GitPage): void {
   const number = wanted.get(page), state = held.get(page);
-  if (number === undefined || !state?.answer) return;
+  if (number === undefined || !state?.answer || !inRequestedFolder(page)) return;
   wanted.delete(page);
   if (!inItem(page) && state.open !== number && listed(state, number)) act(page, "open", String(number), false);
 }
@@ -363,7 +372,10 @@ function navigate(page: GitPage, state: Held, files: boolean, anchor?: string): 
   }
   draw(page, undefined, true);
   page.home.scrollTop = state.scroll[files ? "files" : "overview"];
-  if (anchor) reveal(page, anchor);
+  if (anchor) {
+    anchored(page, anchor)?.querySelector<HTMLButtonElement>('[data-pull-do="line"]')?.focus({ preventScroll: true });
+    reveal(page, anchor);
+  }
 }
 
 function act(page: GitPage, name: string, value: string, inFile: boolean): void {
@@ -440,7 +452,7 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
       anchored(page, `file:${path}`)?.focus({ preventScroll: true });
       return;
     }
-    case "again": if (state.open !== null) { state.detailFailed = state.talkFailed = false; void readDetail(page, state, state.open); draw(page); } return;
+    case "again": if (state.open !== null) { state.detailFailed = false; if (!state.talk) state.talkFailed = false; void readDetail(page, state, state.open); draw(page); } return;
     case "list": void readPulls(page, true); return;
     case "connect": void connect(page, state); return;
   }

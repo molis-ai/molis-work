@@ -21,7 +21,14 @@ async function editor(t: TestContext) {
 test("115-9 pull requests replace the list on Git's page and keep what was read when GitHub cannot be reached", { timeout: 180_000 }, async t => {
   const ctx = await editor(t); if (!ctx) return;
   const { browser, frame, git } = ctx, { world, respond } = fakeGithub();
-  oauthNetwork(t, respond);
+  let oldDiscussion: Response | undefined, returnOldDiscussion = false;
+  oauthNetwork(t, async (url, init) => {
+    if (!init.body.includes("query PullTalk(")) return respond(url, init);
+    if (returnOldDiscussion && oldDiscussion) return oldDiscussion.clone();
+    const response = await respond(url, init);
+    oldDiscussion = response.clone();
+    return response;
+  });
   const pressed = (name: string) => `[data-pull-anchor=${JSON.stringify(name)}]`;
   const said = () => frame.evaluate<string>("document.querySelector('[data-git-pulls]').innerText");
   const refresh = async (until: string) => {
@@ -72,12 +79,23 @@ test("115-9 pull requests replace the list on Git's page and keep what was read 
   await frame.click(".pr-hang [data-pull-do=thread]");
   await frame.waitFor("document.querySelector('[data-pull-do=overview]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.pr-talk [data-pull-do=line]')");
   assert.match(await said(), /店里打烊前半小时/u);
+  assert.equal(await frame.evaluate("document.activeElement.matches('.pr-talk [data-pull-do=line]')"), true, "focus returns to the thread's line link");
 
-  // A new commit: what was read of the old one goes.
+  // The new commit arrives before its discussion. An old reply cannot put a thread under the same line of the new change.
+  returnOldDiscussion = true;
   world.pulls[0]!.headRefOid = NEXT;
   world.pulls[0]!.checks = world.pulls[0]!.checks.map(check => ({ ...check, status: "IN_PROGRESS", conclusion: null, completedAt: null }));
   await refresh("document.querySelector('[data-git-pulls]').innerText.includes('检查运行中')");
   assert.doesNotMatch(await said(), /检查未通过|Screenshot comparison/u);
+  await frame.waitFor("document.querySelector('.pr-open [data-pull-do=again]')");
+  assert.ok((await said()).includes(pageText("zh", "git")("git.pulls.talk-failed")));
+  await frame.click("[data-pull-do=changes]");
+  await frame.waitFor("document.querySelector('[data-pull-diff] .mw-diff-after')");
+  assert.equal(await frame.evaluate("document.querySelector('.pr-hang')"), null);
+  returnOldDiscussion = false;
+  await frame.click(".pr-open [data-pull-do=again]");
+  await frame.waitFor("document.querySelector('.pr-hang')?.innerText.includes('店里打烊前半小时')");
+  await frame.click("[data-pull-do=overview]");
 
   world.offline = true;
   await refresh("document.querySelector('.pr-group > .git-note')?.innerText.includes('无法连接 GitHub')");

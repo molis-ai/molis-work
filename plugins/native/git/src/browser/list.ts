@@ -169,13 +169,20 @@ export async function moreChanges(page: GitPage): Promise<void> {
   }
 }
 
-function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
-  clearResultSelection(page, true);
-  resetEditors(page);
+/** A path (and its button) belongs to one folder. Detach it before another folder can accept a press on the same path. */
+function clearFolder(page: GitPage): void {
+  showPage(page, "none");
   page.changeRows = [];
   page.changesCursor = null;
   page.view = null;
-  showPage(page, "none");
+  page.q("[data-git-list]").querySelectorAll("[data-git-path]").forEach(row => row.remove());
+  page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
+  clearResultSelection(page, true);
+  resetEditors(page);
+}
+
+function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
+  clearFolder(page);
   page.q("[data-git-quiet]").hidden = false;
   page.q("[data-git-quiet-mark]").hidden = !folder;
   page.q("[data-git-quiet-folder]").hidden = !folder;
@@ -195,9 +202,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     if (!active(page, epoch)) return;
     const view: View = value.view;
     if (page.workspace !== value.workspace.workspace_id) {
-      clearResultSelection(page, true);
-      resetEditors(page);
-      page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
+      clearFolder(page);
       page.reopen = null; if (!then) page.afterRead = null;
     }
     page.workspace = value.workspace.workspace_id;
@@ -282,6 +287,7 @@ export function installList(page: GitPage): void {
   lifetime.listen(conflicts, "click", openFrom);
   lifetime.listen(conflicts, "keydown", event => { if ((event as KeyboardEvent).key === "Enter") { event.preventDefault(); openFrom(event); } });
   for (const [action, kind] of [["stage", "changes"], ["unstage", "staged"]] as const) lifetime.listen(page.q(`[data-git-all="${action}"]`), "click", () => {
+    if (!page.view) return;
     const picked = [...page.picks[kind]].map(key => rowOf(page, key)).filter(item => item !== undefined);
     if (page.picks[kind].size && !picked.length) return;
     void page.hooks.stageFiles(action, picked.length ? picked.map(item => item.path) : null);

@@ -192,6 +192,36 @@ test("the shipped page opens the selected side by directory id, even before the 
   assert.equal(page.count("POST /git/diff"), 3);
 });
 
+test("a press on the old folder's file cannot stage the same path in the next folder", async t => {
+  const { root, git, state } = await gitDirectory(t);
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(root, "note.txt"), "in the first folder\n");
+  const first = await state(1), other = { workspace_id: "other", name: "Other" };
+  const page = mountGitClientHarness(t, (path, _method, _body, query) => {
+    if (path === "/git/state") return query.get("workspace_id") === "other" ? { ...first, workspace: other, elsewhere: true } : first;
+    if (path === "/git/summary") return { workspace: first.workspace, summary: null };
+    assert.fail(path);
+  });
+  page.setVisible(true);
+  await waitUntil(() => !page.q("[data-git-refresh]").disabled, "first folder ready");
+  const single = '[data-git-single="stage"]', old = page.q(single), read = "GET /git/summary", write = "POST /git/prepare-index";
+  page.blocked.add(read);
+  page.blocked.add(write);
+  page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: 'branch:["other","origin","main"]' } });
+  await waitUntil(() => page.pending.has(read), "new folder chosen, still reading its branch");
+  old.click();
+  assert.equal(page.count(write), 0);
+  assert.equal(old.checkVisibility(), false);
+  page.pending.get(read)![0]!.resolve({ workspace: other, summary: null });
+  await waitUntil(() => !page.q("[data-git-refresh]").disabled, "second folder ready");
+  old.click();
+  assert.equal(page.count(write), 0, "the old button cannot act even after the new list arrives");
+  page.q(single).click();
+  await waitUntil(() => page.count(write) === 1, "only the current button stages the file");
+  const operation = page.bodies.get(write)![0]!;
+  assert.deepEqual(structuredClone([operation.workspace_id, operation.action, operation.files]), ["other", "stage", [{ path: ["note.txt"] }]]);
+});
+
 test("a newer choice on the first page wins while a directory selection is loading the next page", async t => {
   const { root, git, list, state } = await gitDirectory(t);
   git("init", "-q", "-b", "main");

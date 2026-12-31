@@ -126,7 +126,7 @@ export class AssistantWorkReads {
   /** What a tool asks the person in the session it has for a part of this work (S-sessions-control-person): the same card as on that session's page, decided once. */
   async toolReviews(work: StoredWork, part_id: string, session_key: string): Promise<AssistantPendingReview[]> {
     const reviews = await readPendingReviews(this.store, this.actorId, await this.ports.host(), work, ({ operation }) => operation?.kind === "external-session" && operation.session_id === session_key);
-    for (const review of reviews) review.delegated_from = { work_id: part_id };
+    for (const review of reviews) Object.assign(review, { delegated_from: { work_id: part_id }, by_tool: true });
     return reviews;
   }
 

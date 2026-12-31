@@ -266,6 +266,8 @@ export interface AssistantPendingReview {
   permission_available?: true;
   /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
   hand_over?: Pick<AgentToolOperationReviewDocument, "folders" | "lasting_only">;
+  /** Another AI tool on this computer asks it, in the session it has for a part of this work. */
+  by_tool?: true;
   /** Which other files a yes kept for `files` lets the same command take. */
   same_files?: AgentCommandReviewDocument["same_files"];
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */

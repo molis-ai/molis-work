@@ -2,8 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ENDED } from "./prologue-board-nodes.js";
-import { followedOf, followedRef } from "./prologue-followed-cell.js";
-import { RACED, towards } from "./prologue-followed-sessions.js";
+import { followedOf, followedRef, RACED, towards } from "./prologue-followed-cell.js";
 
 /**
  * A step handed to another AI tool on this computer (S-agent-handover). No round of the runtime's ever stands on it, so nothing here ends it by itself:

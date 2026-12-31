@@ -8,7 +8,6 @@ import { onDemandTextMaterial, unreadMaterial, UNREAD_NOW, planTextMaterial, typ
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { catalogueRoles, outsideRole, type RolePlaces } from "../dispatch/roles.js";
-import { OUTSIDE_ROLE } from "../run-prompts.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 
 /**
@@ -168,6 +167,10 @@ export function roundRoles({ catalog, places }: { readonly catalog?: CharacterRo
 
 export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalogue",
   readFileSync(new URL("../../prompts/round-catalogue.md", import.meta.url), "utf8").trimEnd());
+
+/** What a round reads of another AI tool on this computer, among those it may hand work to (115-12). */
+export const OUTSIDE_ROLE = internalPrompt("system:agent-host", "outside.role",
+  "Another AI tool on this computer. The person is asked first. It works alone in the project's folder, and what it says it did is only its word: once it is back, check that in the folder before you tell the person.");
 
 export interface RoundCatalogue extends Pick<RoundMethods, "handles" | "bindings"> {
   /** What the round opens with, after the person's words. It stays in the conversation, and a round whose choices have not changed is not told again. */

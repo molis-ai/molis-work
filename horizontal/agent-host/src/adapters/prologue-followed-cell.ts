@@ -28,3 +28,14 @@ export function followedState(node: Node): AgentBoardTaskState | undefined {
     default: return undefined;
   }
 }
+
+export type CellState = ReturnType<Runtime["boards"]["get"]>["nodes"][number]["state"];
+
+/** The board lets a cell move only along its own lines, so some of these pass through another state on the way. */
+export function towards(from: CellState, to: CellState): CellState {
+  if (to === "cancelled" || from === "waiting") return to;
+  if (from === "running") return to === "ready" ? "waiting" : to;
+  return from === "ready" ? "running" : "ready";
+}
+
+export const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];

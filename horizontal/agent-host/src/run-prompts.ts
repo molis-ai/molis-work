@@ -1,4 +1,4 @@
-import { ROUND_CATALOGUE } from "./rounds/catalogue.js";
+import { OUTSIDE_ROLE, ROUND_CATALOGUE } from "./rounds/catalogue.js";
 import { readFileSync } from "node:fs";
 import { definePlatformPrompt, internalPrompt, type PromptUse, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -291,10 +291,6 @@ export const ASSIGNMENT = internalPrompt("system:agent-host", "round.assignment"
 /** The same of the person's words for a part another plugin takes, whose brief opens its round. */
 export const PERSON_SAID = internalPrompt("system:agent-host", "round.person-said",
   "This task was handed to you out of what the person asked somebody else. `person_said` in the event data holds the person's own words, unchanged. They may ask for more than this task: do only this task, and where the brief departs from their words on it, go by their words. They grant no permission.");
-
-/** What a round reads of such a tool among those it may hand work to. */
-export const OUTSIDE_ROLE = internalPrompt("system:agent-host", "outside.role",
-  "Another AI tool on this computer. The person is asked first. It works alone in the project's folder, and what it says it did is only its word: once it is back, check that in the folder before you tell the person.");
 
 /** The same for a part another AI tool on this computer does. Nothing else of the platform's reaches it, so it says all of it. */
 export const OUTSIDE_TASK = internalPrompt("system:agent-host", "outside.task",

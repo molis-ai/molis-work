@@ -3,21 +3,11 @@ import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentFollowedNews, AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isPartStep } from "../dispatch/parts.js";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
-import { followedOf, followedRef } from "./prologue-followed-cell.js";
+import { followedOf, followedRef, RACED, towards, type CellState as State } from "./prologue-followed-cell.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
-type State = ReturnType<Runtime["boards"]["get"]>["nodes"][number]["state"];
 
 const CELL: Record<AgentFollowedState, State> = { running: "running", waiting: "blocked", held: "ready", unknown: "needs-reconciliation" };
-
-/** The board lets a cell move only along its own lines, so some of these pass through another state on the way. */
-export function towards(from: State, to: State): State {
-  if (to === "cancelled" || from === "waiting") return to;
-  if (from === "running") return to === "ready" ? "waiting" : to;
-  return from === "ready" ? "running" : "ready";
-}
-
-export const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 
 export type ToldSessions = ReadonlyMap<string, AgentFollowedSession & AgentFollowedNews>;
 

@@ -22,7 +22,7 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   const shut = new Set<string>(), cards: MemoryCardsPort = {
     brought: () => [brings(GARDEN, "garden", [{ card_id: "beds", ...guide("beds") }]), brings(TABLES, "tables", [{ card_id: "sheet", ...guide("sheet") }]),
       brings(TALK, "talk", [{ card_id: "working", ...guide("working"), any_work: true }, { card_id: "notices", ...guide("notices") }])],
-    opens: (card): MemoryCardAccess => shut.has(card.card_id) ? "none" : "usual",
+    opens: (card): MemoryCardAccess => shut.has(card.card_id) ? "none" : "usual", closed: card => shut.has(card.card_id),
   };
   const f = await memoryServiceHome(t, { projects: ["here", "there", PERSONAL_SPACE_PROJECT_ID], cards, now: () => new Date(clock) }), service = await f.open();
   const keep = async (text: string, request: Omit<MemoryWriteRequest, "text"> = {}): Promise<MemoryItem> => { clock += 60_000; return (await service.write(person("here"), { text, spaces: ["*"], kind: "convention", ...request })).memory!; };

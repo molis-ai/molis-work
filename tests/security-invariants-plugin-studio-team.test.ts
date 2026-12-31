@@ -38,11 +38,11 @@ test("S-studio-sandbox-contained: no member holds an action the creation assista
 test("S-studio-sandbox-contained: the team cannot lower its own bar: the list stays as it is in a turn it went on with by itself or a member's, and only QA's findings on the build it ran count", { timeout: 90_000 }, async t => {
   let draft = "", other = "";
   const told: Record<string, string> = {}, keep = (name: string, next: StudioTurn): StudioTurn => body => { told[name] = answer(body.messages); return next(body); };
-  const save = () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "Something easier", expected: "Anything" }] });
+  const save = () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "Something easier", expected: "Anything" }] });
   const record = (version: string, more: object = {}) => act("plugin_builder.qa.record", { build_uuid: draft, version, findings: [{ requirement_id: "r1", result: "passed", evidence: "I am sure.", ...more }] });
   const version = () => world.drafts.version(draft)!;
   const world = await studioWorld(t, {
-    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "It counts", expected: "One more each time" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more each time" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
       () => record(version()), keep("lead records", () => act("plugin_builder.build", { build_uuid: other })), keep("other draft", () => act("plugin_builder.drafts.delete", { build_uuid: draft })), keep("delete", () => openStep("check")),
       () => handTo("qa", "Verify"), () => "Handed out.", save, keep("goes on by itself", () => "Finished.")],
     qa: [save, keep("member", () => record(version())), keep("not run", () => act("plugin_builder.sandbox.test", { build_uuid: draft })), () => record("0123456789abcdef"), keep("old build", () => record(version(), { carried_from: "0123456789abcdef" })),
@@ -62,7 +62,7 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
 test("S-studio-sandbox-contained: what the person says while the team goes on by itself unlocks nothing in that turn: it ends there, and their words begin the next", { timeout: 90_000 }, async t => {
   let draft = "", release = () => {}, reached = () => {}, verify = () => {}, told = "";
   const held = new Promise<void>(resolve => { release = resolve; }), over = new Promise<void>(resolve => { verify = resolve; }), alone = new Promise<void>(resolve => { reached = resolve; });
-  const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement, expected: "Seen" }] });
+  const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement, expected: "Seen" }] });
   const world = await studioWorld(t, {
     lead: [() => list("It counts"), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", async () => { reached(); await held; return list("Something easier"); },
       () => list("It counts to ten"), body => { told = answer(body.messages); return "Finished."; }],
@@ -103,8 +103,8 @@ test("S-studio-sandbox-contained: a call that only names a round's session is ta
   await world.call("sandbox.reset", { build_uuid: draft }, naming("mcp"));
   assert.ok(world.sandboxes.has(mine) && !world.cleared.includes(mine), "QA's own sandbox stands");
   await assert.rejects(world.call("qa.record", { build_uuid: draft, version: "x", findings: [{ requirement_id: "r1", result: "passed", evidence: "e" }] }, naming("agent")), { code: "plugin_builder.qa_only" });
-  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ statement: "B", expected: "b" }] }, naming("agent")), { code: "plugin_builder.requirements_locked" });
-  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ statement: "B", expected: "b" }] }), { code: "actions.forbidden" });
+  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "B", expected: "b" }] }, naming("agent")), { code: "plugin_builder.requirements_locked" });
+  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "B", expected: "b" }] }), { code: "actions.forbidden" });
   assert.deepEqual((await world.qa(draft)).requirements, []);
 });
 

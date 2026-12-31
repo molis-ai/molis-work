@@ -12,7 +12,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "mainline"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "patterns", "mainline"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
 
 /** Text the question hands the Assistant with the person's first words, as if the person had added it. */
@@ -136,7 +136,7 @@ export interface EvaluationAnswer {
    */
   readonly memories?: readonly { readonly memory_id: string; readonly text?: string }[];
   /** What the platform kept of the earlier conversations (`EvaluationTask.before`), as it stood when the question was asked. Absent: there were none. */
-  readonly kept?: readonly { readonly memory_id: string; readonly kind: string; readonly text: string }[];
+  readonly kept?: readonly { readonly memory_id: string; readonly kind: string; readonly text: string; /** Summed up at night, from memories that say this. */ readonly summed_up?: readonly string[] }[];
   /** Each message of the earlier conversations, in order: how the Assistant ended on it, and whether it was learned from. One left open on a card ends the question without a score. */
   readonly earlier?: readonly { readonly ended: EvaluationAnswerEnd; readonly learned: boolean }[];
   /** Looking for memories for a round failed, so that none given does not mean none was found to help. */

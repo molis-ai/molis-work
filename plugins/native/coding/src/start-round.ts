@@ -355,7 +355,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (catalog) text_materials.push(catalog);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
-    : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
+    : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title, session_item: record.session_id }]);
   if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
   // A delegated Work resumes only its accepted answer (subagent-interaction §12.12).
   const answer = body.resume_answer as AgentStartRequest["resume_answer"];

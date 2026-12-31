@@ -145,7 +145,8 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       foot(own);
     } });
     const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], recent: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, justChanged: false, box: "" };
-    send("shown", own.id);
+    // The place's name for a screen reader: the page has none of the workbench's words.
+    send("shown", own.id, { label: t("workbench.letter-card.place") });
     void read(own);
   };
   return (message: LetterUp) => {
@@ -190,7 +191,7 @@ export function childLetter(port: MessagePort, scope: FrameScope): (place: Eleme
     makeOpen: (id, draft) => { opened = id; return { type: "letter-open", id, draft: { to: draft.to, subject: draft.subject, text: draft.text } }; },
     makeLayout: (id, box) => ({ type: "letter-layout", id, box }),
     makeClose: id => { editing.delete(id); watching.delete(id); return { type: "letter-close", id }; },
-    onShown: element => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text("workbench.letter-card.place")); },
+    onShown: (element, { label }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", String(label)); },
     normalizeOutcome: plain,
   });
   return (place, draft, options = {}) => {

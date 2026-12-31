@@ -153,6 +153,15 @@ export function homeInstallationDirectory(home: string): ReadonlyMap<string, Plu
   return readPluginDeclarations(home, "reach");
 }
 
+/**
+ * Every plugin this Home knows by its Manifest, one that is off, withdrawn or uninstalled too: to tell what something kept from before is of, never
+ * what may be used now.
+ */
+export function knownPluginManifests(home: string): PluginManifest[] {
+  const known = [...HOST_SURFACE_REGISTRATIONS, ...PREINSTALLED_LIST, ...homeInstallationDirectory(home).values(), ...effectivePluginManifests(undefined, home).map(manifest => ({ manifest }))];
+  return [...new Map(known.flatMap(({ manifest }) => manifest ? [[manifest.plugin_uuid, manifest] as const] : [])).values()];
+}
+
 /** Actual installations from the same UUID directory, without waking a plugin. */
 export function readHomePluginInstallations(home: string, selection: { availableOnly?: boolean; installId?: string } = {}) {
   return [...homeInstallationDirectory(home).values()].flatMap(({ manifest, record }) =>

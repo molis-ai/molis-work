@@ -1,6 +1,7 @@
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem } from "../manifest.js";
@@ -256,7 +257,18 @@ export function createScheduleEditor(
     if (ask) askToLet(item);
   }
 
-  async function submit(draft: Draft): Promise<void> {
+  // A retry can be looking up a receipt before it makes a write. Never start another save on quit.
+  let saving: Promise<void> | undefined;
+  saveOnDraftFlush(document, () => saving?.then(() => {
+    if (state.draft) throw new Error("Schedule still needs review");
+  }), host.scope.signal);
+
+  async function submit(draft: Draft) {
+    try { await (saving = saveDraft(draft)); }
+    finally { saving = undefined; }
+  }
+
+  async function saveDraft(draft: Draft): Promise<void> {
     if (!draft.source && await recover(draft)) return;
     let current = draft;
     if (draft.source && (draft.source.needs_review || draft.recovered || draft.checking)) {

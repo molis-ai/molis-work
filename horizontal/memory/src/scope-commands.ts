@@ -15,7 +15,9 @@ import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { belongsToMemorySession, checkFirst, isAlways } from "./policy.js";
+import { inAiWords, type PatternBasisApi } from "./pattern-basis.js";
+import { belongsToMemorySession, checkFirst, isAlways, isMatter, isPattern } from "./policy.js";
+import { readMemoryInputSource } from "./sources.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, readableBy, spaceOf, stillMeet, usedIn, type MemoryReaderAccess } from "./spaces.js";
 import { memoryErrors, optSignal, personOnly, refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
@@ -45,6 +47,7 @@ export interface ScopeCommandsPorts {
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
   conversations: Pick<MemoryConversationsApi, "gives" | "opened" | "skipped">;
+  patternBasis: Pick<PatternBasisApi, "of" | "stands">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -89,7 +92,7 @@ export interface MemoryScopeCommandsApi {
   forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
   /** What the person said of how they like things, on these cards, for a call that goes by them: whole, the latest changed first, as many as fit. */
   habits(caller: MemoryCaller, request: MemoryHabitsRequest): Promise<MemoryHabitsFound>;
-  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
+  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
   clear(caller: MemoryCaller, spaces: MemorySpaces): Promise<MemoryClearResult>;
@@ -146,8 +149,8 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && (!request.sources?.length || request.sources.includes(view.source)) && (!request.states?.length || request.states.includes(view.state))
     && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
-  // What nobody looked at for long comes after the rest.
-  items.sort((a, b) => Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
+  // What sums up others comes first, and what nobody looked at for long after the rest.
+  items.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern) || Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
   // An AI is told where two of them say otherwise and the person has not settled which holds, also once they are used in different places: it reads both here, and the person is there to ask.
   const now = ports.now(), used = read.filter(({ entry, meta }) => !out.has(entry.memory_id) && meta.state === "active" && !isExpired(meta, now));
   if (!caller.person) for (const [a, b] of openConflicts(ports.ledger.pairs(caller.actor_id), used))
@@ -302,11 +305,11 @@ async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, { cards, obj
     && !out.has(entry.memory_id) && applies(meta.applies, about, now) && on(entry.memory_id).some(id => cards.includes(id)));
   const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), found);
   let left = HABITS_CHARS;
-  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
+  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => Number(isPattern(b.entry.meta)) - Number(isPattern(a.entry.meta)) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
     .flatMap(({ entry: { memory_id, text } }) => text.length > left ? [] : (left -= text.length, [{ memory_id, text }])) };
 }
 
-async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
+async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number } = {}): Promise<MemoryChange[]> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : ctx.boundSpaces(caller).filter(space => !filter.spaces || filter.spaces.includes(space));
   let own: Set<string> | undefined;
@@ -321,7 +324,7 @@ async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, fi
     ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
       ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}),
       ...(filter.since !== undefined ? { since: filter.since } : {}),
-      include: ({ spaces, memory_id, session_id }) => usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
+      include: ({ change_id, spaces, memory_id, session_id }) => (!filter.ids || filter.ids.has(change_id)) && usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
     }),
     caller.signal,
   );
@@ -371,12 +374,12 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     if (!caller.person && !bound.length) return [];
     // An AI's read is always the store's task read, which each memory's spaces narrow; its management read is narrowed by nothing.
     const reader: MemoryCaller = caller.person ? caller : also.deciding ? { ...caller, spaces: bound, purpose: "management", screened: true } : { ...caller, spaces: bound, purpose: "task" };
-    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller);
+    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access({ ...caller, spaces: bound }), stands = ports.patternBasis.stands(caller.actor_id);
     const result = entries.flatMap(entry => {
       if (forgetting.hidden("memory", entry.memory_id) && !((also.leaving || caller.leaving === entry.memory_id) && forgetting.leaving(entry.memory_id)) || isMergedAway(entry) && !also.merged) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
       const meta = fromEntryMeta(entry);
-      return meta && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
+      return meta && (caller.person || stands(entry)) && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
     });
     if (!caller.person) assertBound(caller, bound);
     forgetting.assertCurrent();
@@ -393,7 +396,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
 
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
     const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), used = use?.work === LOOKED_BY_PERSON ? ports.ledger.lastUse(one.entry.memory_id, LOOKED_BY_PERSON) : use, now = ports.now();
-    const expired = meta.state === "active" && isExpired(meta, now);
+    const expired = meta.state === "active" && isExpired(meta, now), away = expired ? "expired" as const : meta.state === "active" && !ports.patternBasis.stands(caller.actor_id)(one.entry) ? "basis-gone" as const : undefined;
+    const told_in = !caller.person && caller.consumer === "assistant" && isMatter(one.entry.meta) && meta.spaces.length === 1 && meta.spaces[0] === spaceOf(caller) ? ports.ledger.sources(caller.actor_id, one.entry.memory_id).map(source => readMemoryInputSource(source)?.session_id).find(Boolean) : undefined;
     const otherWork = !caller.person && (() => {
       const scene = memorySceneOfCaller(caller), scenes = one.entry.meta.classification?.scenes;
       if (scenes?.length && !scenes.includes(scene) && !scenes.includes("common")) return true;
@@ -410,14 +414,18 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}),
-      ...(otherWork ? { other_work: true as const } : {}),
+      state: away ? "disabled" : meta.state, state_reason: away ?? meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) && inAiWords(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
+      ...(otherWork ? { other_work: true as const } : {}), ...(told_in ? { told_in } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,
       looked_at: [use?.at, meta.updated_at, meta.created_at].reduce<string | null>((last, at) => at && !(last && last > at) ? at : last, null),
     };
   };
 
+  const patternOf = ({ actor_id, person }: MemoryCaller, id: string): NonNullable<MemoryItem["pattern"]> => {
+    const forgetting = ports.forgetting.readPhase();
+    return { rests_on: person ? (ports.patternBasis.of(actor_id, id) ?? []).filter(one => !forgetting.hidden("memory", one)) : [] };
+  };
   const shown: MemoryScopeCommandsApi["shown"] = (caller, one) => {
     if (caller.person) return one;
     const bound = boundSpaces(caller), here = spaceOf(caller);

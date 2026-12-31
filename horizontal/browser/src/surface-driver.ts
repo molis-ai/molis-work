@@ -65,11 +65,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       const round = await roundFor(context), session = await round.session(); session.assertCurrent();
       return round.identity(session.targetId);
     },
-    async scope(context) {
-      const round = await roundFor(context); round.assertCurrent();
-      if (!page.sourceKnown) throw browserErrors.load_failed("Page origin not confirmed", { key: "workbench.browser.error.site-unconfirmed" });
-      return page.snapshot().origin || "about:blank";
-    },
+    async scope(context) { return (await roundFor(context)).scope(); },
     async observe(kind, context, expected) {
       const round = await forExpected(context, expected); round.looking(); const bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },

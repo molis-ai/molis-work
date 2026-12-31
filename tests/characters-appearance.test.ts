@@ -44,7 +44,7 @@ test("Characters' page is the Host's Settings › 角色 with the user glyph, no
   const pages = sections.filter((item) => item.id === "characters");
   assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);
   const ids = sections.map((item) => item.id);
-  assert.deepEqual(ids.slice(ids.indexOf("characters") - 1, ids.indexOf("characters") + 3), ["assistant", "characters", "scenes", "kit"]);
+  assert.deepEqual(ids.slice(ids.indexOf("characters") - 1, ids.indexOf("characters") + 3), ["proactive", "characters", "scenes", "kit"]);
   assert.ok(settingsSections([]).some((item) => item.id === "characters"), "a page that shows no plugin still has the Host's page");
   // Settings › 角色 is the one place for it: the market neither lists it nor lets a project add or remove it.
   assert.equal(inChinese(() => pluginMarketCards(pagePluginDirectory()).find((item) => item.id === "characters")), undefined);

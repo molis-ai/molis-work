@@ -55,7 +55,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   /** Nothing is on the page and nothing has been said: it is a project's own page, alone in front. */
   const standing = () => {
     const home = page(), body = document.body;
-    return Boolean(home && !home.hidden && wide.matches && starts().length && body.dataset.desktopSurface === "home" && body.dataset.projectId !== PERSONAL_SPACE_PROJECT_ID
+    return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && wide.matches && starts().length && body.dataset.desktopSurface === "home" && body.dataset.projectId !== PERSONAL_SPACE_PROJECT_ID
       && !maximized() && panel.hidden && !session.curId && !session.curEvent
       && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]"));
   };
@@ -158,10 +158,14 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   /** Many small changes of the page ask for one look, after they are all in. Not a frame's: a window nobody is looking at still has to end up right. */
   const ask = () => { if (queued) return; queued = true; queueMicrotask(paint); };
 
-  const watcher = new MutationObserver(ask);
+  // A system tab can park Home (or hide its pane) without changing the selected desktop surface.
+  const watcher = new MutationObserver(changes => {
+    if (changes.some(({ attributeName, target }) => attributeName !== "hidden" || target === panel ||
+      (target instanceof HTMLElement && (target.dataset.workSurface === "home" || target.contains(page()))))) ask();
+  });
   watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-  watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive"] });
+  watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive", "hidden"] });
   document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });
   wide.addEventListener("change", ask, { signal });
   signal.addEventListener("abort", () => {

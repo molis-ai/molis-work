@@ -21,6 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { ProjectDeletedDeferred } from "../project-deleted-hooks.js";
 import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
+import { matchingActions } from "../local-host-project-line.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { withAutomationCardDecision } from "../automation-adoption.js";
@@ -257,7 +258,7 @@ export function assistantPersonActions(localHost: HostActionClients,
     if (decision || signal) {
       const context = makeContext(reference, decision, signal);
       return {
-        discover: async () => client.discover(await context),
+        discover: async select => select ? matchingActions(client, await context, select) : client.discover(await context),
         discoverOne: async action => client.discoverOne(await context, action),
         invoke: async (action, input, as) => {
           if (!decision) return client.invoke({ ...await context, ...as }, action, input);
@@ -272,7 +273,8 @@ export function assistantPersonActions(localHost: HostActionClients,
     }
     const key = scopeKey(reference);
     return {
-      discover: () => {
+      discover: select => {
+        if (select) return personContext(reference).then(context => matchingActions(client, context, select));
         const hit = directories.get(key), now = Date.now();
         if (hit && now - hit.at < REUSE_MS) return hit.views;
         const views = personContext(reference).then(context => client.discover(context));

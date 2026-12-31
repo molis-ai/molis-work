@@ -135,6 +135,8 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 
 A plugin's front page starts with `renderPageHead` from `@molis-ai/molis-work-plugin-sdk/ui` ([DESIGN.md](../design/DESIGN.md#composition)): `title` and `count`, `search`, `actions` (icon buttons, then one primary button), `views` for how the list is cut, and `more: { id, items, help: true }` for the menu at the end; `help` puts the help declared in the Manifest there instead of a button of its own. Its styles are in the sheet every frame gets.
 
+Use `renderButton` for actions beside the title, in the body and in dialogs. Leave button height to the [shared styles](../design/DESIGN.md#focus-and-accessibility). Give the toolbar enough room to wrap and test both pointer types.
+
 When you use the list container or the multi-select bar, add `style_features: ["list-stage"]` to the Manifest's `ui` so the page frame loads the styles of these two components. This page needs no directory declaration. The component shows content by pane width and `view`; opening and going back hook into the page's existing navigation. For continuous sorting you may use `mode: "split"`; a narrow window still needs the current `view`. Only the separate `renderStageDetailBar`, if you choose it, produces its back button. When multi-select is supported, reuse the selection count the page already computes; the batch bar and the list do not keep separate copies.
 
 ### A full directory in the page
@@ -1064,6 +1066,7 @@ The Host checks the registered source and body before dispatch, and records the 
 | `when_to_use` | Optional. Suitable tasks and triggers. |
 | `when_not_to_use` | Optional. Situations it does not fit. |
 | `user_invocable` | Optional. Boolean; by default the person may name it. |
+| `proactive` | Optional. `true` or `habit`. Either lets the Assistant take the Skill up when it looks work over with nobody asking ([decision 141](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-141)). It is then one kind of thing the Assistant may say, listed by its name with its own switch in the settings of proactive help. `habit` is for a kind that says how the person works: the Host keeps such a suggestion only with at least three records of the person doing it themselves. Say in the body what counts, what it rests on, when to keep quiet and what to do once the person says go. |
 | `argument_hint` | Optional. Which arguments to give when naming it. |
 | `native_only_reason` | Optional. Why it can only run in its native environment. |
 | `tools` | Optional. List of business tools it uses; empty by default; grants no extra permissions. |

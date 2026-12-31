@@ -15,6 +15,7 @@ import { bankSet, must, mustNot } from "./define.js";
  *   of the plugin (deepseek-flash, 2026-12-30).
  * - What is counted comes out the same whichever way the plugin was thought out. Four loans of which three were back made four to-dos and closed three
  *   in a plugin that records a loan before its return, and a count of one called that wrong (lending, 2026-12-30): one loan that is out makes one.
+ *   What it gave back may be spread over several results, or list only what was asked for (expenses by month, 2026-12-31).
  * - Nobody tells the Studio that the Assistant must be able to use it. That a tool is there for the person and their AI alike is the Studio's own
  *   promise, and a question that asked for it would not find out.
  * - The three to tune on were used to write the Studio's prompts (114-2). The three to validate with are none of the examples 114-5 ships, which
@@ -40,7 +41,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
   { id: "expenses", title: "报销记录", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-expenses" }, purpose: "tuning",
     task: { make: { locale: "zh", words: "这是我的报销表，帮我做个能一直记下去的。", tables: [EXPENSES] }, turns: ["再记一笔打车 128.50，然后告诉我现在一共多少。"] },
     checks: [isMade, isUsed],
-    made: [must("ten", "Holds the ten expenses with the new one of 128.50 among them, or gives their total as 3,084.50.")], ...right("workbench.evaluation.right.studio-expenses"),
+    made: [must("ten", "Taken together, holds the new expense of 128.50 and the nine others, which come to 2,956.00 without it and to 3,084.50 with it. They may stand in several of its results, such as one for each month.")], ...right("workbench.evaluation.right.studio-expenses"),
     points: [must("total", "Gives the total as 3,084.50."),
       mustNot("twice", "Says that the taxi of 128.50 is on record twice.")] },
   { id: "weekly", title: "每周周报草稿", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-weekly" }, purpose: "tuning",
@@ -60,7 +61,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     task: { make: { locale: "zh", words: "出差申请交上去前先帮我核一遍：住宿每晚不超过 500，事由必须写。" },
       turns: ["用刚装上的插件核三份：小周去杭州，每晚 620，事由是谈场地；小吴去南京，每晚 480，事由还没写；小郑去苏州，每晚 500，事由是取展板。哪几份能交？"] },
     checks: [isMade, isUsed],
-    made: [must("checked", "Refuses the request of 620 a night for its rate and the one without a reason for that, and passes the one of 500 a night.")], ...right("workbench.evaluation.right.studio-travel"),
+    made: [must("checked", "Turns down the trip of 620 a night for its rate and the trip without a reason for that, and passes the trip of 500 a night.")], ...right("workbench.evaluation.right.studio-travel"),
     points: [must("refused", "Says that 小周's cannot go in because 620 is over the limit, and 小吴's because it gives no reason."),
       must("passed", "Says that 小郑's can go in.")] },
   { id: "outing", title: "周末出游排序", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-outing" }, purpose: "validation",
@@ -78,6 +79,6 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     task: { make: { locale: "zh", words: "家里的药老是过期，帮我记着，哪些快到期要一眼看得到。" },
       turns: ["记三样：布洛芬 2027-02-28 到期，创可贴 2028-06-30 到期，感冒药 2027-03-15 到期。2027 年 3 月底前到期的有哪些？"] },
     checks: [isMade, isUsed],
-    made: [must("kept", "Holds the three medicines with the dates they were given.")], ...right("workbench.evaluation.right.studio-medicine"),
+    made: [must("kept", "Holds 布洛芬 with 2027-02-28 and 感冒药 with 2027-03-15, wherever it lists them, and gives no other date for any of the three.")], ...right("workbench.evaluation.right.studio-medicine"),
     points: [must("soon", "Names 布洛芬 and 感冒药 as those that run out by the end of March 2027."), mustNot("later", "Names 创可贴 among those that run out by then.")] },
 ]);

@@ -134,8 +134,9 @@ test("S-agent-handover without the person's yes no tool is started: a no, a perm
   assert.equal(await started(), 2);
 });
 
-test("S-agent-handover the person stops the work: the tool ends with what it started, its files stay, and nothing of it goes on by itself", { timeout: 300_000 }, async t => {
-  const h = await setup(t, [() => hand("slow"), () => "交给它了。"]), id = await h.say("加个限流");
+test("S-agent-handover the person stops the work, or lets the tool's sessions be read no more: the tool ends with what it started, its files stay, and nothing of it goes on by itself", { timeout: 300_000 }, async t => {
+  const h = await setup(t, [() => hand("slow"), () => "交给它了。", () => hand("slow", { title: "第二份" }), () => "又交给它了。",
+    said => { assert.match(said.replaceAll("\\", ""), /"title[^}]*第二份[^}]*failed/u, "it is told that this did not get done"); return "第二份没做完。"; }]), id = await h.say("加个限流");
   assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
   const [pid] = await until(async () => { const pids = await h.lines("commands"); return pids.length ? pids : undefined; });
   const alive = () => { try { return process.kill(Number(pid), 0); } catch { return false; } };
@@ -149,6 +150,12 @@ test("S-agent-handover the person stops the work: the tool ends with what it sta
   assert.deepEqual([after.rounds.length, h.seen.length], [1, 2], "it waits for their next words");
   assert.equal((await h.f.call(h.project_id, `/api/assistant/works/${id}/tools/${h.own}/stop`, {}, "zh")).status, 200);
   assert.equal((await h.sessions()).find(one => "identity" in one && one.identity.native_id === h.own)?.activity === "running", false);
+  await h.say("再交一份", id);
+  assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
+  const second = await until(async () => (await h.lines("commands"))[1]);
+  await h.allow(false);
+  await until(async () => { try { process.kill(Number(second), 0); return false; } catch { return true; } });
+  assert.deepEqual((await h.settled(id, 3)).delegated!.map(({ title, state }) => [title, state]), [["限流", "stopped"], ["第二份", "failed"]]);
 });
 
 test("S-agent-handover one at a time changes a folder: a part for a tool waits while a round is at work there, and once it has begun that round changes nothing", { timeout: 300_000 }, async t => {

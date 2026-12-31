@@ -40,7 +40,7 @@ export async function toolPartsHome(t: TestContext, script: Reply[], coding: Rep
   const f = await codingProductHost(t, async request => {
     const names = request.tools?.map(tool => tool.name) ?? [];
     if (!names.length) return cogniaModelResponse("{}");
-    const mine = names.includes("check-delegated-work") && !JSON.stringify(request.messages).includes("CODING_ITSELF");
+    const mine = names.includes("check-delegated-work") && !names.includes("run-command");
     if (mine) seen.push(request);
     let next: string | Call = "好的。";
     try { next = await (mine ? script : coding).shift()?.(JSON.stringify(request.messages), request) ?? next; } catch (error) { problems.push(error); }

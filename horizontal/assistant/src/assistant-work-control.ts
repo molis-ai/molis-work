@@ -218,14 +218,14 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     const running = latest && !agentRoundOver(latest), queued = await ports.delegations.waitsForTurn(work);
     // A round that ended on a write nobody knows the outcome of is over, but the work is not: the person may end it, which ends what it was allowed and leaves that write alone.
     const unsettled = control.kind === "stop" && !running && latest?.phase === "reconcile-required";
-    const helpers = control.kind === "stop" ? await pendingChildren(host, [work, ...assigned]) : [];
+    const helpers = control.kind === "stop" ? await pendingChildren(host, [work, ...assigned]) : [], tools = control.kind === "stop" && await ports.delegations.toolsAt(work);
     const activeChildren = rounds.filter(item => item.queued || item.plugin || item.wait?.wait || item.run && !agentRoundOver(item.run));
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !ports.alone && !running && !wait?.wait && !activeChildren.length && !helpers.length && !retry && !(control.kind === "stop" && (queued || goingOn || unsettled))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !ports.alone && !running && !wait?.wait && !activeChildren.length && !helpers.length && !retry && !(control.kind === "stop" && (queued || goingOn || unsettled || tools))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();

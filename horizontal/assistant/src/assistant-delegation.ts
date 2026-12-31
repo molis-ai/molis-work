@@ -379,7 +379,7 @@ export class AssistantDelegations {
 
   /** The sub-tasks `work` handed out, as its board lists them, those another tool on this computer does among them. */
   async parts(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
-    const tools = work.session_id ? await this.ports.outside?.parts(work.session_id) ?? [] : [];
+    const tools = await this.#inTools(work);
     return [...await this.#worksOf(work), ...tools.map(({ handout: { part_id, title, outside: { tool, title: name, session_key, since } }, steps, state, problem }) => ({ work_id: part_id, title, state: state as AssistantWorkState, follow_ups: followUps(steps), created_at: since,
       steps: steps.map(({ node_id, session_id }) => ({ task_id: node_id, session_id: session_id! })), by: { title: name, tool: { entry_id: tool, ...(session_key ? { session_key } : {}), ...(problem ? { problem } : {}), ...this.#behind(work, part_id) } } }))];
   }
@@ -395,9 +395,13 @@ export class AssistantDelegations {
     if (session_id) await this.ports.outside?.stop({ session_id }, part_id, control, this.ports.actorId);
   }
   /** Whether that session is one a tool made for a part of this work. */
-  async inTool({ session_id }: StoredWork, session_key: string): Promise<boolean> {
-    return Boolean(session_id && (await this.ports.outside?.parts(session_id))?.some(({ handout }) => handout.outside.session_key === session_key));
+  async inTool(work: StoredWork, session_key: string): Promise<boolean> {
+    return (await this.#inTools(work)).some(({ handout }) => handout.outside.session_key === session_key);
   }
+  /** Whether another tool has a part of this work that is not over. */
+  async toolsAt({ session_id, taskboard_id }: StoredWork): Promise<boolean> { return Boolean(session_id && taskboard_id && (await this.ports.outside?.open(session_id))?.length); }
+  /** What other tools have of this work; nothing for one that has no task board to hand out from. */
+  async #inTools({ session_id, taskboard_id }: StoredWork) { return session_id && taskboard_id ? await this.ports.outside?.parts(session_id) ?? [] : []; }
   async #worksOf(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
     return (await this.dispatches.parts(conversationOf(work))).flatMap(({ part, steps, state, follow_ups }) => {
       // One that could not start is discarded, and may be gone since its record was read.
@@ -419,7 +423,7 @@ export class AssistantDelegations {
     if (!last) return [];
     const after = rounds.slice(rounds.indexOf(last)), named = [...new Map([last.hand_to ?? [], ...after.flatMap(({ added = [] }) => added.map(one => one.hand_to ?? []))].flat().map(one => [one.id, one])).values()];
     if (!named.length) return [];
-    const since = new Set(after.map(round => round.run_id)), given = [...await this.dispatches.parts(conversationOf(work)), ...work.session_id ? await this.ports.outside?.parts(work.session_id) ?? [] : []].flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
+    const since = new Set(after.map(round => round.run_id)), given = [...await this.dispatches.parts(conversationOf(work)), ...await this.#inTools(work)].flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
       [instruction_run, called_by?.run_id, ...calls.map(call => call.run_id)].some(run => run !== undefined && since.has(run)) ? [role] : []);
     return named.filter(({ id }) => !given.some(role => namesRole(id, role)));
   }

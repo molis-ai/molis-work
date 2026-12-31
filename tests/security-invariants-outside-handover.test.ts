@@ -170,10 +170,10 @@ test("S-agent-handover C-09 what a tool was at when the app closed did not get d
 
 test("S-sessions-control-person S-agent-handover an Agent reaches no session but the one made for its part: not the person's own, not by its id or key, and not another conversation's part", { timeout: 300_000 }, async t => {
   let part = "", own = "";
-  const refused = (then: string | Call): Reply => (_said, { messages }) => { assert.match(JSON.stringify(messages.at(-1)), /did not delegate that task|not available|No such/u); return then; };
+  const refused = (then: () => string | Call): Reply => (_said, { messages }) => { assert.match(JSON.stringify(messages.at(-1)), /did not delegate that task|not available|No such/u); return then(); };
   const follow = (work_id: () => string) => ({ name: "follow-up-delegated-work", input: { work_id: work_id(), text: "DO done" } }), stop = (work_id: () => string) => ({ name: "stop-delegated-work", input: { work_id: work_id() } });
   const h = await setup(t, [() => hand("done"), () => "交给它了。", () => "好了。",
-    () => follow(() => own), refused(stop(() => h.own)), refused("碰不到。"),
+    () => follow(() => own), refused(() => stop(() => h.own)), refused(() => "碰不到。"),
     () => follow(() => part), (_said, { messages }) => { assert.match(JSON.stringify(messages.at(-1)), /did not delegate that task/u); return "那是别的对话的。"; }]);
   const id = await h.say("加个限流");
   own = (await h.sessions()).find(one => "identity" in one && one.identity.native_id === h.own)!.session_key;

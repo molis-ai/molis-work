@@ -8,6 +8,7 @@ import { onDemandTextMaterial, unreadMaterial, UNREAD_NOW, planTextMaterial, typ
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { catalogueRoles, outsideRole, type RolePlaces } from "../dispatch/roles.js";
+import { OUTSIDE_ROLE } from "../run-prompts.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 
 /**
@@ -162,7 +163,7 @@ export function roundRoles({ catalog, places }: { readonly catalog?: CharacterRo
   const tools = only === undefined ? places?.tools ?? [] : [];
   return rows.length || tools.length ? roundDirectory("roles", JSON.stringify([...rows.map(({ role: { ref, title, works }, purpose, changes_files, read_only }) => ({ id: characterRefKey(ref), title, ...(purpose ? { purpose } : {}), ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}), works: works ? works.title : "here",
     ...(works && works.folders.length > 1 ? { folders: works.folders.map(folder => folder.name) } : {}) })),
-    ...tools.map(({ tool, title, folders }) => ({ id: outsideRole(tool), title, tool: true, changes_files: true, ...(folders.length > 1 ? { folders: folders.map(folder => folder.name) } : {}) }))])) : undefined;
+    ...tools.map(({ tool, title, folders }) => ({ id: outsideRole(tool), title, tool: true, purpose: OUTSIDE_ROLE.body, changes_files: true, ...(folders.length > 1 ? { folders: folders.map(folder => folder.name) } : {}) }))])) : undefined;
 }
 
 export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalogue",

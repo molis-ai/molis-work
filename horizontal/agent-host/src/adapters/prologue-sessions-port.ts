@@ -360,7 +360,7 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
     search: sessionSearchPort(deps),
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);
-      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;
+      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs, forked_from: saved.forked_from } : undefined;
     },
   };
 }

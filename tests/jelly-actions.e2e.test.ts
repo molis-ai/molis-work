@@ -234,6 +234,32 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
     return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
 });
 
+test("a month that got no answer says the service cannot be reached and is read again on the spot, never that something may have been done", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  // The page's calls all travel as POST: what is lost here is only the answer of the calendar's own query.
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const send = window.fetch;
+    window.fetch = (url, init) => window.calendarLost && String(url).includes('/api/host/plugin-page-actions') && typeof init?.body === 'string' && init.body.includes('jelly.calendar.list')
+      ? Promise.reject(new TypeError('Lost')) : send(url, init);
+  })()` }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}` }, sessionId));
+  await stage.waitFor("document.querySelector('[data-jelly-day]')?.checkVisibility()");
+  await browser.evaluate("window.calendarLost = true");
+  await stage.click("[data-jelly-step='1']");
+  const retry = "[data-jelly-load-error] [data-molis-failure-step=retry]";
+  await stage.waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
+  const said = await stage.evaluate<{ shown: string; unreachable: string; unknown: string }>(`({ shown: document.querySelector('[data-jelly-load-error]').textContent,
+    unreachable: globalThis.t.text('common.request-client.can-t-reach-molis-work-service-try-again'), unknown: globalThis.t.text('common.request-client.we-can-t-tell-whether-finished-refresh-page') })`);
+  assert.ok(said.shown.includes(said.unreachable) && !said.shown.includes(said.unknown), said.shown);
+  await browser.evaluate("window.calendarLost = false");
+  await stage.click(retry);
+  await stage.waitFor("document.querySelector('[data-jelly-day]')?.checkVisibility() && !document.querySelector('[data-jelly-load-error]')");
+});
+
 test("a fixed-time entry can start repeating on the current computer's clock", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser);

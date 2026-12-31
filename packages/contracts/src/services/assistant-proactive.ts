@@ -111,5 +111,5 @@ export type ProactiveChange =
   | { readonly do: "kind"; readonly install_id: string; readonly skill_id: string; readonly on: boolean }
   | { readonly do: "pause"; readonly on: boolean }
   | { readonly do: "leave-out"; readonly project_id: string; readonly out: boolean };
-/** 「开始办」: the conversation it went on in, or that what it rested on no longer holds. */
-export type ProactiveStart = { readonly state: "started"; readonly work_id: string } | { readonly state: "gone" };
+/** 「开始办」: the conversation it went on in, or that what it rested on no longer holds. `unconfirmed`: nobody can tell whether the model has it; that conversation shows what came of it. */
+export type ProactiveStart = { readonly state: "started" | "unconfirmed"; readonly work_id: string } | { readonly state: "gone" };

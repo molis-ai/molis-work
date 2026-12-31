@@ -1,6 +1,6 @@
+import { takeOverFromOpening } from "./opening.js";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { objectsOf } from "../home/objects.js";
-import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { objectsOf, questionReferences } from "../reference-search.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { readClientPluginDirectory } from "../../client-directory.js";
@@ -286,23 +286,10 @@ function mountHomeAndDeferred(
   document.addEventListener("molis-work:plugins-changed", () => positions?.invalidate());
   window.addEventListener("molis:assistant-effect", () => positions?.invalidate());
   // The question and action cards' shared client: one copy for the Assistant and every plugin that shows them (A1, A2).
-  // A reference field searches this project through search.references (T2); a pick is <kind> <id> for the SDK's questionAnswer.
   // The receipt under a supplement, the same way: one copy for the Assistant and every plugin that takes supplements (receipts 3c).
+  const references = questionReferences(route, () => globalThis.t.text("workbench.initialization.search-not-available-right-now-try-again-later"));
   const interaction = (root: HTMLElement, host: Parameters<typeof ui.interaction>[1]) =>
-    ui.interaction(root, {
-      references: (source, query) =>
-        molisWorkRequest<SearchReferencesResponse>(route("/api/search/references"), {
-          body: { kinds: source.split(","), query },
-          fallback: globalThis.t.text("workbench.initialization.search-not-available-right-now-try-again-later"),
-        }).then((found) => ({
-          items: found.candidates.map((item) => ({
-            value: item.kind + " " + item.id,
-            label: item.label,
-            meta: item.plugin_title,
-          })),
-        })),
-      ...host,
-    });
+    ui.interaction(root, { references, ...host });
   const receipts = ui.receipts(readText);
   const deferred = (refs.deferredClients = createDeferredClients(
     {
@@ -322,6 +309,7 @@ function mountHomeAndDeferred(
       headers: () => molisWorkControlHeaders(),
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
+      closeItem: (...args) => tw?.closeItem!(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
@@ -496,7 +484,7 @@ function mountAssistantAndSurfaces(
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title!),
     openPluginRecord: (plugin, id) => tw?.openPluginRecord(plugin, id),
     openItemView: (plugin, view) => tw?.setItemView!(plugin, view!),
-    closeItem: (plugin, id) => tw?.closeItem!(plugin, id),
+    closeItem: (...args) => tw?.closeItem!(...args),
     projectTitle: project.display_name,
   });
   globalThis.molisPlacement = placement;
@@ -673,6 +661,7 @@ function createShellPage(refs: ShellRefs) {
 }
 
 export function mountShell(ui: ShellUi) {
+  takeOverFromOpening();
   const refs: ShellRefs = {
     workRecords: null,
     navigation: null,

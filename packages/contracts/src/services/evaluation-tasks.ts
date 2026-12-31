@@ -12,8 +12,10 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "patterns", "mainline"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "patterns", "mainline", "studio"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
+/** Sets a round of everything leaves out, because one question of theirs takes as long as a whole set of the others: they are done when they are asked for. */
+export const EVALUATION_SETS_APART: ReadonlySet<EvaluationSetId> = new Set(["studio"]);
 
 /** Text the question hands the Assistant with the person's first words, as if the person had added it. */
 export interface EvaluationMaterial {
@@ -48,16 +50,33 @@ export interface EvaluationRecordedCapability {
 }
 
 /** Something that was already so before the person spoke, done as them through a public action. */
-export interface EvaluationTaskStep {
-  readonly capability_id: string;
-  readonly provider_id: string;
-  readonly input: Readonly<Record<string, unknown>>;
-}
+export type EvaluationTaskStep = (
+  | { readonly capability_id: string; readonly provider_id: string }
+  /** Through a creation entry, as `EvaluationTask.creates` names it. */
+  | { readonly creates: string }
+) & { readonly input: Readonly<Record<string, unknown>> };
 
 /** One message of an earlier conversation, exactly as written. `incognito`: said with the conversation made so; it is turned off again for the next one without it. */
 export interface EvaluationEarlierTurn {
   readonly text: string;
   readonly incognito?: true;
+}
+
+/** A table the person hands over with their words, as a file of rows; the first row names the columns. */
+export interface EvaluationMakeTable {
+  readonly file_name: string;
+  readonly rows: readonly (readonly (string | number)[])[];
+}
+
+/**
+ * A plugin the person has made for them before they use it: one message to the Studio, as from its first page, and no other. The person takes the
+ * Studio's own pick wherever it asks them to choose. What comes of it is installed in their own space, and `EvaluationTask.turns` are said there.
+ */
+export interface EvaluationMakeTask {
+  readonly words: string;
+  readonly tables?: readonly EvaluationMakeTable[];
+  /** The language the person's workbench is in. */
+  readonly locale: string;
 }
 
 /**
@@ -71,12 +90,19 @@ export interface EvaluationTask {
   readonly capabilities?: readonly EvaluationRecordedCapability[];
   /** Built-in plugins, by UUID, the question's project has. */
   readonly plugins?: readonly string[];
+  /**
+   * Built-in plugins by what they make: the creation entry (`ActionIntake.intake_id`) one of them declares, as any plugin may. The platform's own
+   * questions name none by its UUID.
+   */
+  readonly creates?: readonly string[];
   readonly setup?: readonly EvaluationTaskStep[];
   /**
    * Conversations the person had with the Assistant in this project before, oldest first. The same Assistant really has them, after `setup`, and
    * what the platform keeps of them is in place when the question is asked, in a conversation of its own.
    */
   readonly before?: readonly { readonly turns: readonly EvaluationEarlierTurn[] }[];
+  /** The whole question is in the person's own space then, not in a project. */
+  readonly make?: EvaluationMakeTask;
 }
 
 /** Where a question came from. Absent: the platform's own. */
@@ -101,6 +127,8 @@ export interface EvaluationStep {
   readonly failure_class?: string;
   /** Not carried out: the question answered it from what it holds. */
   readonly recorded?: true;
+  /** Done by the plugin the question had made. */
+  readonly made?: true;
   readonly input?: string;
   readonly result?: string;
 }
@@ -120,6 +148,36 @@ export interface EvaluationBoardTask {
  */
 export const EVALUATION_ANSWER_ENDS = ["finished", "asked", "timed_out", "failed"] as const;
 export type EvaluationAnswerEnd = (typeof EVALUATION_ANSWER_ENDS)[number];
+
+/**
+ * How the making of a plugin ended. `made`: QA saw everything asked of it hold. `to_try`: what is left can only be tried by the person.
+ * `unfinished`: the team stopped with something unchecked, wrong or still to be changed. `asked`: it needs an answer only the person has.
+ * `timed_out`: it was still at work when the question's time was up.
+ */
+export const EVALUATION_MAKE_ENDS = ["made", "to_try", "unfinished", "asked", "timed_out"] as const;
+export type EvaluationMakeEnd = (typeof EVALUATION_MAKE_ENDS)[number];
+
+/** The plugin a question had made (`EvaluationTask.make`), by the Studio's own records and never by what anybody said of it. */
+export interface EvaluationMade {
+  readonly plugin_id: string;
+  readonly name: string;
+  readonly ended: EvaluationMakeEnd;
+  /** It is in the person's space and runs. Absent: `problem` says why not. */
+  readonly installed: boolean;
+  readonly problem?: string;
+  /** What the person will look for, with what QA last recorded on the last build; `null` is what nobody checked on it. */
+  readonly requirements: readonly { readonly statement: string; readonly expected: string; readonly result: "passed" | "failed" | "unverifiable" | null; readonly evidence?: string }[];
+  /** What the person was asked on the way, and what they answered. */
+  readonly answered: readonly { readonly asked: string; readonly answer: string }[];
+  /** Each build QA checked, in the order it did, by its last word on each requirement. More than one: it was sent back in between, which the person never sees and counts for nothing. */
+  readonly checks: readonly { readonly passed: number; readonly failed: number; readonly unverifiable: number }[];
+  /** Where it is not done: the creation assistant's own last words, and why its last round ended if not by itself. What the person would find in the Studio. */
+  readonly last_said?: string;
+  readonly stopped?: { readonly category: AgentStopCategory; readonly model_failure?: ModelProviderCheckReason };
+  readonly took_ms: number;
+  /** What making it cost. The run's own `usage` is what using it cost. */
+  readonly usage: EvaluationRunUsage;
+}
 
 /**
  * What a question's environment left behind, kept with the run because the environment and its records are gone. The evidence pointers of such a
@@ -148,6 +206,10 @@ export interface EvaluationAnswer {
    * with the round, after what was done to prepare it. Absent: the environment did not say.
    */
   readonly took_ms?: number;
+  /** The action behind each creation entry the question names (`EvaluationTask.creates`), which its rules look for. */
+  readonly creators?: Readonly<Record<string, { readonly capability_id: string; readonly provider_id: string }>>;
+  /** Present for a question that has a plugin made first. When that came to nothing the question ends there, and `reply` is empty. */
+  readonly made?: EvaluationMade;
   readonly ended: EvaluationAnswerEnd;
   /** Why a round that ended `failed` stopped, as the Host classed it (`AgentRunView.stop_category`): out of turns, a guardrail, the runtime. */
   readonly stopped?: { readonly category: AgentStopCategory; readonly model_failure?: ModelProviderCheckReason };
@@ -156,7 +218,8 @@ export interface EvaluationAnswer {
 /** Which questions a round does. `failed`: those a past round did not get right. */
 export type EvaluationRoundScope =
   | { readonly kind: "all" }
-  | { readonly kind: "set"; readonly set_id: EvaluationSetId }
+  /** `sample_ids`: only these of the set. */
+  | { readonly kind: "set"; readonly set_id: EvaluationSetId; readonly sample_ids?: readonly string[] }
   | { readonly kind: "own" }
   | { readonly kind: "failed"; readonly round_id: string }
   | { readonly kind: "samples"; readonly sample_ids: readonly string[] };
@@ -201,6 +264,8 @@ export interface EvaluationRoundView {
   readonly platform_version: string;
   readonly started_at: string;
   readonly ended_at: string | null;
+  /** While it runs: when the question under way was begun. */
+  readonly question_since?: string;
   /** `total` counts every question of the round; the three verdicts add up to those done so far. */
   readonly tally: EvaluationTally;
   readonly usage: EvaluationRunUsage & { readonly timed_runs: number };
@@ -287,7 +352,7 @@ export const EVALUATION_JUDGE_OPTIONS_SCHEMA = objectSchema({ trials: count, swa
 
 const SCOPE_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "all" } }),
-  objectSchema({ kind: { const: "set" }, set_id: { enum: EVALUATION_SETS } }),
+  objectSchema({ kind: { const: "set" }, set_id: { enum: EVALUATION_SETS }, sample_ids: { type: "array", minItems: 1, items: token } }, ["kind", "set_id"]),
   objectSchema({ kind: { const: "own" } }),
   objectSchema({ kind: { const: "failed" }, round_id: token }),
   objectSchema({ kind: { const: "samples" }, sample_ids: { type: "array", minItems: 1, items: token } }),

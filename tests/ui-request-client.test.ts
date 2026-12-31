@@ -1,4 +1,5 @@
 import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
@@ -364,21 +365,29 @@ test("a successful answer is read as JSON (empty is null), as text, or refused w
 });
 
 test("no answer: a read says the service cannot be reached, a write says the outcome is unknown; neither is retried", async () => {
-  let calls = 0;
-  const { request } = harness(() => { calls++; throw new TypeError("Failed to fetch"); });
+  const { request, seen } = harness(() => { throw new TypeError("Failed to fetch"); });
   const read = await failureOf(request("/api/things"));
   assert.equal(read.code, "ui_host.unreachable");
   assert.equal(read.message, "无法连接 Molis Work 服务，请稍后重试。");
   assert.deepEqual([read.status, read.callId, read.body], [0, null, null]);
-  const write = await failureOf(request("/api/things", { body: { a: 1 } }));
+  const { createContextApi } = browserModule("contextual/api", { molisWorkRequest: request, t: { text: fill } });
+  const api = createContextApi((path: string) => "/projects/p1" + path);
+  const signal = new AbortController().signal;
+  const query = await failureOf(api.references(["goal"], "开会", signal));
+  assert.equal(query.code, "ui_host.unreachable");
+  assert.equal(seen[1]!.input, ORIGIN + "/projects/p1/api/search/references");
+  assert.equal(seen[1]!.init.method, "POST");
+  assert.equal(seen[1]!.init.signal, signal);
+  assert.deepEqual(JSON.parse(String(seen[1]!.init.body)), { kinds: ["goal"], query: "开会" });
+  const write = await failureOf(api.undo("undo-token"));
   assert.equal(write.code, "ui_host.outcome_unknown");
   assert.equal(write.message, "无法确认操作是否完成，请刷新页面后核对。");
   assert.deepEqual([write.status, write.callId, write.body], [0, null, null]);
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");
-  assert.equal(calls, 3, "one try each, whatever went wrong");
+  assert.equal(seen.length, 4, "one try each, whatever went wrong");
   // The step each names for the person: asking again is safe for a read, a write is checked before anything else.
-  assert.deepEqual([read.recovery, write.recovery, removal.recovery], ["retry", "check_result", "check_result"]);
+  assert.deepEqual([read.recovery, query.recovery, write.recovery, removal.recovery], ["retry", "retry", "check_result", "check_result"]);
   for (const message of [read.message, write.message]) assert.doesNotMatch(message, /Failed to fetch/, "no browser English");
 });
 

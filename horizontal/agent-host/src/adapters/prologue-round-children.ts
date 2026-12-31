@@ -1,6 +1,6 @@
 import { subtaskOver } from "./prologue-round-over.js";
-import { pushUniqueReceipt, sayStopping, stopControl, stopSdkRun } from "./prologue-common.js";
-import { appliedSupplements, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
+import { pushUniqueReceipt, sayStopping, stopControl } from "./prologue-common.js";
+import { appliedSupplements, runControls, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
 import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -102,8 +102,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     };
     // What the person allowed answers a sub-task as it answers its conversation (user 2026-12-21): the parent's checks hold every rule it uses, and
     // withdrawing one stops it.
-    state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
-      stop: () => stopSdkRun(observed.run), usePolicy: children.usePolicy,
+    state.activeRuns.set(observed.run.ref.id, { ...runControls(observed, dispatch?.select), usePolicy: children.usePolicy,
       assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;
     let unsubEnded: (() => void) | undefined;

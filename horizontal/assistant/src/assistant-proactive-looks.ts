@@ -121,7 +121,9 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
 export interface ProactiveLooks {
   /** The person opened the project's page, or came back to it: looks it over when the gate lets it. */
   arrive(project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<ProactiveAnswer>;
-  /** What stands there for the person now, of the kinds that are on; nothing where they switched it off or left the project out. One whose source says something else since is withdrawn. */
+  /** Which stand there for the person by the records alone, no source read: of the kinds that are on, and none where they switched it off or left the project out. */
+  standing(project: LocalHostProjectReference): Promise<string[]>;
+  /** Those as the person is shown them. One whose source says something else since is withdrawn. */
   read(project: LocalHostProjectReference, reads: LookReads): Promise<ProactiveSuggestion[]>;
   /** One the person is about to act on, looked at again: whether it still holds. */
   holds(one: StoredSuggestion<KeptSuggestion>, reads: LookReads): Promise<boolean>;
@@ -150,6 +152,14 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       const work = whenThere(() => store.get(actorId, work_id)), state = work?.look && await ports.state(work);
       if (!state || !assistantStateUnknown(state) && !assistantRoundOpen(state)) gate.end(look_id);
     }
+  };
+
+  /** A kind goes by its Skill's name in the language the page is read in now. */
+  const standing = async (project: LocalHostProjectReference): Promise<{ one: StoredSuggestion<KeptSuggestion>; name: string }[]> => {
+    const kept = preference().enabled && !gate.leftOut(project.project_id) ? gate.suggestions<KeptSuggestion>(project.project_id) : [];
+    if (!kept.length) return [];
+    const on = new Map((await ports.skills(project)).filter(proactive).map(({ ref, name }) => [kindKey(ref), name]));
+    return kept.flatMap(one => { const name = on.get(kindKey(one.body.kind.skill)); return name === undefined ? [] : [{ one, name }]; });
   };
 
   /** One as the person sees it, its sources read again; nothing, and withdrawn, once one of them is gone or says something else. */
@@ -182,8 +192,8 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       if (!reads) throw assistantErrors.state("Nothing can be read now", { key: "common.error.unavailable" });
       const found = await checked(input as unknown as ProactiveHandIn, kinds, reads, project.project_id, signal);
       signal.throwIfAborted(); stands();
-      // What was said before on the same grounds is not said again, whatever the person made of it: these grounds have not changed.
-      const before = new Set(gate.suggestions<KeptSuggestion>(project.project_id, false).map(({ body }) => restsOn(body))), fresh = found.filter(one => { const key = restsOn(one), known = before.has(key); before.add(key); return !known; });
+      // What still stands or was answered is not said again on the same grounds: these grounds have not changed. What nobody answered in its time may be.
+      const before = new Set(gate.suggestions<KeptSuggestion>(project.project_id, false).filter(one => !gate.lapsed(one)).map(({ body }) => restsOn(body))), fresh = found.filter(one => { const key = restsOn(one), known = before.has(key); before.add(key); return !known; });
       const kept = gate.keep(look.look_id, fresh, preference());
       if (kept.length) attentionChanged(project.project_id);
       return { kept: kept.length, said_before: found.length - fresh.length, no_room: fresh.length - kept.length };
@@ -206,7 +216,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
         const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false), before = gate.latest().find(one => one.project_id === project_id && one.look_id !== look.look_id);
         // One whose source is gone or says something else took its words along: they are not told to a later round either.
         const event: LookEvent = { source: "look", looked_before: before?.started_at ?? null, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })), ...await ports.lately(project, before?.started_at ?? null),
-          said_before: said.filter(one => one.answer !== "withdrawn").slice(-SAID_BEFORE).map(({ body, said_at, answer: came }) => ({ words: body.words, said_at, answer: came ?? "none" })) };
+          said_before: said.filter(one => one.answer !== "withdrawn").slice(-SAID_BEFORE).map(one => ({ words: one.body.words, said_at: one.said_at, answer: one.answer ?? (gate.lapsed(one) ? "lapsed" : "none") })) };
         const title = readWorkbenchText("workbench.assistant-proactive.look-title");
         // Each kind's Skill goes along whole, as one the person would bring with “/”: when to keep quiet is in its body, and a round left to open it by itself does not.
         const materials = [...kinds.values()].map((skill, index) => ({ material_id: `kind-${index}`, kind: "method" as const, title: skill.name, explicit: false, method: { kind: "skill" as const, ref: skill.ref, name: skill.name } }));
@@ -226,12 +236,12 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       }
     },
 
+    standing: async project => (await standing(project)).map(({ one }) => one.suggestion_id),
     async read(project, reads) {
-      const kept = gate.suggestions<KeptSuggestion>(project.project_id);
-      if (!kept.length || !preference().enabled || gate.leftOut(project.project_id)) return [];
-      // A kind goes by its Skill's name in the language the page is read in now.
-      const on = new Map((await ports.skills(project)).filter(proactive).map(({ ref, name }) => [kindKey(ref), name])), views = await reads.discover(), nameOf = (one: { readonly kind: KeptSuggestion["kind"] }) => on.get(kindKey(one.kind.skill));
-      return (await Promise.all(kept.filter(({ body }) => nameOf(body)).map(one => shown(one, reads, views)))).flat().map(one => ({ ...one, kind: { ...one.kind, name: nameOf(one)! } }));
+      const kept = await standing(project);
+      if (!kept.length) return [];
+      const views = await reads.discover();
+      return (await Promise.all(kept.map(async ({ one, name }) => (await shown(one, reads, views)).map(said => ({ ...said, kind: { ...said.kind, name } }))))).flat();
     },
     async holds(one, reads) { return (await shown(one, reads, await reads.discover())).length > 0; },
 

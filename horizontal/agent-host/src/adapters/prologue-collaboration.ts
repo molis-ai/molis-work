@@ -32,8 +32,8 @@ type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugi
 export type DueContinuation = Pick<AgentContinuationStartRequest, "session_id" | "request_key" | "wait_id" | "taskboard_id" | "node_id">;
 /** One the Host asked about, and the person's pick of a role as it did. */
 type AskedContinuation = DueContinuation & { readonly saw_pick: string | undefined };
-/** How a session stands as the Host asks: the rounds it went on with alone, whether a stop of the person's came last, and their pick of a role. */
-interface Standing { readonly alone: number; readonly stopped: boolean; readonly picked?: string | undefined }
+/** How a session stands as the Host asks: the rounds it went on with alone, whether a stop of the person's came last, their pick of a role, and what was given up. */
+interface Standing { readonly alone: number; readonly stopped: boolean; readonly picked?: string | undefined; /** The waits given up with the round that was to take them up. */ readonly let_go?: readonly string[] }
 
 /** What the boards say of a continuation. */
 export interface ContinuationKinds {
@@ -90,6 +90,8 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
     try { [owner, stands] = await Promise.all([ownerOf(session), standing(session)]); }
     catch { return { later: { code: "agent.storage_busy", again: true } }; }
     if (!owner) return { refused: { code: "agent.continuation_unknown" } };
+    // The step is about to wait anew (`waitAnew`); what the runtime merged into this one is asked about by itself.
+    if (stands.let_go?.includes(next.wait_id)) return { later: { code: "agent.queue_given_up", ...(together.length ? { again: true as const } : {}) } };
     asking.set(session, { ...next, saw_pick: stands.picked });
     let answer: AgentContinuationStartAnswer;
     try {

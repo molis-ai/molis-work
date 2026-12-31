@@ -632,7 +632,7 @@ const guideFields = { name: text, keeps: text, open_when: text, everywhere: { ty
 const guideKeys = ["name", "keeps", "open_when", "everywhere", "ai_adds", "suggests_everywhere", "category_id"] as const;
 const categoriesSchema = { type: "array", items: { type: "object", properties: { ...guideFields,
   from: { anyOf: [{ type: "null" }, { type: "object", properties: { provider_id: text, name: text, installed: { type: "boolean" } }, required: ["provider_id", "name", "installed"] }] },
-  cards: { type: "array", items: { type: "object", properties: { ...guideFields, card_id: text }, required: [...guideKeys, "card_id"] } } }, required: [...guideKeys, "from", "cards"] } } as const;
+  cards: { type: "array", items: { type: "object", properties: { ...guideFields, card_id: text, always: { type: "boolean" } }, required: [...guideKeys, "card_id", "always"] } } }, required: [...guideKeys, "from", "cards"] } } as const;
 const cardReadersSchema = { type: "object", properties: { readers: { type: "array", items: { type: "object", properties: { reader: text, name: text, opens: { type: "boolean" },
   because: { enum: ["own", "asked", "usual", "person"] }, reason: nullableText }, required: ["reader", "name", "opens", "because", "reason"] } } }, required: ["readers"] } as const;
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
@@ -748,7 +748,7 @@ export const memoryActions = {
   changeCards: { capability_id: "memory.cards.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Change memory categories and cards", description: "Add, edit, remove or bring back a category or card, or put memories on a card and take them off. Removing one never deletes a memory.",
     input_schema: inputSchemaFor<MemoryCardChange>()({ type: "object", properties: { action: { enum: ["add-category", "add-card", "edit", "remove", "restore", "file", "unfile"] }, id: cardId, category_id: cardId,
-      name: { type: "string", minLength: 1 }, keeps: text, open_when: text, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" },
+      name: { type: "string", minLength: 1 }, keeps: text, open_when: text, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" }, always: { type: "boolean" },
       memory_ids: { type: "array", minItems: 1, maxItems: 500, uniqueItems: true, items: memoryId } }, required: ["action"] }),
     output_schema: { type: "object", properties: { id: nullableText, categories: categoriesSchema }, required: ["id", "categories"] } } } as ActionDefinition<MemoryCardChange, MemoryCardChangeResult>,
   cardReaders: { capability_id: "memory.cards.readers.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],

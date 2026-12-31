@@ -1,7 +1,7 @@
 import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
 import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, answersModel, isSearchEntriesSource, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, isSearchEntriesSource, readsWithout, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { excludedKnowledgeCards, isOrPart, type ExcludedKnowledgeCard } from "@molis-ai/molis-work-service-knowledge";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -199,14 +199,17 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const access = () => ({ readable: readableNow(), grants: grants() });
   const read = services.readOverview(caller, libraries, access, query);
   const excluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
-  const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`) && !excluded?.(row);
+  // The background tasks here are those its plugin lists itself: whoever may not have that list gets none of its rows.
+  const goesWithout = (row: OverviewIndexRow) => row.kind === "background_task"
+    && manifests.get(row.plugin_id)?.actions?.some(({ action }) => action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && readsWithout(caller, action)) === true;
+  const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`) && !excluded?.(row) && !goesWithout(row);
   // A joined HTTP response may wait for other sources. Read the clean index and held membership again at delivery, opening no source library.
   const currentPage = (request: PageRequest = query) => {
     const reach = new Map(partitionsToRead.map(({ project_id }, index) => [project_id, source.currentReach?.(project_id) ?? fallbacks[index]!]));
     const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request }, pageCaller(caller));
     const currentExcluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
     return { ...page, items: page.items.filter(row => enabled.has(`${row.partition_id}\u0000${row.install_id}`)
-      && !currentExcluded?.(row)
+      && !currentExcluded?.(row) && !goesWithout(row)
       && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
   };
   return { ...read, items: read.items.filter(planned), manifests, currentPage };

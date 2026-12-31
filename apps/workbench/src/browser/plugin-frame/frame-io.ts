@@ -6,6 +6,7 @@ import type { FramePageSource } from "../../declared-stages.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
 import { flushTypedDrafts, pageDraftStore } from "../browser-utils.js";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
+import { followsShared, sharedStream } from "./shared-streams.js";
 import type { FrameAnswer, FrameDown, FrameFetch, FramePack, FrameRequest, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Document & CSP policy ─── */
@@ -237,8 +238,10 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       }
       // Only this shell can prove a press in the frame; what a page says of itself under this name is not passed on.
       if (method === "POST" && message.credential !== undefined && pressed?.(message.credential)) headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
-      const response = await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
-        ...payload, key, as: "response", waitOnQuit: false, signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
+      const signal = AbortSignal.any([scope.signal, entry.controller.signal]);
+      const response = followsShared(method, url) ? await sharedStream(url.href, headers, signal)
+        : await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
+          ...payload, key, as: "response", waitOnQuit: false, signal });
       scope.assertCurrent();
       if (!active.has(id)) return;
       dispatchPluginAnnouncement(stage, method, url, response);

@@ -52,6 +52,7 @@ export const gmailIntegrationManifest = {
     summary: { key: "gmail.connection.summary" },
     auth_kind: "oauth",
     categories: ["email"],
+    tells_of: ["feed:read"],
     // R8 catalog data. This service brings in organization work.
     category: "organization",
     card: { purpose: { key: "gmail.connection.purpose" }, provider: "Google", does: { things: { key: "gmail.does.things" }, writes: { key: "gmail.does.writes" }, watches: { key: "gmail.does.watches" } } },

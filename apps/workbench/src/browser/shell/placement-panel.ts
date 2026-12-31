@@ -35,16 +35,15 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
   // Cards sit over the bottom of the stage, where plugins keep their composers: once the person moves on (types somewhere,
   // or presses outside a card) the informational ones step aside. Errors, and cards that hold something for the person (`stay`), stay
   // until closed. A plugin focusing a field does not count.
+  const cards = new Map<HTMLElement, { shownAt: number; onDismiss?: () => void }>();
   const settle = (event: Event) => {
-    if (
-      event.target &&
-      (event.target as HTMLElement).closest &&
-      (event.target as HTMLElement).closest<HTMLElement>(".placement-toasts")
-    )
-      return;
-    region
-      .querySelectorAll<HTMLElement>(".placement-toast:not(.placement-toast--error, .placement-toast--stay)")
-      .forEach((item) => item.remove());
+    if ((event.target as Element | null)?.closest?.(".placement-toasts")) return;
+    // Focusing a pane can show a new Undo before the frame reports the press that focused it.
+    const at = event.type === "molis:surface-interaction" ? (event as CustomEvent<unknown>).detail : undefined;
+    for (const [item, { shownAt }] of cards) {
+      if (item.dataset.mwState === "failed" || item.dataset.mwState === "waiting") continue;
+      if (typeof at !== "number" || at > shownAt) item.remove();
+    }
   };
   window.addEventListener("molis:surface-interaction", settle);
   document.addEventListener("input", settle, true);
@@ -106,12 +105,11 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
       region.classList.remove("is-top");
     }
   };
-  const dismissals = new Map<HTMLElement, () => void>();
   const releaseCards = (leaving: boolean) => {
-    for (const [item, release] of dismissals) {
+    for (const [item, { onDismiss }] of cards) {
       if (!leaving && region.contains(item)) continue;
-      dismissals.delete(item);
-      release();
+      cards.delete(item);
+      onDismiss?.();
     }
   };
   new MutationObserver(() => {
@@ -186,8 +184,8 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     close.setAttribute("aria-label", readText("workbench.placement.dismiss"));
     close.addEventListener("click", () => item.remove());
     item.append(close);
-    if (onDismiss) dismissals.set(item, onDismiss);
     mountRegion();
+    cards.set(item, { shownAt: performance.timeOrigin + performance.now(), onDismiss });
     region.append(item);
     while (region.children.length > 3) (region.querySelector(".placement-toast:not(.placement-toast--stay)") ?? region.firstElementChild!).remove();
     if (tone === "stay") return item;

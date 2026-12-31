@@ -25,18 +25,16 @@ const iconButton = (hook: string, label: string, glyph: PluginIconName, hidden =
 
 /** The page's name and what can be done to the whole repository; then which branch this is and how it stands against its remote. */
 function head(manage: string): string {
-  return renderPageHead({ directory: true, title: uiText.text("git.directory.name"), className: "git-chrome", actions: `
+  return renderPageHead({ directory: true, title: uiText.text("git.directory.name"), className: "git-chrome", countAttrs: { "data-git-repo": true }, actions: `
       ${button("data-git-push", uiText("git.op.push"), { kind: "secondary", glyph: "upload", hidden: true })}${button("data-git-pull", uiText("git.op.pull"), { kind: "secondary", glyph: "download", hidden: true })}
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-refresh aria-label="${uiText("git.dir.refresh")}" title="${uiText("git.dir.refresh")}"><span class="mw-spinner" hidden></span>${icon("refresh")}</button>
       <details class="plugin-stage-more git-more"><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("git.more")}" title="${uiText("git.more")}">${icon("more")}</summary><div class="plugin-stage-more-actions">
         ${button("data-git-menu-pull", uiText("git.op.pull"), { glyph: "download" })}
-        ${button("data-git-pr-open", uiText("git.pr.open"), { glyph: "share" })}
-        ${button("data-git-history", uiText("git.history.title"), { glyph: "history" })}
         ${button("data-git-signing-open", uiText("git.signing.open"), { glyph: "settings" })}
         <a class="mw-btn mw-btn--ghost" href="${manage}">${icon("folder-tree")}<span>${uiText("git.stage.manage")}</span></a>
         ${button("data-mw-help-trigger=\"true\" data-help-topic=\"page\" aria-controls=\"mw-help-region\"", uiText("common.help.title"), { glyph: "question" })}
       </div></details>` }) + `
-    <p class="git-where"><button type="button" class="git-branch" data-git-branch-toggle aria-haspopup="dialog" aria-expanded="false">${icon("git-branch")}<strong data-git-branch translate="no"></strong>${icon("chevron-down")}</button><span data-git-sync></span></p>`;
+    <p class="git-where"><button type="button" class="git-branch" data-git-branch-toggle aria-haspopup="dialog" aria-expanded="false">${icon("git-branch")}<strong data-git-branch translate="no"></strong>${icon("chevron-down")}</button><span data-git-sync></span>${button("data-git-history", uiText("git.history.title"), { glyph: "history", small: true })}${button("data-git-pr-open", uiText("git.pr.open"), { glyph: "plus", small: true, hidden: true })}</p>`;
 }
 
 /** One side of the changes: its files, and what can be done to all of them or to the ones picked. */
@@ -53,10 +51,9 @@ function foot(): string {
     <button type="button" class="git-wait" data-git-waiting hidden>${renderStateRing({ state: "approval", size: 16 })}<span><strong data-git-waiting-state></strong><small data-git-waiting-what></small></span>${icon("chevron-right")}</button>
     <div data-git-conflicts hidden><p class="git-say" data-git-conflict-note></p>${button("data-git-merge-abort", uiText("git.conflict.abort"), { small: true })}</div>
     <div data-git-composer>
-      <label class="mw-sr-only" for="git-commit-message">${uiText("git.commit.label")}</label>
+      <div class="git-foot-actions"><label for="git-commit-message">${uiText("git.commit.label")}</label>${button("data-git-commit-draft", uiText("git.commit.draft"), { small: true, glyph: "sparkles", hidden: true })}<small data-git-commit-state hidden>${uiText("git.commit.nothing")}</small>${button("data-git-merge-abort", uiText("git.conflict.abort-short"), { small: true, hidden: true })}</div>
       <textarea class="mw-textarea" id="git-commit-message" data-git-commit-message data-fit rows="1" placeholder="${uiText("git.commit.placeholder")}" spellcheck="false"></textarea>
-      <div class="git-foot-actions">${button("data-git-commit-draft", uiText("git.commit.draft"), { small: true, hidden: true })}<small data-git-commit-state hidden>${uiText("git.commit.nothing")}</small>${button("data-git-merge-abort", uiText("git.conflict.abort-short"), { small: true, hidden: true })}
-        ${button("data-git-commit", uiText("git.op.commit"), { kind: "secondary", small: true, extra: "disabled" })}</div>
+      ${button("data-git-commit", uiText("git.op.commit"), { kind: "primary", small: true, extra: "disabled" })}
     </div>
     <div class="git-say" data-git-draft-status data-state="ready" role="status" hidden><span data-git-draft-note></span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-git-draft-retry hidden>${uiText("common.control.retry")}</button></div>
   </footer>`;
@@ -76,16 +73,27 @@ function list(manage: string): string {
 function detail(): string {
   const layout = (mode: string, label: string) => `<button type="button" class="mw-toggle" data-git-layout="${mode}" aria-pressed="false">${label}</button>`;
   return `<div class="plugin-stage-workspace git-item" data-git-results hidden>
-    <header class="plugin-stage-detail-bar"><button type="button" class="plugin-stage-back" data-stage-back data-git-close aria-label="${uiText("git.list.back")}" title="${uiText("git.list.back")}">${icon("chevron-right")}</button>
-      <div class="git-path"><h1 data-git-title></h1><span class="mw-diff mw-diff-counts" data-git-counts data-git-for="diff"></span><span class="git-left" data-git-conflict-left data-git-for="conflict"></span>
-        <span class="git-pager" data-git-pager data-git-for="diff conflict" role="group" aria-label="${uiText("git.pager.label")}" hidden>${iconButton('data-git-step="-1"', uiText("git.pager.previous"), "chevron-left")}<button type="button" data-git-position aria-haspopup="dialog" aria-expanded="false" title="${uiText("git.pager.files")}"></button>${iconButton('data-git-step="1"', uiText("git.pager.next"), "chevron-right")}</span></div>
-      <span class="git-tools" data-git-for="diff"><span class="mw-toggle-group git-mode" data-view-switch role="group" aria-label="${uiText("git.diff.layout")}" data-git-layouts hidden>${layout("unified", uiText("git.diff.unified"))}${layout("split", uiText("git.diff.split"))}</span>${
+    <header class="plugin-stage-detail-bar"><button type="button" class="plugin-stage-back" data-stage-back data-git-close aria-label="${uiText("git.list.back")}" title="${uiText("git.list.back")}">${icon("chevron-right")}<span>${uiText("git.list.changes")}</span></button>
+      <div class="git-path"><h1 data-git-title></h1><span class="git-left" data-git-conflict-left data-git-for="conflict"></span>
+        <span class="git-pager" data-git-pager data-git-for="diff conflict" role="group" aria-label="${uiText("git.pager.label")}" hidden>${iconButton('data-git-step="-1"', uiText("git.pager.previous"), "chevron-up")}<button type="button" data-git-position aria-haspopup="dialog" aria-expanded="false" title="${uiText("git.pager.files")}"></button>${iconButton('data-git-step="1"', uiText("git.pager.next"), "chevron-down")}</span></div>
+      <span class="git-tools" data-git-for="diff">${
         iconButton("data-git-copy", uiText("git.diff.copy"), "copy", true)}${button("data-git-index-action", "", { kind: "secondary", hidden: true })}</span>
       <span class="git-tools" data-git-for="conflict">${iconButton('data-git-conflict-step="-1"', uiText("git.conflict.previous"), "chevron-up")}${iconButton('data-git-conflict-step="1"', uiText("git.conflict.next"), "chevron-down")}${
         button("data-git-conflict-raw", uiText("git.conflict.whole-file"))}${button("data-git-conflict-resolve", uiText("git.conflict.resolve"), { kind: "secondary", extra: "disabled" })}</span>
       <span class="git-tools" data-git-for="pr">${button("data-git-pr-create", uiText("git.op.pr-create"), { kind: "primary", extra: "disabled" })}</span>
     </header>
     <div class="git-body" data-git-body>
+      <div class="git-file-head" data-git-for="diff">
+        <div class="git-file-title"><span class="mw-diff mw-diff-counts" data-git-counts></span></div>
+        <div class="git-by">${icon("git-branch")}<span data-git-location translate="no"></span></div>
+        <div class="git-file-tools">
+          <div class="mw-toggle-group" data-view-switch data-git-sides role="group" aria-label="${uiText("git.diff.side")}">
+            <button type="button" class="mw-toggle" data-git-side="index">${uiText("git.group.staged")}</button>
+            <button type="button" class="mw-toggle" data-git-side="worktree">${uiText("git.group.unstaged")}</button>
+          </div>
+          <span class="mw-toggle-group git-mode" data-view-switch role="group" aria-label="${uiText("git.diff.layout")}" data-git-layouts hidden>${layout("unified", uiText("git.diff.unified"))}${layout("split", uiText("git.diff.split"))}</span>
+        </div>
+      </div>
       <div class="git-note" data-git-note hidden>${icon("alert")}<span data-git-notice role="status"></span><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-latest hidden>${uiText("git.diff.latest")}</button></div>
       <p class="git-say" data-git-reading data-git-for="diff" role="status"></p>
       <div data-git-for="diff" data-git-diff></div>

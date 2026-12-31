@@ -419,7 +419,10 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
     page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git", object: { kind: "git", id: key, title: parts.join("/") } }));
     page.host.recordSelected?.(key, changeTitle(parts));
   }
-  page.q("[data-git-title]").textContent = "";
+  const title = page.q("[data-git-title]");
+  title.textContent = "";
+  const heading = page.q(selected.kind === "diff" ? ".git-file-title" : ".git-path");
+  if (title.parentElement !== heading) heading.insertBefore(title, heading.children[0] ?? null);
   page.q("[data-git-counts]").replaceChildren();
   page.q("[data-git-diff]").replaceChildren();
   page.q("[data-git-reading]").textContent = "";

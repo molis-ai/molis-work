@@ -13,7 +13,7 @@ const HEAD = "c".repeat(40);
 const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18", number: 18, title: "Pickup <b>window</b>", url: "https://github.com/corner/shop/pull/18", state: "open", draft: false, updated_at: "2026-12-23T01:00:00Z", merged_at: null, author: "linwan", mine: true,
   head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, can_merge: false, standing: { turn: "you", state: "failed" }, ...more });
 const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null, job_id: 9001 });
-const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
+const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", labels: ["pickup"], additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
   reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], merge_methods: ["squash", "merge"], read_at: "2026-12-23T01:00:00Z", ...more });
 const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, note: null, ...more });
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
@@ -26,7 +26,7 @@ const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, 
 test("the title of an open pull request counts exactly what is listed before its merge", () => {
   const html = drawn();
   assert.equal(withPageText("zh", ["git"], () => leftCount(state())), 3);
-  assert.match(words(html), /合并前还剩 3 项待处理.*1 项检查未通过 phone.*1 条未处理讨论 lixiang.*lixiang 还没有批准.*1 项检查已通过.*改动.*说明与提交/u);
+  assert.match(words(html), /合并前还剩 3 项待处理.*1 项检查未通过 phone.*1 条未处理讨论 lixiang.*lixiang 还没有批准.*1 项检查已通过.*提交.*pickup/u);
   assert.ok(words(html).includes(pageText("zh", "git")("git.pulls.unsigned", { count: 1 })));
   // GitHub holds it back and nothing listed says why.
   const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
@@ -109,9 +109,10 @@ test("under a comment that begins with /molis stands what became of it, while th
 
 test("what others wrote and named reaches the page as text", () => {
   const evil = "<script>run()</script><img src=x onerror=run()>";
-  const html = drawn({ items: new Set(["talk", "about", "files", "checks"]), more: new Set(["c1"]), detail: detail({ title: evil, head: evil, body: `${evil} [x](javascript:run())`, files: [{ path: evil, change: "modified", additions: 0, deletions: 0 }], commits: [{ sha: HEAD, title: evil, at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [{ ...row("k1", evil, "failed"), url: "javascript:run()" }] }),
+  const content: Partial<State> = { more: new Set(["c1"]), detail: detail({ labels: [evil], title: evil, head: evil, body: `${evil} [x](javascript:run())`, files: [{ path: evil, change: "modified", additions: 0, deletions: 0 }], commits: [{ sha: HEAD, title: evil, at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [{ ...row("k1", evil, "failed"), url: "javascript:run()" }] }),
     answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary({ title: evil, head: evil })], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" },
-    talk: talk({ threads: [thread({ comments: [message({ author: evil, body: evil, outside: true, hidden: [{ kind: "comment", text: evil }] })] })] }) });
+    talk: talk({ threads: [thread({ comments: [message({ author: evil, body: evil, outside: true, hidden: [{ kind: "comment", text: evil }] })] })] }) };
+  const html = drawn({ ...content, items: new Set(["about", "checks"]) }) + drawn({ ...content, items: new Set(["files"]) });
   assert.doesNotMatch(html, /<script|<img|onerror=run\(\)>(?!&)|href="javascript/iu);
   assert.match(html, /<pre translate="no">&lt;script&gt;/u, "asked for, the hidden text is shown as written");
 });
@@ -156,10 +157,10 @@ const offered = (more: Partial<State>, ...names: string[]) => offers(drawn(more)
 
 test("what can be written stands where it goes, one at a time, and not where the last one is unknown", () => {
   const talking: Partial<State> = { items: new Set(["talk", "checks"]) };
-  assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["reply", "t1", true], ["settle", "t1", true], ["comment", "", true]]);
+  assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["comment", "", true], ["reply", "t1", true], ["settle", "t1", true]]);
   // While one is on its card, the others wait, and its own button is the card.
   const card = { ...talking, card: { place: "reply:t1", stage: "shown" as const } };
-  assert.deepEqual(offered(card, "reply", "settle", "comment"), [["settle", "t1", false], ["comment", "", false]]);
+  assert.deepEqual(offered(card, "reply", "settle", "comment"), [["comment", "", false], ["settle", "t1", false]]);
   assert.match(drawn(card), /class="pr-card" data-pull-card/u);
   const send = { id: "s1", number: 18, kind: "reply" as const, target: "t1", problem: null, result: null, place_url: "https://github.com/corner/shop/pull/18", attempted_at: null };
   const lost = { ...talking, sends: [{ ...send, state: "unknown" as const }] };
@@ -200,7 +201,7 @@ test("a merge is offered only when GitHub would take it, by the ways the reposit
 });
 
 test("a review asked of the person goes out only with something in it", () => {
-  const asked: Partial<State> = { detail: detail({ mine: false, review_requested: true, standing: { turn: "you", state: "review" } }) }, note = { path: "src/order.ts", line: 4, side: "after" as const, text: "x", commit: HEAD }, can = (review: Partial<State["review"]>) => offered({ ...asked, review: { ...NO_REVIEW, ...review } }, "review").map(([, , on]) => on);
+  const asked: Partial<State> = { items: new Set(["files"]), detail: detail({ mine: false, review_requested: true, standing: { turn: "you", state: "review" } }) }, note = { path: "src/order.ts", line: 4, side: "after" as const, text: "x", commit: HEAD }, can = (review: Partial<State["review"]>) => offered({ ...asked, review: { ...NO_REVIEW, ...review } }, "review").map(([, , on]) => on);
   assert.deepEqual([can({}), can({ verdict: "changes" }), can({ verdict: "approve" }), can({ summary: "Fine" }), can({ notes: [note] }), can({ jot: { ...note, text: "being written" } }), can({ jot: { ...note, text: " " } })], [[false], [false], [true], [true], [true], [true], [false]]);
   // A note about an earlier commit is told where the review ends, and holds it back until the person has looked.
   const old = { ...note, commit: "b".repeat(40), text: "Too tall" }, html = drawn({ ...asked, review: { ...NO_REVIEW, verdict: "approve", notes: [note, old] } });

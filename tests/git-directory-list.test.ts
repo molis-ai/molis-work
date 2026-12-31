@@ -181,11 +181,15 @@ test("the shipped page opens the selected side by directory id, even before the 
   select(staged.id);
   await check(staged.id, "index");
   assert.equal(page.count("POST /git/diff"), 2);
+  assert.equal(page.q('[data-git-side="index"]').getAttribute("aria-pressed"), "true");
+  page.q('[data-git-side="worktree"]').click();
+  await check(change.id, "worktree");
+  assert.equal(page.q('[data-git-side="worktree"]').getAttribute("aria-pressed"), "true");
   page.q("[data-git-close]").click();
   assert.equal(page.root.getAttribute("data-assistant-context"), null);
   assert.deepEqual([page.q("[data-git-browser]").hidden, page.q("[data-git-results]").hidden], [false, true]);
   select("unrelated");
-  assert.equal(page.count("POST /git/diff"), 2);
+  assert.equal(page.count("POST /git/diff"), 3);
 });
 
 test("a newer choice on the first page wins while a directory selection is loading the next page", async t => {

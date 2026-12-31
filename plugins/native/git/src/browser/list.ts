@@ -1,4 +1,4 @@
-import { bindListboxSelection, escapeHtml, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindListboxSelection, escapeHtml, icon, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeGroups, changeId, folderId, sideOf } from "../changes.js";
 import { resetEditors } from "./form-drafts.js";
 import { handedAgain, takeHandover } from "./handover.js";
@@ -13,8 +13,10 @@ const uiText = globalThis.t;
 const drawn = new WeakMap<HTMLElement, string>();
 function drawRow(row: HTMLElement, item: ListItem, waits: boolean): void {
   const { letter, sign, said } = changeOf(item), name = item.path.at(-1) ?? "", folder = item.path.slice(0, -1).join("/");
-  const html = `<span class="git-lead">${waits ? renderStateRing({ state: "approval", size: 14 }) : `<b data-change="${letter}" aria-hidden="true">${sign}</b>`}${
-    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(folder)}</small></span><span class="mw-sr-only">${escapeHtml(said)}</span>`;
+  const unstage = item.kind === "staged", label = uiText(unstage ? "git.op.unstage-file" : "git.op.stage-file", { path: item.path.join("/") });
+  const single = item.kind === "conflicts" || waits ? "" : `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-single="${unstage ? "unstage" : "stage"}" tabindex="-1" aria-label="${label}" title="${label}">${icon(unstage ? "minus" : "plus")}</button>`;
+  const html = `<span class="git-lead">${waits ? renderStateRing({ state: "approval", size: 14 }) : `<b data-change="${letter}" aria-hidden="true">${letter === "!" ? sign : icon("file")}</b>`}${
+    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(folder)}</small></span><small class="git-change" data-change="${letter}">${escapeHtml(said)}</small>${single}`;
   row.title = item.label;
   if (drawn.get(row) === html) return;
   drawn.set(row, html);
@@ -75,6 +77,10 @@ export function paintPicks(page: GitPage): void {
   say(stage, changes.size ? uiText.text("git.list.stage-picked", { count: changes.size }) : uiText.text("git.list.stage-all"), changes.size > 0);
   unstage.hidden = merging;
   unstage.disabled = stage.disabled = held;
+  page.q("[data-git-list]").querySelectorAll<HTMLButtonElement>("[data-git-single]").forEach(button => {
+    button.hidden = merging && button.dataset.gitSingle === "unstage";
+    button.disabled = held;
+  });
 }
 
 export const rowOf = (page: GitPage, key: string): ListItem | undefined => page.changeRows.find(item => changeId(item.path, sideOf(item.kind)) === key);
@@ -256,12 +262,18 @@ export function settlePlace(page: GitPage): void {
 export function installList(page: GitPage): void {
   const { lifetime } = page;
   const pick = (kind: "staged" | "changes") => bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
-    signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check",
+    signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check", action: "[data-git-single]",
     keyOf: row => row.dataset.gitPath ?? "",
     open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
     onChange: () => paintPicks(page),
   });
   refreshers.set(page, [pick("staged"), pick("changes")]);
+  lifetime.listen(page.q("[data-git-list]"), "click", event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-git-single]");
+    if (!button || button.disabled || button.hidden) return;
+    const item = rowOf(page, button.closest<HTMLElement>("[data-git-path]")?.dataset.gitPath ?? "");
+    if (item && item.kind !== "conflicts") void page.hooks.stageFiles(item.kind === "staged" ? "unstage" : "stage", [item.path]);
+  });
   const conflicts = page.q('[data-git-group="conflicts"]');
   const openFrom = (event: Event) => {
     const row = (event.target as Element | null)?.closest<HTMLElement>("[data-git-path]"), item = row && rowOf(page, row.dataset.gitPath ?? "");

@@ -5,8 +5,8 @@ import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
 import { COMPACTION_PAGE, COMPACTION_STRETCH } from "../run-prompts.js";
 import type { TrackTextRun } from "./prologue-inference.js";
-import { pushUniqueReceipt, sayStopping, stopControl, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
-import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
+import { pushUniqueReceipt, sayStopping, stopControl, stopNotSubmitted } from "./prologue-common.js";
+import { appliedSupplements, runControls, steerNotice } from "./prologue-subagents.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalAgentPhase, type AgentRunInstructions } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -152,8 +152,8 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     if (at.stopping()) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
-  state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
-    stop: () => stopSdkRun(started.run), compact: () => { assertAuthority(); started.control.compact(); }, usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
+  state.activeRuns.set(started.run.ref.id, { ...runControls(started, input.selectPrompt), compact: () => { assertAuthority(); started.control.compact(); },
+    usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
     ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
     asked: input.original_input?.written_by === "person",

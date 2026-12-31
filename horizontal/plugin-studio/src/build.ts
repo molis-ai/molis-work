@@ -104,6 +104,9 @@ export interface StudioBuildResult<Failure = StudioBuildFailure> {
   warnings: (StudioBuildMessage | (ManifestAdvisory & { text?: string }))[];
 }
 
+/** Which file and line of the draft each line of the built entry came from, for what the sandbox says about an error. */
+export const STUDIO_BUILD_MAP = "index.mjs.map";
+
 /** Not copied: a repository's history is no part of a plugin and is never bundled. */
 const NOT_COPIED = new Set([".git"]);
 /**
@@ -332,10 +335,12 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
     }
     for (const file of shadowed) result.warnings.push({ code: "entry_shadowed", file, text: `Not built: ${source} is there too and is taken first. Keep one of them.`,
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.entry-shadowed", args: textArgs({ file: source! }) } });
-    const { code, problems, warnings } = await bundlePluginEntry(root, source, target);
+    const { code, map, problems, warnings } = await bundlePluginEntry(root, source, target, { map: target === "node" });
     result.errors.push(...problems.map(buildFailure));
     result.warnings.push(...warnings.map(({ code: kind, text, file, line }) => ({ code: kind, text, ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }) })));
     if (code) { await writeFile(join(out, output), code); result.outputs.push(output); }
+    // Beside the outputs, not one of them: it goes into no package and is no part of the version.
+    if (map) await writeFile(join(out, STUDIO_BUILD_MAP), map);
   }
   // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
   // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.

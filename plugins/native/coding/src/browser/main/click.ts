@@ -9,6 +9,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openChild, openTask, showBoard } from "./board.js";
 import { readCurrent, showWaitingReview } from "./read.js";
 import { chooseIntent } from "./configuration.js";
+import { ASIDE_CLICKS } from "./aside.js";
+import { EXPORT_CLICKS } from "./export-talk.js";
+import { FORK_CLICKS } from "./forks.js";
 import { loadArchived, renderHome, toggleFold } from "./home.js";
 import { backToTalk, closeRecord, openRecord, showRecord } from "./records.js";
 import { select } from "./select.js";
@@ -292,7 +295,7 @@ export function pressNextStep(page: Page, id: string) {
 }
 
 /** Every control the page's markup marks by an attribute; one control matches at most one rule. */
-const RULES: readonly ClickRule[] = [...REPORT_CLICKS, ...GOAL_CLICKS, ...RECOVERY_CLICKS, ...ROUND_CLICKS, ...NAVIGATION_CLICKS];
+const RULES: readonly ClickRule[] = [...ASIDE_CLICKS, ...FORK_CLICKS, ...EXPORT_CLICKS, ...REPORT_CLICKS, ...GOAL_CLICKS, ...RECOVERY_CLICKS, ...ROUND_CLICKS, ...NAVIGATION_CLICKS];
 
 /** One click anywhere on the page: a next step presses the control it names, otherwise the control's rule runs. */
 export async function onClick(page: Page, event: MouseEvent) {

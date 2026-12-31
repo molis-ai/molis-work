@@ -1,6 +1,6 @@
 export * from './manifest.js';
 export * from './workbench.js';
-export { answersUnnamed, buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
+export { answersUnnamed, buildDraft, STUDIO_BUILD_MAP, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
 export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, studioDraftPlugin, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
 export {
   StudioPlans, type StudioPlan, type StudioPlanChoice, type StudioPlanContent, type StudioPlanOption, type StudioPlanPage, type StudioPlanRule, type StudioPlanState, type StudioPlanStep, type StudioPlanUse,
@@ -23,7 +23,7 @@ export { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } f
 export { drawnIn, type StudioDrawn } from "./drawn.js";
 export { movedProblems, type MovedProblem } from "./moved.js";
 export { STUDIO_LAYOUT_WIDTHS, type LayoutSample as StudioLayoutSample } from "./verification.js";
-export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
+export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaCheck, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
 export { importIdOf, inPlaceOf, placeOneMore, placeSheet, type StudioImport, type StudioImportActions, type StudioImported, StudioImports, type StudioTable } from './tables.js';
 export { studioUses, type StudioCapability, type StudioCatalogPort, type StudioMade, type StudioOffer, type StudioUse, type StudioUses } from './uses.js';
@@ -34,5 +34,6 @@ export {
   type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
+export { asked, type AskedQuestion, latestRound, type StudioProgress, toPick, tried, working } from './progress.js';
 export { isDifference, isNote, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

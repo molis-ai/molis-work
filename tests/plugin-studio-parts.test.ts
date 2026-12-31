@@ -164,3 +164,15 @@ test("an index of a table that stays has to stay as it is, and one bad row may n
   assert.deepEqual(compared(keeps(made("DEFERRABLE INITIALLY DEFERRED"), FIRST_STEP), keeps(made("DEFERRABLE INITIALLY DEFERRED"), FIRST_STEP)), [], "one that is there already stays as it was made");
   assert.deepEqual(compared(keeps(ENTRIES), keeps(ENTRIES + "CREATE TABLE entries_2 (id INTEGER PRIMARY KEY);", FIRST_STEP)), [["moved_key_type", "entries.id", "entries_2.id"]]);
 });
+
+test("114-3b: how often QA sent a draft back is counted by build, and a check that was cut off found nothing", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-checks-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { build_uuid } = await new StudioDrafts(home, () => join(home, "projects", "personal")).create("Expenses"), qa = new StudioQa(home);
+  const [add, list] = qa.save(build_uuid, [{ via: "action", statement: "Add an entry", expected: "It is kept" }, { via: "action", statement: "List them", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const found = (version: string, result: "passed" | "failed") => qa.record(build_uuid, version, "qa", [add, list].map(requirement_id => ({ requirement_id, result, evidence: "seen" })));
+  found("first", "failed");
+  found("second", "passed");
+  qa.begin(build_uuid, "second", "qa", list, "sandbox");
+  assert.deepEqual(qa.checks(build_uuid), [{ version: "first", passed: 0, failed: 2, unverifiable: 0 }, { version: "second", passed: 1, failed: 0, unverifiable: 0 }]);
+});

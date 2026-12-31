@@ -42,6 +42,9 @@ export interface StudioRequirementState extends StudioRequirement {
   readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
 }
 
+/** What QA's last word was, requirement by requirement, on one build it checked. */
+export interface StudioQaCheck { readonly version: string; readonly passed: number; readonly failed: number; readonly unverifiable: number }
+
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
 export interface StudioQaState {
   readonly version: string | null;
@@ -125,6 +128,22 @@ export class StudioQa {
       writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
         WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
         .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
+    });
+  }
+
+  /** Each build QA checked, in the order it did: the first is what the team handed over by itself, each later one is what came of sending it back. */
+  checks(buildUuid: string): StudioQaCheck[] {
+    const said = this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result FROM plugin_studio_qa_records WHERE build_uuid = ? ORDER BY record_id").all(buildUuid)) as (Pick<RecordRow, "requirement_id" | "result"> & { version: string })[];
+    const builds = new Map<string, Map<string, StudioQaResult>>();
+    for (const { version, requirement_id, result } of said) {
+      const last = builds.get(version) ?? new Map<string, StudioQaResult>();
+      builds.set(version, last);
+      // A check that was cut off takes the place of what was found before, and found nothing itself.
+      if (result === "checking") last.delete(requirement_id); else last.set(requirement_id, result);
+    }
+    return [...builds].map(([version, last]) => {
+      const count = (wanted: StudioQaResult) => [...last.values()].filter(result => result === wanted).length;
+      return { version, passed: count("passed"), failed: count("failed"), unverifiable: count("unverifiable") };
     });
   }
 

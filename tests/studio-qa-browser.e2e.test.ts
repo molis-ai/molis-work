@@ -52,7 +52,10 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
     }`);
   // It also works with other plugins for the person, so its page is answered in the person's name.
   const manifest = join(folders.draft, "manifest.json"), written = JSON.parse(readFileSync(manifest, "utf8"));
-  writeFileSync(manifest, JSON.stringify({ ...written, permissions: [...written.permissions, { permission: "actions:delegate", reason: "Work with your other plugins", reason_text: { key: "reading.keep" } }] }));
+  const english = JSON.parse(readFileSync(join(folders.draft, "locales/en.json"), "utf8")) as { locale: string; messages: Record<string, unknown> };
+  // It speaks Chinese too: every word of it marked, so that a page in the other language shows.
+  writeFileSync(join(folders.draft, "locales/zh.json"), JSON.stringify({ ...english, locale: "zh", messages: JSON.parse(JSON.stringify(english.messages), (_key, value) => value === "Add" ? "加上" : value === "Book title" ? "书名" : value) }));
+  writeFileSync(manifest, JSON.stringify({ ...written, ui: { ...written.ui, locales: { ...written.ui.locales, available: ["en", "zh"] } }, permissions: [...written.permissions, { permission: "actions:delegate", reason: "Work with your other plugins", reason_text: { key: "reading.keep" } }] }));
   assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
   const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en", conversation: "qa" }, call = { locale: "en" };
   const preview = await sandbox.preview(of);
@@ -111,6 +114,14 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   for (let i = 0; i < 100 && !/Middlemarch/u.test(page.split("Visible text:")[1] ?? ""); i++) page = await qa.look(of, preview.preview_url!, call);
   assert.match(page.split("Visible text:")[1]!, /Middlemarch/u, page);
   assert.deepEqual(((await sandbox.invoke(of, { capability_id: "reading.books.list", input: {} })).output as { books: { title: string }[] }).books.map(({ title }) => title), ["Middlemarch"], "what it did is in its own sandbox");
+  // A requirement about the other language is looked at in it: the page stays so while QA uses it, and what was kept is still there.
+  const chinese = await qa.look(of, preview.preview_url!, { ...call, language: "zh" });
+  assert.match(chinese.split("Visible text:")[1]!, /书名/u, chinese);
+  const put = await qa.act(of, preview.preview_url!, { action: "type", node: node(chinese, "书名"), text: "红楼梦" }, call);
+  node(put, "加上");
+  assert.match(put.split("Visible text:")[1]!, /Middlemarch/u);
+  await assert.rejects(qa.look(of, preview.preview_url!, { ...call, language: "xx" }), { code: "plugin_builder.qa_browser_page", message: /There is no interface language "xx"; there are [a-z, ]*zh/u });
+  node(await qa.look(of, preview.preview_url!, { ...call, language: "en" }), "Add");
   const background = await sandbox.observePage(of, "reading.books.list", async () =>
     (await sandbox.invoke(of, { capability_id: "reading.books.list", input: {} })).ok);
   assert.deepEqual(background, { visible: true, completed: false }, "a direct call cannot stand in for the page");

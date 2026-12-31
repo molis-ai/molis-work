@@ -62,11 +62,82 @@ export const CODING_STYLES = `
 .coding-board-avatar svg { width:12px; height:12px; color:var(--muted); }
 .coding-queued { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; padding:8px 12px; border-radius:var(--radius-item, 8px); background:color-mix(in srgb, var(--amber) 12%, var(--paper)); }
 .coding-queued p { margin:0; font-size:13px; color:var(--ink); }
-.coding-queued-actions, .coding-overlap-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
-.coding-overlap-body { display:grid; gap:12px; max-width:32rem; padding:24px; }
-.coding-overlap-body h2 { margin:0; font-size:15px; }
-.coding-overlap-body ul { margin:0; padding-left:16px; display:grid; gap:8px; font-size:13px; }
-.coding-overlap-body p { margin:0; font-size:12px; color:var(--muted); }
+.coding-queued-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+/* 115-5: what is asked, and what a branch says of itself, stand on a soft ground of their own in the reading column. */
+.coding-overlap { display:grid; gap:6px; margin:0 16px 12px; padding:14px 16px; border-radius:14px; background:var(--rail); font-size:13px; line-height:1.6; animation:craft-rise var(--dur-panel,.28s) var(--ease-quint) both; }
+.coding-overlap[hidden] { display:none; }
+/* The platform's card is a sheet of its own: it is not laid on a second one. */
+.coding-overlap[data-approving] { padding:0; background:none; }
+.coding-overlap h3 { margin:0; font-size:14px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
+.coding-overlap ul { margin:0; padding:0; list-style:none; color:var(--ink-soft); overflow-wrap:anywhere; }
+.coding-overlap p { margin:0; color:var(--muted); }
+.coding-overlap__actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.coding-overlap__actions[hidden] { display:none; }
+/* The end of a round: what branched off it stays, the way to branch off another comes with the pointer or the keyboard. */
+.coding-fork-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:var(--compact-h); max-width:var(--coding-reading); margin:-20px auto 12px; }
+/* An answer's list of sources leaves no room of its own under it: the line stands below it, never over it. */
+.mw-cite-sources ~ .coding-reading--after[hidden] + .coding-fork-line { margin-top:4px; }
+.coding-fork-line .mw-btn { max-width:min(100%,28ch); color:var(--muted); font-weight:var(--weight-body,400); }
+.coding-fork-line .mw-btn > [data-slot=button-label] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-fork-line .mw-btn:is(:hover,:focus-visible) { color:var(--ink); }
+.coding-fork-line [data-coding-fork-round] { opacity:0; transition:opacity .16s; }
+[data-run]:is(:hover,:focus-within) > .coding-fork-line [data-coding-fork-round] { opacity:1; }
+@media not ((hover:hover) and (pointer:fine)) { .coding-fork-line [data-coding-fork-round] { opacity:1; } }
+.coding-fork-origin { max-width:var(--coding-reading); margin:0 auto 24px; }
+.coding-fork-origin__said { display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; gap:2px 12px; padding:12px 12px 12px 16px; border-radius:14px; background:var(--rail); font-size:13px; line-height:1.6; }
+.coding-fork-origin__mark { grid-row:1 / 3; align-self:start; margin-top:4px; color:var(--muted); }
+.coding-fork-origin__mark svg { display:block; width:16px; height:16px; }
+.coding-fork-origin__said > :is(strong,.coding-fork-origin__of) { grid-column:2; justify-self:start; max-width:100%; padding:0; border:0; border-radius:4px; background:none; color:var(--ink); font:inherit; font-size:14px; font-weight:var(--weight-control,500); text-align:start; overflow-wrap:anywhere; }
+.coding-fork-origin__of { cursor:pointer; }
+.coding-fork-origin__of:hover { text-decoration:underline; text-underline-offset:3px; }
+.coding-fork-origin__of:focus-visible { outline:var(--focus-stroke); outline-offset:2px; }
+.coding-fork-origin__said > p { grid-column:2; margin:0; color:var(--muted); }
+.coding-fork-origin__said > .mw-btn { grid-column:3; grid-row:1 / 3; }
+.coding-fork-origin > [data-coding-fork-review] { margin-top:8px; }
+@container molis-coding (max-width:460px) { .coding-fork-origin__said { grid-template-columns:18px minmax(0,1fr); } .coding-fork-origin__said > .mw-btn { grid-column:2; grid-row:auto; justify-self:start; margin-top:8px; } }
+/* The rounds a branch was given: the same words, a step back, and one line while they stand right beside it. */
+[data-coding-fork-earlier] { max-width:var(--coding-reading); margin:0 auto; }
+[data-coding-fork-earlier] > .coding-saved-round { opacity:.72; transition:opacity .2s; }
+[data-coding-fork-earlier] > .coding-saved-round:is(:hover,:focus-within) { opacity:1; }
+[data-coding-fork-earlier][data-folded] > :not([data-coding-fork-fold]) { display:none; }
+[data-coding-fork-fold] { display:flex; align-items:center; gap:6px; min-height:max(32px,var(--compact-h)); margin:0 0 12px -8px; padding:0 10px 0 6px; border:0; border-radius:9px; background:none; color:var(--muted); font:inherit; font-size:13px; cursor:pointer; }
+[data-coding-fork-fold]:hover { background:var(--nav-hover); color:var(--ink); }
+[data-coding-fork-fold]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }
+[data-coding-fork-fold] svg { width:13px; height:13px; transition:transform .2s var(--ease-quint); }
+[data-coding-fork-fold][aria-expanded=true] svg { transform:rotate(90deg); }
+/* What was brought from beside the conversation, over the box it goes with. */
+.coding-brought { display:inline-flex; align-items:center; gap:6px; max-width:min(100%,44ch); height:28px; padding:0 4px 0 10px; border-radius:9px; background:var(--rail); color:var(--ink-soft); font-size:12px; }
+.coding-brought > svg { flex:none; width:14px; height:14px; color:var(--muted); }
+.coding-brought > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-brought > button { flex:none; display:grid; place-items:center; width:22px; height:22px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); cursor:pointer; }
+.coding-brought > button:hover { background:var(--nav-hover); color:var(--ink); }
+.coding-brought > button:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }
+.coding-brought > button svg { width:12px; height:12px; }
+/* A question beside a conversation has the page to itself. */
+[data-coding-asking] :is(.coding-home,.coding-stage) { display:none !important; }
+.coding-aside { display:flex; flex-direction:column; box-sizing:border-box; height:100%; min-height:0; padding-inline:var(--mw-page-insets,24px); }
+.coding-aside[hidden] { display:none; }
+.coding-aside > .coding-aside__head, .coding-aside__list > * { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin-inline:auto; }
+.coding-aside__head { display:flex; align-items:center; gap:8px; flex:none; padding-block:10px; }
+.coding-aside__head > div { flex:1; min-width:0; }
+.coding-aside__head h2 { margin:0; font-size:15px; font-weight:var(--weight-title,600); line-height:1.5; }
+.coding-aside__head p { display:flex; min-width:0; margin:0; color:var(--muted); font-size:12px; line-height:20px; }
+.coding-aside__head p > span { flex:none; }
+.coding-aside__head p .mw-btn--link { display:block; min-width:0; height:20px; text-align:start; min-height:20px; padding:0; overflow:hidden; color:inherit; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.coding-aside__list { flex:1; min-height:0; padding-block:12px calc(24px + var(--mw-bar-over,0px)); overflow-y:auto; overscroll-behavior:contain; }
+.coding-aside__empty { display:grid; gap:4px; color:var(--muted); font-size:14px; line-height:1.65; }
+.coding-aside__empty[hidden] { display:none; }
+.coding-aside__empty strong { color:var(--ink); font-size:16px; font-weight:var(--weight-title,600); }
+.coding-aside__pair { margin-bottom:28px; }
+/* Outlined, not filled: what is asked here is not said in the conversation. */
+.coding-aside__asked { width:fit-content; max-width:min(64ch,85%); margin:0 0 14px auto; padding:10px 15px; box-sizing:border-box; border:1px solid var(--line-strong,var(--line)); border-radius:19px 19px 5px 19px; font-size:13px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.coding-aside__state { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
+.coding-aside .coding-turn { margin-bottom:0; }
+.coding-aside > [data-coding-input] { flex:none; }
+.coding-export { width:min(300px,calc(100vw - 32px)); padding:10px; }
+.coding-export > strong { display:block; padding:2px 8px 8px; font-size:13px; font-weight:var(--weight-title,600); }
+.coding-export > p { margin:8px 8px 4px; color:var(--muted); font-size:12px; line-height:1.6; }
+@media (prefers-reduced-motion:reduce) { .coding-overlap { animation:none; } .coding-fork-line [data-coding-fork-round],[data-coding-fork-fold] svg,[data-coding-fork-earlier] > .coding-saved-round { transition:none; } }
 .coding-board-tools { position:absolute; right:8px; inset-block:0; display:none; align-items:center; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
 .coding-board-tools svg { width:12px; height:12px; }
 .coding-board-entry:hover .coding-board-tools, .coding-board-entry:focus-within .coding-board-tools { display:inline-flex; }
@@ -750,7 +821,7 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
   .mw-layout-primitives .coding-dialogue > :is(.coding-dialogue-head,.coding-turns,.coding-composer,[data-coding-report-reader]) { padding-left:var(--coding-start); padding-right:max(12px, 100% - var(--coding-reading) - var(--coding-start)); }
   /* What sits over the bar's box is as wide as the box and starts at its left edge too. */
   .mw-layout-primitives .coding-dialogue > .coding-composer { align-items:flex-start; }
-  .mw-layout-primitives .coding-dialogue > :is(.coding-status,.coding-queued) { box-sizing:border-box; width:min(100% - var(--coding-start) - 12px, var(--coding-reading)); margin-left:var(--coding-start); margin-right:auto; }
+  .mw-layout-primitives .coding-dialogue > :is(.coding-status,.coding-queued,.coding-overlap) { box-sizing:border-box; width:min(100% - var(--coding-start) - 12px, var(--coding-reading)); margin-left:var(--coding-start); margin-right:auto; }
 }
 
 /* CUI-06 / D-41 historical long user message folding (>300px) with until-found tail. */

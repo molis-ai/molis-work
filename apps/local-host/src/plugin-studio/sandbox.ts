@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { SourceMap } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,10 +15,11 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isDifference, isNote, type SandboxDraftRef, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, isNote, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
+import { pluginFramesOf } from "../extension-host/marshal.js";
 import { type CodeDefinitionPorts, codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
@@ -161,9 +163,22 @@ const sandboxKey = ({ build_uuid, conversation }: StudioSandboxRef): string => c
 
 const homeKey = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 16);
 
-/** The report is read immediately in the caller's language. The builder's diagnostic stack stays separate from the preview text. */
-function problemOf(code: string, text_key: string, locale: string | null, error?: unknown, owner?: PluginDefinition) {
-  const trace = error instanceof Error && typeof error.stack === "string" && error.stack ? { stack: error.stack } : {};
+/** What went wrong and where in the draft's own files. The platform's own lines are never given: they say nothing to whoever writes the plugin, and name folders of this computer. */
+function traceOf(error: unknown, staged: string | undefined): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const frames = staged === undefined ? [] : pluginFramesOf(error);
+  let map: SourceMap | undefined;
+  try { map = frames.length ? new SourceMap(JSON.parse(readFileSync(join(staged!, STUDIO_BUILD_MAP), "utf8"))) : undefined; } catch { /* Without it the built file's own lines are named. */ }
+  return [`${error.name}: ${error.message}`, ...frames.map(({ name, line, column }) => {
+    const from = map?.findEntry(line - 1, column - 1);
+    const place = from && "originalSource" in from ? `${from.originalSource}:${from.originalLine + 1}:${from.originalColumn + 1}` : `${PLUGIN_PACKAGE_FILES.entry}:${line}:${column}`;
+    return `    at ${name ? `${name} (${place})` : place}`;
+  })].join("\n");
+}
+
+/** The report is read immediately in the caller's language. The builder's diagnostic stack stays separate from the preview text. `staged`: the folder the draft's build runs from. */
+function problemOf(code: string, text_key: string, locale: string | null, error?: unknown, owner?: PluginDefinition, staged?: string) {
+  const stack = traceOf(error, staged), trace = stack === undefined ? {} : { stack };
   if (owner && error instanceof ActionError) {
     // A draft can name only shared words or its own staged dictionary, never arbitrary workbench keys.
     const text = pluginRefusalWords(error, installedLocalePacks(owner), locale);
@@ -313,7 +328,7 @@ const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSc
 async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, from: "page" | "tester", signal?: AbortSignal): Promise<StudioSandboxCall> {
   const { space } = running, draft = running.plugin!, asked = call.provider_id ?? draft.context.provider_id;
   const owner = asked === draft.context.provider_id ? draft.definition : undefined, manifest = owner?.manifest ?? running.beside.find(plugin => plugin.manifest.plugin_uuid === asked && plugin.problem === undefined)?.manifest;
-  const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition): StudioSandboxCall => ({ ok: false, error: problemOf(code, key, locale, error, owner), invalidated: [], ...keptOf() });
+  const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition): StudioSandboxCall => ({ ok: false, error: problemOf(code, key, locale, error, owner, owner && running.code), invalidated: [], ...keptOf() });
   const keptOf = () => { const kept = space.kept(locale); return kept.length ? { kept } : {}; };
   if (!manifest) return refused("actions.forbidden", "common.error.forbidden");
   if (!manifest.actions?.some(({ capability_id }) => capability_id === call.capability_id)) return refused("action-missing", "common.error.not-found");
@@ -743,7 +758,7 @@ class StudioSandbox implements StudioSandboxPort {
     const { code, data } = this.#folders(draft.build_uuid);
     const buildDigest = stagedBuildDigest(draft.build);
     let staged: { definition: PluginDefinition; files: SandboxPageFiles };
-    try { staged = stageDraftDefinition(draft.build, code, parsed.manifest, { host: this.#extensionHost }); }
+    try { staged = stageDraftDefinition(draft.build, code, parsed.manifest, { host: this.#extensionHost, traced: true }); }
     catch (error) { discardSandboxDirs({ code, data }); return failed(problemOf("stage-failed", "workbench.plugin-studio.error.stage-failed", draft.locale, error)); }
     const { manifest, version } = parsed;
     const current: Running = {
@@ -774,7 +789,7 @@ class StudioSandbox implements StudioSandboxPort {
           : { plugin_uuid, name, ok: false, actions: [], problem: problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, problem) }) } : {}), ...(absent.length ? { absent } : {}), ...(placed.length ? { placed } : {}),
       };
     } catch (error) {
-      try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition)); }
+      try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition, code)); }
       finally { await this.#remove(current); }
     }
   }

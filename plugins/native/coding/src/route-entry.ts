@@ -1,6 +1,6 @@
-import { ActionError, checkAll, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, checkAll, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pageCaller, bindOwnerPluginAction, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
+import { ownerAvailability, pageCaller, bindOwnerPluginAction, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { displayCatalog } from "./skills.js";
 import { codingInteractionData } from "./interaction-data.js";
 import { codingRouteActions } from "./route-actions.js";
@@ -66,12 +66,20 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     handlers.set(route_id, handle);
     const action = codingRouteActions[route_id];
     if (action) {
-      const binding = bindOwnerPluginAction(context, action.definition, async () => {});
-      actions.push({ ...binding, handle: (caller, input) => bindOwnerPluginAction(context, action.definition, async (value, ownerCheck) => {
+      const serve = async (value: Record<string, unknown>, caller: ActionExecutionContext, ownerCheck?: () => Promise<void>) => {
         const request = { ...action.toRequest(value), pathname: "", actor_id: context.actor_id! };
         const beforeWrite = check(caller, ownerCheck, action.definition.action.permissions), { api, execution } = await execute(request, beforeWrite, caller.locale);
         return handle(request, api, execution, beforeWrite, { provideSubjectState: caller.provideSubjectState, reader: pageCaller(caller) });
-      }).handle(caller, input) });
+      };
+      if (action.definition.action.owner_only) {
+        const binding = bindOwnerPluginAction(context, action.definition, async () => {});
+        actions.push({ ...binding, handle: (caller, input) => bindOwnerPluginAction(context, action.definition, (value, ownerCheck) => serve(value, caller, ownerCheck)).handle(caller, input) });
+      } else actions.push(bindActionHandler(action.definition, (value, caller) => {
+        // Besides the owner, the model of a round: it reads what it was given.
+        const owner = caller.audience === "agent" ? undefined : ownerAvailability(context, [], caller);
+        if (owner?.available === false) throw actionErrorFromAvailability(owner);
+        return serve(value, caller);
+      }));
     }
     return { route_id, async handle(request) {
       try {

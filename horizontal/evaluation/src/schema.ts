@@ -1,5 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomeTables } from "@molis-ai/molis-work-storage";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 /** Evaluation error codes (evaluation-path-design §3, §5). */
 export const evaluationErrors = defineErrorCodes("evaluation", {
@@ -66,6 +67,12 @@ const EVALUATION_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS evaluation_runs_sample ON evaluation_runs (sample_id, sample_version, evaluated_at DESC);
   CREATE INDEX IF NOT EXISTS evaluation_runs_project ON evaluation_runs (project_id, sample_purpose, evaluated_at DESC);
 
+  -- The plugin a run had made. Apart from the run, which every list reads whole.
+  CREATE TABLE IF NOT EXISTS evaluation_run_packages (
+    run_id TEXT PRIMARY KEY,
+    bundle_json TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS evaluation_reviews (
     review_id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -95,6 +102,12 @@ const EVALUATION_SCHEMA_SQL = `
   );
 `;
 
+/** Deletes the runs `of` names, with what is kept beside each. Inside the caller's transaction. */
+export function deleteRuns(db: DatabaseSync, of: string, ...params: readonly SQLInputValue[]): void {
+  for (const beside of ["evaluation_reviews", "evaluation_run_packages"]) db.prepare(`DELETE FROM ${beside} WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE ${of})`).run(...params);
+  db.prepare(`DELETE FROM evaluation_runs WHERE ${of}`).run(...params);
+}
+
 /**
  * The evaluation's tables in the Home's `observation` block (113-4 ②), next to the work records they are about: registered by the Host's
  * list, opened only through `withHomeDatabase`, no version, made when the Home first uses the evaluation (BLIND-26). A deleted project's samples, runs, reviews and
@@ -106,8 +119,7 @@ export const EVALUATION_HOME_TABLES: HomeTables = {
   on_demand: true,
   schema: EVALUATION_SCHEMA_SQL,
   forgetProject: { id: "evaluation", label: null, forget: (db, projectId) => {
-    db.prepare("DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE project_id = ?)").run(projectId);
-    db.prepare("DELETE FROM evaluation_runs WHERE project_id = ?").run(projectId);
+    deleteRuns(db, "project_id = ?", projectId);
     db.prepare("DELETE FROM evaluation_samples WHERE project_id = ?").run(projectId);
     db.prepare("DELETE FROM improvement_experiments WHERE project_id = ?").run(projectId);
   } },

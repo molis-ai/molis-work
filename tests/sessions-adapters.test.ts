@@ -123,7 +123,7 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
       ].join("\n") + "\n",
     );
 
-    // 4. Qoder (`~/.qoder-cn/projects`), 5. Kimi Code (`~/.kimi-code/sessions` `context.jsonl` + `metadata.json`, skips `wire.jsonl`), 6. MiniMax Code (`~/.minimax`, skips `auth.jsonl`)
+    // 4. Qoder (`~/.qoder-cn/projects`), 5. Kimi Code (`~/.kimi-code/sessions/<workspace>/<session>`), 6. MiniMax Code (`~/.minimax`, skips `auth.jsonl`)
     const qoderDir = path.join(userHome, ".qoder-cn", "projects", "demo");
     await mkdir(qoderDir, { recursive: true });
     await writeFile(
@@ -131,14 +131,11 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
       `${JSON.stringify({ sessionId: "qoder-1", cwd: repoDir, timestamp: "2026-11-10T04:00:00Z", message: { role: "user", content: "Qoder prompt" } })}\n`,
     );
 
-    const kimiSessionDir = path.join(userHome, ".kimi-code", "sessions", "whash", "kimi-sess-1");
-    await mkdir(kimiSessionDir, { recursive: true });
-    await writeFile(path.join(kimiSessionDir, "wire.jsonl"), `${JSON.stringify({ raw: "wire-only" })}\n`);
-    await writeFile(path.join(kimiSessionDir, "metadata.json"), JSON.stringify({ title: "Kimi Metadata Title", work_dir: repoDir, updated_at: "2026-11-10T05:05:00Z" }));
-    await writeFile(
-      path.join(kimiSessionDir, "context.jsonl"),
-      `${JSON.stringify({ role: "user", content: "Kimi context question", timestamp: "2026-11-10T05:00:00Z" })}\n`,
-    );
+    const kimiSessionDir = path.join(userHome, ".kimi-code", "sessions", "wd_repo_1", "kimi-sess-1");
+    await mkdir(path.join(kimiSessionDir, "agents", "main"), { recursive: true });
+    await writeFile(path.join(kimiSessionDir, "state.json"), JSON.stringify({ id: "kimi-sess-1", version: 2, title: "Kimi Metadata Title", cwd: repoDir, lastPrompt: "Kimi context question" }));
+    await writeFile(path.join(kimiSessionDir, "agents", "main", "wire.jsonl"),
+      `${JSON.stringify({ type: "turn.prompt", input: [{ type: "text", text: "Kimi context question" }], origin: { kind: "user" }, time: Date.parse("2026-11-10T05:00:00Z") })}\n`);
 
     const minimaxDir = path.join(userHome, ".minimax", "projects", "config-migration", "tokenizer");
     await mkdir(minimaxDir, { recursive: true });
@@ -340,7 +337,7 @@ test("external session readers explain the file size limit and keep complete JSO
   });
 });
 
-test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subagent forked_from, Copilot via gh CLI, Droid tool.search, Qwen) and partial vs empty read failure", async () => {
+test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subagent forked_from, Copilot via gh CLI, Droid tool.search) and partial vs empty read failure", async () => {
   await withRoot(async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");
@@ -407,15 +404,9 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
               stdout: JSON.stringify([{ id: "droid-sess-1", title: "Droid refactor", cwd: repoDir, updated_at: "2026-11-10T09:00:00Z" }]),
             };
           }
-          if (entry === "qwen-code") {
-            return {
-              exit_code: 0,
-              stderr: "",
-              stdout: JSON.stringify({ sessions: [{ id: "qwen-sess-1", title: "Qwen session", cwd: repoDir, updated_at: "2026-11-10T09:30:00Z" }] }),
-            };
-          }
           return { exit_code: 1, stdout: "", stderr: "unexpected" };
         },
+        version: async () => "1.0",
       },
       connections: {
         choices: () => ({ choices: [{ connection_id: "conn-gh-1", display_name: "GitHub CLI", account_label: "octocat" }], connect_service_id: "github" }),
@@ -448,7 +439,6 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
           sources: [
             { entry_id: "codex", allowed: true, directories: { mode: "all" } },
             { entry_id: "droid", allowed: true, directories: { mode: "all" } },
-            { entry_id: "qwen-code", allowed: true, directories: { mode: "all" } },
             { entry_id: "copilot-coding-agent", connection_id: "conn-gh-1", allowed: true, directories: { mode: "all" } },
             { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
           ],
@@ -560,15 +550,16 @@ test("SRB-13 every file adapter reports unreadable_version instead of a silent e
     await mkdir(homeDir, { recursive: true });
     await mkdir(path.join(userHome, ".gemini", "tmp", "p"), { recursive: true });
     await mkdir(path.join(userHome, ".qoder-cn", "projects", "p"), { recursive: true });
-    await mkdir(path.join(userHome, ".kimi-code", "sessions", "hash", "kimi-future"), { recursive: true });
+    const kimiFuture = path.join(userHome, ".kimi-code", "sessions", "wd", "kimi-future");
+    await mkdir(path.join(kimiFuture, "agents", "main"), { recursive: true });
     await mkdir(path.join(userHome, ".minimax", "projects", "p"), { recursive: true });
     await mkdir(path.join(userHome, ".pi", "agent", "sessions", "p"), { recursive: true });
 
     const future = `${JSON.stringify({ schemaVersion: 99, type: "future_envelope" })}\n`;
     await writeFile(path.join(userHome, ".gemini", "tmp", "p", "session-future.json"), JSON.stringify({ schemaVersion: 99, type: "future_envelope" }));
     await writeFile(path.join(userHome, ".qoder-cn", "projects", "p", "qoder-future.jsonl"), future);
-    await writeFile(path.join(userHome, ".kimi-code", "sessions", "hash", "kimi-future", "context.jsonl"), future);
-    await writeFile(path.join(userHome, ".kimi-code", "sessions", "hash", "kimi-future", "metadata.json"), JSON.stringify({ title: "Future Kimi" }));
+    await writeFile(path.join(kimiFuture, "agents", "main", "wire.jsonl"), future);
+    await writeFile(path.join(kimiFuture, "state.json"), future);
     await writeFile(path.join(userHome, ".minimax", "projects", "p", "minimax-future.jsonl"), future);
     await writeFile(path.join(userHome, ".pi", "agent", "sessions", "p", "pi-future.jsonl"), future);
 
@@ -594,54 +585,6 @@ test("SRB-13 every file adapter reports unreadable_version instead of a silent e
         assert.equal(source?.reason, "version_mismatch", `${entryId}: reason`);
         assert.equal(listed.sessions.filter(row => row.tool.entry_id === entryId).length, 0, `${entryId}: no shell row`);
       }
-    } finally {
-      svc.close();
-    }
-  });
-});
-
-test("SRB-01 SRB-02 Kimi Code reads state.json + wire.jsonl as well as context.jsonl + metadata.json", async () => {
-  await withRoot(async root => {
-    const homeDir = path.join(root, "home");
-    const userHome = path.join(root, "user");
-    const repoDir = path.join(root, "repo");
-    const sessionDir = path.join(userHome, ".kimi-code", "sessions", "hash", "kimi-wire-1");
-    await mkdir(homeDir, { recursive: true });
-    await mkdir(repoDir, { recursive: true });
-    await mkdir(sessionDir, { recursive: true });
-    await writeFile(path.join(sessionDir, "state.json"), JSON.stringify({ session_id: "kimi-wire-1", cwd: repoDir, title: "Kimi wire session", updated_at: "2026-11-10T05:05:00Z" }));
-    await writeFile(
-      path.join(sessionDir, "wire.jsonl"),
-      [
-        JSON.stringify({ role: "user", content: "Wire question", timestamp: "2026-11-10T05:00:00Z" }),
-        JSON.stringify({ role: "assistant", content: "Wire answer", timestamp: "2026-11-10T05:01:00Z" }),
-      ].join("\n") + "\n",
-    );
-
-    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
-    const svc = new SessionsService(homeDir, {
-      ...base,
-      projects: { read: async operation => operation(EMPTY_SNAPSHOT) },
-      directories: { identify: () => null },
-    });
-    try {
-      await svc.scopeSet({ sources: [{ entry_id: "kimi-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
-      await svc.waitForDiscoveryIdle();
-      const listed = await svc.list({ view: "all" }, PERSON);
-      const row = listed.sessions.find(item => item.tool.entry_id === "kimi-code");
-      assert.ok(row, "state.json + wire.jsonl discovers a session");
-      assert.equal(row.title, "Kimi wire session");
-      assert.equal(row.directory, repoDir);
-      const history = await svc.historyRead({ session_key: row.session_key }, PERSON);
-      assert.deepEqual(history.entries.map(entry => entry.text), ["Wire question", "Wire answer"]);
-      const primary = path.join(sessionDir, "context.jsonl");
-      await writeFile(primary, "");
-      const reread = async () => (await svc.historyRead({ session_key: row.session_key }, PERSON)).entries.map(entry => entry.text);
-      assert.deepEqual(await reread(), ["Wire question", "Wire answer"]);
-      await writeFile(path.join(sessionDir, "wire.jsonl"), JSON.stringify({ role: "user", content: "Changed wire" }) + "\n");
-      assert.deepEqual(await reread(), ["Changed wire"]);
-      await writeFile(primary, JSON.stringify({ role: "user", content: "Restored primary" }) + "\n");
-      assert.deepEqual(await reread(), ["Restored primary"]);
     } finally {
       svc.close();
     }
@@ -956,7 +899,7 @@ test("M8 外部会话只读命令：移除固定 15s 墙钟、保持关闭 stdin
         '  const query = args[2] ?? "";',
         '  if (query === "overflow") {',
         '    process.stdout.on("error", () => process.exit(0));',
-        '    process.stdout.end("x".repeat(8 * 1024 * 1024 + 8192));',
+        '    process.stdout.end("x".repeat(64 * 1024 * 1024 + 8192));',
         '    return;',
         '  }',
         '  if (query.startsWith("park-")) {',
@@ -1015,7 +958,7 @@ test("M8 外部会话只读命令：移除固定 15s 墙钟、保持关闭 stdin
       await new Promise<void>(resolve => setImmediate(resolve));
     }
 
-    // 3) 命令输出超出 8 MiB（COMMAND_MAX_BUFFER_BYTES）明确报 read_error（不可重试），不静默截断。
+    // 3) 命令输出超出 64 MiB（和一份会话文件的上限相同）明确报 read_error（不可重试），不静默截断。
     await assert.rejects(
       ports.commands.run("droid", ["search", "--json", "overflow"], new AbortController().signal),
       (err: unknown) => {

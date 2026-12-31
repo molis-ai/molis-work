@@ -85,6 +85,7 @@
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
 | 115-4 自己验收界面（**已确认**，用户 2026-12-30，[决定 138](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-138)；[源码](b-verify-115-4.js)） | Coding 改完界面自己打开页面看，电脑、手机两种宽度各一遍，不对就修，交付时写明没试什么。一个对话一个浏览器页面，右栏跟着对话走；你自己的页面 AI 只能看。人一动手它就停，交还后重看一眼接着做。电脑只有一个，排队用。细节见 [115-4 怎么做](#verify-115-4) | `verify-run` `verify-done` `verify-take` `verify-back` `verify-mine` `verify-pages` `verify-bring` `verify-many` `verify-local` `verify-cannot` `verify-pc` `verify-pc-take` |
+| 115-5 分叉、旁问、导出（**用户 2026-12-30 确认**；[源码](b-talk-115-5.js)） | 接着 115-1 定的分叉和 `/btw` 往下画，加上导出。分叉和旁问都在右边分屏打开，原对话留在左边照常跑；导出在「更多」菜单里换一面做完。细节见 [115-5 怎么做](#talk-115-5) | `talk-try` `fork-new` `fork-turn` `fork-both` `fork-go` `fork-alone` `btw-ask` `btw-more` `btw-look` `btw-fail` `export-pick` `export-file` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-12 外部会话持续跟进（**用户 2026-12-30 确认**；[怎么做](#follow-115-12)，[源码](b-follow-115-12.js)） | 打开一次，之后 Molis 自己去看有没有新内容，只看不回话。同一份新进展用在列表、首页、简报、「自动」、任务板和 Coding。看不看和 AI 能不能用是两个开关。Coding 等外部结果时不用模型，到了自己接着做。助理能把活交给 Codex 和 Claude Code，第一次先问，办完由助理核对。能用的工具分三档，还看不了的写明原因 | `fw-off` `fw-on` `fw-open` `fw-set` `fw-own` `fw-skip` `fw-gap` `fw-stop` `fw-home` `fw-brief` `fw-auto` `fw-wait` `fw-board` `fw-woke` `ho-at` `ho-ask` `ho-run` `ho-perm` `ho-back` `ho-queue` `ho-net` `tl` `tl-why` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
@@ -113,6 +114,7 @@
 | 114-4 改已装的（**第三版，用户 2026-12-30 定稿**；[怎么做](#studio-114-4)，[方案](../../../specs/plugin-builder-upgrade/design-114-4.md)，[源码](b-remake-114-4.js)） | 接着报销的例子。改完还是它：原来的数据一笔不动，旁边放一份新的；换之前拿你自己的数据在副本上试，几笔对几笔；一屏问完，只有一个「换上」；随时能换回原来那版。几台电脑同步的插件例外，只能往上加 | `re-menu` `re-say` `re-same` `re-cut` `re-make` `re-data` `re-fail` `re-swap` `re-wait` `re-move` `re-in` `re-which` `re-back` `re-clear` `re-short` `re-down` `re-cutoff` `re-sync` `re-off` `re-export` `re-broken` `re-like` |
 | 114-6 搭场景 | 助理先判断「用现成的拼」还是「从头做」，一点就换；缺的只补那一小块；试跑时要发、要写、要花钱的只列出来；你存的算数，助理晚到的改动挑着要 | `scene` `scene-gap` `scene-run` `scene-use` `scene-merge` `scene-on` |
 | 63-2 评测（**已定稿**，用户 2026-12-17；[源码](b-eval.js)） | 在设置里。先说对了多少、哪几题变了，没法判的单列，不算错。每道题点开能看试了几次、哪次真的生效、缺哪一步依据，能和上一版对着看，也能改判。停下后做完的留着，能接着做，上一次的完整结果不被顶掉。试过的改法留当时的想法和结果，没见过的题变差就不用。第一次进来只有一句说明、一句能改的条件和「开始做」。没允许用工作记录时说清为什么要，就地允许。**同日补画，用户看过：** 自己也能出题，从没做好的那句回复存，或从头写要它做什么、给它什么、怎样算对；存下能当场试做，单独算分 | `eval` `eval-set` `eval-one` `eval-mine` `eval-from` `eval-write` `eval-none` `eval-na` `eval-run` `eval-try` `eval-new` `eval-off` |
+| 114-3b 评测：制作插件（**2026-12-30 用户确认**；[源码](b-studio-eval.js)） | 接在 63-2 的评测页里，单独评测、单独计分。八题列在一处，写明结果和原因，不开右侧栏，也不逐题展开；需要试用的题，在那一行里安装插件并判定。第一版另造了一套口语说法，又把题目详情放进右侧栏，用户 2026-12-30 退回：用词改为产品现有词条 | `evst`、`evst-try`、`evst-run`、`evst-none` |
 | 75-A 用量和费用（12-19 细化，待用户确认） | 要你开了才算，拿已有的工作记录在这台电脑上算；几种币分开写，写明哪些是按你的单价估的；按天一组柱子，明细按模型、项目、插件看，另列常用的插件、技能、角色、提示词和 MCP；没单价的不估价，接口没告诉的写「没返回」，本机的写「本地免费」；记录有缺口时说一句；生图和 TypeSafe 不算在内。单价存进模型设置，从用量页也能填，币种加四档；模板里名字固定的模型预填参考价 | `usage-off` `usage` `usage-by` `usage-price` `usage-template` |
 | 129-6 插件列表分组 | 只有一种插件：默认按用途分，来源是一句小字；也能按来源分，行和操作一样 | `pl-use` `pl-src` |
 | 132-1 [项目讨论](../../../specs/archive/project-discussion/spec.md#im-01-sample)（**已确认**，2026-12-21） | [从主群开题](index.html#im-release)，选中复测记录的一句放进草稿。用「发给」与「放到右栏」换位置。点「模拟」试断线或丢回执。指向回复或用键盘聚焦旗子记结论，分享、关联事项分开做。标题后来改成对话名在前，下面写空间和谁看得到（2026-12-24，[现在的写法](../../../specs/archive/project-discussion/spec.md#im-reading)）。仅当屏模拟 | [个人首次](index.html#im-personal) · [丢回执](index.html#im-lost) · [查找](index.html#im-find) · [事项回查](index.html#im-record) |
@@ -1035,6 +1037,26 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - **电脑**整台一个，等着的列在下面，能让它「先用」，也能点叉不用了。你拿着的时候点「先用」，是等你交还后它先用。
 
 115-1 原来的 `browser`（浏览器排队）一屏已删，由这一版代替。虚线框里的切换只为演示，做进产品时不带过去。
+
+<a id="talk-115-5"></a>
+
+## 115-5 怎么做（用户 2026-12-30 看过后回「开始做页面」）
+
+范围见[决定 148](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-148)：这次不做命令行，只做分叉、旁问和导出。底层做法见[方案文档](https://claude.ai/artifact/AkiFkhHUQ9d2NpounRxdaN)。
+
+| 定样要点 | 怎么做 |
+| --- | --- |
+| 分屏 | 用工作台现成的「在旁边打开」。分叉和旁问都开在右边一半，原对话留在左边、照常跑（用户 2026-12-30：「分叉或者side chat不是应该分屏吗?」）。窗口窄于 840 或在手机上放不下两边，换成页签，旁问带一个返回 |
+| 入口 | 标题栏三个：旁问、分叉、更多（导出在里面）。输入 `/` 也能找到，`/btw` 后面直接写问题也行。指到某一轮，末尾出现「从这里分叉」 |
+| 分叉以后 | 右边写明从哪段分出来、带着前面几轮；前面几轮和左边一样，收成一行，点开就地看。单独打开时直接显示前面几轮，淡一点。左边那一轮末尾留着新对话的名字，关掉以后点它再打开 |
+| 名字 | 刚分出来叫「新的分叉」，免得和原对话分不清；做完第一轮，按这边在做的事改名 |
+| 输入框 | 两边共用一个，上面写着这句给哪一边。沿用工作台现成的「发给」：点开能选另一边；点哪一边的正文也会换过去 |
+| 文件夹 | 两边默认用同一个。能随时换成单独的文件夹；只有别的对话正在改同一个文件时才问，问在输入框上方，不弹窗。Git 只能从提交过的内容建新文件夹，原文件夹里有没提交的改动时就不给这个选项；建之前还要本人在 Git 的批准卡上允许 |
+| 旁问 | 问的话只有细边、没有底色，和对话里说的分得开。能接着问；「带进对话」变成输入框上的一条材料，回到原对话，等本人说要做什么；还没答完的留在旁问里。对话还没开始时发 `/btw`，话留在框里，说明先开始；点「丢掉」或在旁问里按 Esc 就丢掉，可撤销。直接关页签不算丢掉：同一个窗口里再打开还在，关了窗口就没了 |
+| 旁问只能看 | 让它改东西，它说改不了，请带进对话；不弹批准 |
+| 导出 | 菜单里选格式就存，写明文件名、遮住几处密钥（存到哪由浏览器定）。没做完的那一轮不导出。遮住的地方写 `[REDACTED TOKEN]`，和全平台一样；每一步只写做了什么，不写加减行数 |
+
+和 115-1 原稿不同的地方：分叉原来开成新页签，旁问的答案原来排在对话末尾，两样都要来回翻才能对着看，所以改成分屏；分叉出来的对话原来只写一行说明，现在看得到原来的几轮。
 
 <a id="follow-115-12"></a>
 

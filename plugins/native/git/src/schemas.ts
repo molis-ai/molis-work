@@ -178,7 +178,7 @@ const pullsOutput = { anyOf: [
 const hidden = arraySchema(objectSchema({ kind: { enum: ["comment", "element", "attribute", "characters", "picture", "title", "definition"] }, text }));
 const checkState = { enum: ["passed", "failed", "running", "skipped"] } as const;
 const pullOutput = objectSchema({
-  ...summary, viewer: text, body: text, hidden, head_repository: optional, additions: count, deletions: count,
+  ...summary, viewer: text, body: text, hidden, head_repository: optional, labels: arraySchema(id), additions: count, deletions: count,
   files_total: count, files: arraySchema(objectSchema({ path: text, change: text, additions: count, deletions: count })),
   /** Files that tell an AI how to work here, changed by this pull request. */
   rules: arraySchema(text),

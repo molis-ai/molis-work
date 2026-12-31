@@ -104,6 +104,8 @@ export interface CodeDefinitionPorts {
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
   /** It runs on a copy of the person's data (`copiesExtensionHost`): what it throws is not written to the Host's log (S-studio-sandbox-contained). */
   readonly quiet?: true;
+  /** Its errors say where in its own code they were thrown: the sandboxes of Plugin Studio's team only, and none on a copy. */
+  readonly traced?: boolean;
 }
 
 interface ExtensionCodeSpec {
@@ -247,7 +249,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
     if (access?.policy.network) {
       throw new ActionError("extension_host.runtime_unavailable", "The network tier has no Host forwarder", { kind: "unavailable", text_key: "common.error.unavailable" });
     }
-    return activeHost.load(instance.key, entry, about);
+    return activeHost.load(instance.key, entry, about, { traced: ports.traced });
   }
   // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
   const issued = forwarder.issue();
@@ -257,7 +259,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
   token = await issued;
   assertGranted();
   return activeHost.load(instance.key, entry, about, {
-    proxy: forwarderProxyUrl(token, forwarder.port),
+    proxy: forwarderProxyUrl(token, forwarder.port), traced: ports.traced,
     // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
     onEnd: () => { void revoke().catch(() => {}); },
   });

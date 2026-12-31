@@ -14,8 +14,8 @@
  * threads of its own (`Worker`, a thread no silence bound watches), and the process-wide ways to reach another thread: named broadcast
  * channels (`BroadcastChannel`), posting to a thread by id (`postMessageToThread`) and the process's Web Locks (`navigator.locks`,
  * `worker_threads.locks`). Ending its own thread (`process.exit`) stays: that ends only this plugin, and the Host fails its calls.
- * What else a thread could share is per thread already, or refused by the process's permission model (the list and its basis are in
- * `docs/system/security-invariants/S-extension-host-isolation.md`).
+ * What else was checked is listed in `docs/system/security-invariants/S-extension-host-isolation.md`; plugins in one process are still
+ * not fully separated (its known gap ④).
  *
  * Bundled alone into `dist/extension-host-process/worker.js`: nothing but Node's built-ins and the files of this directory.
  */
@@ -26,7 +26,7 @@ import { pathToFileURL } from "node:url";
 import threads, { parentPort, workerData } from "node:worker_threads";
 import type { PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  callbackErrorId, encode, Mailslot, markCallbackError, sendError, sendHandlesAs,
+  callbackErrorId, encode, Mailslot, markCallbackError, sendError, sendHandlesAs, traceErrorsIn,
   type ExtensionHostDatabaseBridge, type ExtensionHostTransaction, type FromWorker, type ToWorker, type WorkerStart,
 } from "./marshal.js";
 import { Peer } from "./peer.js";
@@ -270,6 +270,8 @@ if (start.textProvider !== undefined) {
 }
 
 withholdFromPlugins();
+// The platform's own calls stand between the plugin's lines and an error it was handed, so the usual ten lines may hold none of its.
+if (start.traced) { Error.stackTraceLimit = 40; traceErrorsIn(pathToFileURL(start.entry).href); }
 try {
   const loaded = await import(pathToFileURL(start.entry).href) as { default?: unknown };
   if (!loaded.default || typeof loaded.default !== "object") throw new Error("The plugin's index.mjs has no default export");

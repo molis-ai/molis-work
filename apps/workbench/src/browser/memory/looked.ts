@@ -65,6 +65,7 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
     try {
       await applyChange({ memory_id: id, action: "update", text });
       if (draft.text === sent && field.value === sent) editing.delete(id);
+      else delete draft.why;
       store.patch(id, { text });
     } catch (error) { draft.why = molisWorkRequest.text(error); draw(); }
   };

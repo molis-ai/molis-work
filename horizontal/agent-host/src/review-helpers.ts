@@ -293,7 +293,7 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
   }
   if (input.remember === undefined) return undefined;
   if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
-  // An ordinary app, and work handed to another plugin, are kept by the card's own owner before it goes on (`keepRule`).
+  // An ordinary app, work handed to another plugin, and what a plugin's own review does are kept by the card's own owner before it goes on (`keepRule`).
   const app = request.kind === "tool-operation" && permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface;
   if (input.decision !== "approve" || !keptAnswers(request, owner).includes(input.remember) && !(app && input.remember === "permanent")) {
     if (input.decision === "approve" && permission?.mcp) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
@@ -302,7 +302,7 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
   }
   if (input.remember === "files") return fileRulePermissions(permission!)[0];
-  return request.kind === "command" || permission?.mcp || permission?.action ? permission : undefined;
+  return request.kind === "command" || permission?.mcp || permission?.action && !pluginOperation(request) ? permission : undefined;
 }
 
 /** Validates ownership and pinned reference invariants for an admitted review request. */

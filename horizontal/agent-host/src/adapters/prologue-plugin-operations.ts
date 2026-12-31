@@ -433,6 +433,8 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             await commit.effect(() => ports.saveDecision(key, { status, decided_by, decided_at, note }), assertCurrent);
             assertCurrent();
             if (decision.decision === "approve") queue.consumeApproval(request.review_id);
+            // Kept as they said it, whatever comes of this one time.
+            if (decision.remember === "permanent" && execution.permission) await queue.keepRule(request, execution.permission, receipt);
             const answered = await commit.effect(async () => runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, { assertBeforeAnswer: assertCurrent }));
             if (decision.decision === "approve") {
               if (!answered.authorized) throw agentErrors.review_not_approved("Executor did not accept approval", { key: "workbench.prologue.error.operation-unapproved" });

@@ -204,6 +204,33 @@ export function freezeCatalogActions(definitions: ActionContracts, checkedDigest
   for (const schema of schemas) checkedSnapshots.set(schema, {});
 }
 
+/** The schemas of the Host's own contracts the build checked, by the digest of their key. */
+const shipped = new Set<string>();
+
+/** For the build: checks the Host's own contracts as a registration would, and names each schema that passed by its digest. */
+export function checkedSchemaDigests(definitions: ActionContracts): string[] {
+  const check = createActionSchemaCompiler();
+  return [...new Set(actionSchemas(definitions).map(schema => { check(schema); return sha256Json(schemaKey(schema)); }))].sort();
+}
+
+/**
+ * What the build checked of the Host's own contracts (`checkedSchemaDigests`), so that a start compiles none of them again. A schema with
+ * any other text, a person's rule or an installed plugin's among them, goes through the ordinary check.
+ */
+export function trustCheckedSchemas(digests: readonly string[]): void { for (const digest of digests) shipped.add(digest); }
+
+/** The entry of a schema already known to compile, in this process or by the build. */
+function checkedEntry(key: string): CheckedSchema | undefined {
+  const entry = known.get(key);
+  return entry ?? (shipped.size && shipped.has(sha256Json(key)) ? remember(key, {}) : undefined);
+}
+
+function remember(key: string, entry: CheckedSchema): CheckedSchema {
+  known.set(key, entry);
+  if (known.size > KNOWN_LIMIT) known.delete(known.keys().next().value!);
+  return entry;
+}
+
 /** Keep the checked contract, not the registration's Ajv instance and its code generation scope. */
 function lazyValidator(schema: ActionSchema, entry: CheckedSchema): ActionValidator {
   const validator: ActionValidator = value => {
@@ -223,18 +250,13 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
   const options = { allErrors: true, strict: false, strictSchema: true, strictNumbers: true, validateFormats: true,
     code: { optimize: false, process: (source: string, env?: { root: { schema: unknown } }) => env && env.root.schema === checking ? CHECKED : source } };
   const instances: Partial<Record<"draft7" | "2020", Ajv | Ajv2020>> = {};
-  const remember = (key: string, entry: CheckedSchema) => {
-    known.set(key, entry);
-    if (known.size > KNOWN_LIMIT) known.delete(known.keys().next().value!);
-    return entry;
-  };
   return {
     check(schema) {
       const immutable = immutableDeclarations.has(schema);
       const checked = immutable && checkedSnapshots.get(schema);
       if (checked) return lazyValidator(schema, checked);
       const key = schemaKey(schema);
-      let entry = known.get(key);
+      let entry = checkedEntry(key);
       if (!entry) {
         checking = schema;
         try { compileFresh(schema); } finally { checking = undefined; }
@@ -286,7 +308,7 @@ export async function precompileActionSchemas(definitions: ActionContracts): Pro
   const compile = createActionSchemaCompiler();
   for (const schema of actionSchemas(definitions)) {
     try {
-      if (checkedSnapshots.has(schema) || known.has(schemaKey(schema))) continue;
+      if (checkedSnapshots.has(schema) || checkedEntry(schemaKey(schema))) continue;
       compile(schema);
     } catch { /* The registration that uses it refuses it. */ }
     await new Promise<void>(resolve => setImmediate(resolve));

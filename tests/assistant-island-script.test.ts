@@ -103,14 +103,19 @@ test("CUI-18: a read-only check after refresh unlocks the draft only while this 
 
 test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
+  const tray = { files: [], materialRevision: 0 }, opened: string[] = [];
+  const bind = async (id: string) => { opened.push(id); tray.materialRevision++; };
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, heading: { aboutObject: async () => {} },
-    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    session: { signal: new AbortController().signal, works: [{ work_id: "report" }] }, tray, editorState: { sending: 0 },
+    heading: { aboutObject: () => bind("new") }, switchTo: bind,
+    composer: { askAssistant: noop, checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
-  for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
-    await delegate({ message_id, text, materials: [] });
+  await delegate({ message_id: "handover", text, materials: [] });
+  for (const message_id of [long + "a", long + "a", long + "b"]) {
+    await delegate({ message_id, work_id: "report", text, materials: [] });
   }
+  assert.deepEqual(opened, ["new", "report", "report", "report"]);
   assert.equal(sent.length, 4);
   for (const [words, options] of sent) {
     assert.equal(words, text);

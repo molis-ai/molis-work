@@ -610,7 +610,7 @@ export interface AgentSessionOwner {
 export type AgentChosenNow = Required<Pick<AgentStartInput, "character">> & Pick<AgentStartInput, "character_skill_ids">;
 
 /** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
-export interface AgentCreateSessionInput { title: string; role_id?: string }
+export interface AgentCreateSessionInput { title: string; role_id?: string; /** What the plugin's page knows it by, as a round says it (`AgentStartInput.session_item`): so that it is known before its first one. */ session_item?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
 export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner & {

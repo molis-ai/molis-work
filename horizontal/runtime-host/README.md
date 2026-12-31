@@ -25,7 +25,7 @@ To see how it is assembled, read the existing caller [apps/local-host/src/pty-so
 
 A Runtime process and a Molis Work Session are different identities. This package does not create Goals and does not link sessions. The native terminal depends on node-pty and an available local command.
 
-Workspace dependency: `@molis-ai/molis-work-contracts`. For the other runtime dependencies see [package.json](package.json).
+Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base`. For the other runtime dependencies see [package.json](package.json).
 
 ## Local development
 

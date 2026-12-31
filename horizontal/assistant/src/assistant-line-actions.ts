@@ -11,6 +11,7 @@ import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type Backgr
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
+import { incognitoOnce } from "./assistant-remembering.js";
 import { identity } from "./assistant-relations.js";
 import { type AssistantLineOrder, type AssistantLineRow, lineOrder, pathEvents } from "./assistant-work-line.js";
 import type { WorkPath, WorkPathStep } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -97,7 +98,7 @@ const taskTableInput = { type: "object", properties: {} } as const;
 const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" }, planned: { const: true } } as const;
 
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "Background task status",
-  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on, and which conversations of theirs they will go on with (line.resting, names only). In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned means day is when the person means to do it, not a deadline. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
+  description: "Read this project’s running and waiting tasks, with progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on, and which of their conversations they will go on with (line.resting, names only). In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned: they mean to do it that day, no deadline. unreadable: could not be read, there may be more. Use for status questions and what to do next, not to stop tasks or answer for the person.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
@@ -109,12 +110,18 @@ export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTable
     unreadable: { type: "array", items: { type: "string" } } },
     required: ["tasks", "line", "unreadable"] } } });
 
-/** The reading copy of the table and the line: what they say, never what can be done to it. */
-export function assistantTaskTable({ table, path }: { table: BackgroundTasksReadResult; path: WorkPath }, resting: readonly WorkPathStep[]): AssistantTaskTable {
+/** Names of conversations as they may be told (`names`). `unread`: some could not be looked at, so there may be more than is named. */
+export interface ToldNames { readonly names: ReadonlyMap<string, string>; readonly unread: boolean }
+const NOTHING_TOLD: ToldNames = { names: new Map(), unread: false };
+/** For the model, beside the sources that did not answer: without it, none left open and none that could be read would look the same. */
+const RESTING_UNREAD = "Some conversations they will go on with (line.resting)";
+
+/** The reading copy of the table and the line: what they say, never what can be done to it. `restingUnread`: some of what was left open could not be read. */
+export function assistantTaskTable({ table, path }: { table: BackgroundTasksReadResult; path: WorkPath }, resting: readonly WorkPathStep[], restingUnread = false): AssistantTaskTable {
   return { tasks: table.tasks.map(task => ({ subject: { kind: task.subject.kind, id: task.subject.id }, title: task.title, state: task.state,
     ...(task.step ? { step: task.step.text } : {}), waiting: task.waiting, who: task.executor.label, from: task.origin.title,
     serves: task.serves.map(one => ({ kind: one.kind, id: one.id })), asks: task.decisions.map(decision => decision.ask), updated_at: task.updated_at })),
-    line: { ...lineOrder(path), resting: resting.map(({ subject, title }) => ({ subject: { kind: subject.kind, id: subject.id }, title })) }, unreadable: table.issues.map(issue => issue.title) };
+    line: { ...lineOrder(path), resting: resting.map(({ subject, title }) => ({ subject: { kind: subject.kind, id: subject.id }, title })) }, unreadable: [...table.issues.map(issue => issue.title), ...(restingUnread ? [RESTING_UNREAD] : [])] };
 }
 
 /** How the Assistant service reads that table: as the person, in that project, through the mainline service — the providers answer nobody else (S-49). */
@@ -135,8 +142,8 @@ export interface AssistantLineSource {
   line(projectId: string, plugin: boolean, without?: readonly string[]): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
   /** The person made that conversation incognito, now or before: its name may come from what was said then. So it is where that cannot be told. */
   incognito(workId: string): boolean;
-  /** What the Assistant may be told these conversations are called, asked as `caller`. One that may not be told is not in it. */
-  titles(projectId: string, workIds: readonly string[], caller: ActionExecutionContext): Promise<ReadonlyMap<string, string>>;
+  /** What the Assistant may be told these conversations are called, asked as `caller`, by work. */
+  titles(projectId: string, workIds: readonly string[], caller: ActionExecutionContext): Promise<ToldNames>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
   decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void },
@@ -301,8 +308,9 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
       if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
       const plugin = pluginBehind(caller), read = await source().line(project(caller), plugin, caller.reads_without);
       // A plugin behind whoever asks gets none of the names. To the Assistant each is told as a search for earlier conversations tells it, or not at all.
-      const names = plugin ? new Map<string, string>() : await source().titles(project(caller), read.path.resting.map(({ subject }) => subject.id), caller);
-      return assistantTaskTable(read, read.path.resting.flatMap(step => { const title = names.get(step.subject.id); return title ? [{ ...step, title }] : []; }));
+      const { names, unread } = plugin ? NOTHING_TOLD : await source().titles(project(caller), read.path.resting.map(({ subject }) => subject.id), caller);
+      // Asked once more as the answer is given: one made incognito while the others were looked at is not told.
+      return assistantTaskTable(read, read.path.resting.flatMap(step => { const title = names.get(step.subject.id); return title && !source().incognito(step.subject.id) ? [{ ...step, title }] : []; }), unread);
     }),
     // The answer is for one held effect of the caller's own work; whether that effect is still held is the review queue's to say.
     bindActionHandler(A.decide, async (input, caller) => {
@@ -362,7 +370,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" |
   /** The sessions with something in hand on the project's board. One that cannot be read leaves the conversations as their rounds have them. */
   inHand?: (projectId: string) => Promise<readonly string[]>,
   /** The names of these conversations by the rules earlier ones are searched by (`conversations.search`), by session. */
-  titles?: (projectId: string, sessions: readonly string[], caller: ActionExecutionContext) => Promise<ReadonlyMap<string, string>>): AssistantLineSource {
+  titles?: (projectId: string, sessions: readonly string[], caller: ActionExecutionContext) => Promise<ToldNames>): AssistantLineSource {
   return {
     // A work last seen ended is read from that record; one that may be under way is read from its session.
     works: async (projectId, caller) => {
@@ -395,14 +403,14 @@ export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" |
       let work: StoredWork;
       // Gone since the line was read, it has no name to tell.
       try { work = store.get(actorId, workId); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return true; throw error; }
-      const state = service.memory.rememberingState(work);
-      return !state || state.incognito || state.ended_at !== undefined;
+      return incognitoOnce(service.memory.rememberingState(work));
     },
     titles: async (projectId, workIds, caller) => {
       // One that only goes by what the person wrote first has no name: that is what was said in it.
-      const sessions = new Map(workIds.flatMap(id => { const work = store.list(actorId).find(one => one.work_id === id); return work?.session_id && !work.title_is_words ? [[work.session_id, id] as const] : []; }));
-      const told = sessions.size && titles ? await titles(projectId, [...sessions.keys()], caller) : new Map<string, string>();
-      return new Map([...told].flatMap(([session, title]) => { const id = sessions.get(session); return id && title ? [[id, title] as const] : []; }));
+      const works = new Map(workIds.length ? store.list(actorId).map(work => [work.work_id, work]) : []);
+      const sessions = new Map(workIds.flatMap(id => { const work = works.get(id); return work?.session_id && !work.title_is_words ? [[work.session_id, id] as const] : []; }));
+      const { names, unread } = sessions.size && titles ? await titles(projectId, [...sessions.keys()], caller) : NOTHING_TOLD;
+      return { unread, names: new Map([...names].flatMap(([session, title]) => { const id = sessions.get(session); return id && title ? [[id, title] as const] : []; })) };
     },
     settled: (projectId, window) => store.pathSince(actorId, window.from).filter(({ note }) => withinWorkEventWindow(note.at, window))
       .flatMap(({ work_id, note }) => { const work = store.get(actorId, work_id); return workPartition(work) === projectId ? [{ work, note }] : []; }),

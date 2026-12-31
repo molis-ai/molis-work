@@ -50,13 +50,15 @@ async function room(t: TestContext, script: Parameters<typeof scripted>[2]) {
 
 const versionIn = (body: StudioBody): string => [...saidIn(body).matchAll(/latest working build: ([0-9a-f]{16})|version\\*":\s*\\*"([0-9a-f]{16})/gu)].map(([, told, built]) => told ?? built!).at(-1)!;
 const requirements = [{ statement: "记得下一笔", expected: "清单里多一笔" }, { statement: "月底提醒", expected: "25 号收到提醒" }];
+/** What the Host does itself before it counts a pass. */
+const run = [{ kind: "invoke", capability_id: "expenses.add", input: { name: "午餐", day: "11/11", amount: 86 }, checks: [{ path: ["added"], equals: "午餐" }] }];
 /** The team as it would work: the list, the plugin's files, a build, and QA with these findings. */
 const team = (draft: () => { build_uuid: string; folder: string; plugin_uuid: string }, second: "passed" | "unverifiable"): Script => ({
-  lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft().build_uuid, requirements, title: "报销小本" }),
+  lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft().build_uuid, requirements: requirements.map(one => ({ via: "action", ...one })), title: "报销小本" }),
     async () => { const { folder, plugin_uuid, build_uuid } = draft(); await writeExpenses(folder, plugin_uuid); return act("plugin_builder.build", { build_uuid }); },
     () => openStep("check"), () => handTo("qa", "Verify r1 and r2"), () => "QA is on it."],
   qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft().build_uuid }), body => act("plugin_builder.qa.record", { build_uuid: draft().build_uuid, version: versionIn(body), findings: [
-    { requirement_id: "r1", result: "passed", evidence: "Added one and listed it." }, { requirement_id: "r2", result: second, evidence: "The 25th does not come in a sandbox." }] }), () => "Recorded."],
+    { requirement_id: "r1", result: "passed", run, evidence: "Added one and listed it." }, { requirement_id: "r2", result: second, ...(second === "passed" ? { run } : {}), evidence: "The 25th does not come in a sandbox." }] }), () => "Recorded."],
   assistant: [() => ({ name: "change-capability", input: { capability_id: "expenses.add", provider_id: draft().plugin_uuid, input: { name: "打车", day: "11/14", amount: 128.5 } } }),
     () => ({ name: "read-capability", input: { capability_id: "expenses.list", provider_id: draft().plugin_uuid, input: {} } }), () => "现在一共 128.50。"],
 });

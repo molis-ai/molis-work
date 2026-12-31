@@ -6,36 +6,36 @@
 
 优先安排知识卡恢复，避免索引尚未追齐时按不完整目录清理。第二条线可以做 Feed 睡眠后重复询问，第三条线可以收连接生命周期的回归。要先捡小活时，图片手册与数据库注释合计约半小时到一小时。
 
-[复制第一轮三个会话的开工 Prompt](first-round.md) · [路线书执行目录](../../spec.md#execution-batches) · [决定 56](../decisions.md#decision-56)
+[第一轮三个会话的开工 Prompt](first-round.md) · [路线书执行目录](../../spec.md#execution-batches) · [决定 56](../decisions.md#decision-56)（下方 22 份一次性逐条开工 Prompt `prompts/BL-*.md` 已随对应批次完成收口移出工作树，可从 Git 历史 `a45ddf09fc` 取回）
 
-## 逐条开工 Prompt
+## 逐条开工记录（一次性 Prompt 已入 Git 历史）
 
-每个链接里有可单独复制的一段开工 Prompt，包含产品决定、代码入口、验收和在途冲突。表内顺序与上一轮清单一致。
+下表保留原逐条排期与正式执行项映射；各 `prompts/BL-*.md` 原文可按 `a45ddf09fc` 取回。表内顺序与上一轮清单一致。
 
-| 序号 | 条目与开工 Prompt | 做完后有什么变化 | 工程师工时 | 正式执行项 |
+| 序号 | 原条目（`prompts/*.md` 在 `a45ddf09fc`） | 做完后有什么变化 | 工程师工时 | 正式执行项 |
 | ---: | --- | --- | ---: | --- |
-| 1 | [BL-959](prompts/BL-959.md) | 让步骤详情能读到「谁写了这份汇报」的类型 | 0.5–1 | [53-1](../batches/53.md#batch-53-item-1) |
-| 2 | [BL-973](prompts/BL-973.md) | 把图片下载的漏测命令补进手册 | 0.25–0.5 | [92-1](../batches/92.md#batch-92-item-1) |
-| 3 | [BL-980](prompts/BL-980.md) | 把「打开数据库会不会创建文件」写准确 | 0.25–0.5 | [92-2](../batches/92.md#batch-92-item-2) |
-| 4 | [BL-1006](prompts/BL-1006.md) | 确认页面关掉时，两个正在做的请求各收到自己的取消原因 | 1.5–3 | [93-1](../batches/93.md#batch-93-item-1) |
-| 5 | [BL-1017](prompts/BL-1017.md) | 让 Goals 测试即使报错也关干净 | 1.5–3 | [92-3](../batches/92.md#batch-92-item-3) |
-| 6 | [BL-1062](prompts/BL-1062.md) | 给连接页的折叠动画补上中途检查 | 3–6 | [36A-5](../batches/36a.md#batch-36a-item-5) |
-| 7 | [BL-attention-404-by-code](prompts/BL-attention-404-by-code.md) | 让宿主重启后，旧标签页自己恢复提醒 | 4–8 | [56-1](../batches/56.md#batch-56-item-1) |
-| 8 | [BL-browser-socket-close-pending-bind](prompts/BL-browser-socket-close-pending-bind.md) | 关掉侧栏浏览器后，清掉还没挂好的监听 | 2–5 | [93-2](../batches/93.md#batch-93-item-2) |
-| 9 | [BL-desktop-same-version-install](prompts/BL-desktop-same-version-install.md) | 重新安装同版本开发 App 后，用上刚编出来的版本 | 6–12 | [94-1](../batches/94.md#batch-94-item-1) |
-| 10 | [BL-feed-run-now-missed-again](prompts/BL-feed-run-now-missed-again.md) | 资讯更新点过「现在做」，睡醒后直接做 | 3–6 | [95-2](../batches/95.md#batch-95-item-2) |
-| 11 | [BL-feed-sql-driver-name](prompts/BL-feed-sql-driver-name.md) | 把 Feed 连数据库的旧函数名改准确 | 1.5–3 | [95-1](../batches/95.md#batch-95-item-1) |
-| 12 | [BL-knowledge-restore-partial-catalog](prompts/BL-knowledge-restore-partial-catalog.md) | 恢复 Home 时，别把还没找到的知识卡删掉 | 8–16 | [73-3](../batches/73.md#batch-73-item-3) |
-| 13 | [BL-plugin-cli-dev-uncoded-errors](prompts/BL-plugin-cli-dev-uncoded-errors.md) | 让插件试跑失败时说清楚到底错在哪 | 3–6 | [48-1](../batches/48.md#batch-48-item-1) |
-| 14 | [BL-report-rounds-auto-cap](prompts/BL-report-rounds-auto-cap.md) | 助理只汇报结果时，别占用继续干活的次数 | 8–16 | [97-1](../batches/97.md#batch-97-item-1) |
-| 15 | [BL-schedule-detail-refresh-after-failed-round](prompts/BL-schedule-detail-refresh-after-failed-round.md) | 定时任务失败时，开着的详情立刻显示原因 | 4–8 | [96-2](../batches/96.md#batch-96-item-2) |
-| 16 | [BL-schedule-update-task-lookup](prompts/BL-schedule-update-task-lookup.md) | 编辑一项定时任务时，只查这一项 | 2–4 | [96-1](../batches/96.md#batch-96-item-1) |
-| 17 | [BL-tests-umask](prompts/BL-tests-umask.md) | 让备份与恢复测试在两种常见文件权限设置下都测得准 | 3–6 | [73-3](../batches/73.md#batch-73-item-3) |
-| 18 | [BL-work-line-report-batch](prompts/BL-work-line-report-batch.md) | 同一项目同时办完几件事，助理合起来报一次 | 8–16 | [97-2](../batches/97.md#batch-97-item-2) |
-| 19 | [BL-375](prompts/BL-375.md) | 让两家插件都能提供同一种材料，还能按来源挑 | 12–24 | [98-1](../batches/98.md#batch-98-item-1) |
-| 20 | [BL-586](prompts/BL-586.md) | 让两家同名、同编号的插件也能一起打开 | 12–24 | [47-1](../batches/47.md#batch-47-item-1) |
-| 21 | [BL-missed-runs-never-expire](prompts/BL-missed-runs-never-expire.md) | 错过的任务统一留七天，到期一次说清跳过了几件 | 12–24 | [95-3](../batches/95.md#batch-95-item-3) |
-| 22 | [BL-coding-changeset-deleted-kind](prompts/BL-coding-changeset-deleted-kind.md) | 在 Coding 的本轮变更里列出确实删掉的文件 | 10–20 | [99-1](../batches/99.md#batch-99-item-1) |
+| 1 | `BL-959` | 让步骤详情能读到「谁写了这份汇报」的类型 | 0.5–1 | [53-1](../batches/53.md#batch-53-item-1) |
+| 2 | `BL-973` | 把图片下载的漏测命令补进手册 | 0.25–0.5 | [92-1](../batches/92.md#batch-92-item-1) |
+| 3 | `BL-980` | 把「打开数据库会不会创建文件」写准确 | 0.25–0.5 | [92-2](../batches/92.md#batch-92-item-2) |
+| 4 | `BL-1006` | 确认页面关掉时，两个正在做的请求各收到自己的取消原因 | 1.5–3 | [93-1](../batches/93.md#batch-93-item-1) |
+| 5 | `BL-1017` | 让 Goals 测试即使报错也关干净 | 1.5–3 | [92-3](../batches/92.md#batch-92-item-3) |
+| 6 | `BL-1062` | 给连接页的折叠动画补上中途检查 | 3–6 | [36A-5](../batches/36a.md#batch-36a-item-5) |
+| 7 | `BL-attention-404-by-code` | 让宿主重启后，旧标签页自己恢复提醒 | 4–8 | [56-1](../batches/56.md#batch-56-item-1) |
+| 8 | `BL-browser-socket-close-pending-bind` | 关掉侧栏浏览器后，清掉还没挂好的监听 | 2–5 | [93-2](../batches/93.md#batch-93-item-2) |
+| 9 | `BL-desktop-same-version-install` | 重新安装同版本开发 App 后，用上刚编出来的版本 | 6–12 | [94-1](../batches/94.md#batch-94-item-1) |
+| 10 | `BL-feed-run-now-missed-again` | 资讯更新点过「现在做」，睡醒后直接做 | 3–6 | [95-2](../batches/95.md#batch-95-item-2) |
+| 11 | `BL-feed-sql-driver-name` | 把 Feed 连数据库的旧函数名改准确 | 1.5–3 | [95-1](../batches/95.md#batch-95-item-1) |
+| 12 | `BL-knowledge-restore-partial-catalog` | 恢复 Home 时，别把还没找到的知识卡删掉 | 8–16 | [73-3](../batches/73.md#batch-73-item-3) |
+| 13 | `BL-plugin-cli-dev-uncoded-errors` | 让插件试跑失败时说清楚到底错在哪 | 3–6 | [48-1](../batches/48.md#batch-48-item-1) |
+| 14 | `BL-report-rounds-auto-cap` | 助理只汇报结果时，别占用继续干活的次数 | 8–16 | [97-1](../batches/97.md#batch-97-item-1) |
+| 15 | `BL-schedule-detail-refresh-after-failed-round` | 定时任务失败时，开着的详情立刻显示原因 | 4–8 | [96-2](../batches/96.md#batch-96-item-2) |
+| 16 | `BL-schedule-update-task-lookup` | 编辑一项定时任务时，只查这一项 | 2–4 | [96-1](../batches/96.md#batch-96-item-1) |
+| 17 | `BL-tests-umask` | 让备份与恢复测试在两种常见文件权限设置下都测得准 | 3–6 | [73-3](../batches/73.md#batch-73-item-3) |
+| 18 | `BL-work-line-report-batch` | 同一项目同时办完几件事，助理合起来报一次 | 8–16 | [97-2](../batches/97.md#batch-97-item-2) |
+| 19 | `BL-375` | 让两家插件都能提供同一种材料，还能按来源挑 | 12–24 | [98-1](../batches/98.md#batch-98-item-1) |
+| 20 | `BL-586` | 让两家同名、同编号的插件也能一起打开 | 12–24 | [47-1](../batches/47.md#batch-47-item-1) |
+| 21 | `BL-missed-runs-never-expire` | 错过的任务统一留七天，到期一次说清跳过了几件 | 12–24 | [95-3](../batches/95.md#batch-95-item-3) |
+| 22 | `BL-coding-changeset-deleted-kind` | 在 Coding 的本轮变更里列出确实删掉的文件 | 10–20 | [99-1](../batches/99.md#batch-99-item-1) |
 
 ## 7 条并进现有 6 个子批
 

@@ -19,7 +19,7 @@ import { blueprintConfigReplica, BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import { PROMPT_HOME_TABLES, promptEditsReplica } from "@molis-ai/molis-work-service-prompts";
 import { createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, homeLayoutOwner, homePiecesOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
-import { ensureStorageSpace, homeSqlitePath, openAssetBlobStore, openHomeBlockDatabase, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { databaseStamp, ensureStorageSpace, homeSqlitePath, openAssetBlobStore, openHomeBlockDatabase, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import {
   assertPortableConfig, createSqliteReplica, forwardConflictPages, namespacedReplicaDatabase,
   personalConfigReplica, queueReplicaChange, readReplicaExtras, stableScopeConflictPages, writeReplicaExtras,
@@ -43,7 +43,7 @@ import { openProjectVersionStores } from "./project-version-stores.js";
 import { PUBLISHING_JOURNAL, publishingReplica } from "@molis-ai/molis-work-service-placement";
 import { syncOwnerConnection } from "./sync-owner-connections.js";
 import { pagedPartitionedReplica } from "./sync-owner-connections.js";
-import { databaseStamp, versionedSyncRegistration } from "./sync-owner-connections.js";
+import { versionedSyncRegistration } from "./sync-owner-connections.js";
 import { appearanceForHome } from "./product-home.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

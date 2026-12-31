@@ -85,7 +85,7 @@ test("a page that draws its own controls is not done until the person asked for 
   const written = (body: string) => writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), `import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = ${body}; };\n`);
   const state = () => qa.state(build_uuid, drafts.version(build_uuid), drafts.drawn(build_uuid));
   const passed = () => { const { version, requirements } = state(); qa.record(build_uuid, version!, "qa", requirements.map(({ requirement_id }) => ({ requirement_id, result: "passed", evidence: "seen" }))); return studioQaVerdict(state()); };
-  qa.save(build_uuid, [{ statement: "Add an entry", expected: "It is listed" }]);
+  qa.save(build_uuid, [{ via: "page", statement: "Add an entry", expected: "It is listed" }]);
 
   written('"<button>Add</button>"');
   assert.equal((await drafts.build(build_uuid)).ok, true, "it can still be built and tried");
@@ -114,4 +114,16 @@ test("a page that draws its own controls is not done until the person asked for 
   assert.equal(studioQaVerdict(state()), "continue");
   await drafts.remove(build_uuid);
   assert.equal(state().look, null);
+});
+
+test("114-3b: how often QA sent a draft back is counted by build, and a check that was cut off found nothing", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-checks-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { build_uuid } = await new StudioDrafts(home, () => join(home, "projects", "personal")).create("Expenses"), qa = new StudioQa(home);
+  const [add, list] = qa.save(build_uuid, [{ via: "action", statement: "Add an entry", expected: "It is kept" }, { via: "action", statement: "List them", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const found = (version: string, result: "passed" | "failed") => qa.record(build_uuid, version, "qa", [add, list].map(requirement_id => ({ requirement_id, result, evidence: "seen" })));
+  found("first", "failed");
+  found("second", "passed");
+  qa.begin(build_uuid, "second", "qa", list, "sandbox");
+  assert.deepEqual(qa.checks(build_uuid), [{ version: "first", passed: 0, failed: 2, unverifiable: 0 }, { version: "second", passed: 1, failed: 0, unverifiable: 0 }]);
 });

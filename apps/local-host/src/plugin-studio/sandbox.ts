@@ -125,6 +125,8 @@ interface Running {
   readonly ended: AbortController;
   /** The preview page whose call is under way; one draft's calls run one at a time. */
   page?: string;
+  /** Scoped to one control check. Only calls begun and completed during it can count. */
+  observed?: (action: string) => void;
   active: boolean;
 }
 
@@ -331,9 +333,11 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   try { input = assertActionInput(declaredInput(manifest, call.capability_id), call.input); }
   catch (error) { return refused(error instanceof ActionError ? error.code : "action-failed", "common.error.invalid", error, owner); }
   const stale = space.invalidated(draft), before = stale.length;
+  const observed = from === "page" && owner ? running.observed : undefined;
   running.page = call.page;
   try {
     const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, signal) : space.call(manifest, { capability_id: call.capability_id, input }, locale, signal), signal);
+    if (running.active && observed && running.observed === observed) observed(call.capability_id);
     const settled = settledInvalidation(manifest, call.capability_id, input, output);
     if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
     return { ok: true, output, invalidated: stale.slice(before), ...keptOf() };
@@ -546,6 +550,41 @@ class StudioSandbox implements StudioSandboxPort {
   async reset(sandbox: StudioSandboxRef): Promise<void> {
     checkSandboxBuildUuid(sandbox.build_uuid);
     await this.#drop(sandboxKey(sandbox));
+  }
+
+  instance(sandbox: StudioSandboxRef): string | null {
+    const current = this.#running.get(sandboxKey(sandbox));
+    return current?.active && current.plugin ? current.instanceId : null;
+  }
+
+  async observePage(sandbox: StudioSandboxRef, capability: string, check: () => Promise<boolean>) {
+    const current = this.#running.get(sandboxKey(sandbox));
+    if (!current?.active || !current.plugin || current.observed) return { visible: false, completed: false };
+    let completed = false;
+    current.observed = id => { if (id === capability) completed = true; };
+    try {
+      const visible = await check();
+      return { visible, completed };
+    } finally { delete current.observed; }
+  }
+
+  /** Restart just the draft in its room. Unlike reset/start, this keeps the database, peers and seed history. */
+  reopen(sandbox: StudioSandboxRef, signal?: AbortSignal): Promise<boolean> {
+    const key = sandboxKey(sandbox);
+    return raced(this.#queued(sandbox, async queue => {
+      signal?.throwIfAborted();
+      const current = this.#running.get(key);
+      if (this.#queues.get(key) !== queue || !current?.plugin || !current.active) return false;
+      const previous = current.plugin;
+      delete current.plugin;
+      try {
+        current.plugin = await current.space.replace(previous, current.definition);
+      } catch (error) {
+        if (this.#running.get(key) === current) await this.#remove(current);
+        throw error;
+      }
+      return current.active && this.#running.get(key) === current;
+    }), signal);
   }
 
   running(sandbox: StudioSandboxRef): string | null {

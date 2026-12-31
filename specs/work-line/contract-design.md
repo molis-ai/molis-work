@@ -1,6 +1,6 @@
 # 第 32 批合同设计稿：事件登记、后台任务总表、等你、对象引用与结果回流
 
-状态：设计稿（2026-11-14），待评审；评审后提交到 `batch/32`，再写合同代码。需求在[事项线](spec.md)（§5、§6、§15 的开工前检查）、[主动助理](../proactive-assistant/spec.md) §7.5.4、[Prologue 采用](../prologue-adoption/spec.md) §4.6.11。第 2 项交付的审查合同（要求、证据、决定请求）另写进[授权需求书](../agent-approval/spec.md)，不在这份稿里。
+状态：设计稿（2026-11-14），待评审；评审后提交到 `batch/32`，再写合同代码。需求在[事项线](spec.md)（§5、§6、§15 的开工前检查）、[主动助理](../proactive-assistant/spec.md) §7.5.4、[Prologue 采用](../archive/prologue-adoption/spec.md) §4.6.11。第 2 项交付的审查合同（要求、证据、决定请求）另写进[授权需求书](../archive/agent-approval/spec.md)，不在这份稿里。
 
 现状在 main `392f3bdd71` 上核对，文件位置是当时的。字段名是建议，写合同代码时对照现有类型定稿；标「待核」的是写代码前还要读实现才能定的。合同按阶段一做：原版本改，不留兼容期，一个 PR 改完所有消费者（`docs/system/CONTRACT-CHANGES.md`）。
 

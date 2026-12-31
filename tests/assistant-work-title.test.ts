@@ -18,13 +18,13 @@ after(() => rmSync(home, { recursive: true, force: true }));
 type Reply = { value: string; structured?: unknown; kept?: "structure_invalid" | "truncated" | "cancelled" };
 
 function titler(reply: Reply) {
-  const asked: Array<{ structured?: { name?: string; schema?: { required?: readonly string[] } } }> = [];
-  const generate = async (_prompt: string, request?: (typeof asked)[number]) => {
-    asked.push(request ?? {});
+  const asked: Array<{ prompt?: string; structured?: { name?: string; schema?: { required?: readonly string[]; properties?: Record<string, { enum?: readonly string[] }> } } }> = [];
+  const generate = async (prompt: string, request?: (typeof asked)[number]) => {
+    asked.push({ ...request, prompt });
     return { ...reply, run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed" as const,
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
   };
-  return { asked, title: (request = "写一个加法函数") => hostWorkTitler(home, () => generate as never)(request, { signal: new AbortController().signal }) };
+  return { asked, title: (request = "写一个加法函数", matters?: readonly { item_id: string; name: string }[]) => hostWorkTitler(home, () => generate as never)(request, { signal: new AbortController().signal, ...(matters ? { matters } : {}) }) };
 }
 
 test("A3: the title comes from the structured title field, whole, with no line or length rule of the Host's", async () => {
@@ -77,4 +77,32 @@ test("122-4 the same answer says whether the person goes on with it: kept for wh
   assert.deepEqual(await titled(true, id => { renameWork(store, "web-user", id, "我起的名字"); }), ["我起的名字", true]);
   assert.deepEqual(await titled(true, id => { store.update("web-user", id, null, { goes_on: false }, false); }), ["读书会场地", false]);
   assert.deepEqual(await titled(true, id => { store.update("web-user", id, null, { archived: true }, false); }), ["找场地", undefined]);
+});
+
+test("the same answer says which of the person's open work items the request belongs to: by its number in the list it was given, and nothing else is one", async () => {
+  const matters = [{ item_id: "i-1", name: "清点器材" }, { item_id: "i-2", name: "办志愿者答谢会" }], answer = (work_item: unknown) => titler({ value: "{}", structured: { title: "起草邀请函", work_item } });
+  const second = answer("2");
+  assert.deepEqual(await second.title("邀请函起草一版", matters), { title: "起草邀请函", matter: "i-2" });
+  assert.deepEqual(second.asked[0]!.structured?.schema?.properties?.work_item?.enum, ["none", "1", "2"]);
+  assert.match(second.asked[0]!.prompt!, /办志愿者答谢会/u);
+  for (const none of ["none", "3", "0", 2, "办志愿者答谢会", undefined]) assert.deepEqual(await answer(none).title("邀请函起草一版", matters), { title: "起草邀请函" }, String(none));
+  const alone = answer("1");
+  assert.deepEqual(await alone.title("邀请函起草一版"), { title: "起草邀请函" }, "with none to choose from nothing is asked, and nothing is taken for one");
+  assert.deepEqual([alone.asked[0]!.structured?.schema?.required, Object.keys(alone.asked[0]!.structured?.schema?.properties ?? {}), alone.asked[0]!.prompt!.includes("open_work_items")], [["title"], ["title", "goes_on"], false]);
+});
+
+test("a conversation the person asked for themselves is put in the item the answer names; what cannot be read or put anywhere leaves it named", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), matters = [{ item_id: "i-1", name: "答谢会" }];
+  const titled = async ({ asked = true, matter = "i-1", open = async () => matters, meanwhile }: { asked?: boolean; matter?: string; open?: () => Promise<typeof matters>; meanwhile?: (id: string) => void }) => {
+    const work = store.create({ actor_id: "web-user", title: "邀请函", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }), put: string[] = [], failed: unknown[] = [], given: unknown[] = [];
+    titleWork(store, "web-user", work, "邀请函", async (_request, control) => { given.push(control.matters); meanwhile?.(work.work_id); return { title: "起草邀请函", matter }; }, { signal: new AbortController().signal, asked }, error => failed.push(error), undefined,
+      { open, put: async one => { put.push(one.item_id); throw new Error("the mainline is away"); } });
+    await new Promise<void>(resolve => { setTimeout(resolve, 5); });
+    return { title: store.get("web-user", work.work_id).title, put, given, failed: failed.length };
+  };
+  assert.deepEqual(await titled({}), { title: "起草邀请函", put: ["i-1"], given: [matters], failed: 1 });
+  assert.deepEqual(await titled({ asked: false }), { title: "起草邀请函", put: [], given: [undefined], failed: 0 }, "a time they set or a part of other work");
+  assert.deepEqual(await titled({ matter: "i-9" }), { title: "起草邀请函", put: [], given: [matters], failed: 0 }, "one that was not in the list");
+  assert.deepEqual(await titled({ open: async () => { throw new Error("unreadable"); } }), { title: "起草邀请函", put: [], given: [undefined], failed: 1 });
+  assert.deepEqual((await titled({ meanwhile: id => { store.update("web-user", id, null, { archived: true }, false); } })).put, [], "put away meanwhile");
 });

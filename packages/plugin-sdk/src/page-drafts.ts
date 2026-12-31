@@ -295,7 +295,7 @@ export function saveOnDraftFlush(document: EventTarget, save: () => Promise<unkn
     const write = save();
     const detail = (event as CustomEvent<Partial<UiDraftFlushDetail> | null>).detail;
     // Reload and account changes detect unsaved text through the field mark. Quit needs the actual failure.
-    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(detail.quitting ? write : write.catch(() => {}));
+    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(detail.quitting ? write : write.then(() => {}, () => {}));
     else void write?.catch(() => {});
   }, signal ? { signal } : {});
 }

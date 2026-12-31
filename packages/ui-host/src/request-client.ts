@@ -110,7 +110,10 @@ export async function readRefusedResponse(
  * replace the reserved headers below. With no answer a read can simply be asked again, but a write may or may not have been
  * done, and the helper does not guess. (Notes live here, not in the body: the body is sent to the page.)
  */
-export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLIENT_CODES): UiRequestCall {
+export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLIENT_CODES): UiRequestCall & {
+  /** A plugin's project decision may use the frame channel instead of HTTP. */
+  trackWrite<T extends { readonly ok: boolean }>(operation: Promise<T>): Promise<T>;
+} {
   /** The proof the page's session cookie binds (captureWebSessionAuthority on the Host side); named page-session, not a control token. */
   const pageSessionHeader = "x-molis-work-page-session";
   // Kept as controlHeaders/molisWorkControlHeaders for the callers that still use those names: the values are the page-session
@@ -140,7 +143,6 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     "x-molis-work-idempotency-key": key ?? ports.newKey(),
   });
 
-  // A form can read its own conflict response. Only the page consuming the write tracks it.
   let writes = 0;
   const waiting = new Set<(ok: boolean) => void>();
   function finished(ok: boolean) {
@@ -162,15 +164,21 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
       waiting.add(notify);
     });
   }
+  function track<T>(result: Promise<T>, accepted?: (value: T) => boolean): Promise<T> {
+    writes++;
+    void result.then(value => finished(!accepted || accepted(value)), () => finished(false));
+    return result;
+  }
+  function trackWrite<T extends { readonly ok: boolean }>(operation: Promise<T>) {
+    return track(operation, reply => reply.ok);
+  }
   function call(url: string, init: UiRequestInit = {}): Promise<unknown> {
     const method = init.method ?? (init.body === undefined && init.file === undefined ? "GET" : "POST");
     const write = method !== "GET" && !init.readOnly;
     const result = send(url, init, method, write);
-    if (write && init.waitOnQuit !== false) {
-      writes++;
-      void result.then(value => finished(init.as !== "response" || (value as Response).ok), () => finished(false));
-    }
-    return result;
+    if (!write || init.waitOnQuit === false) return result;
+    // A form may need to read the raw conflict response itself.
+    return init.as === "response" ? trackWrite(result as Promise<Response>) : track(result);
   }
 
   async function send(url: string, init: UiRequestInit, method: string, write: boolean): Promise<unknown> {
@@ -290,7 +298,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     }
   }
 
-  return Object.assign(call, { stream, waitForWrites, headers: writeHeaders, token: () => ports.token() }) as UiRequestCall;
+  return Object.assign(call, { stream, waitForWrites, trackWrite, headers: writeHeaders, token: () => ports.token() }) as UiRequestCall & { trackWrite: typeof trackWrite };
 }
 
 /**

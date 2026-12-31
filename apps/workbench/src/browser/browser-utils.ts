@@ -153,7 +153,8 @@ export async function flushTypedDrafts(target: Document, quitting = false): Prom
   const detail: UiDraftFlushDetail = Object.freeze({ quitting, waitUntil: (promise: Promise<unknown>) => { if (open) writes.push(promise); } });
   target.dispatchEvent(new CustomEvent<UiDraftFlushDetail>("molis-work:draft-flush", { detail }));
   open = false;
-  if (quitting) await Promise.all(writes);
+  // Some controls report a refusal inline and resolve their own promise. Also observe the writes the event just started.
+  if (quitting) await Promise.all([...writes, globalThis.molisWorkRequest?.waitForWrites()]);
   else await Promise.allSettled(writes);
 }
 

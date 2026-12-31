@@ -417,7 +417,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   scope.own(() => { ownUrlListeners.clear(); });
   const host = createChildHost({
     port, config, root, scope, ui, call, fetchThroughPort, route, takeCredential: wallet.take, copyText, terminal, refresh, records,
-    toolbarActions, frameAssetsConsumer, projectReview, getPlaceKey: () => placeKey,
+    toolbarActions, frameAssetsConsumer, getPlaceKey: () => placeKey,
+    projectReview: {
+      request: (...args) => call.trackWrite(projectReview.request(...args)),
+      decide: (...args) => call.trackWrite(projectReview.decide(...args)),
+    },
     getOwnUrl: () => ({ pathname: ownPathname, hash: ownHash }), setOwnUrl: (p, h) => { ownPathname = p; ownHash = h; }, ownUrlListeners,
     intent: (name, args) => { const credential = name === "openPlugin" ? wallet.take() : undefined; send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) }); },
     toastArgument, send,

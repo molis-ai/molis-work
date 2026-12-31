@@ -3,23 +3,12 @@
 // deadline timeouts (`'late'`), typed inputs, declared unsaved state, and browser-only drafts are never silently dropped.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { buildSync } from "esbuild";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench/testing";
 
 function loadUnsavedLeaveModule() {
-  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/page-dialog.ts", import.meta.url));
-  const code = buildSync({
-    entryPoints: [entry],
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "UnsavedLeave",
-  }).outputFiles[0]!.text;
   const ctx = {
     HTMLInputElement: class FakeInput {},
     HTMLTextAreaElement: class FakeTextArea {},
@@ -30,7 +19,7 @@ function loadUnsavedLeaveModule() {
   };
   ctx.window.parent = ctx.window;
   return {
-    mod: runInNewContext(code + "; UnsavedLeave;", ctx) as {
+    mod: browserModule("page-dialog", ctx) as {
       desktopQuit: typeof import("../apps/workbench/src/browser/page-dialog.js").desktopQuit;
       prepareOutcome(value: boolean | "late"): { late: boolean; unkept: boolean };
       confirmUnsavedLeave(options: Record<string, unknown>): Promise<boolean>;

@@ -1,3 +1,4 @@
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { buildSync } from "esbuild";
@@ -945,6 +946,15 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
     problem: { message: "Answered, but next turn could not start: no model", action: "Send continue" },
   };
   const adopted: Array<[string, unknown, boolean | undefined]> = [];
+  let changed!: () => void;
+  const saves: unknown[] = [];
+  const request = createUiRequest({
+    origin: "https://page.example", token: () => "test", newKey: () => "one", readText: t.text,
+    fetch: async (_, init) => {
+      saves.push(JSON.parse(String(init.body)).values);
+      return Response.json({}, { status: saves.length === 1 ? 503 : 200 });
+    },
+  }, UI_HOST_CLIENT_CODES);
   let submitHandler!: () => Promise<void>;
   const submitButton = new MiniElement("button");
   const note = new MiniElement("p");
@@ -961,14 +971,16 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
   parent.append(card);
   const doc = Object.assign(new EventTarget(), { createElement: (tag: string) => new MiniElement(tag) });
   const editors = assistantModule("question-editors", {
-    document: doc, window: new EventTarget(), HTMLElement: MiniElement, Element: MiniElement,
+    document: doc, window: Object.assign(new EventTarget(), { setTimeout }), HTMLElement: MiniElement, Element: MiniElement,
     setTimeout, clearTimeout,
   }).questionEditors({
     session: { signal: new AbortController().signal, curId: work.work_id, works: [work], project: null },
-    api: async () => transientView,
+    api: async (_: string, _method: string, body: unknown, path: string) => path.endsWith("/question-draft")
+      ? request(path, { body }) : transientView,
     host: { route: String },
     readText: t.text,
-    drawn(_node: MiniElement, _html: string, handlers: { onSubmit: () => Promise<void> }, key: string) {
+    drawn(_node: MiniElement, _html: string, handlers: { onChange: () => void; onSubmit: () => Promise<void> }, key: string) {
+      changed = handlers.onChange;
       submitHandler = handlers.onSubmit;
       const client = { read: () => ({ minutes: 45 }), write: noop, destroy: noop, showErrors: noop, composing: false };
       card.ix = client;
@@ -982,6 +994,15 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
   });
 
   editors.renderQuestion(card, work, round, question);
+  // A button selection has no typed field. An immediate quit must notice if the delayed draft write fails.
+  const { flushTypedDrafts } = browserModule("browser-utils", { CustomEvent, molisWorkRequest: request });
+  changed();
+  await assert.rejects(flushTypedDrafts(doc, true));
+  assert.deepEqual(saves, [{ minutes: 45 }]);
+  assert.equal(note.dataset.tone, "error");
+  changed();
+  await flushTypedDrafts(doc, true);
+  assert.deepEqual(saves, [{ minutes: 45 }, { minutes: 45 }]);
   await submitHandler();
   assert.equal(adopted.length, 1);
   assert.deepEqual(adopted[0], [work.work_id, transientView, true]);

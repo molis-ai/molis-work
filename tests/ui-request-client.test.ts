@@ -79,7 +79,7 @@ test("quitting waits through a queued edit and ignores a query carried by POST",
   const { request, seen } = harness(({ input }) => input.endsWith("read") ? new Promise(() => {}) :
     input.endsWith("one") ? first.promise : second.promise);
   void request("/read", { body: {}, readOnly: true });
-  void request.stream("/stream/read", { readOnly: true });
+  void request.stream("/stream/read");
   void request("/frame/read", { body: {}, as: "response", waitOnQuit: false });
   await request.waitForWrites();
   const change = async (key: string) => { await request("/" + key, { body: {} }); };

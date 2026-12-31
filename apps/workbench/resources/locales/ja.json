@@ -8854,6 +8854,7 @@
     "workbench.onboarding-renderer.start-project-existing-materials": "既存の資料からプロジェクトを始める",
     "workbench.onboarding-renderer.view-project-settings": "プロジェクト設定を見る",
     "workbench.onboarding.confirm-which-onboarding-section-want-dismiss": "閉じるガイド項目を選択してください",
+    "workbench.opening.said": "「{name}」を開いています",
     "workbench.pane.command": "コマンド",
     "workbench.personal-account.account-offline": "現在アカウントサービスに接続できませんが、ローカルでの作業には影響ありません。",
     "workbench.personal-account.another-account-signed-in": "別のアカウントでサインインしました。このコンピューターのスペースは元のアカウントのままです。アカウントを切り替えるには、Molis Work に戻り、アカウントメニューの「アカウントを切り替え」を選んでください。",

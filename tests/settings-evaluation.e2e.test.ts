@@ -406,7 +406,7 @@ test("114-3b why a question did not pass names what was wrong and the right resu
   assert.equal(await rowOf("weekly"), "每周周报草稿 由你判定。 通过");
   assert.equal(await rowOf("outing"), "周末出游排序 通过");
   assert.equal(await rowOf("bills"), "合租水电费分摊 助理没有使用该插件。 未通过");
-  assert.equal(await rowOf("travel"), "出差申请核对 评测过程出错，本题未完成。 重新评测此题 无法判定");
+  assert.equal(await rowOf("travel"), "? 出差申请核对 评测过程出错，本题未完成。 重新评测此题 无法判定");
   assert.match(await text(), /通过 2\/7 题\s*4 题未通过，1 题无法判定/u);
 });
 

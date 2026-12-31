@@ -166,20 +166,23 @@ test("the four other sign-in methods share one accessible icon row on desktop an
   const { page } = entry;
   await arrive(entry);
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
-  const row = async () => page.evaluate(`(() => {
+  // Drawn 28px with a mouse; a finger gets a 44px target (docs/design/DESIGN.md, Compact actions and Touch windows).
+  const row = async (touch = false) => page.evaluate(`(() => {
     const buttons = ${alternatives};
     const rects = buttons.map(b => b.getBoundingClientRect());
     return buttons.length === 4 && new Set(buttons.map(b => b.title)).size === 4 &&
       buttons.every((b, i) => {
         const r = rects[i], svg = b.querySelector('svg');
         return b.title && b.textContent.trim() && !b.disabled && svg?.getBBox().width > 0 &&
-          r.width >= 44 && r.height === r.width && Math.abs(r.top - rects[0].top) <= 1 &&
+          (${touch} ? r.width >= 44 : r.width === 28) && r.height === r.width && Math.abs(r.top - rects[0].top) <= 1 &&
           r.left >= (i ? rects[i - 1].right : 0) && r.right <= innerWidth;
       });
   })()`);
-  for (const width of [1180, 390, 320]) {
+  for (const [width, touch] of [[1180, false], [390, false], [390, true], [320, true], [320, false]] as const) {
     await page.viewport(width, 760);
-    assert.equal(await row(), true, `four labeled icons at ${width}px`);
+    await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+    await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    assert.equal(await row(touch), true, `four labeled icons at ${width}px, touch=${touch}`);
   }
   await page.click(".account-modes button[aria-pressed=false]");
   await page.wait("document.querySelector('.account-form input[type=email]')?.checkVisibility()");

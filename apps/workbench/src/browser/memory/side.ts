@@ -123,8 +123,8 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   // Just noted, it may be on no list read so far.
   if (!row) return store.reading ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>` : `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.gone"))}</p>`;
   if (at.erasing) return eraseHtml(row.text, at.erasing);
-  // Past its day it takes no change but a new day.
-  const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), said = item?.evidence.find(one => one.kind === "said"), ref = said?.ref && typeof said.ref === "object" ? said.ref : item?.evidence.find(one => typeof one.ref === "object" && one.ref?.kind === "work")?.ref;
+  // Past its day it takes no change but a new day. Put right, it rests on what was said last: what was said first tells what holds no more.
+  const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), said = item?.evidence.filter(one => one.kind === "said").at(-1), ref = said?.ref && typeof said.ref === "object" ? said.ref : item?.evidence.find(one => typeof one.ref === "object" && one.ref?.kind === "work")?.ref;
   const from = row.pattern ? say("workbench.memory-page.from-pattern") : guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
   const mode = placeMode(row.spaces);
   const scope = mode === "everywhere" ? say("workbench.memory-page.where-everywhere") : mode === "personal" ? say("workbench.memory-page.where-personal")

@@ -383,7 +383,7 @@ function mountEventCard(
     const done = event?.wing === "done", offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
     if (done && card.composed && !receivers.asked && request) {
       receivers.asked = true;
-      void request(host.route("/api/mainline/receive/targets"), { readOnly: true, body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
+      void request(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
     }
     if (offer !== offered) { offered = offer; result.hidden = !offer; result.innerHTML = offer; }
     const finished = Boolean(offer) && !asked && !owners && !page;

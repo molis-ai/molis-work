@@ -57,9 +57,7 @@ interface Mainline { readonly mainline: { readonly items: readonly { readonly it
 
 function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace {
   const text = globalThis.t.text, subjects = objectsOf(focus)!.map(({ kind, id }) => ({ kind, id }));
-  const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), {
-    body, readOnly: path === "/api/mainline/holds/candidates" || path === "/api/mainline/items/view",
-  });
+  const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), { body });
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
   /** Every open one, a page after another: one that is left out could not be chosen, and would be said to hold it already. */
   const candidates = async (subject: (typeof subjects)[number]) => {

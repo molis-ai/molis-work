@@ -411,6 +411,8 @@ test('received saved history is readable on a narrow new-device page without rev
  await frame.waitFor(`document.querySelector('[data-coding-session="${session.session_id}"]')?.checkVisibility()`,30_000);await frame.click(`[data-coding-session="${session.session_id}"]`,1,'center',30_000);
  await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('尾部标记')",30_000);assert.equal(await frame.evaluate('Boolean(window.historyXss)'),false);assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-coding-turns] [data-coding-welcome]'))"),false,'saved history is not an empty new conversation');
  assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question], [data-saved-run] button').length"),0);
+ assert.equal(await frame.evaluate("document.querySelector('[data-coding-export]').disabled"),false,"a saved conversation can be exported without starting one");
+ assert.equal(await frame.evaluate("document.querySelector('[data-coding-fork]').disabled"),true,"no local round to branch from");
  // 134-5: read as a round of this device is, in words: no role names, states or raw calls, and an attachment by its name only.
  const saved=await frame.evaluate<string>("document.querySelector('[data-saved-run]').innerText");
  assert.doesNotMatch(saved,/尾部标记/);

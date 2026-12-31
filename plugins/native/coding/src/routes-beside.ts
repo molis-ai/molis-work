@@ -56,10 +56,13 @@ function exportRoute(a: CodingActivation): PluginRouteBinding {
   return a.route("coding.export-session", async (request, _api, execution, beforeWrite) => {
     const record = selected(a, request, execution), { format } = request.query;
     if (!(AGENT_CONVERSATION_EXPORT_FORMATS as readonly unknown[]).includes(format)) throw codingErrors.invalid("Unknown export format", { key: "common.error.invalid" });
-    const session = runtimeSession(record), actions = codingActions(a.context, beforeWrite);
+    const session = record.runtime_session_id ? runtimeSession(record) : undefined, actions = codingActions(a.context, beforeWrite);
+    // The store excludes the live binding's own snapshot and orders the other sources just as on the page.
+    const saved_history = execution.sessions.savedHistory(a.projectId, record.session_id);
+    if (!session && !saved_history.length) throw nothingFinished();
     // One without a name of its own goes by what the page calls it, which for a branch is another word.
-    const title = sessionTitleFor(record.untitled ? { ...record, forked_from: (await actions.invoke(agent.readSession, [session])).forked_from ? {} : null } : record);
-    const file = await actions.invoke(agentConversationActions.export, { session, format: format as AgentConversationExportFormat, title });
+    const title = sessionTitleFor(session && record.untitled ? { ...record, forked_from: (await actions.invoke(agent.readSession, [session])).forked_from ? {} : null } : record);
+    const file = await actions.invoke(agentConversationActions.export, { ...(session ? { session } : {}), saved_history, format: format as AgentConversationExportFormat, title });
     if (!file.rounds) throw nothingFinished();
     return file;
   });

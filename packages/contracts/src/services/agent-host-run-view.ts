@@ -729,14 +729,17 @@ export interface AgentSessionView {
  * words. What a round was handed otherwise is said by nobody in it (`notice`), also where nothing says whose words they are: only the record of
  * the person's own (`original_input`) makes words theirs. A round it went on with by itself opens with neither.
  */
-export function agentRoundMessages(rounds: readonly AgentRunView[]): Array<AgentTurnView & { run: AgentRunRef }> {
+export function agentRoundMessages(rounds: readonly (AgentRunView | AgentSavedHistoryRun)[]): Array<AgentTurnView & { run: AgentRunRef }> {
   const said = new Set<string>();
   return rounds.flatMap(round => {
-    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), { original_input: given, frozen } = round;
+    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
     return round.turns.flatMap((turn): Array<AgentTurnView & { run: AgentRunRef }> => {
       const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
       if (turn.kind === "system") return [];
       if (turn !== opening) return [turn.steer?.original ? { ...at, text: turn.steer.original.text } : at];
+      // The passive projection has already replaced the opening with the person's words, if any.
+      if ("requested" in round) return round.requested ? [at] : [];
+      const { original_input: given, frozen } = round;
       if (!given) return frozen.continued_from ? [] : [{ ...at, kind: "notice" }];
       if (said.has(given.ref.input_id)) return [];
       said.add(given.ref.input_id);

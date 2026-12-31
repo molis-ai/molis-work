@@ -6,7 +6,7 @@ import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { draw as drawAside } from "./aside.js";
-import { canFork } from "./forks.js";
+import { canExport, canFork } from "./forks.js";
 import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -531,7 +531,7 @@ export function drawComposer(page: Page) {
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : busy && !composerBusy ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, s.brought.get(s.current), canFork(page), counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, s.brought.get(s.current), canFork(page), canExport(page), counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     page.input.placeholder = promptOf(page);
@@ -541,7 +541,8 @@ export function drawComposer(page: Page) {
   drawRulesLabel(page);
   q("[data-coding-memory-open]").hidden = !s.current;
   q<HTMLButtonElement>("[data-coding-aside-open]").disabled = !s.runtimeSessionId;
-  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-fork],[data-coding-export]")) button.disabled = !canFork(page);
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-fork]")) button.disabled = !canFork(page);
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-export]")) button.disabled = !canExport(page);
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-workspace-open],[data-coding-goal-open],[data-coding-worktrees-open]")) button.disabled = shut(page);
 }
 

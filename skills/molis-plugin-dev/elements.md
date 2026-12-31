@@ -36,20 +36,25 @@ A new version of a plugin opens the database the version before it filled. The p
   CREATE TABLE IF NOT EXISTS entry_payers (entry_id TEXT PRIMARY KEY, paid_by TEXT NOT NULL)
   -- SELECT e.*, COALESCE(p.paid_by, 'me') AS paid_by FROM entries e LEFT JOIN entry_payers p ON p.entry_id = e.id
   ```
-- **A table that has to look different**: declare it under a new name beside the old one, and copy the rows in `start` with `moveRows` from the SDK.
+- **A table that has to look different**: declare it under a new name beside the old one, say in the Manifest where the rows go (`databases.partition.moved`), and copy them in `start` with `moveRows` from the SDK, one call for each step.
 
   ```ts
-  // entries (id, title, amount) stays declared; entries_2 (id, title, amount, currency) is new.
-  const { failed } = await moveRows(services.database, { from: "entries", key: "id", to: "entries_2", to_key: "id" }, (row, tx) => {
+  // manifest.json, databases.partition: entries (id, title, amount) stays declared; entries_2 (id, title, amount, currency) is new.
+  // "moved": [{ "from": "entries", "key": "id", "to": "entries_2", "to_key": "id" }]
+  const { failed } = await moveRows(services.database, manifest.databases.partition.moved[0], (row, tx) => {
     tx.run("INSERT INTO entries_2 (id, title, amount, currency) VALUES (?, ?, ?, NULL)", [row.id, row.title, row.amount]);
   });
   ```
 
+  `key` and `to_key` are the columns that hold a row's id. By `moved` the platform counts for itself which rows arrived, so a step that is only in the code counts for nothing. A Manifest is refused when a step names a table or column the schema does not declare, two id columns of different types, the same table twice, or a table that a `sync` collection uses.
+
   Each old row is copied once, and that it was is recorded with it. Do not copy with an `INSERT … SELECT` of your own at every start: what the person deleted from the new table would come back from the old one the next time the plugin starts, which is after every ten idle minutes. A row that cannot be copied is left out alone, comes back in `failed` with its error and is tried again at the next start. The person does not see it meanwhile, so say on the page how many are missing. What the old row cannot tell is kept as not given (`NULL` here) and shown so: neither guess it nor drop the row.
+
+  `copy` may be called more than once for the same row, so let it write only through `tx` and keep nothing between calls. Rows go to the database a batch at a time. A copy that only writes, or looks something up before its first write, stays that fast. One that reads after a write, uses `changes` or opens a savepoint works too, but runs row by row, and tens of thousands of rows then take minutes.
 
 When you copy rows to a new table:
 
-- **Keep every earlier step.** A third version still declares `entries` and `entries_2` and moves `entries` to `entries_2`, then `entries_2` to `entries_3`. A project that never opened the second version has its rows only in the first table.
+- **Keep every earlier step, in `moved` and in `start`.** A third version still declares `entries` and `entries_2` and moves `entries` to `entries_2`, then `entries_2` to `entries_3`. A project that never opened the second version has its rows only in the first table.
 - **Only read the old table.** Never write to it, drop it or leave it out of the declaration.
 - **Keep each row's id and object kind**, so links, tasks and history still find it. `moveRows` counts a row as copied only when it is in the new table under its own id, so the id column keeps its type too.
 - **Give entries random text ids from the first version on** (`crypto.randomUUID()`), never counting numbers. A number is given out again: an entry added after going back to the earlier version would take the number of one that was already copied, and never arrive.
@@ -57,7 +62,7 @@ When you copy rows to a new table:
 - **Leave a trigger on a table that is there exactly as it was declared.** With its body changed under the same name, the platform refuses every statement of the plugin. Renamed or left out, the old one is still in the database and whatever would fire it is refused, such as adding to that table. A renamed one also breaks going back: the earlier version does not declare the new trigger, so the person can read there but not add anything. Put a changed trigger on the new table, under a new name. An index stays too, also when a changed one is declared under a new name. When an old `UNIQUE` index is too strict for what is new, that is a reason for a new table.
 - **Not for a table that a `sync` collection uses.** Sync follows the table it was declared with: with another one the database may not open, or changes not yet sent are taken for deletions. Keep that table, and put what is new in a table of its own.
 
-In Plugin Studio, `plugin_builder.sandbox.test` tries this for you once the person has the plugin installed: `replaces` says whether the new version still reads and writes on what the installed one keeps.
+In Plugin Studio, a build is compared with the installed version: a step, table, trigger, index or reference that breaks these rules comes back in the build's `warnings` and in `moved` of `plugin_builder.requirements.get`, and the work is not done while there is one. `plugin_builder.sandbox.test` tries this for you once the person has the plugin installed: `replaces` says whether the new version still reads and writes on what the installed one keeps.
 
 ## Side views
 

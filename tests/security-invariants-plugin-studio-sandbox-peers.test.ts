@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { importIdOf, type StudioImport, type StudioTableSheet, StudioImports, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { importIdOf, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
@@ -56,7 +56,12 @@ const expenses = ({ named = "expenses", careless = false, clings = false, table 
       return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM ${table} WHERE import_id = ?", [import_id]).kept };
     } },
     { capability_id: "${named}.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM seen WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
-    { capability_id: "expenses.list", handle() { return { amounts: db.all("SELECT ${read} AS amount FROM ${table} ORDER BY row").map((one: any) => one.amount) }; } },
+    { capability_id: "expenses.list", handle(_caller: any, input: any) {
+      const entries = db.all("SELECT row, ${read} AS amount FROM ${table} ORDER BY row");
+      if (!input.report) return { amounts: entries.map((one: any) => one.amount) };
+      const rows = entries.map((one: any) => [one.row, Math.round(Number(one.amount) * 100)]);
+      return { rows, cents: rows.reduce((sum: number, entry: number[]) => sum + entry[1], 0) };
+    } },
   ] }; } };\n`,
   manifest: {
     permissions: [{ permission: "storage:private", reason: "rows" }, { permission: "expenses:read", reason: "rows" }, { permission: "expenses:write", reason: "rows" }],
@@ -519,4 +524,85 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   assert.ok(findings.some(({ code, table, fields }) => code === "columns-undone" && table === "rows" && fields?.join() === "total,amount"), JSON.stringify(findings));
   assert.deepEqual(findings.filter(({ code }) => code === "import-refused"), [{ code: "import-refused", capability_id: "expenses.take" }], "which action, and not what it answered");
   assert.deepEqual(await mine(), had, "what the person uses was not touched");
+});
+
+test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 120_000 }, async t => {
+  const h = await studioHome(t), signIn = await h.built("Sign in", SIGN_IN, signInManifest);
+  await h.install((await h.drafts.package(signIn.build_uuid)).bundle);
+  const draftCode = (write: boolean) => `export default { start({ services }: any) {
+    const ask = (capability_id: string, input = {}) => services.actions.dependencies.invoke({ capability_id }, input);
+    return { actions: [{ capability_id: "weekly.follow", async handle() {
+      const { people } = await ask("signin.list");
+      const missing = ["A", "B", "C", "D"].filter(name => !people.includes(name));
+      const { items } = await ask("todo.items.list", { view: "all" });
+      for (const name of missing) {
+        const title = "Follow up with " + name;
+        if (${write} && !items.some((row: any) => row.title === title)) await ask("todo.items.create", { title });
+      }
+      return { missing };
+    } }] };
+  } };`;
+  const manifest = {
+    permissions: [{ permission: "actions:invoke", reason: "Check attendance and add a reminder" }],
+    requires: ["signin.list", "todo.items.list", "todo.items.create"].map(capability_id => ({ capability_id, optional: true, reason: "Check for absences" })),
+    actions: [declaredAction("weekly.follow", { permissions: ["actions:invoke"], scheduling: "concurrent" })],
+  };
+  const draft = await h.built("Weekly", draftCode(true), manifest), { build_uuid } = draft;
+  const [need] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }]);
+  h.speaksFor(build_uuid, true);
+  const check = async () => {
+    const { version, beside } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
+    const todo = beside?.find(peer => peer.ok && peer.actions.includes("todo.items.list"));
+    assert.ok(todo);
+    const follow = { kind: "invoke", capability_id: "weekly.follow", checks: [{ path: ["missing"], equals: ["D"] }] };
+    const state = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
+      requirement_id: need!.requirement_id, result: "passed", evidence: "Read the follow-up list after retrying",
+      run: [...["A", "B", "C"].map(name => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name } })),
+        follow, follow, { kind: "invoke", plugin_uuid: todo.plugin_uuid, capability_id: "todo.items.list", input: { view: "all" },
+          checks: [{ path: ["items", "length"], equals: 1 }, { path: ["items", "0", "title"], equals: "Follow up with D" }] }],
+    }] }, true);
+    return state.requirements[0]!;
+  };
+  const good = await check();
+  assert.equal(good.result, "passed", JSON.stringify(good.verification));
+  await h.built("Weekly", draftCode(false), manifest, {}, draft);
+  const dropped = await check();
+  assert.equal(dropped.result, "failed");
+  assert.deepEqual(dropped.verification?.steps.map(step => step.ok), [true, true, true, true, true, false]);
+  assert.deepEqual(dropped.verification?.steps.at(-1)?.counts, [{ expected: 1, actual: 0 }]);
+  assert.deepEqual(await h.installed(signIn.plugin_uuid, "signin.list"), { people: [] });
+});
+
+test("114-2 QA repeats a real import, restarts on the same database and reads every amount independently", { timeout: 90_000 }, async t => {
+  const h = await studioHome(t), first = expenses(), draft = await h.built("Travel", first.code, first.manifest), { build_uuid } = draft;
+  const csv = "Item,Amount\nRail,280\nHotel,850\nTaxi,50\nDinner,120\nMetro,6\nAir,1100\nLunch,80\nFerry,70\nCar,400\n";
+  await h.studio("files.attach", { build_uuid, file_name: "trips.csv", data_base64: Buffer.from(csv).toString("base64") });
+  h.speaksFor(build_uuid);
+  await h.studio("tables.place", { build_uuid, file: "trips.csv", ...TAKES }, true);
+  const qa = new StudioQa(h.f.home);
+  const [need] = qa.save(build_uuid, [{ statement: "An import can be repeated", expected: "Nine amounts totaling 2956 survive reopening", via: "table" }]);
+  h.speaksFor(build_uuid, true);
+  const check = async () => {
+    const { version, placed } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
+    assert.equal(placed?.[0]?.kept, 9);
+    const result = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
+      requirement_id: need!.requirement_id, result: "passed", evidence: "Checked against the original receipts",
+      run: [{ kind: "tables" }, { kind: "reopen" }, { kind: "invoke", capability_id: "expenses.list", input: { report: true }, checks: [
+        { path: ["rows", "length"], equals: 9 }, { path: ["cents"], equals: 295600 },
+        { path: ["rows"], equals: [[2, 28000], [3, 85000], [4, 5000], [5, 12000], [6, 600], [7, 110000], [8, 8000], [9, 7000], [10, 40000]] },
+      ] }],
+    }] }, true);
+    return result.requirements[0]!;
+  };
+  const good = await check();
+  assert.equal(good.result, "passed");
+  assert.deepEqual(good.verification?.steps.map(step => [step.kind, step.ok]), [["tables", true], ["reopen", true], ["invoke", true]]);
+  assert.equal(good.verification?.steps[0]?.kept, 9);
+  assert.deepEqual(good.verification?.steps.at(-1)?.counts, [{ expected: 9, actual: 9 }]);
+  assert.deepEqual(new StudioQa(h.f.home).state(build_uuid, h.drafts.version(build_uuid)).requirements[0], good);
+  const duplicate = expenses({ careless: true });
+  await h.built("Travel", duplicate.code, duplicate.manifest, {}, draft);
+  const bad = await check();
+  assert.equal(bad.result, "failed", "the same submitted pass must fail when the new version duplicates rows");
+  assert.equal(bad.verification?.steps[0]?.ok, false);
 });

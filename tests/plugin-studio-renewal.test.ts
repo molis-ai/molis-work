@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, studioQaVerdict, type PluginStudioPorts, type SandboxDraftRef, type StudioQaState, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, studioQaVerdict, type StudioSpeaker, type StudioLayoutSample, type PluginStudioPorts, type SandboxDraftRef, type StudioQaState, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { writeExpenses } from "./fixtures/studio-expenses.js";
@@ -25,9 +25,10 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   const draft = await drafts.create("Expenses"), { build_uuid } = draft;
   let finished!: () => void, current = false, settled!: () => void;
   const over = new Promise<void>(resolve => { settled = resolve; });
+  let speaker: StudioSpeaker | undefined;
   const ports = {
     // The Host says when the work a message is for is done (`StudioCall.finished`).
-    agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished ?? (() => {}); return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
+    agent: () => ({ speaker: () => speaker, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished ?? (() => {}); return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
     catalog: () => ({ installed: () => ({ manifest: given.keeps ? { databases: { partition: given.keeps } } : {}, trial: given.trial ?? true, content: "one", off: [] }) }),
     sandbox: () => ({ async preview({ build, build_uuid, plugin_uuid }: SandboxDraftRef) {
       const report = JSON.parse(await readFile(join(build, "build-result.json"), "utf8"));
@@ -41,8 +42,13 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
   await call("session.send", { build_uuid, text: "Add a row" });
-  const [one] = qa.save(build_uuid, [{ statement: "Adds a row", expected: "One row more" }]);
-  return { build_uuid, done, call, requirement_id: one!.requirement_id, manifest: join(drafts.folders(build_uuid).draft, "manifest.json"),
+  const [one] = qa.save(build_uuid, [{ via: "saved", statement: "Adds a row", expected: "One row more" }]);
+  return { build_uuid, done, call, qa,
+    reviewing: (test: Pick<PluginStudioPorts, "sandbox" | "browser">) => {
+      Object.assign(ports, test);
+      speaker = { build_uuid, session_id: "lead", words: null, member: { role_id: "qa", session_id: "isolated" } };
+    },
+    requirement_id: one!.requirement_id, manifest: join(drafts.folders(build_uuid).draft, "manifest.json"),
     onAnswer: (work: () => Promise<void>) => { beforeAnswer = work; },
     breakBuild: async () => {
       await writeFile(join(drafts.folders(build_uuid).draft, "src/client.ts"), "export default (");
@@ -224,4 +230,93 @@ test("a version that would leave the person's rows behind is built and answered 
   h.finish();
   await h.over();
   assert.deepEqual(h.done, ["rehearsed", "renewed"]);
+});
+
+test("114-2 QA cannot replace a page action with startup or a server call, or certify another sandbox", async t => {
+  const h = await studio(t), { build_uuid, qa } = h, version = h.version();
+  let instance = "first", loseOnRestart = false, clicked = false, rows: number[] = [], layout: StudioLayoutSample[] = [];
+  const gate = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const unused = async (): Promise<never> => { throw new Error("Unexpected sandbox action"); };
+  h.reviewing({
+    sandbox: () => ({
+      observePage: async (_own, id, check) => ({ visible: await check(), completed: id === "expenses.add" && !loseOnRestart }),
+      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused,
+      preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance }),
+      invoke: async (own, call) => {
+        assert.equal(own.conversation, "isolated");
+        if (call.capability_id === "expenses.add") { rows.push(2956); return { ok: true, output: { added: true }, invalidated: [] }; }
+        if (call.capability_id === "wait") { gate.resolve(); await resume.promise; }
+        return { ok: true, output: { rows, private: "not part of the report" }, invalidated: [] };
+      },
+      reopen: async () => { if (loseOnRestart) rows = []; return true; },
+    }),
+    browser: () => ({
+      act: unused, look: unused, download: unused, clear: unused, viewOf: () => null, measure: async () => layout,
+      check: async (_own, _address, step, shows) => { assert.equal(step.node, "node_add"); assert.equal(shows, "Recorded"); return clicked; },
+    }),
+  });
+  const needs = qa.save(build_uuid, [
+    { via: "page", statement: "Press Add", expected: "A confirmation appears" },
+    { via: "saved", capability_id: "expenses.add", statement: "Save one expense", expected: "Reopen and find one amount" },
+    { via: "layout", statement: "Read the total", expected: "All widths allow reading the amount" },
+    { via: "action", statement: "Read the list", expected: "An empty list" },
+    { via: "person", statement: "I like how it feels", expected: "I confirm it" },
+    { via: "page_saved", capability_id: "expenses.add", statement: "Save from the page", expected: "The amount survives reopening" },
+  ]);
+  const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState>("qa.record", { build_uuid, version, findings: [
+    { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },
+  ] }, "agent");
+  const refused = { code: "plugin_builder.qa_unfounded" };
+  const read = { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["rows", "length"], equals: 1 }, { path: ["rows"], equals: [2956] }] };
+  await assert.rejects(record(0), refused);
+  await assert.rejects(record(0, [read]), refused);
+  await assert.rejects(record(4, [read]), refused);
+  await assert.rejects(record(1, [read, { kind: "reopen" }, read]), refused);
+  const press = [{ kind: "click", node: "node_add", shows: "Recorded" }];
+  assert.equal((await record(0, press)).requirements[0]!.result, "failed");
+  clicked = true;
+  assert.equal((await record(0, press)).requirements[0]!.result, "passed");
+  const save = [{ kind: "invoke", capability_id: "expenses.add" }, { kind: "reopen" }, read];
+  const ok = (await record(1, save)).requirements[1]!;
+  assert.equal(ok.result, "passed");
+  assert.deepEqual(ok.verification?.steps.map(step => step.kind), ["invoke", "reopen", "invoke"]);
+  assert.ok(!JSON.stringify(ok).includes("not part of the report"));
+  const duplicated = (await record(1, save)).requirements[1]!;
+  assert.equal(duplicated.result, "failed", "duplicating a row cannot pass");
+  assert.deepEqual(duplicated.verification?.steps.at(-1)?.counts, [{ expected: 1, actual: 2 }]);
+  assert.deepEqual(duplicated.verification?.steps.at(-1)?.mismatches, [1, 2]);
+  loseOnRestart = true;
+  assert.equal((await record(1, save)).requirements[1]!.result, "failed", "a successful write that disappears cannot pass");
+  await assert.rejects(record(5, [...press, ...save]), refused, "a tester cannot supply a missing write");
+  const confirm = [...press, { kind: "reopen" }, read];
+  const disconnected = (await record(5, confirm)).requirements[5]!;
+  assert.equal(disconnected.result, "failed", "the label changed without a page write");
+  assert.deepEqual(disconnected.verification?.steps.map(step => [step.visible, step.completed]), [[true, false]]);
+  loseOnRestart = false;
+  rows = [2956];
+  assert.equal((await record(5, confirm)).requirements[5]!.result, "passed");
+  rows = [];
+  const visual = [{ kind: "layout", shows: "Total" }];
+  assert.equal((await record(2, visual)).requirements[2]!.result, "failed");
+  layout = [320, 390, 600, 1024, 1440].flatMap(width => (["dark", "light"] as const).map(theme => ({ width, theme, controls: 1, issues: [] })));
+  assert.equal((await record(2, visual)).requirements[2]!.result, "passed");
+  const missing = layout.shift()!;
+  assert.equal((await record(2, visual)).requirements[2]!.result, "failed", "a partial sweep cannot prove the layout");
+  layout.unshift({ ...missing, issues: ["blocked"] });
+  const bad = (await record(2, visual)).requirements[2]!;
+  assert.equal(bad.result, "failed");
+  assert.deepEqual(bad.verification?.steps[0]?.layout, layout);
+  await assert.rejects(record(2, undefined, { result: "unverifiable" }), refused);
+  assert.equal(qa.state(build_uuid, version).requirements[2]?.result, "failed");
+  const earlier = await record(3, [{ ...read, checks: [{ path: ["rows"], equals: [] }] }]);
+  assert.equal(earlier.requirements[3]?.result, "passed");
+  const late = record(3, [{ ...read, capability_id: "wait" }]);
+  await gate.promise;
+  assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null, "a rerun invalidates the previous pass immediately");
+  instance = "replacement";
+  resume.resolve();
+  await assert.rejects(late, refused);
+  assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null);
+  const changed = qa.save(build_uuid, [{ ...needs[3]!, via: "page" }]);
+  assert.notEqual(changed[0]?.requirement_id, needs[3]?.requirement_id);
 });

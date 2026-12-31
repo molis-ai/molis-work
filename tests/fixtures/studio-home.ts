@@ -41,7 +41,7 @@ export async function studioHome(t: TestContext) {
   const run = (draft: StudioDraft, capability_id: string, input: unknown = {}, plugin_uuid?: string) =>
     studio<StudioSandboxCall>("sandbox.invoke", { build_uuid: draft.build_uuid, capability_id, input, ...(plugin_uuid ? { plugin_uuid } : {}) });
   /** From here on a call of the team's is made in a round of this draft's. */
-  let speaking: string | undefined;
-  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: null });
-  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string) => { speaking = build_uuid; } };
+  let speaking: string | undefined, qa = false;
+  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: qa ? { role_id: "qa", session_id: "qa" } : null });
+  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
 }

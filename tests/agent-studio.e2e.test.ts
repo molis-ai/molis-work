@@ -754,7 +754,7 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
 
   // The person's answer is bound to this opened trial. A build waiting to be put in must not take its place.
   const qa = new StudioQa(homeDirectory), id = draft.build_uuid;
-  const [need] = qa.save(id, [{ statement: "Read a real note", expected: "The note I added is visible" }]);
+  const [need] = qa.save(id, [{ via: "person", statement: "Read a real note", expected: "The note I added is visible" }]);
   const record = (version: string) => qa.record(id, version, "qa", [{ requirement_id: need!.requirement_id, result: "unverifiable", evidence: "Only available on trial" }]);
   const first = drafts.version(id)!;
   record(first);

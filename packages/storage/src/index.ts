@@ -169,6 +169,8 @@ export {
   withHeldHomeSqlite,
   type HomeSqliteOpenOptions,
   type ReleasedHomes,
+  databaseStamp,
+  fileStamp,
   type SqliteBaseline,
   type SqliteDeclaredObject,
   type SqliteSchemaObject,

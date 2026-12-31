@@ -6,10 +6,11 @@ import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound,
 import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { mainlineActions, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
+import { WORK_LINE_ASKING, WORK_LINE_UNDER_WAY_STATES, workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, makingCost, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { ASSISTANT_LINE_ACTIONS, ASSISTANT_WORK_KIND } from "@molis-ai/molis-work-service-assistant";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
@@ -34,6 +35,18 @@ export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
 /** How long one message may take the Assistant. A round that waits on nothing and still goes on past it is stopped. */
 const TURN_MS = 6 * 60_000;
 const LOOK_AGAIN_MS = 120;
+
+/** The naming decision can stand in only while this conversation is visibly under way or waiting. */
+export function conversationLeftOpen({ events, issues }: Pick<WorkLineReadResult, "events" | "issues">, workId: string, said: boolean | undefined): boolean | undefined {
+  const fromAssistant = ({ source }: Pick<WorkLineReadResult["events"][number], "source">) =>
+    source.provider_id === ASSISTANT_LINE_ACTIONS.events.provider_id && source.capability_id === ASSISTANT_LINE_ACTIONS.events.capability_id;
+  if (issues.some(fromAssistant)) return undefined;
+  const event = events.find(one => fromAssistant(one) && one.subject.kind === ASSISTANT_WORK_KIND && one.subject.id === workId && !one.along_the_way);
+  if (!event) return undefined;
+  if (event.placement === "active") return event.state && (WORK_LINE_UNDER_WAY_STATES.includes(event.state) || WORK_LINE_ASKING.has(event.state)) ? said : undefined;
+  return event.left_open === true || said !== undefined ? event.left_open : undefined;
+}
+
 /**
  * The project's name in every room. The Assistant reads it, and a question's title may say what is scored, so it is never made from one.
  * Changing it changes what every question starts from: each shipped question then needs a new version.
@@ -223,9 +236,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       const said = (await naming?.catch(() => null))?.goes_on;
       // What was said is written down right after.
       await new Promise(resolve => setImmediate(resolve));
-      const { events } = await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), mainlineActions.line, workLineWindow()) as WorkLineReadResult;
-      const stands = events.find(event => event.subject.id === work_id && !event.along_the_way)?.left_open;
-      return stands === true || said !== undefined ? stands ?? said : undefined;
+      const line = await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), mainlineActions.line, workLineWindow()) as WorkLineReadResult;
+      return conversationLeftOpen(line, work_id, said);
     };
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {

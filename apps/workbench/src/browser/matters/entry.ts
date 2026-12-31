@@ -20,7 +20,7 @@ import { fly, type Marks, marksOf, still } from "./fly.js";
 import { arrangedWords, bindDragging, draftFor, editMatter, finishMatter, itemForm, newList, syncDraft, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, rememberDraft, tail } from "./list.js";
 import {
   asSaid, buildPathView, isMatter, itemName, listGroups, pairing, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
-  type Just, type SettledStep,
+  type ConversationChanges, type Just, type SettledStep,
 } from "./model.js";
 import type { MattersHost } from "./ports.js";
 import { createAway, isAway } from "./away.js";
@@ -90,8 +90,8 @@ interface MattersState {
   wanted: string;
   opens: boolean;
   passed: Passed | undefined;
-  /** What the person just said of a conversation, by its line event, until the line that is read says it too: finished or left open again, it moves at once. */
-  readonly said: Map<string, boolean>;
+  /** Confirmed changes made since the last full read, by conversation event. */
+  readonly said: ConversationChanges;
 }
 
 interface MattersControls {
@@ -810,7 +810,7 @@ export function createMatters(host: MattersHost) {
   const leaveOpen = async (event: WorkLineEvent, open: boolean, taken = false): Promise<void> => {
     try { await host.call("/api/mainline/conversations/finish", { work_id: event.subject.id, finished: !open }); }
     catch (error) { host.toast(error, true); return; }
-    state.said.set(event.id, open); draw();
+    state.said.set(event.id, { open, after: performance.now() }); draw();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
     if (!taken) host.undoable(t.text(open ? "workbench.matters.put-back-toast" : "workbench.mainline.completed-toast", { name: event.title }), () => void leaveOpen(event, !open, true));
   };

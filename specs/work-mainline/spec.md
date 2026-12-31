@@ -288,6 +288,13 @@
 32. **MLN-32** 讨论里的一条消息能放进事项，从事项点得回原话；拿出来后消息还在。
 33. **MLN-33** 助理交给别的插件办的活，在线上、底栏、件数和首页都只出现一次，由交出去的那一方说；那边问了交出去的那一方还不知道的事，或者有自己能停的命令，仍单独列出。
 
+### 122-4 对话状态的补充验收
+
+- 同一人、项目和时段里，主线列表、事件卡以及任务归属校验按同一条规则判断对话是否在线上。已经归入事项的旧对话不能凭「还要继续」跨期单列。本人标为完成时，按实际列出的时间筛选，不改原回复的时间。
+- 标为完成、放回或撤销后页面立即更新。写入前发出的读取不能把页面改回去。写入后重新读到其他窗口的新决定，即使中间那次状态没读到，也要跟上。单个插件的刷新不能代表助理已经重新读过。
+- 主线事件或任务有来源读取失败，助理能区分「没查全」与「确实没有」。继续遵守无痕、插件代问和只给名字的约束。评测以本人的对话事件为证，只有确认仍在进行或等待回答时才参考起名判断。目标事件缺失时保留证据不足。
+- 复核助理、主线、工作台和评测房间的现有路径，不新增存储或模型调用。分别运行 `node scripts/run-tests.mjs tests/assistant-line.test.ts tests/assistant-work-line.test.ts tests/matters-away.test.ts` 和 `node scripts/run-tests.mjs tests/evaluation-room.test.ts tests/work-bar-after-press.test.ts tests/mainline-line-read.test.ts`。
+
 ## 11. 第 37 批开工前检查（37-1 与 37-2 共用，2026-11-23）
 
 对应[路线书第 37 批](../post-anticorruption-roadmap/reference/batches/37.md)全部两项交付（37-1 生成页面运行、采用与恢复，原需求 [scene-and-page-contract](../scene-and-page-contract/spec.md) §6、[onboarding-coverage](../onboarding-coverage/spec.md) §3.10、[work-brief](../work-brief/spec.md) §1.3；37-2 事项切换与工作台状态，原需求本书与 [work-line](../work-line/spec.md)）。

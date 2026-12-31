@@ -85,7 +85,8 @@ async function submit(page: ImagesPage): Promise<void> {
   page.syncGenerate();
   page.say("");
   try {
-    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body, undefined, s.pending.request_id);
+    // Asked again with the same `request_id`, Images answers with the job it made. The Host would refuse a key it has already served.
+    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.pending = null;
     s.jobId = payload.job.id;

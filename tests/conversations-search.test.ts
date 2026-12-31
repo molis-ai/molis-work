@@ -9,6 +9,7 @@ import { type ConversationReadRequest, type ConversationSearchRequest, wordsAt }
 import type { DiscussionSearchResult } from "@molis-ai/molis-work-contracts/services/im";
 import { createImDomain } from "@molis-ai/molis-work-module-local-collab";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { conversationNames, toldConversationNames } from "../apps/local-host/dist/conversation-names.js";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { type ConversationPorts, readConversation, searchConversations } from "../apps/local-host/dist/conversations.js";
 
@@ -33,13 +34,15 @@ interface Given {
   /** Which conversation each was handed on from, by number. */
   handed?: Map<number, number>;
   damaged?: string[];
+  /** Conversations with a plugin's AI whose record cannot be read. */
+  unreadable?: string[];
 }
 /** `count` conversations with the Assistant, the latest first by number; the last words of each are its latest. */
-function ports(count: number, { says = () => ["幕布用白色"], outside, talks, looking, listing, remembering = new Map(), forgotten = [], quiet = [], handed = new Map(), damaged = [] }: Given = {}, caller = person) {
+function ports(count: number, { says = () => ["幕布用白色"], outside, talks, looking, listing, remembering = new Map(), forgotten = [], quiet = [], handed = new Map(), damaged = [], unreadable = [] }: Given = {}, caller = person) {
   const looked: string[] = [], owner = { project_id: "p1", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id };
   const work = (n: number) => ({ work_id: "w" + n, session_id: id(n), title: "对话 " + n, updated_at: day(n), scope: { project_id: "p1" }, project_ref: { project_id: "p1" }, executor: { kind: "assistant" }, ...(handed.has(n) ? { handoff: { source: "w" + handed.get(n) } } : {}), ...(remembering.has(n) ? { remembering: remembering.get(n) } : {}) });
   const adapter = {
-    sessionsOf: async () => { listing?.(); return { sessions: [], damaged: 0 }; },
+    sessionsOf: async () => { listing?.(); return { sessions: unreadable.map(session_id => ({ session_id, owner: { ...owner, plugin_id: "coding", install_id: "coding" }, unreadable: true })), damaged: 0 }; },
     sessionOf: async (session_id: string) => session_id.startsWith("s") ? { owner, session_id, title: "", sessions: [session_id, "before-" + session_id] } : undefined,
     readSession: async ({ session_id }: { session_id: string }) => {
       if (session_id.startsWith("before-")) throw new Error("damaged");
@@ -57,11 +60,11 @@ function ports(count: number, { says = () => ["幕布用白色"], outside, talks
     works: () => ({ ofSession: (_actor: string, session: string) => session.startsWith("s") ? work(nth(session)) : undefined, carriedIn: () => undefined, get: (_actor: string, one: string) => work(nth(one)), list: () => Array.from({ length: count }, (_, n) => work(n)) }),
     agents: async () => ({ runs: () => true, adapter: () => adapter, conversation: () => undefined, allAbove: async () => ["above"], loadAbove: async (session: string) => { if (damaged.includes(session)) throw new Error("damaged"); } }),
     memory: () => ({ conversation: () => ({ incognito: false, no_earlier: false }), conversationState: (_actor: string, session: string) => ({ incognito: false, no_earlier: false, ...(quiet.includes(session) ? { ended_at: day(200) } : {}) }), mayBeShownLater: ({ inputs }: { inputs: { input_id: string }[] }) => !inputs.some(one => forgotten.includes(one.input_id)), forgottenFrom: (_actor: string, sessions: string[]) => sessions.some(one => forgotten.includes(one)) }),
-    manifests: () => [], nameOf: () => "", permissions: () => undefined, partitions: async () => [{ project_id: "p1", display_name: "放映" }],
+    manifests: () => unreadable.length ? [{ plugin_uuid: "coding" }] : [], nameOf: () => "Coding", permissions: () => undefined, partitions: async () => [{ project_id: "p1", display_name: "放映" }],
     clientFor: () => ({ discoverOne: () => talks && {}, invoke: async (_caller: unknown, { capability_id }: { capability_id: string }, input: { cursor?: string | null }) => capability_id === "discussion.talks.search" ? talks : outside ? outside(capability_id, input) : { hits: [], sessions: [], sources: [], next_cursor: null, unread: 0 } }),
   } as unknown as ConversationPorts;
   const find = (request: ConversationSearchRequest) => searchConversations(given, caller, request);
-  return { looked, find, read: (conversation: string) => readConversation(given, caller, { conversation }), readRequest: (request: ConversationReadRequest) => readConversation(given, caller, request),
+  return { given, looked, find, read: (conversation: string) => readConversation(given, caller, { conversation }), readRequest: (request: ConversationReadRequest) => readConversation(given, caller, request),
     /** Every page of it, one after the other. */
     async pages(request: ConversationSearchRequest) {
       const pages: string[][] = [];
@@ -299,4 +302,41 @@ test("P2-3(3) cloud and local discussion search match non-ASCII European letters
       assert.deepEqual(domain.find("p1", q, 3)?.talks[0]?.lines.map(one => one.message_id), ["m1"], `local discussion find matches ${q}`);
     }
   } finally { db.close(); }
+});
+
+test("122-4 the names of what the person goes on with are told by the rules of a search, all of them, and when some could not be looked at that is said", async () => {
+  const ids = Array.from({ length: 60 }, (_, n) => id(n)), requests: ConversationSearchRequest[] = [];
+  const client = (rig: ReturnType<typeof ports>) => ({ invoke: async (caller: ActionCallContext, _action: unknown, request: ConversationSearchRequest) => { requests.push(request); return await searchConversations(rig.given, caller, request); } }) as never;
+  const told = async (rig: ReturnType<typeof ports>, caller = assistant) => { const { names, unread } = await toldConversationNames(client(rig), caller, ids); return [names.size, names.has(id(3)), unread]; };
+  assert.deepEqual([await told(ports(60, {}, assistant)), requests.map(one => one.of?.length)], [[60, true, false], [50, 10]], "more than one answer holds are asked for again");
+  assert.deepEqual(await told(ports(60, { remembering: new Map([[3, { incognito: true, no_earlier: false }]]) }, assistant)), [59, false, false], "one it may not be told of is left out, and nothing is said of it");
+  assert.deepEqual(await told(ports(60, { damaged: [id(3)] }, assistant)), [59, false, true], "one whose record cannot be read may be one of them");
+  assert.deepEqual(await told(ports(60, { damaged: ["before-" + id(3)] }, assistant)), [59, false, true], "nor can one be named whose earlier part cannot be read");
+  assert.deepEqual(await told(ports(60, { unreadable: ["another"] }, assistant)), [60, true, false], "of another one, which was not asked about, nothing is said");
+  const off = ports(60, {}, assistant);
+  Object.assign(off.given, { agents: async () => undefined });
+  assert.deepEqual(await told(off), [0, false, true], "no answer is not the answer that there are none");
+  const quiet = ports(60, {}, assistant), memory = quiet.given.memory()!;
+  Object.assign(quiet.given, { memory: () => ({ ...memory, conversation: () => ({ incognito: true, no_earlier: true }) }) });
+  assert.deepEqual(await told(quiet), [0, false, false], "nothing from before is what the person chose");
+
+  // As another project's line has them, by the work: a part goes with the conversation it is done for, and one that rests needs a name of its own.
+  const rig = ports(3, { remembering: new Map([[1, { incognito: true, no_earlier: false }]]) }, assistant), talk = (n: number, more: object = {}) => ({ work_id: "w" + n, session_id: id(n), taskboard_id: "board" + n, title: "对话 " + n, executor: { kind: "assistant" }, ...more });
+  const part = (n: number) => ({ work_id: "part" + n, session_id: "p" + n, title: "分出去的 " + n, executor: { kind: "assistant" }, delegated_by: { taskboard_id: "board" + n } });
+  const all = [talk(0), talk(1), talk(2, { title_is_words: true }), part(0), part(1)] as { work_id: string; remembering?: object }[], state = { incognito: false, no_earlier: false };
+  const named = conversationNames({ works: () => ({ list: () => all, get: (_actor: string, one: string) => all.find(({ work_id }) => work_id === one) }) as never, memory: () => ({ conversationState: () => state }) as never, clientFor: () => client(rig) });
+  const ask = async (resting: boolean) => await named(assistant, ["w0", "w1", "w2", "part0", "part1", "gone"].map(one => ({ id: one, resting }))), names = async (resting: boolean) => Object.fromEntries((await ask(resting)).names);
+  assert.deepEqual(await names(false), { w0: "对话 0", w2: "对话 2", part0: "分出去的 0" });
+  assert.deepEqual(await names(true), { w0: "对话 0", part0: "分出去的 0" });
+  // Made incognito after the search answered: neither it nor what it handed out may be told any more.
+  const { still } = await ask(false);
+  assert.deepEqual([still("w0"), still("part0"), still("w2")], [true, true, true]);
+  all[0]!.remembering = { incognito: true, no_earlier: false };
+  assert.deepEqual([still("w0"), still("part0"), still("w2")], [false, false, true]);
+});
+
+test("asked about some conversations alone, one that is gone and one that cannot be read are told apart", async () => {
+  const looked = async (given: Given) => (await ports(1, given).find({ query: "幕布", of: [id(0), "coding-1"], from: "molis" })).sources.map(one => [one.name, one.looked, one.reason]);
+  assert.deepEqual(await looked({ unreadable: ["coding-1"] }), [["Assistant", "all", undefined], ["Coding", "partly", "unreadable"]]);
+  assert.deepEqual(await looked({}), [["Assistant", "all", undefined]]);
 });

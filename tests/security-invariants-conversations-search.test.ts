@@ -6,6 +6,8 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { conversationActions, CONVERSATIONS_READ_PERMISSION, type ConversationSearchRequest, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
+import { MAINLINE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/mainline";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { SESSIONS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/sessions";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
@@ -128,6 +130,27 @@ test("S-49 S-conversations-search the names of the conversations the person goes
   for (const { work_id } of [quiet, later]) { const one = seen.find(event => event.subject.id === work_id)!; assert.ok(one.title !== titleOf.get(work_id)!.title && one.open?.title !== titleOf.get(work_id)!.title, "its name is not told"); }
   assert.equal(seen.find(event => event.subject.id === open.work_id)!.title, titleOf.get(open.work_id)!.title);
   assert.ok(seen.every(event => event.left_open === undefined));
+});
+
+test("S-mainline-own-line S-conversations-search the line of a joined project names to the personal space's Assistant only the conversations a search would name to it", { timeout: 120_000 }, async t => {
+  const { f, send, from, mine } = await talks(t), project = f.project.project_id, rules = "system.assistant.rules", permissions = [CONVERSATIONS_READ_PERMISSION, MAINLINE_READ_PERMISSION, ...SESSIONS_PERMISSIONS];
+  const open = await send("给读书会找场地"), quiet = await send("要不要离职", { remembering: { incognito: true, no_earlier: false } }), later = await send("换个供应商"), own = await mine();
+  for (const { work_id } of [open, quiet, later]) await own.invoke({ capability_id: "assistant.conversation.set-finished", provider_id: rules } as never, { work_id, finished: false } as never);
+  const asking = await send("手上还有什么", {}, PERSONAL_SPACE_PROJECT_ID), alone = await send("从头想一件事", { remembering: { incognito: true, no_earlier: true } }, PERSONAL_SPACE_PROJECT_ID);
+  await f.web.post("/api/settings/personal/cross-space", { enabled: true, project_id: project, project_enabled: true });
+  const line = async (client: BoundActionClient) => (await client.invoke(elsewhereActions.read, { fresh: true })).projects.find(one => one.project_id === project)!.line!, ids = (its: Awaited<ReturnType<typeof line>>) => its.rows.map(row => row.subjects[0]!.id).toSorted();
+  const told = async (asker = asking) => await line(await from(asker, PERSONAL_SPACE_PROJECT_ID, { permissions }));
+  const person = bindActionClient(f.host.actionClient(await testProjectReference(f.host, f.home)(PERSONAL_SPACE_PROJECT_ID)), () => ({ actor_id, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions }));
+  assert.deepEqual(ids(await line(person)), [open, quiet, later].map(one => one.work_id).toSorted(), "the person sees every one of theirs");
+  const first = await told();
+  assert.deepEqual([ids(first), first.partial], [[open.work_id, later.work_id].toSorted(), undefined], "one in 无痕 is not told of, nor that there is one");
+  assert.ok(!JSON.stringify(first).includes(quiet.work_id));
+  assert.deepEqual(ids(await told(alone)), [], "one that is to use nothing from before is told of none");
+  // Made so afterwards, and turned off again: its name may be from then.
+  for (const on of [true, false]) {
+    assert.equal((await f.call(project, `/api/assistant/works/${later.work_id}/remembering`, { incognito: on })).status, 200);
+    assert.deepEqual(ids(await told()), [open.work_id], String(on));
+  }
 });
 
 test("S-conversations-search a conversation that is to use nothing from before finds nothing; no plugin, outside tool or handed-on call reads here", { timeout: 120_000 }, async t => {

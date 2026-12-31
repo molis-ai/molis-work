@@ -221,7 +221,11 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
       passages: shown.slice(0, PASSAGES), more: Math.max(0, shown.length - PASSAGES), ...(row.subject ? { subject: row.subject } : {}), ...(row.surface ? { surface: row.surface } : {}) }];
   });
   const last = rows[next - 1], moreMolis = next < rows.length && last ? last : null, nextOutside = outside?.next && outside.next !== afterOutside ? outside.next : null;
-  const places = [...all.places.filter(place => joined.has(place.owner.project_id)), ...people.places];
+  // Without words to look for, what it is called is all that is said of one: where that cannot be told, it was not read.
+  if (!query && reader === "assistant") for (const [row, sessions] of whole) if (sessions === null) row.place.unread += 1;
+  // Asked about these alone, what could not be read of others is no gap in the answer, unless one of these may be among it.
+  const missing = of !== undefined && [...of].some(id => !all.rows.some(row => row.session_id === id)), asked = new Set(rows.map(row => row.place));
+  const places = [...all.places.filter(place => joined.has(place.owner.project_id) && (!of || asked.has(place) || missing && place.unread > 0)), ...people.places];
   return { conversations: [...conversations, ...outside?.found ?? []].sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0),
     next_cursor: moreMolis ? cursor.encode(moreMolis.at, moreMolis.session_id, nextOutside) : nextOutside ? cursor.encode(null, null, nextOutside) : null,
     sources: [...lookedThrough(places, late, new Set(rows.slice(next).map(row => row.place))), ...outside?.sources ?? []], trust: "untrusted" };

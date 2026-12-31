@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_READ_PERMISSION, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { elsewhereActions, type ElsewhereReadResult, projectLineAt, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { reasonOrder, wayOrder } from "@molis-ai/molis-work-contracts/services/work-line";
 import { KNOWLEDGE_MANAGE_PERMISSION, knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { readElsewhere } from "../apps/local-host/dist/elsewhere.js";
+import { keepProjectLine } from "../apps/local-host/dist/project-arrival.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { untilPasses } from "./fixtures/until-passes.js";
@@ -112,4 +117,36 @@ test("the one rule puts things of different projects in order: why each waits, t
   const asked = { code: "asked", who: "助理", since: "2026-12-28T10:00:00Z" } as const, overdue = { code: "overdue", at: "2026-12-20" } as const, due = { code: "due", at: "2026-12-28" } as const;
   assert.deepEqual([due, overdue, { ...asked, since: "2026-12-28T12:00:00Z" }, asked, { code: "chosen" } as const].sort(reasonOrder).map(reason => "since" in reason ? reason.since : reason.code), ["chosen", asked.since, "2026-12-28T12:00:00Z", "overdue", "due"]);
   assert.deepEqual([{ code: "running", who: "助理" } as const, { code: "dated", at: "2027-01-06" } as const, { code: "dated", at: "2027-01-01" } as const].sort(wayOrder).map(way => "at" in way ? way.at : way.code), ["2027-01-01", "2027-01-06", "running"]);
+});
+
+test("122-4 a conversation on the line kept of a project is told to the Assistant by the name it may be told, whatever it stands there as; a gap in what could be looked at is said", async t => {
+  const home = mkdtempSync(join(tmpdir(), "elsewhere-names-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const talk = (id: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title: `${id} 原名`, subjects: [{ kind: "assistant_work", id }], way, open: { surface: "assistant", id, title: `${id} 原名` }, ...more });
+  const waiting = { code: "waiting", reason: { code: "asked", who: "助理", since: "2026-12-30T01:00:00.000Z" } } as const, running = { code: "running", who: "助理" } as const, resting = { code: "resting" } as const;
+  const line = (id: string): ProjectLine => ({ read_at: "2026-12-30T02:00:00.000Z", waiting: 2, yours: 2, past: null, now: { title: "secret 原名", subjects: [{ kind: "assistant_work", id: "secret" }], reason: waiting.reason, open: { surface: "assistant", id: "secret", title: "secret 原名" } },
+    rows: [talk("ask", waiting), talk("inside", running, { title: "开放日", item_id: "item-1" }), talk("secret-run", running), talk(id, resting), { title: "报名页", subjects: [{ kind: "work_item", id: "item-2" }], way: resting, open: null, item_id: "item-2" }] });
+  keepProjectLine(home, "p1", line("rest")); keepProjectLine(home, "p2", line("secret-rest"));
+  keepProjectLine(home, "p3", { ...line("rest"), now: null, rows: [
+    talk("ask", waiting, { matter: "开放日", item_id: "item-1", open: { surface: "assistant", id: "ask-part", title: "ask 分出去的" } }),
+    { title: "买投影仪", subjects: [{ kind: "todo_item", id: "t1" }], way: waiting, open: { surface: "assistant", id: "secret", title: "secret 原名" } },
+    { title: "借音箱", subjects: [{ kind: "todo_item", id: "t2" }], way: waiting, open: { surface: "assistant", id: "inside", title: "inside 原名" } }] });
+  const asked: unknown[] = [], names = new Map(["ask", "ask-part", "inside", "rest"].map(id => [id, `${id} 可说的名`])); let project = "p1", late = "";
+  const read = async (unread: boolean, conversationNames = true) => (await readElsewhere({ home, lines: () => ({ live: () => new Set<string>(), readOpen: async () => new Set<string>() }), partitions: async () => ["p1", "p2", "p3"].map(project_id => ({ project_id, display_name: project_id })),
+    permissions: () => ({ listGrants: async (_caller: unknown, { effect }: { effect: string }) => ({ items: effect === "allow" ? [{ capability: "space:cross" }, { capability: `space:use:${project}` }, ...(unread ? [{ capability: "space:use:p2" }] : [])] : [] }), check: () => ({ verdict: "allow" }) }) as never,
+    ...(conversationNames ? { conversationNames: async (_caller: ActionCallContext, these: unknown) => { asked.push(these); return { names, unread, still: (id: string) => id !== late }; } } : {}) },
+  { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "personal", audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1", permissions: [MAINLINE_READ_PERMISSION] } as never, {})).projects.map(one => one.line!);
+  const [one] = await read(false);
+  assert.deepEqual([one!.now, one!.rows.map(row => [row.title, row.open?.title]), one!.partial], [null, [["ask 可说的名", "ask 可说的名"], ["开放日", "inside 可说的名"], ["rest 可说的名", "rest 可说的名"], ["报名页", undefined]], undefined]);
+  assert.deepEqual(asked, [["secret", "ask", "inside", "secret-run", "rest"].map(id => ({ id, resting: id === "rest" }))], "asked once, and never for a project that is not joined");
+  const gaps = await read(true);
+  assert.deepEqual(gaps.map(({ partial, rows }) => [partial, rows.length]), [[true, 4], [true, 3]]);
+  assert.doesNotMatch(JSON.stringify([one, gaps]), /secret/u);
+  assert.deepEqual((await read(false, false))[0]!.rows.map(row => row.title), ["报名页"], "with nobody to say what may be told, none is");
+  late = "ask";
+  assert.deepEqual((await read(false))[0]!.rows.map(row => row.title), ["开放日", "rest 可说的名", "报名页"], "made incognito since it was looked up, it is not told");
+  // Something else that a conversation asks about opens where it asks: it stays, and the way there goes with the name of that conversation.
+  project = "p3"; late = "";
+  const [other] = await read(false);
+  assert.deepEqual([other!.now, ...other!.rows].map(step => [step!.title, step!.open?.id, step!.open?.title]), [["ask 可说的名", "ask-part", "ask-part 可说的名"], ["买投影仪", undefined, undefined], ["借音箱", "inside", "inside 可说的名"]]);
+  assert.doesNotMatch(JSON.stringify(other), /secret|原名/u);
 });

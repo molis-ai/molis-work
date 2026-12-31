@@ -555,6 +555,20 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   assert.deepEqual((await me.invoke(mainlineItemActions.read, { counts: true })).counts!.done, []);
 });
 
+test("MLN-09 what plugins call done is known of every open item, however many there are, and nobody is asked about those put away", { timeout: 90_000 }, async t => {
+  const { me, notes } = await rigged(t);
+  const count = 60, away = 8, ids: string[] = [];
+  for (let n = 0; n < count; n++) {
+    notes.state.notes.set(`many-${n}`, { id: `many-${n}`, title: `第 ${n} 件`, status: n % 2 ? "done" : "open" });
+    ids.push((await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: `many-${n}` } })).item.item_id);
+  }
+  for (const item_id of ids.slice(0, away)) await me.invoke(mainlineItemActions.complete, { item_id, completed: true });
+  const before = notes.state.valuesAsked.length, { counts, mainline } = await me.invoke(mainlineItemActions.read, { counts: true });
+  assert.deepEqual([mainline.items.length, mainline.completed_total], [count, away]);
+  assert.deepEqual(counts!.done!.toSorted(), ids.filter((_, n) => n >= away && n % 2).toSorted());
+  assert.deepEqual(notes.state.valuesAsked.slice(before).map(asked => asked.length).toSorted((a, b) => a - b), [count - away - 50, 50]);
+});
+
 test("MLC-13 after a refusal or a lost answer, restart without the note provider and rename or choose another kind", { timeout: 60_000 }, async t => {
   const { me, as, projectId, notes, host, home, project } = await rigged(t);
   const refused = (await me.invoke(mainlineItemActions.create, { name: "被拒绝" })).item.item_id;

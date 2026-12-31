@@ -63,7 +63,7 @@ function harness() {
     },
     stop: async workId => { stopped.push(workId); },
     incognito: id => quiet.has(id),
-    titles: async (_project, ids) => new Map(ids.map(id => [id, id])),
+    titles: async (_project, ids) => ({ names: new Map(ids.map(id => [id, id])), unread: false }),
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
     line: async (project, plugin) => { tables.push(plugin ? project + " for a plugin" : project); const table: BackgroundTasksReadResult = { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
@@ -326,20 +326,32 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
 test("S-49 the names of the conversations the person goes on with are read by the Assistant's own round, as a search tells them: none that may not be told, and none for a plugin", async () => {
   const names = ["speaker", "secret"].map(id => ({ key: id, subject: subject(id), title: `${id} name`, asks: [], event: { summary: "What was said", content: "Every word of it" } as never }));
   const path = { done: [], now: [], ahead: [], idle: [], resting: names };
-  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, path }), titles: async (_project, ids) => new Map(ids.filter(id => id !== "secret").map(id => [id, `${id} as told`])) }) as Partial<AssistantLineSource> as AssistantLineSource);
+  let unread = false, late = "";
+  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, path }), titles: async (_project, ids) => ({ names: new Map(ids.filter(id => id !== "secret").map(id => [id, `${id} as told`])), unread }), incognito: id => id === late }) as Partial<AssistantLineSource> as AssistantLineSource);
   const actions = new ActionService(undefined, { beforeEffect: async () => {} });
   actions.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
-  const read = async (more: Partial<ActionCallContext> = {}) => (await actions.invoke({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more },
-    { capability_id: ASSISTANT_TASK_TABLE_ACTION.capability_id, provider_id: "system.assistant.rules" }, {}) as { line: { resting: unknown[] } }).line.resting;
+  const table = async (more: Partial<ActionCallContext> = {}) => await actions.invoke({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more },
+    { capability_id: ASSISTANT_TASK_TABLE_ACTION.capability_id, provider_id: "system.assistant.rules" }, {}) as { line: { resting: unknown[] }; unreadable: string[] };
+  const read = async (more: Partial<ActionCallContext> = {}) => (await table(more)).line.resting;
   assert.deepEqual(await read(), [{ subject: subject("speaker"), title: "speaker as told" }], "its name, and nothing that was said in it");
   assert.deepEqual(await read({ answers_plugins: ["other"] }), []);
+  // One it may not be told of is no gap that anyone hears about; one that could not be looked at is.
+  assert.deepEqual((await table()).unreadable, []);
+  unread = true;
+  const { line, unreadable } = await table();
+  assert.deepEqual([line.resting.length, unreadable.length], [1, 1], "what there is, and that there may be more");
+  assert.deepEqual((await table({ answers_plugins: ["other"] })).unreadable, []);
+  late = "speaker";
+  assert.deepEqual(await read(), [], "made incognito while the names were looked up, it is not told");
   // Which one is incognito, by what its memory setting says: now, or before, when it got its name. Where that cannot be told it is.
   const states: Record<string, { incognito: boolean; ended_at?: string } | undefined> = { open: { incognito: false }, now: { incognito: true }, before: { incognito: false, ended_at: at(1) }, unset: undefined };
+  let lists = 0;
   const asked: string[] = [], listed = [{ work_id: "a", session_id: "s-a" }, { work_id: "words", session_id: "s-w", title_is_words: true }, { work_id: "new", session_id: null }];
-  const source = assistantLineSource({ list: () => listed, get: (_actor: string, id: string) => { if (id === "gone") throw new ActionError("assistant.not_found", "Work missing", { text_key: "common.error.not-found" }); return { work_id: id }; } } as never, (async () => ({})) as never,
-    { memory: { rememberingState: (work: Work) => states[work.work_id] } } as never, "local-person", undefined, undefined, undefined, async (_project, sessions) => { asked.push(...sessions); return new Map(sessions.map(id => [id, `name of ${id}`])); });
+  const source = assistantLineSource({ list: () => { lists++; return listed; }, get: (_actor: string, id: string) => { if (id === "gone") throw new ActionError("assistant.not_found", "Work missing", { text_key: "common.error.not-found" }); return { work_id: id }; } } as never, (async () => ({})) as never,
+    { memory: { rememberingState: (work: Work) => states[work.work_id] } } as never, "local-person", undefined, undefined, undefined, async (_project, sessions) => { asked.push(...sessions); return { names: new Map(sessions.map(id => [id, `name of ${id}`])), unread: true }; });
   assert.deepEqual(["open", "now", "before", "unset", "gone"].map(id => source.incognito(id)), [false, true, true, true, true]);
-  assert.deepEqual([[...await source.titles("p1", ["a", "words", "new", "gone"], {} as never)], asked], [[["a", "name of s-a"]], ["s-a"]], "one that goes by the person's own words has no name to tell");
+  const told = await source.titles("p1", ["a", "words", "new", "gone"], {} as never);
+  assert.deepEqual([[...told.names], told.unread, asked, lists], [[["a", "name of s-a"]], true, ["s-a"], 1], "one that goes by the person's own words has no name to tell; the conversations are read once for all of them");
 });
 
 test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {

@@ -519,6 +519,10 @@ export function forgetInstallationPlatformRecords(home: string, installId: strin
 const evidenceContent = (home: string) => runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }));
 
 export function forgetRetainedPlatformRecords(home: string, installId: string, partition: string | undefined, installedElsewhere: boolean): void {
+  ifStore(home, DUE_REGISTRY_STORE, () => {
+    const registry = openDueRegistry(home);
+    try { registry.forgetTracking(installId, partition); } finally { registry.close(); }
+  });
   ifStore(home, "home", () => {
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { install_id: installId, ...partition === undefined ? {} : { partition_id: partition } }); } finally { ledger.close(); }
@@ -774,6 +778,16 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     },
     list(request) {
       return read((registry, reader) => registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader));
+    },
+    trackUntilMissed(entryKey, track) {
+      assertActive();
+      assertPluginActionCurrent(instance);
+      withRegistry(registry => registry.trackUntilMissed(owner, entryKey, track));
+    },
+    confirmUnmissed(entryKey) {
+      assertActive();
+      assertPluginActionCurrent(instance);
+      return withRegistry(registry => registry.confirmUnmissed(owner, entryKey));
     },
     missed(request) {
       return read((registry, reader) => registry.expired({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader));

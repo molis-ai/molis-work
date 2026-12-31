@@ -58,9 +58,20 @@ export function deleteTask(db: ScheduleWriter, id: string): void {
 /** One change of a task, kept to be taken back: the task and whom the person had chosen for its changes, before it, and the task as it left it. */
 export interface ScheduleChange { readonly task_id: string; readonly before: ScheduleTask | null; readonly after: ScheduleTask | null; readonly hand_to: ScheduleHand | null }
 const CHANGE_RETENTION_DAYS = 30;
+/** Creation has no time limit. Retire it after a run or when a deletion itself can no longer be undone. */
+export function pruneChanges(db: ScheduleWriter, now: number): string[] {
+  const cutoff = new Date(now - CHANGE_RETENTION_DAYS * 86_400_000).toISOString();
+  db.run("DELETE FROM schedule_changes WHERE before_json IS NOT NULL AND created_at < ?", [cutoff]);
+  const retired = db.all(`SELECT task_id, change_id FROM schedule_changes c WHERE before_json IS NULL AND created_at < ? AND (
+    EXISTS (SELECT 1 FROM schedule_runs WHERE timer_id = c.task_id) OR
+    (NOT EXISTS (SELECT 1 FROM schedule_tasks WHERE task_id = c.task_id) AND
+     NOT EXISTS (SELECT 1 FROM schedule_changes WHERE task_id = c.task_id AND after_json IS NULL)))`, [cutoff]);
+  for (const row of retired) db.run("DELETE FROM schedule_changes WHERE change_id = ?", [row.change_id]);
+  return retired.map(row => String(row.task_id));
+}
+
 export function keepChange(db: ScheduleWriter, { task_id, before, after, hand_to }: ScheduleChange, now: string): string {
   const change_id = randomUUID();
-  db.run("DELETE FROM schedule_changes WHERE created_at < ?", [new Date(Date.parse(now) - CHANGE_RETENTION_DAYS * 86_400_000).toISOString()]);
   db.run("INSERT INTO schedule_changes (change_id, task_id, before_json, after_json, hand_json, runs_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [change_id, task_id, before && JSON.stringify(before), after && JSON.stringify(after), hand_to && JSON.stringify(hand_to),
       JSON.stringify(after ? [] : db.all("SELECT * FROM schedule_runs WHERE timer_id = ?", [task_id])), now]);

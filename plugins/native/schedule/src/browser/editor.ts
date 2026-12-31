@@ -4,14 +4,14 @@ import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ScheduleItem } from "../manifest.js";
+import type { ScheduleItem, ScheduleWritten } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
 import { renderForm, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 
 export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
-export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
+export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.tasks.revert" | "schedule.sentence.read"
   | "schedule.takers.list" | "schedule.tasks.let" | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };
 
@@ -111,8 +111,7 @@ async function saveScheduleDraft(
   load: (more?: boolean, signal?: AbortSignal) => Promise<void>,
   recordLatest: (id: string, item: ScheduleItem | null) => void,
   readForm: () => void,
-  create: (input: unknown) => Promise<ScheduleItem>,
-  added: (item: ScheduleItem) => Promise<void>,
+  create: (input: unknown) => Promise<void>,
   askToLet: (item: ScheduleItem) => void,
 ): Promise<void> {
   const { draft } = state;
@@ -132,7 +131,7 @@ async function saveScheduleDraft(
   const hold = (busy: boolean) => { draft.busy = busy; if (state.draft === draft) panel.inert = busy; };
   hold(true);
   try {
-    if (!draft.id) { await added(await create(built.input)); return; }
+    if (!draft.id) { await create(built.input); return; }
     const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input });
     recordLatest(item.id, item);
     if (state.draft === draft) { Object.assign(state, { draft: null, open: item.id, detail: item }); paintPanel(); }
@@ -236,17 +235,17 @@ export function createScheduleEditor(
     paintPanel();
     panel.querySelector<HTMLElement>('[data-schedule-act="yes"]')?.focus({ preventScroll: true });
   }
-  const create = async (input: unknown): Promise<ScheduleItem> => (await call<{ item: ScheduleItem }>("schedule.tasks.create", input)).item;
-  async function added(item: ScheduleItem): Promise<void> {
+  async function create(input: unknown): Promise<void> {
+    const { item, change_id } = await call<ScheduleWritten>("schedule.tasks.create", input);
     recordLatest(item.id, item);
     unfinished = "";
     Object.assign(state, { draft: null, sentence: null, open: item.id, detail: item, selected: item.id, history: false, expanded: null });
     paint();
-    host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
-      await call("schedule.tasks.delete", { id: item.id });
+    host.showToast(uiText.text("schedule.new.done"), change_id ? { undo: () => run(async () => {
+      await call("schedule.tasks.revert", { change_id });
       recordLatest(item.id, null);
       await load();
-    }) });
+    }) } : undefined);
     await load();
     inView();
     askToLet(item);
@@ -261,10 +260,10 @@ export function createScheduleEditor(
     sentence.busy = true;
     panel.inert = true;
     try {
-      await added(await create({
+      await create({
         title: answer.title, instructions: answer.instructions, ...(answer.hand_to ? { hand_to: answer.hand_to } : {}),
         ...(answer.repeat ? { repeat: answer.repeat } : { at: new Date(`${answer.once!.date}T${answer.once!.time}`).toISOString() }),
-      }));
+      });
     } catch (error) {
       if (state.sentence !== sentence) return;
       panel.inert = sentence.busy = false;
@@ -272,7 +271,7 @@ export function createScheduleEditor(
       paintPanel();
     }
   }
-  const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, added, askToLet);
+  const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, askToLet);
   function paintDraft(draft: Draft): void {
     // While a draft is open, its controls own the latest keystrokes and recurrence state.
     if (draw(panel, renderForm(draft, state), draft.mode + draft.hand.plugin_id)) {

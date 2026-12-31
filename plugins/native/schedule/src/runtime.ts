@@ -5,7 +5,7 @@ import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { dateArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nextAt, SCHEDULE_PLUGIN_ID, type ScheduleHand, type ScheduleReader } from "./shared.js";
-import { beginRun, deleteTask, endRun, getRun, getTask, keepChange, latestRuns, listTasks, mustTask, unfinishedRuns, type RunEnd, type ScheduleProblem, type ScheduleRun, type ScheduleTask } from "./store.js";
+import { beginRun, deleteTask, endRun, getRun, getTask, keepChange, latestRuns, listTasks, mustTask, pruneChanges, unfinishedRuns, type RunEnd, type ScheduleProblem, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** What a call or a due time lets Schedule do: it is asked right before every write and every call out (C-09). */
 export interface ScheduleAuthority { readonly signal: AbortSignal; beforeEffect(): Promise<void>; assertCurrent(): void }
@@ -50,19 +50,27 @@ export class ScheduleRuntime {
   get db(): ScheduleReader { return this.services.database!; }
   clock(): number { return this.now(); }
 
+  confirmUnmissed(id: string): boolean { return this.services.due!.confirmUnmissed(keyOf(id)); }
+
   /** One Schedule write. The due entries of `touched` and the notices follow it. */
-  async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (id: string) => void, notify: (input: PluginNotificationPost) => void) => T): Promise<T> {
-    const touched: string[] = [];
+  async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (id: string, creation?: "made" | "undone") => void, notify: (input: PluginNotificationPost) => void) => T): Promise<T> {
+    const touched = new Map<string, "made" | "undone" | undefined>();
+    let retired: string[] = [];
     const notices: PluginNotificationPost[] = [];
     const value = await this.services.database!.transaction(tx => {
-      const answer = run(tx, id => { touched.push(id); }, input => {
+      const answer = run(tx, (id, creation) => { touched.set(id, creation); }, input => {
         tx.run("INSERT OR IGNORE INTO schedule_pending_notifications (key, payload_json, created_at) VALUES (?, ?, ?)", [input.key, JSON.stringify(input), new Date(this.now()).toISOString()]);
         notices.push(input);
       });
       requireSynchronous(answer);
+      if (touched.size) retired = pruneChanges(tx, this.now());
       return answer;
     }, { before: () => authority.beforeEffect() });
-    for (const id of touched) this.#keepTime(id);
+    for (const id of retired) this.services.due!.trackUntilMissed(keyOf(id), false);
+    for (const [id, creation] of touched) {
+      if (creation) this.services.due!.trackUntilMissed(keyOf(id), creation === "made");
+      this.#keepTime(id);
+    }
     this.#keepRefresh();
     await this.#deliver(authority, notices);
     return value;

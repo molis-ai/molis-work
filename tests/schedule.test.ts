@@ -4,7 +4,7 @@ import { ActionError, type SelfRunningCollection } from "@molis-ai/molis-work-co
 import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleSentence, type ScheduleWritten } from "@molis-ai/molis-work-plugin-schedule";
 import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
-import { daily, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
+import { daily, PROJECT, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
 
 test.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("schedule") }));
 
@@ -98,6 +98,37 @@ test("S-agent-undo each change to a task is taken back by its id, whole, and ref
   const second = await bench.call<ScheduleWritten>(scheduleActions.create, { title: "另一件", instructions: "看一眼。", repeat: daily() });
   await revert(second.change_id!);
   assert.deepEqual((await bench.list()).items.map(item => item.id), [task.id]);
+});
+
+test("undo creation remembers a missed time beyond the visible history but a restart alone never expires it", async t => {
+  const bench = await scheduleBench(t);
+  const create = (at: string) => bench.call<ScheduleWritten>(scheduleActions.create, { title: "周报", instructions: "写三句话。", at });
+  const past = await create("2026-12-14T03:00:00Z"), future = await create("2027-12-29T03:00:00Z");
+  await bench.at("2027-02-12T10:00:00Z");
+  await bench.start();
+  await create("2027-04-01T03:00:00Z"); // another save also cleans up old changes
+  assert.deepEqual(bench.due.expired({ partition_id: PROJECT }).items, []);
+  await assert.rejects(bench.call(scheduleActions.revert, { change_id: past.change_id! }), refused("schedule.conflict", "schedule.error.missed-since"));
+  await bench.call(scheduleActions.revert, { change_id: future.change_id! });
+  assert.equal((await bench.item(past.item.id)).title, "周报");
+  await assert.rejects(bench.item(future.item.id), refused("schedule.not_found", "schedule.error.task-missing"));
+  assert.equal(bench.works.size, 0);
+});
+
+test("undo checks the actual next wake before a scan, including grace and a hold", async t => {
+  const bench = await scheduleBench(t);
+  const create = (time: string) => bench.call<ScheduleWritten>(scheduleActions.create, { title: "周报", instructions: "写三句话。", repeat: daily(time) });
+  const undo = (change_id: string) => bench.call(scheduleActions.revert, { change_id });
+  const late = await create("11:00"), grace = await create("11:01"), held = await create("11:12");
+  bench.set("2026-12-14T03:11:00Z");
+  await undo(grace.change_id!);
+  await assert.rejects(undo(late.change_id!), refused("schedule.conflict", "schedule.error.missed-since"));
+  bench.due.hold(PROJECT, "2026-12-15T12:00:00Z");
+  await bench.at("2026-12-14T04:00:00Z");
+  await bench.start();
+  await undo(held.change_id!);
+  await assert.rejects(undo(late.change_id!), refused("schedule.conflict", "schedule.error.missed-since"));
+  assert.deepEqual((await bench.list()).items.map(item => item.id), [late.item.id]);
 });
 
 test("125-4b what cannot be a time is refused in words, and nothing is kept", async t => {

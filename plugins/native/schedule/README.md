@@ -48,6 +48,7 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
   - A project's times are carried out one after another, each waiting at most five minutes for the one before it.
   - What Schedule would not hear of otherwise (a missed time, a run cut off) is caught by the platform's reserved refresh (`OVERVIEW_REFRESH_ENTRY_KEY`), kept for just after the first of them.
   - A missed time (`RUN_MISSED_GRACE_MS`, 10 minutes) is never made up. It is read from the registry (`services.due.missed`) and shown among the runs; nothing about it is stored here.
+  - The new task's undo uses the same change id as the Assistant. It cannot take back a task that changed, ran or missed a time. A restart or the 30-day cleanup alone does not end an unused creation receipt. The detail page still offers deletion separately.
   - The person is told under two kinds (`notifications.channels`): `done` and `failed`, which takes in a missed time. How a conversation ended is told by the Assistant under these kinds (`tell` of `assistant.scheduled.run`); one that never opened, and the times missed since a task last ran, as one notice, are told here.
   - A failure is stored as the dictionary key its owner sent, when Schedule may name that key (`pluginMayNameTextKey`); other words are not kept. Every failure of its own is an `ActionError` with the code `schedule.invalid` or `schedule.not_found`.
   - Deleting is permanent (C-08): the page asks through a danger confirmation that names it.

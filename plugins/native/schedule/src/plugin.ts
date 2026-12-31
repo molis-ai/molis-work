@@ -110,7 +110,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
       const task = await runtime.write(caller, (tx, touched) => {
         const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
-        touched(made.task_id);
+        touched(made.task_id, "made");
         return { ...made, change_id: keepChange(tx, { task_id: made.task_id, before: null, after: made, hand_to: null }, nowIso()) };
       });
       let chosen: { lets?: boolean };
@@ -169,7 +169,11 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const now = after && (await one(task_id, caller)).item;
       // As with an edit, whom the person chose goes back first: refused, the task stays as it is.
       if (before) await arrange(before, now, hand_to, caller);
-      await runtime.write(caller, (tx, touched) => { revertChange(tx, input.change_id, nowIso()); touched(task_id); });
+      await runtime.write(caller, (tx, touched) => {
+        if (!before && !runtime.confirmUnmissed(task_id)) throw scheduleErrors.conflict("A scheduled time was missed", { key: "schedule.error.missed-since" });
+        revertChange(tx, input.change_id, nowIso());
+        touched(task_id, before ? undefined : "undone");
+      });
       if (!before && now?.hand_to) await arrange({ ...now, task_id }, now, null, caller).catch(() => undefined);
       return { reverted: true as const };
     }),

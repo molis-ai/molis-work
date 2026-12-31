@@ -78,7 +78,7 @@ export const scheduleActions = {
   run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true; change_id: string; title: string }>()("tasks.delete", "删除定时", "Delete a scheduled task and the list of its runs. The conversations it opened stay. schedule.tasks.revert puts it back within 30 days.", "local_write",
     object({ id }), object({ deleted: { const: true }, ...changeId, title: text }), { invalidates: upcoming.invalidates, removes_subject: true, deletes: true, ...undo }),
-  revert: define<{ reverted: true }>()("tasks.revert", "撤销对定时的改动", "Take back one creation, edit, switch or deletion of a scheduled task by its change_id. Refused when the task changed or a new one ran since.", "local_write",
+  revert: define<{ reverted: true }>()("tasks.revert", "撤销对定时的改动", "Take back one creation, edit, switch or deletion of a scheduled task by its change_id. Refused if the task changed. Creation cannot be undone after a run or a missed time.", "local_write",
     object({ change_id: id }), object({ reverted: { const: true } }), { invalidates: upcoming.invalidates, result_subject: false }),
   entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },

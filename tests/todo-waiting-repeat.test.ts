@@ -274,6 +274,7 @@ async function running(t: TestContext, start = local("2026-12-17")) {
     register(entry) { own.set(entry.entry_key, entry.due_at); if (told.get(entry.entry_key)?.at !== entry.due_at) told.delete(entry.entry_key); return entry; },
     cancel(key) { told.delete(key); return own.delete(key); },
     list: () => ({ items: [...own].map(([entry_key, due_at]) => ({ entry_key, due_at })), next_cursor: null }),
+    trackUntilMissed: () => assert.fail("unexpected schedule tracking"), confirmUnmissed: () => assert.fail("unexpected miss check"),
     repeat: () => null, watch() {}, missed: () => ({ items: [], next_cursor: null }),
   };
   const database = { get: sql.get, all: sql.all, transaction: async (run: (tx: unknown) => unknown) => store.inTransaction(() => run(sql)) };

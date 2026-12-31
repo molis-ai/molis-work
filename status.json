@@ -1,6 +1,6 @@
 {
   "revision": "9db0d22db43fde2c30263acc33d26bde5b41dfdb",
-  "generatedAt": "2026-12-31T18:36:11Z",
+  "generatedAt": "2026-12-31T18:38:59Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -10210,6 +10210,10 @@
     {
       "number": 4869,
       "title": "只问进度时按事项回答，明确问先做哪件时才推荐"
+    },
+    {
+      "number": 4870,
+      "title": "逐包精简 50 · 复用合同的非空文本判断和 SDK 的时间校验"
     }
   ]
 }

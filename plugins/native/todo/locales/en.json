@@ -442,6 +442,7 @@
     "todo.wait.what-placeholder": "What, e.g. budget sign-off",
     "todo.work.review": "Review",
     "todo.work.answer": "Answer",
+    "todo.work.refresh-failed": "Couldn’t refresh Assistant work: ",
     "todo.source.manual-line": "Added manually by you · {when}",
     "todo.link.add": "Link a to-do",
     "todo.link.search": "Search to-dos",

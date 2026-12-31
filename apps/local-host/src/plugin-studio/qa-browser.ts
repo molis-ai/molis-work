@@ -12,7 +12,7 @@ import { homeBinding, hostLog, runWithLocale, secretMatches, trackHostListener }
 import { type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxRef, studioErrors } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
-import { isWebLocale } from "../web-locale.js";
+import { isWebLocale, WEB_LOCALES } from "../web-locale.js";
 import { containsVisible, measureLayout } from "./qa-layout.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
@@ -46,6 +46,8 @@ interface Shown {
   address?: string;
   instanceId: string | null;
   locale: string;
+  /** The language QA asked to see it in, kept until it asks for another. */
+  asked?: string;
 }
 type ReadyShown = Shown & { readonly driver: HostSurfaceDriver; readonly page: ReturnType<BrowserHost["page"]> };
 
@@ -142,7 +144,8 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     return "en";
   }
 
-  async look(sandbox: StudioSandboxRef, address: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<string> {
+  async look(sandbox: StudioSandboxRef, address: string, call: { readonly locale: string | null; readonly language?: string; readonly signal?: AbortSignal }): Promise<string> {
+    if (call.language !== undefined && !isWebLocale(call.language)) throw unavailable(`There is no interface language "${call.language}"; there are ${WEB_LOCALES.join(", ")}`);
     const shown = await this.#open(sandbox, address, call);
     return this.#read(shown, call.signal);
   }
@@ -266,10 +269,10 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     }
   }
 
-  async #open(sandbox: StudioSandboxRef, address: string, { locale, signal }: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<ReadyShown> {
+  async #open(sandbox: StudioSandboxRef, address: string, { locale, language, signal }: { readonly locale: string | null; readonly language?: string; readonly signal?: AbortSignal }): Promise<ReadyShown> {
     signal?.throwIfAborted();
     if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
-    const key = keyOf(sandbox), chosenLocale = locale && isWebLocale(locale) ? locale : "en";
+    const key = keyOf(sandbox), asked = language ?? this.#shown.get(key)?.asked, wanted = asked ?? locale, chosenLocale = wanted && isWebLocale(wanted) ? wanted : "en";
     const instanceId = URL.parse(address, "http://127.0.0.1")?.searchParams.get("i") ?? null;
     // Reserve the slot before any `await` so concurrent `clear()` / `close()` invalidates it instead of leaking a page or browser (C-09).
     let shown = this.#shown.get(key);
@@ -285,6 +288,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
       if (this.#shown.get(key) !== shown) throw unavailable("The page was closed");
     };
+    if (asked !== undefined) shown.asked = asked;
     let host: BrowserHost | undefined, navigating = false;
     try {
       const origin = await this.#preview.origin();

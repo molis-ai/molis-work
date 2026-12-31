@@ -5,7 +5,7 @@ import type { ActionErrorKind, ActionSchema } from "@molis-ai/molis-work-contrac
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { actionErrorKind, type RowMove, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, movedOperation, type RowMove, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -176,12 +176,12 @@ function unsteadyIn(first: Answers, second: Answers, ids: Ids): Unsteady {
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 /** The hops both versions declare. One the next version leaves out is still a hop: a space that never ran the installed version has all of it before it. */
-const hopsOf = (...manifests: readonly PluginManifest[]): RowMove[] => [...new Map(manifests.flatMap(({ databases }) => (databases?.partition as { readonly moved?: readonly RowMove[] } | undefined)?.moved ?? [])
-  .map(hop => [`${hop.from}:${hop.to}`.toLowerCase(), hop])).values()];
+const hopsOf = (...manifests: readonly PluginManifest[]): RowMove[] => [...new Map(manifests.flatMap(({ databases }) => databases?.partition?.moved ?? [])
+  .map(hop => [movedOperation(hop), hop])).values()];
 
 interface Library { readonly file: string; readonly partition_id: string; readonly plugin_uuid: string }
 /** The ids a hop has a record of (`moveRows`). */
-const recorded = (db: Parameters<typeof requestKeys>[0], { partition_id, plugin_uuid }: Library, { from, to }: RowMove) => requestKeys(db, partition_id, plugin_uuid, `moved:${from}:${to}`.toLowerCase());
+const recorded = (db: Parameters<typeof requestKeys>[0], { partition_id, plugin_uuid }: Library, hop: RowMove) => requestKeys(db, partition_id, plugin_uuid, movedOperation(hop));
 
 /** The rows of an old table that are not in the one they go to: without a record, or with a new one and no row for it. */
 function rowsLeft(library: Library, before: Library, hops: readonly RowMove[]): RehearsedFinding[] {

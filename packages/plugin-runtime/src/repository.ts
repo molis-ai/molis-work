@@ -2,12 +2,12 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
-  PluginDatabaseDeclaration,
+  PartitionPluginDatabaseDeclaration,
   PluginInstanceRecord,
   PluginManifest,
   PluginRuntimeRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionSchemaProblems, rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
+import { movedSchemaProblems, partitionSchemaProblems, refuseDeclarations, rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { advanceReadCheckGeneration } from "./action-scope.js";
 import { deepFreeze, freezeManifestWithDigest, pluginManifestDigest } from "./lifecycle.js";
 import { cloneRecord } from "./runtime-rules.js";
@@ -268,7 +268,7 @@ export const pluginProjectDatabaseErrors = defineErrorCodes("plugin.project_data
 export interface PluginSchemaObject { readonly type: string; readonly name: string; readonly table: string; readonly automatic: boolean }
 /** The structure of a database's tables, as storage's `describeSqliteSchema` gives it; compared whole, read here only for foreign keys. */
 export interface PluginSchemaShape {
-  readonly tables: Readonly<Record<string, { readonly foreign_keys: ReadonlyArray<{ readonly table: string; readonly to: string | null }> }>>;
+  readonly tables: Readonly<Record<string, { readonly columns: ReadonlyArray<{ readonly name: string; readonly type: string }>; readonly foreign_keys: ReadonlyArray<{ readonly table: string; readonly to: string | null }> }>>;
 }
 /** What the Host lends: an empty in-memory database to try a declaration on (closed after), and storage's two descriptions. */
 export interface PluginProjectSchemaInspector {
@@ -298,10 +298,12 @@ export function assertPluginHomeSchema(schema: string): void {
   if (problems.length > 0) throw invalid("Partition schema failed declaration checks");
 }
 
-/** Validates a plugin library schema on an empty scratch database. */
-export function inspectPluginHomeSchema(declaration: PluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector): DeclaredSchema {
+/** Validates a plugin library schema on an empty scratch database, and the steps its rows take (`moved`) against it. */
+export function inspectPluginHomeSchema(declaration: PartitionPluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector): DeclaredSchema {
   assertPluginHomeSchema(declaration.schema);
-  return inspectSchema(declaration.schema, inspector);
+  const inspected = inspectSchema(declaration.schema, inspector), problems = movedSchemaProblems(declaration.moved, inspected.shape);
+  if (problems.length > 0) refuseDeclarations(problems);
+  return inspected;
 }
 
 function inspectSchema(schema: string, inspector: PluginProjectSchemaInspector): DeclaredSchema {

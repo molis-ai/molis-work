@@ -7,8 +7,11 @@ import { test } from "node:test";
 import { buildSync } from "esbuild";
 import ts from "typescript";
 import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
+import type { PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { answersUnnamed, drawnIn, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { answersUnnamed, drawnIn, movedProblems, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -114,4 +117,50 @@ test("a page that draws its own controls is not done until the person asked for 
   assert.equal(studioQaVerdict(state()), "continue");
   await drafts.remove(build_uuid);
   assert.equal(state().look, null);
+});
+
+const ENTRIES = "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, amount TEXT);", SECOND = "CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, amount TEXT, currency TEXT);", THIRD = "CREATE TABLE IF NOT EXISTS entries_3 (id TEXT PRIMARY KEY, amount TEXT);";
+const FIRST_STEP = { from: "entries", key: "id", to: "entries_2", to_key: "id" }, SECOND_STEP = { from: "entries_2", key: "id", to: "entries_3", to_key: "id" };
+const keeps = (schema: string, ...moved: RowMove[]) => ({ databases: { partition: { version: 1, read_permission: "r", write_permission: "w", schema, ...(moved.length ? { moved } : {}) } } }) as unknown as PluginManifest;
+/** The code of each problem and the declared names it is about, which every language says. */
+const compared = (installed: PluginManifest | undefined, next: PluginManifest) => movedProblems(installed, next).map(({ code, text_key, text_args }) => {
+  for (const locale of ["en", "zh", "ja"]) { const said = readWorkbenchText(text_key, locale, textArgs(text_args)); assert.ok(!said.includes(text_key) && !/[{}]/u.test(said) && Object.values(text_args).every(name => said.includes(name)), `${locale} ${text_key}: ${said}`); }
+  return [code.replace("plugin.declaration.", ""), ...Object.entries(text_args).flatMap(([name, value]) => name === "path" ? [] : [value])];
+});
+
+test("a version that moves the installed one's rows as it should raises nothing, and one that leaves a step, a table or what refers to it behind is told which", () => {
+  const trigger = "CREATE TRIGGER IF NOT EXISTS stamp AFTER INSERT ON entries BEGIN UPDATE entries SET amount = amount; END;", index = "CREATE INDEX IF NOT EXISTS by_amount ON entries (amount) WHERE amount <> 'x';";
+  for (const [installed, next] of [[keeps(ENTRIES), keeps(ENTRIES)], [keeps(ENTRIES + trigger + index), keeps(ENTRIES + SECOND + trigger + index, FIRST_STEP)], [keeps(ENTRIES + SECOND, FIRST_STEP), keeps(ENTRIES + SECOND + THIRD, FIRST_STEP, SECOND_STEP)],
+    [{} as PluginManifest, keeps(ENTRIES)], [keeps(ENTRIES + index), keeps(ENTRIES + "create index  by_amount\n on \"entries\" ( amount ) -- as it was\n where amount <> 'x';")]] as const) assert.deepEqual(compared(installed, next), []);
+
+  const two = keeps(ENTRIES + SECOND, FIRST_STEP);
+  assert.deepEqual(compared(two, keeps(ENTRIES + SECOND + THIRD, SECOND_STEP)), [["moved_step_missing", "entries", "entries_2"]]);
+  assert.deepEqual(compared(two, keeps(ENTRIES + SECOND, { ...FIRST_STEP, key: "amount" })), [["moved_step_missing", "entries", "entries_2"]], "by other ids every row would be another");
+  assert.deepEqual(compared(two, {} as PluginManifest), [["moved_step_missing", "entries", "entries_2"], ["moved_table_dropped", "entries"]]);
+  assert.deepEqual(compared(two, keeps(SECOND + THIRD, FIRST_STEP, SECOND_STEP)), [["moved_table_dropped", "entries"]]);
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(SECOND, FIRST_STEP)), [["moved_table_dropped", "entries"]]);
+  assert.deepEqual(compared(undefined, keeps(ENTRIES, FIRST_STEP)), [["moved_table_missing", "entries_2"]], "said before it was ever installed, too");
+
+  const notes = "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, entry TEXT REFERENCES Entries(id));", notes2 = "CREATE TABLE IF NOT EXISTS notes_2 (id TEXT PRIMARY KEY, entry TEXT REFERENCES entries_2(id));";
+  assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND, FIRST_STEP)), [["moved_reference_left", "notes", "entry", "Entries"]]);
+  assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND + notes2, FIRST_STEP, { from: "notes", key: "id", to: "notes_2", to_key: "id" })), []);
+});
+
+test("a trigger or an index of a table that stays has to stay as it is, and one bad row may not hold up a new table", () => {
+  const stamp = (name: string, value = "amount", on = "entries") => `CREATE TRIGGER IF NOT EXISTS ${name} AFTER INSERT ON ${on} BEGIN UPDATE ${on} SET amount = ${value}; END;`, had = keeps(ENTRIES + stamp("stamp"));
+  const next = (more: string) => compared(had, keeps(ENTRIES + SECOND + more, FIRST_STEP));
+  assert.deepEqual(next(stamp("stamp", "'0'")), [["trigger_changed", "stamp", "entries"]]);
+  assert.deepEqual(next(stamp("stamp", "amount", "entries_2")), [["trigger_changed", "stamp", "entries"]], "the one that is there keeps the name");
+  assert.deepEqual(next(stamp("mark")), [["trigger_renamed", "stamp", "entries", "mark"]]);
+  assert.deepEqual(next(stamp("mark", "'0'", "entries_2")), [["trigger_missing", "stamp", "entries"]]);
+  assert.deepEqual(next(stamp("stamp") + stamp("mark", "'0'", "entries_2")), []);
+
+  const index = (what: string) => keeps(ENTRIES + `CREATE ${what};`);
+  for (const what of ["UNIQUE INDEX by_amount ON entries (amount)", "INDEX by_amount ON entries (amount DESC)", "INDEX by_amount ON entries (amount) WHERE amount <> 'X'"]) assert.deepEqual(compared(index("INDEX by_amount ON entries (amount) WHERE amount <> 'x'"), index(what)), [["index_changed", "by_amount", "entries"]], what);
+
+  const made = (columns: string) => ENTRIES + `CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, under TEXT REFERENCES entries_2(id) ${columns});`;
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(made("DEFERRABLE INITIALLY DEFERRED, name TEXT UNIQUE ON CONFLICT ROLLBACK"), FIRST_STEP)), [["moved_reference_deferred", "entries_2"], ["moved_conflict_rollback", "entries_2"]]);
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(made("NOT DEFERRABLE INITIALLY DEFERRED, name TEXT DEFAULT 'ON CONFLICT ROLLBACK' /* DEFERRABLE INITIALLY DEFERRED */"), FIRST_STEP)), []);
+  assert.deepEqual(compared(keeps(made("DEFERRABLE INITIALLY DEFERRED"), FIRST_STEP), keeps(made("DEFERRABLE INITIALLY DEFERRED"), FIRST_STEP)), [], "one that is there already stays as it was made");
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(ENTRIES + "CREATE TABLE entries_2 (id INTEGER PRIMARY KEY);", FIRST_STEP)), [["moved_key_type", "entries.id", "entries_2.id"]]);
 });

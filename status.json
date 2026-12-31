@@ -1,11 +1,11 @@
 {
-  "revision": "28971ddfa51b784625fe10d242ac66fa8561153a",
-  "generatedAt": "2026-12-31T15:43:32Z",
+  "revision": "59ec433feb288e093eb5b5b2577b5a543f430319",
+  "generatedAt": "2026-12-31T15:57:40Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 5,
+    "active": 6,
     "next": 5,
-    "ready": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -16,6 +16,7 @@
       "114-4",
       "115-5",
       "115-12",
+      "116-5",
       "118-6"
     ],
     "next": [
@@ -27,7 +28,6 @@
     ],
     "ready": [
       "57",
-      "116-5",
       "117-6",
       "120-4"
     ],
@@ -6962,15 +6962,19 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4852"
+      ],
+      "openPrs": [
+        "4852"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4852 lane/116-5-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9151,7 +9155,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/28971ddfa51b784625fe10d242ac66fa8561153a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/59ec433feb288e093eb5b5b2577b5a543f430319/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10142,24 +10146,12 @@
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
     },
     {
-      "number": 4777,
-      "title": "逐包精简 39 · 组件板复用图注转义、示例容器与读词类型"
-    },
-    {
-      "number": 4778,
-      "title": "逐包精简 40 · 统一 SDK 中语言标签的输入校验"
-    },
-    {
       "number": 4787,
       "title": "122-4b · 新对话自己进它所属的已有事项（决定 151）"
     },
     {
       "number": 4800,
       "title": "测试修复 · 直接验证助理记忆等待由存储通知唤醒"
-    },
-    {
-      "number": 4804,
-      "title": "逐包精简 · 助理子任务和评测共用事件刷新与重连判断"
     },
     {
       "number": 4805,
@@ -10224,6 +10216,14 @@
     {
       "number": 4848,
       "title": "第一次打开项目先出页面框架，插件起来再补正文"
+    },
+    {
+      "number": 4853,
+      "title": "外部连接失败各说各的原因，只有登录失效才让人重新登录"
+    },
+    {
+      "number": 4854,
+      "title": "测试：暂停「自动」的用例不再用写死的截止时间，过了那天就必红"
     }
   ]
 }

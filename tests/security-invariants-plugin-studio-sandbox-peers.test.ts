@@ -595,7 +595,7 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
     return { actions: [{ capability_id: "weekly.follow", async handle() {
       const { people } = await ask("signin.list");
       const missing = ["A", "B", "C", "D"].filter(name => !people.includes(name));
-      const { items } = await ask("todo.items.list");
+      const { items } = await ask("todo.items.list", { view: "all" });
       for (const name of missing) {
         const title = "Follow up with " + name;
         if (${write} && !items.some((row: any) => row.title === title)) await ask("todo.items.create", { title });
@@ -619,7 +619,7 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
     const state = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
       requirement_id: need!.requirement_id, result: "passed", evidence: "Read the follow-up list after retrying",
       run: [...["A", "B", "C"].map(name => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name } })),
-        follow, follow, { kind: "invoke", plugin_uuid: todo.plugin_uuid, capability_id: "todo.items.list",
+        follow, follow, { kind: "invoke", plugin_uuid: todo.plugin_uuid, capability_id: "todo.items.list", input: { view: "all" },
           checks: [{ path: ["items", "length"], equals: 1 }, { path: ["items", "0", "title"], equals: "Follow up with D" }] }],
     }] }, true);
     return state.requirements[0]!;

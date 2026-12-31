@@ -544,6 +544,10 @@ export interface ExternalSessionHandoffBeginInput {
 /** What became of the start the page made with `request_id`: the work that has it now, or none when it was refused. */
 export interface ExternalSessionHandoffSettleInput { handoff_id: string; request_id: string; work_id: string | null }
 export interface ExternalSessionHandoffRefInput { handoff_id: string }
+export interface ExternalSessionHandoffRetryInput extends ExternalSessionHandoffRefInput {
+  /** Present only when the person chose to go ahead despite a stuck stop. Null is the personal space. */
+  parallel_in?: string | null;
+}
 
 /** The project comes from the call's context: following is one word for all of its sessions, those to come included. */
 export type ExternalSessionFollowReadInput = Record<string, never>;
@@ -867,9 +871,9 @@ export const sessionsActions = /* @__PURE__ */ (() => ({
     input_schema: inputSchemaFor<ExternalSessionHandoffSettleInput>()({ type: "object", properties: { handoff_id: messageId, request_id: messageId, work_id: { anyOf: [{ type: "null" }, { type: "string", minLength: 1, maxLength: 200 }] } }, required: ["handoff_id", "request_id", "work_id"] }),
     output_schema: handoffView } } as ActionDefinition<ExternalSessionHandoffSettleInput, ExternalSessionHandoffView>,
   handoffRetry: { capability_id: "sessions.handoff.retry", operation: "command", action: { ...control, execution: { cost: "metered" },
-    title: "Try a failed handoff again", description: "Start the receiver again with everything the failed handoff kept. The original session is not started or stopped.",
-    input_schema: inputSchemaFor<ExternalSessionHandoffRefInput>()({ type: "object", properties: { handoff_id: messageId }, required: ["handoff_id"] }),
-    output_schema: handoffView } } as ActionDefinition<ExternalSessionHandoffRefInput, ExternalSessionHandoffView>,
+    title: "Continue a handoff", description: "Retry a failed handoff or, only on the person’s explicit choice, continue in parallel if stopping has stalled. Keep the original project, receiver and selected material.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffRetryInput>()({ type: "object", properties: { handoff_id: messageId, parallel_in: { anyOf: [projectId, { type: "null" }] } }, required: ["handoff_id"] }),
+    output_schema: handoffView } } as ActionDefinition<ExternalSessionHandoffRetryInput, ExternalSessionHandoffView>,
   handoffCancel: { capability_id: "sessions.handoff.cancel", operation: "command", action: { ...control, effect: "local_write" as const,
     title: "Drop a handoff", description: "Forget a handoff nobody has taken. A session already asked to stop still stops; nothing else is started.",
     input_schema: inputSchemaFor<ExternalSessionHandoffRefInput>()({ type: "object", properties: { handoff_id: messageId }, required: ["handoff_id"] }),

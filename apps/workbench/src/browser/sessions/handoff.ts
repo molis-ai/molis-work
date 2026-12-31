@@ -118,6 +118,7 @@ function renderHandoffProgress(
   at: ExternalSessionHandoffView,
   view: ExternalSessionControlView | null,
   names: { tool: string; to: string },
+  available: boolean,
   { busy, sending, uncopied }: Pick<HandoffState, "busy" | "sending" | "uncopied">,
 ): string {
   const off = busy ? " disabled" : "";
@@ -127,8 +128,14 @@ function renderHandoffProgress(
       : !view || view.state === "unknown" ? line("quiet", "workbench.sessions.handoff.step-unknown", names) : line("quiet", "workbench.sessions.handoff.step-idle", names);
   switch (at.stage) {
     case "stopping":
-      if (view?.state === "stuck") return steps(line("attention", "workbench.sessions.handoff.step-stuck", names), line("quiet", "workbench.sessions.handoff.step-not-yet", names))
-        + `<p class="sessions-handoff-note">${uiText("workbench.sessions.control.stuck-body")}</p>` + actions(button("force", uiText("workbench.sessions.control.force"), "danger-outline", off), button("go-parallel", uiText("workbench.sessions.handoff.parallel"), "secondary", off), button("stop-again", uiText("workbench.sessions.handoff.stop-again"), "primary", off));
+      if (view?.state === "stuck") {
+        const parallel = !here(at) ? button("return-project", uiText("workbench.sessions.handoff.return-project"), "secondary", off)
+          : available ? button("go-parallel", uiText("workbench.sessions.handoff.parallel"), "secondary", off) : "";
+        return steps(line("attention", "workbench.sessions.handoff.step-stuck", names), names.to ? line("quiet", "workbench.sessions.handoff.step-not-yet", names) : "")
+          + `<p class="sessions-handoff-note">${uiText("workbench.sessions.control.stuck-body")}</p>`
+          + (parallel ? "" : `<p role="status">${uiText("workbench.sessions.handoff.receiver-unavailable")}</p>`)
+          + actions(button("force", uiText("workbench.sessions.control.force"), "danger-outline", off), parallel, button("stop-again", uiText("workbench.sessions.handoff.stop-again"), "primary", off));
+      }
       return steps(line("progress", "workbench.sessions.handoff.step-stopping", names), line("quiet", "workbench.sessions.handoff.step-then", names));
     case "ready": case "joining":
       return steps(original, sending === "unknown" ? line("attention", "workbench.sessions.handoff.step-unsure", names) : line("progress", "workbench.sessions.handoff.step-waiting", names))
@@ -154,6 +161,11 @@ function updateHandoffSlot(paneEl: HTMLElement, name: string, html: string): voi
   (same ?? el.querySelector<HTMLElement>(".mw-btn--primary:not(:disabled)") ?? paneEl.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
 }
 
+function returnToProject(at: ExternalSessionHandoffView): void {
+  const params = new URLSearchParams({ openPlugin: SESSIONS_SURFACE, openItem: at.session_key, openView: "handoff", openAt: at.handoff_id });
+  location.assign(`${at.project_id ? `/projects/${encodeURIComponent(at.project_id)}` : ""}/?${params}`);
+}
+
 /** Where the work goes on: a session of another tool, or a conversation of the Assistant's, which hands it to the plugin that was chosen. */
 function openHandoffTarget(
   at: ExternalSessionHandoffView,
@@ -162,7 +174,7 @@ function openHandoffTarget(
   if (at.target?.kind === "session") { openSession(at.target.id, at.task); return; }
   if (!at.target) return;
   // Its work is in the project it was started in; the same session there leads on to it.
-  if (!here(at)) { location.assign(`${at.project_id ? `/projects/${encodeURIComponent(at.project_id)}` : ""}/?${new URLSearchParams({ openPlugin: SESSIONS_SURFACE, openItem: at.session_key })}`); return; }
+  if (!here(at)) return returnToProject(at);
   document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: at.target.id } }));
 }
 
@@ -220,8 +232,17 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
       case "copy": state.uncopied = !(await copyHandoffText(Promise.resolve(state.record?.message ?? ""))); break;
       case "open": if (state.record) openHandoffTarget(state.record, options.openSession); break;
       case "resume": await options.resume(); break;
-      case "retry": if (state.record) { settle(await sessionsApi.handoffRetry({ handoff_id: state.record.handoff_id })); await advance(); } break;
-      case "again": case "go-parallel": {
+      case "return-project": if (state.record && !here(state.record)) returnToProject(state.record); break;
+      case "retry": case "go-parallel": {
+        const at = state.record, parallel = name === "go-parallel";
+        if (!at || (parallel && !here(at))) break;
+        const next = await sessionsApi.handoffRetry({ handoff_id: at.handoff_id, ...(parallel && { parallel_in: at.project_id }) });
+        if (state.record?.handoff_id !== at.handoff_id) break;
+        settle(next);
+        await advance();
+        break;
+      }
+      case "again": {
         // A new choice about the same work: the old one goes, and what the person wrote and kept stays in the form.
         const old = state.record!;
         if (old.stage !== "taken") await sessionsApi.handoffCancel({ handoff_id: old.handoff_id });
@@ -229,7 +250,6 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
         state.chosen = keyOf(old.to);
         if (state.draft.phase !== "ready") state.draft = { phase: "ready", items: [] };
         settle(null);
-        if (name === "go-parallel") await begin("parallel");
       }
     }
   } catch (error) {
@@ -252,8 +272,9 @@ export function createSessionHandoff(options: Options) {
   const tool = () => state.row!.tool.display_name;
   const isOpen = () => !paneEl.hidden;
   const destinations = () => buildDestinations(state.takers, state.tools, mark);
-  const picked = () => destinations().find(one => one.key === state.chosen) ?? null;
-  const nameOf = (to: ExternalSessionHandoffReceiver) => destinations().find(one => one.key === keyOf(to))?.name ?? (to.kind === "plugin" ? state.theirs.find(one => pluginOf(one) === to.plugin_id)?.title : "") ?? "";
+  const picked = (list = destinations()) => list.find(one => one.key === state.chosen) ?? null;
+  const destination = (to: ExternalSessionHandoffReceiver) => destinations().find(one => one.key === keyOf(to));
+  const nameOf = (to: ExternalSessionHandoffReceiver, local = destination(to)) => local?.name ?? (to.kind === "plugin" ? state.theirs.find(one => pluginOf(one) === to.plugin_id)?.title : "") ?? "";
   const kept = () => state.draft.phase === "ready" ? state.draft.items.filter((_, index) => !state.dropped.has(index)).map(item => item.text) : [];
 
   /* ── Drawing: the text field is made once, so painting around it never takes the person's place in it ── */
@@ -266,10 +287,17 @@ export function createSessionHandoff(options: Options) {
       paneEl.innerHTML = `<div class="sessions-handoff-card"><header><h2 id="sessions-handoff-title" tabindex="-1">${uiText("workbench.sessions.handoff.title")}</h2>${closeBtn}</header>
         <div class="sessions-handoff-body" data-handoff-body>${mode === "form" ? renderHandoffForm(state.task) : ""}</div><footer data-handoff-slot="end"></footer></div>`;
     }
-    if (state.record) updateHandoffSlot(paneEl, "body", `<p class="sessions-handoff-task">${escapeHtml(state.record.task)}</p><p class="sessions-handoff-note">${escapeHtml(tool())} → ${escapeHtml(nameOf(state.record.to))}${state.record.carried.length || state.record.whole ? ` · ${uiText("workbench.sessions.handoff.count", { count: state.record.carried.length + Number(state.record.whole) })}` : ""}</p>`);
-    else if (!state.known) updateHandoffSlot(paneEl, "body", renderHandoffUnread(state.unread));
-    else { updateHandoffSlot(paneEl, "to", renderHandoffReceivers(destinations(), state.chosen)); updateHandoffSlot(paneEl, "items", renderHandoffItems(state)); }
-    updateHandoffSlot(paneEl, "end", state.record ? renderHandoffProgress(state.record, control(), { tool: tool(), to: nameOf(state.record.to) }, state) : state.known ? renderHandoffChoices(control(), picked(), tool(), state) : "");
+    if (state.record) {
+      const to = destination(state.record.to), name = nameOf(state.record.to, to);
+      updateHandoffSlot(paneEl, "body", `<p class="sessions-handoff-task">${escapeHtml(state.record.task)}</p><p class="sessions-handoff-note">${escapeHtml(tool())} → ${escapeHtml(name)}${state.record.carried.length || state.record.whole ? ` · ${uiText("workbench.sessions.handoff.count", { count: state.record.carried.length + Number(state.record.whole) })}` : ""}</p>`);
+      updateHandoffSlot(paneEl, "end", renderHandoffProgress(state.record, control(), { tool: tool(), to: name }, !!to?.starts && !to.problem, state));
+    } else if (!state.known) updateHandoffSlot(paneEl, "body", renderHandoffUnread(state.unread));
+    else {
+      const list = destinations();
+      updateHandoffSlot(paneEl, "to", renderHandoffReceivers(list, state.chosen));
+      updateHandoffSlot(paneEl, "items", renderHandoffItems(state));
+      updateHandoffSlot(paneEl, "end", renderHandoffChoices(control(), picked(list), tool(), state));
+    }
     if (held && !paneEl.contains(document.activeElement)) paneEl.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }
 
@@ -385,7 +413,12 @@ export function createSessionHandoff(options: Options) {
   paneEl.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); event.stopPropagation(); close(); } }, { signal });
   signal?.addEventListener("abort", () => { state.reading.abort(); clearTimeout(state.again); }, { once: true });
 
+  let firstRead: Promise<void> | undefined;
   return {
+    async showSaved(id: string) {
+      await firstRead;
+      if (!isOpen() && state.record?.handoff_id === id && here(state.record)) await open();
+    },
     /** The reader was drawn, for this session or for none. */
     drawn(next: ExternalSessionRow | null): void {
       if (next?.session_key === state.row?.session_key) { state.row = next; return; }
@@ -393,7 +426,7 @@ export function createSessionHandoff(options: Options) {
       Object.assign(state, { row: next, record: null, known: false, unread: null, tools: [], draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null, busy: false, sending: "", uncopied: false });
       state.dropped.clear(); paneEl.innerHTML = ""; delete paneEl.dataset.mode;
       if (isOpen()) close();
-      if (next) void load();
+      firstRead = next ? load() : undefined;
     },
     /** The original's own state changed: it may have stopped, which is what a handoff can be waiting for. */
     controlled(): void { draw(); if (state.record?.stage === "stopping" && !live(control())) void load(); },

@@ -1,8 +1,10 @@
 /**
  * Questions of LongMemEval (https://github.com/xiaowu0162/LongMemEval, `longmemeval_oracle.json` of the cleaned release), word for word: what the
- * person said in earlier conversations, what they ask now, and the answer the benchmark expects. Which ones: of each kind those with the fewest
- * messages, then the fewest characters, so that nobody chose them by how the Assistant does. Left out: what an assistant said back then, since the
- * Assistant here answers in its own words, and questions about how long ago something was, since these conversations are all had today.
+ * person said in earlier conversations, what they ask now, and the answer the benchmark expects. Which ones: by the benchmark's own types, three
+ * preferences, three updates, three over several sessions and one of a single session, and of what was never told one that looks like an update and
+ * one that looks like a single session. Of each those with the fewest messages, then the fewest characters, so that nobody chose them by how the
+ * Assistant does. Left out: what an assistant said back then, since the Assistant here answers in its own words, and every question about time,
+ * since these conversations are all had today.
  *
  * MIT License. Copyright (c) 2024 Di Wu. The whole notice is in ../../THIRD-PARTY.md.
  */

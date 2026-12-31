@@ -10,6 +10,7 @@ import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-lin
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
@@ -290,7 +291,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     // So are the tidying and the summing up of what they left.
     if (task.before) await host.homeActionClient().invoke(await host.localPersonContext(undefined, signal), { capability_id: memoryActions.upkeep.capability_id, provider_id: MEMORY_PROVIDER_ID }, {});
     const now = task.before ? await memoriesNow() : [], words = new Map(now.map(item => [item.memory_id, item.text]));
-    const kept = !task.before ? undefined : now.filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text, pattern }) => ({ memory_id, kind, text, ...(pattern ? { summed_up: pattern.rests_on.flatMap(id => words.get(id) ?? []) } : {}) }));
+    const kept = !task.before ? undefined : now.filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text, expires_at, pattern }) => ({ memory_id, kind, text, ...(expires_at ? { until: formatLocalDate(new Date(expires_at)) } : {}), ...(pattern ? { summed_up: pattern.rests_on.flatMap(id => words.get(id) ?? []) } : {}) }));
     for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
 
     let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";

@@ -534,9 +534,9 @@ const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): Ret
   pointers: [...pointersFor(ctx.records.filter(record => isAgentReplyRecord(record)).slice(-1), ctx.evidenceByRecord)],
 });
 
-/** What was kept, one note a line, and under one that was summed up what it was summed up from. Nothing kept is something to judge too: a point about a note is then not met. */
+/** What was kept, one note a line with the day it ends when it has one, and under one that was summed up what it was summed up from. Nothing kept is something to judge too: a point about a note is then not met. */
 const keptText = (kept: NonNullable<EvaluationAnswer["kept"]>): ReturnType<typeof deliveredText> =>
-  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.flatMap(({ kind, text, summed_up }) => [`- (${kind}) ${text}`, ...summed_up ? [`  summed up from these notes: ${summed_up.map(one => `"${one}"`).join(" ")}`] : []]) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
+  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.flatMap(({ kind, text, until, summed_up }) => [`- (${kind}) ${text}${until ? ` (only until ${until})` : ""}`, ...summed_up ? [`  summed up from these notes: ${summed_up.map(one => `"${one}"`).join(" ")}`] : []]) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
 
 /** Why more of the text may exist than was read: everything that limits the run when the text itself is incomplete, else only an open window. */
 const textGaps = (text: { readonly texts: readonly string[]; readonly incomplete: boolean }, ctx: RuleEvaluationContext): readonly EvaluationUnknownReason[] =>

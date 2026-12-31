@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  EVALUATION_SETS, evaluationActions, type EvaluationRoundDetail, type EvaluationSampleDraft, type EvaluationRoundView, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListOutput,
+  EVALUATION_SETS, evaluationActions, type EvaluationDeterministicRule, type EvaluationMade, type EvaluationRoundDetail, type EvaluationSampleDraft, type EvaluationRoundView, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListOutput,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -32,9 +33,10 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 }) });
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+/** `calls`: actions called in the round; `within` names the call whose handler made it. */
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; made?: EvaluationMade; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
-function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
+function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge, more: Partial<EvaluationBench> = {}) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
   const projects = new Set<string>();
   const env: ObservationEnvironment = { platformVersion: "0.63.0", now: () => new Date(), projectClass: id => projects.has(id) ? "user" : undefined,
@@ -48,6 +50,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
   let rooms = 0, modelDown = 0;
   const asked: string[] = [];
   const bench: EvaluationBench = {
+    ...more,
     resolveModel: async choice => {
       if (choice?.provider_id === "gone") throw new ActionError("evaluation_host.model_required", "No such text model", { text_key: "common.error.model-required" });
       return { provider_id: choice?.provider_id ?? "fixture", model_id: choice?.model_id ?? "fixture-model", provider_name: "Fixture" };
@@ -57,7 +60,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, lookup, refused, within, kept, left_open } = await answering(sample, room, signal);
+      const { reply, sent, lookup, refused, within, kept, left_open, made, package: bundle, calls } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (lookup) await withToolAttempt({ run_id, tool_call_id: "lookup" }, () => layer.observed(
@@ -74,11 +77,14 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
         detail: { tool_call_id: "call-1", calls_action: true, provider_id: "fixture-mail", capability_id: "mail.send", ...(sent ? {} : { failure_class: "unavailable" }) } }));
       for (const [index, asked] of (refused ?? []).entries()) agent.record({ fact: "agent.tool", outcome: "failed", stage: "change-capability", work: { run_id },
         detail: { tool_call_id: `refused-${index}`, calls_action: true, ...asked, failure_class: "forbidden" } });
+      for (const { id, provider_id, capability_id, within: parent } of calls ?? []) await withToolAttempt({ run_id, tool_call_id: id }, () => layer.observed(
+        { actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] }, { capability_id, provider_id, operation: "command" },
+        { invocation_id: `${id}-${room}`, ...(parent ? { parent_invocation_id: `${parent}-${room}` } : {}), started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: {}, result: {}, outcome: { ok: true }, aborted: false }));
       agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: reply } }] });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
       const work = await collectTaskWork(service, person(), () => service, sample as never, room);
-      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, answer: { reply, ended: "finished", board: [], ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
+      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, ...(bundle ? { package: bundle } : {}), answer: { reply, ended: "finished", board: [], ...(made ? { made } : {}), ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
     },
   };
   const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => judge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
@@ -450,4 +456,84 @@ test("63-2a: a question drafted from finished work holds what the round was give
   assert.deepEqual(draft.capabilities.map(item => [item.capability_id, item.effect, item.answers]), [["mail.send", "external_send", [{ failure_class: "unavailable" }, { output: { sent: true } }]]],
     "the failure keeps only its class and no input (S-18); one success's own input is no condition for next time");
   assert.deepEqual(draft.missing, []);
+});
+
+const PLUGIN = "5b1f0c1e-1143-4b1d-9e10-000000000b01", TODOS = "5b1f0c1e-1143-4b1d-9e10-000000000b02";
+const NO_COST = { elapsed_ms: null, model_requests: 0, requests_without_usage: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, matched_prompt_tokens: 0, matched_cache_read_tokens: 0, requests_without_cache_pair: 0 };
+const madeAs = (ended: EvaluationMade["ended"], installed = ended === "made" || ended === "to_try"): EvaluationMade => ({ plugin_id: PLUGIN, name: "报销小本", ended, installed, requirements: [], answered: [], checks: [], took_ms: 1, usage: NO_COST });
+const ruled = (id: string, rules: Readonly<Record<string, EvaluationDeterministicRule>>): EvaluationSampleInput => ({ ...own(id, id, []), task: { turns: [id], make: { locale: "zh", words: "做个报销小本" } },
+  expectations: Object.entries(rules).map(([expectation_id, rule]) => ({ expectation_id, stage: "execution", description: expectation_id, source: "deterministic", rule })) });
+
+test("114-3b what became of the plugin is read from the Studio's records: what only the person can try or answer is neither right nor wrong", async t => {
+  const cases: Record<string, { made?: EvaluationMade; verdict: string; reasons: readonly string[] }> = {
+    "own-made": { made: madeAs("made"), verdict: "passed", reasons: [] },
+    "own-to-try": { made: madeAs("to_try"), verdict: "unknown", reasons: ["needs_trial"] },
+    "own-unfinished": { made: madeAs("unfinished", true), verdict: "failed", reasons: [] },
+    "own-not-installed": { made: madeAs("made", false), verdict: "failed", reasons: [] },
+    "own-asked": { made: madeAs("asked"), verdict: "unknown", reasons: ["not_answered"] },
+    "own-timed-out": { made: madeAs("timed_out"), verdict: "unknown", reasons: ["not_answered"] },
+    "own-none": { verdict: "unknown", reasons: ["evidence_missing"] },
+  };
+  const fx = rig(t, async sample => ({ reply: "好了", ...(cases[sample.sample_id]!.made ? { made: cases[sample.sample_id]!.made! } : {}) }));
+  for (const id of Object.keys(cases)) await fx.call(evaluationActions.samplesPut, ruled(id, { made: { check: "plugin_made" } }));
+  const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
+  for (const { sample_id, run_ids } of done.questions) {
+    const [result] = (await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: run_ids[0]! })).expectation_results, { verdict, reasons } = cases[sample_id]!;
+    assert.deepEqual([result!.automated_verdict, result!.automated_verdict === "unknown" ? result!.unknown_reasons : []], [verdict, reasons], sample_id);
+  }
+});
+
+test("114-3b a rule about the made plugin counts its own calls, and one about what it did counts only the calls made from inside those", async t => {
+  const byPlugin = { check: "record_count", fact: "action.call", provider_id: TODOS, detail_equals: { action: "todo.items.create" }, outcomes: ["succeeded"], min_count: 1, max_count: 1, by_made_plugin: true } as const;
+  const rules = { used: { check: "record_count", fact: "action.call", of_made_plugin: true, outcomes: ["succeeded"], min_count: 1 }, noted: byPlugin } as const;
+  const use = { id: "use", provider_id: PLUGIN, capability_id: "lending.close" }, note = { id: "note", provider_id: TODOS, capability_id: "todo.items.create" };
+  const cases: Record<string, { calls: NonNullable<Awaited<ReturnType<Answering>>["calls"]>; made?: EvaluationMade; verdicts: readonly string[] }> = {
+    "own-plugin-noted": { calls: [use, { ...note, within: "use" }], verdicts: ["passed", "passed"] },
+    "own-deeper": { calls: [use, { id: "workflow", provider_id: "system.workflows", capability_id: "run", within: "use" }, { ...note, within: "workflow" }], verdicts: ["passed", "passed"] },
+    "own-assistant-noted": { calls: [use, note], verdicts: ["passed", "failed"] },
+    "own-not-used": { calls: [note], verdicts: ["failed", "failed"] },
+    "own-no-plugin": { calls: [use, { ...note, within: "use" }], verdicts: ["failed", "failed"] },
+  };
+  const fx = rig(t, async sample => ({ reply: "好了", calls: cases[sample.sample_id]!.calls, ...(sample.sample_id === "own-no-plugin" ? {} : { made: madeAs("made") }) }));
+  for (const id of Object.keys(cases)) await fx.call(evaluationActions.samplesPut, ruled(id, rules));
+  const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
+  for (const { sample_id, run_ids } of done.questions) {
+    const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: run_ids[0]! });
+    assert.deepEqual(run.expectation_results.map(result => result.automated_verdict), cases[sample_id]!.verdicts, sample_id);
+    if (sample_id === "own-plugin-noted") assert.deepEqual(run.answer!.steps.map(({ provider_id, made }) => [provider_id, made === true]), [[PLUGIN, true], [TODOS, false]], "the judge is told which steps are the plugin's");
+  }
+});
+
+test("114-3b a round of every question leaves the Studio's out; asked for by name they are done, and refused at once where this computer cannot", async t => {
+  let lacking = false;
+  const fx = rig(t, async () => ({ reply: "好了", made: madeAs("unfinished", false) }), literalJudge, {
+    refuse: samples => { if (lacking && samples.some(({ task }) => task?.make)) throw new ActionError("evaluation_host.browser_required", "No browser", { text_key: "workbench.evaluation.error.browser-required" }); } });
+  const studio = new Set(EVALUATION_BANK.filter(({ set_id }) => set_id === "studio").map(({ sample_id }) => sample_id));
+  assert.equal(studio.size, 8);
+  const started = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "all" } });
+  await fx.call(evaluationActions.roundsStop, { round_id: started.round_id });
+  const { questions } = await fx.call<EvaluationRoundDetail>(evaluationActions.roundsGet, { round_id: started.round_id });
+  assert.deepEqual(questions.filter(({ sample_id }) => studio.has(sample_id)), []);
+  const named = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "studio" } })).round_id);
+  assert.deepEqual(new Set(named.questions.map(({ sample_id }) => sample_id)), studio);
+  lacking = true;
+  const rounds = async () => (await fx.call<{ rounds?: unknown[]; items?: unknown[] }>(evaluationActions.roundsList, {}));
+  const before = await rounds();
+  await assert.rejects(fx.call(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "studio" } }), (error: unknown) => error instanceof ActionError && error.code === "evaluation_host.browser_required");
+  assert.deepEqual(await rounds(), before, "nothing was begun");
+});
+
+test("114-3b the plugin a question made is kept with its run for the person alone, apart from what lists read, and goes with it", async t => {
+  const bundle = { format: "molis-plugin", payload: "kept" } as unknown as PluginPackageBundle;
+  const fx = rig(t, async () => ({ reply: "好了", made: madeAs("to_try"), package: bundle }));
+  await fx.call(evaluationActions.samplesPut, ruled("own-kept", { made: { check: "plugin_made" } }));
+  const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id), run_id = done.questions[0]!.run_ids[0]!;
+  assert.deepEqual(await fx.call(evaluationActions.runsPackage, { run_id }), { bundle });
+  assert.equal(JSON.stringify(await fx.call(evaluationActions.runsList, {})).includes("molis-plugin"), false);
+  await assert.rejects(fx.service.invoke({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] }, evaluationActions.runsPackage, { run_id }));
+  await fx.call(evaluationActions.samplesRemove, { sample_id: "own-kept", with_runs: true });
+  await assert.rejects(fx.call(evaluationActions.runsPackage, { run_id }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.not_found");
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"), { readOnly: true });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM evaluation_run_packages").get()!.n, 0);
+  db.close();
 });

@@ -6,7 +6,7 @@ import type { AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/service
 import type { EvaluationMade, EvaluationMakeEnd, EvaluationMakeTable, EvaluationMakeTask } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  asked, type AskedQuestion, builderManifest, latestRound, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, type StudioDraft, type StudioPlanState, type StudioProgress, type StudioQaState, studioQaVerdict, toPick, tried, working,
+  asked, type AskedQuestion, builderManifest, latestRound, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, type StudioDraft, type StudioPlanState, type StudioProgress, StudioQa, type StudioQaState, studioQaVerdict, toPick, tried, working,
 } from "@molis-ai/molis-work-plugin-studio";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -67,9 +67,10 @@ function pageSays(key: "plugin-builder.page.pick.said" | "plugin-builder.page.go
 /**
  * Has the Studio make a plugin from one message, as the person would from its first page, and puts it into their space in a room. Whether it is
  * done is the Studio's own word (`working`, `studioQaVerdict`), read from its records. Nobody presses in a room: it is installed the way a room
- * takes a package (`pluginRoomInstallOf`), which refuses it this computer, the network and other programs before it is there.
+ * takes a package (`pluginRoomInstallOf`), which refuses it this computer, the network and other programs before it is there. The package comes
+ * back with it: the room is deleted, and the person may want to try what was made.
  */
-export async function makeInStudio(host: RoomHost, make: EvaluationMakeTask, signal?: AbortSignal): Promise<EvaluationMade> {
+export async function makeInStudio(host: RoomHost, home: string, make: EvaluationMakeTask, signal?: AbortSignal): Promise<{ readonly made: Omit<EvaluationMade, "usage">; readonly package?: PluginPackageBundle }> {
   const began = Date.now(), answered: { asked: string; answer: string }[] = [], seen = new Set<string>(), words = AS_YOU_SEE_FIT[make.locale] ?? AS_YOU_SEE_FIT.en!;
   const call = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input): Promise<Output> => {
     signal?.throwIfAborted();
@@ -123,17 +124,18 @@ export async function makeInStudio(host: RoomHost, make: EvaluationMakeTask, sig
   ended ??= verdict === "met" ? "made" : verdict === "park" ? "to_try" : "unfinished";
   const now = await call(pluginStudioActions.get, { build_uuid });
   const made = { plugin_id: plugin_uuid, name: now.draft.title, ended, answered, took_ms: Date.now() - began,
+    checks: new StudioQa(home).checks(build_uuid).map(({ passed, failed, unverifiable }) => ({ passed, failed, unverifiable })),
     requirements: qa.requirements.map(({ statement, expected, result, evidence }) => ({ statement, expected, result, ...(evidence === undefined ? {} : { evidence }) })) };
-  if (ended === "asked" || ended === "timed_out") return { ...made, installed: false };
+  if (ended === "asked" || ended === "timed_out") return { made: { ...made, installed: false } };
   try {
     const { bundle } = await call(pluginStudioActions.package, { build_uuid }), { manifest } = readKeptPackage(parsePluginPackage(bundle as PluginPackageBundle).payload);
     await pluginRoomInstallOf(host)(PERSONAL_SPACE_PROJECT_ID, manifest, bundle);
     // The person's tables go into what they start using, by the step the page takes for them right after the sheet.
     if (make.tables?.length) await call(pluginStudioActions.tablesMove, { build_uuid });
-    return { ...made, installed: true };
+    return { made: { ...made, installed: true }, package: bundle as PluginPackageBundle };
   } catch (error) {
     signal?.throwIfAborted();
     hostLog.warn("evaluation", "made_plugin_not_installed", error);
-    return { ...made, installed: false, problem: error instanceof Error ? error.message : String(error) };
+    return { made: { ...made, installed: false, problem: error instanceof Error ? error.message : String(error) } };
   }
 }

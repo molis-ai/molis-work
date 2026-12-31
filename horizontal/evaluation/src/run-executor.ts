@@ -7,6 +7,7 @@ import {
   type ActionReference,
   type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type {
@@ -16,6 +17,7 @@ import type {
   EvaluationRecordedCapability,
   EvaluationReplayReceipt,
   EvaluationRunExecuteInput,
+  EvaluationRunUsage,
   EvaluationRunView,
   EvaluationSampleView,
   EvaluationStep,
@@ -39,6 +41,7 @@ import {
   readObservationCoverage,
   readRetryReceipts,
   readSampleHold,
+  summarizeRecords,
   summarizeRunRecords,
   type CommandReceipt,
 } from "./observation-bridge.js";
@@ -67,6 +70,8 @@ export interface EvaluationBenchResult {
   readonly work: CollectedWork;
   readonly answer: Omit<EvaluationAnswer, "steps">;
   readonly model: EvaluationModelChoice & { readonly api_format?: ModelApiFormat };
+  /** The plugin that was made and installed there, as anybody would be handed it (`EvaluationTask.make`). It outlives the environment, for the person to try. */
+  readonly package?: PluginPackageBundle;
 }
 
 /**
@@ -208,6 +213,7 @@ type Executed = {
   readonly runView: EvaluationRunView;
   readonly holdRecordIds: readonly string[];
   readonly outcomeCounts: Readonly<Partial<Record<ObservationOutcome, number>>>;
+  readonly package?: PluginPackageBundle;
 };
 
 async function collectEvaluationRecords(
@@ -260,6 +266,11 @@ export async function collectTaskWork(client: ActionClient, caller: ActionCallCo
   project_id: string, since?: string): Promise<CollectedWork> {
   const records = await queryAllObservationRecords(client, caller, { project_id });
   return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (since === undefined || record.occurred_at >= since)));
+}
+
+/** What the rounds in a question's environment cost until then: the making of a plugin, which is no part of the work it is judged by. */
+export async function costUntil(client: ActionClient, caller: ActionCallContext, project_id: string, until: string): Promise<EvaluationRunUsage> {
+  return usageOf((await summarizeRecords(client, caller, { project_id, until })).model, []);
 }
 
 /** A question nobody answered: every expectation stays open, for that reason and no other. */
@@ -329,7 +340,7 @@ async function doTask(ctx: RunExecutionContext, startedMs: number): Promise<Exec
   const unknowns = answer.ended === "timed_out" ? [...scored.unknowns, "not_answered" as const] : scored.unknowns;
   const runView = { ...runViewOf(ctx, "live_model", startedMs, { ...scored, unknowns }), answer, model_run_info: { mode: "live" as const, provider: done.model.provider_id, model_id: done.model.model_id,
     ...(done.model.api_format ? { api_format: done.model.api_format } : {}) } };
-  return { runView, outcomeCounts: countWorkOutcomes(done.work.records), holdRecordIds: [] };
+  return { runView, outcomeCounts: countWorkOutcomes(done.work.records), holdRecordIds: [], ...(done.package ? { package: done.package } : {}) };
 }
 
 export async function executeSampleEvaluationRun(ctx: RunExecutionContext): Promise<Executed> {

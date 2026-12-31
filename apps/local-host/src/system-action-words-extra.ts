@@ -558,6 +558,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.evaluation/evaluation.runs.execute": { title: { key: "workbench.capability-library.system-evaluation--evaluation-runs-execute.title" } },
   "system.evaluation/evaluation.runs.get": { title: { key: "workbench.capability-library.system-evaluation--evaluation-runs-get.title" } },
   "system.evaluation/evaluation.runs.list": { title: { key: "workbench.capability-library.system-evaluation--evaluation-runs-list.title" } },
+  "system.evaluation/evaluation.runs.package": { title: { key: "workbench.capability-library.system-evaluation--evaluation-runs-package.title" } },
   "system.evaluation/evaluation.samples.draft": { title: { key: "workbench.capability-library.system-evaluation--evaluation-samples-draft.title" } },
   "system.evaluation/evaluation.samples.list": { title: { key: "workbench.capability-library.system-evaluation--evaluation-samples-list.title" } },
   "system.evaluation/evaluation.samples.put": { title: { key: "workbench.capability-library.system-evaluation--evaluation-samples-put.title" } },

@@ -1,5 +1,6 @@
 import { objectSchema } from "../platform/shared-helpers.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import type { PluginPackageBundle } from "../platform/plugin-core-specs.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import { ALL_MODEL_API_FORMATS } from "./models.js";
@@ -370,6 +371,25 @@ export const evaluationActions = {
       output_schema: { type: "object" },
     },
   } as ActionDefinition<EvaluationRunGetInput, EvaluationRunView>,
+
+  runsPackage: {
+    capability_id: "evaluation.runs.package",
+    operation: "query",
+    action: {
+      title: "Read the plugin a question made",
+      description: "Read the package of the plugin the Studio made for one evaluation question, for the person to install and try.",
+      kind: "query",
+      scope: "home",
+      effect: "read",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: inputSchemaFor<EvaluationRunGetInput>()(objectSchema({
+        run_id: token,
+      })),
+      output_schema: { type: "object", properties: { bundle: { type: "object" } }, required: ["bundle"] },
+    },
+  } as ActionDefinition<EvaluationRunGetInput, { readonly bundle: PluginPackageBundle }>,
 
   runsList: {
     capability_id: "evaluation.runs.list",

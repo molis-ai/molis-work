@@ -1,6 +1,6 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationSampleInput, type EvaluationRoundView, type EvaluationRunView,
+  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, EVALUATION_SETS_APART, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationSampleInput, type EvaluationRoundView, type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -26,7 +26,7 @@ export function parseQuestionsScope(value: string): EvaluationRoundScope | undef
 const CLOSED = (["personal", "project"] as const).map(scope => ({ capability_id: memoryActions.saveReader.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope, reader: "assistant", allowed: false } }));
 const WITHOUT = "without-memory.";
 const inScope = (scope: EvaluationRoundScope) => EVALUATION_BANK.filter(sample => sample.task && !sample.awaits
-  && (scope.kind === "all" || scope.kind === "set" && sample.set_id === scope.set_id || scope.kind === "samples" && scope.sample_ids.includes(sample.sample_id)));
+  && (scope.kind === "all" && !(sample.set_id && EVALUATION_SETS_APART.has(sample.set_id)) || scope.kind === "set" && sample.set_id === scope.set_id || scope.kind === "samples" && scope.sample_ids.includes(sample.sample_id)));
 const withoutMemory = ({ set_id: _set, ...sample }: ReturnType<typeof inScope>[number]): EvaluationSampleInput =>
   ({ ...sample, sample_id: `${WITHOUT}${sample.sample_id}`, purpose: "own", task: { ...sample.task!, setup: [...sample.task!.setup ?? [], ...CLOSED] } });
 const shippedOf = (sample_id: string) => EVALUATION_BANK.find(sample => sample_id === `${WITHOUT}${sample.sample_id}`);

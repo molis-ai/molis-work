@@ -346,7 +346,7 @@ const EVALUATION_ROUTES: Readonly<Record<string, ActionDefinition>> = {
   "rounds/start": evaluationActions.roundsStart, "rounds/stop": evaluationActions.roundsStop, "rounds/resume": evaluationActions.roundsResume,
   "rounds/get": evaluationActions.roundsGet, "rounds/list": evaluationActions.roundsList,
   "samples/put": evaluationActions.samplesPut, "samples/list": evaluationActions.samplesList, "samples/remove": evaluationActions.samplesRemove,
-  "samples/draft": evaluationActions.samplesDraft, "runs/get": evaluationActions.runsGet, "runs/list": evaluationActions.runsList, "reviews/record": evaluationActions.reviewsRecord,
+  "samples/draft": evaluationActions.samplesDraft, "runs/get": evaluationActions.runsGet, "runs/package": evaluationActions.runsPackage, "runs/list": evaluationActions.runsList, "reviews/record": evaluationActions.reviewsRecord,
   "experiments/list": evaluationActions.experimentsList,
 } as Readonly<Record<string, ActionDefinition>>;
 

@@ -164,7 +164,11 @@ export interface EvaluationMade {
   readonly requirements: readonly { readonly statement: string; readonly expected: string; readonly result: "passed" | "failed" | "unverifiable" | null; readonly evidence?: string }[];
   /** What the person was asked on the way, and what they answered. */
   readonly answered: readonly { readonly asked: string; readonly answer: string }[];
+  /** Each build QA checked, in the order it did, by its last word on each requirement. More than one: it was sent back in between, which the person never sees and counts for nothing. */
+  readonly checks: readonly { readonly passed: number; readonly failed: number; readonly unverifiable: number }[];
   readonly took_ms: number;
+  /** What making it cost. The run's own `usage` is what using it cost. */
+  readonly usage: EvaluationRunUsage;
 }
 
 /**

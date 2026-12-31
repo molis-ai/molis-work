@@ -37,6 +37,9 @@ export interface StudioRequirementState extends StudioRequirement {
   readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
 }
 
+/** What QA's last word was, requirement by requirement, on one build it checked. */
+export interface StudioQaCheck { readonly version: string; readonly passed: number; readonly failed: number; readonly unverifiable: number }
+
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
 export interface StudioQaState {
   readonly version: string | null;
@@ -103,6 +106,17 @@ export class StudioQa {
     const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
       ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "carried_from"> | undefined;
     return last?.result === "passed" && last.carried_from === null;
+  }
+
+  /** Each build QA checked, in the order it did: the first is what the team handed over by itself, each later one is what came of sending it back. */
+  checks(buildUuid: string): StudioQaCheck[] {
+    const said = this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result FROM plugin_studio_qa_records WHERE build_uuid = ? ORDER BY record_id").all(buildUuid)) as (Pick<RecordRow, "requirement_id" | "result"> & { version: string })[];
+    const builds = new Map<string, Map<string, StudioQaResult>>();
+    for (const { version, requirement_id, result } of said) builds.set(version, (builds.get(version) ?? new Map()).set(requirement_id, result));
+    return [...builds].map(([version, last]) => {
+      const count = (wanted: StudioQaResult) => [...last.values()].filter(result => result === wanted).length;
+      return { version, passed: count("passed"), failed: count("failed"), unverifiable: count("unverifiable") };
+    });
   }
 
   /** Adds QA's findings on one build. What was recorded before stays: the last word on a build is the one that counts. */

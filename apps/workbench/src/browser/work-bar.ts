@@ -75,8 +75,9 @@ const DONE: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["done", "save
 const keyOf = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;
 const ownerOf = (from: { title: string; icon: string; surface: string }): LineOwnerView => ({ name: from.title, glyph: from.icon as PluginIconName, hue: "" });
 const eventOfSubject = (events: Map<string, WorkLineEvent>, subject: ActionSubject) => [...events.values()].find(one => keyOf(one.subject) === keyOf(subject));
+/** What the person left open is not done: the line of matters has it, and none of the lists here. */
 const wingOf = (events: Map<string, WorkLineEvent>, id: WorkListId) =>
-  [...events.values()].filter(event => groupOf(event) === id).sort((a, b) => Number(a.wing !== id) - Number(b.wing !== id) || a.rank - b.rank);
+  [...events.values()].filter(event => groupOf(event) === id && !(id === "done" && event.left_open)).sort((a, b) => Number(a.wing !== id) - Number(b.wing !== id) || a.rank - b.rank);
 function waitingEventsOf(events: Map<string, WorkLineEvent>): WorkLineEvent[] {
   const bySubject = new Map<string, WorkLineEvent>();
   for (const event of [...events.values()].filter(event => event.waiting).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank)) {

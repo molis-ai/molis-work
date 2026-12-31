@@ -23,6 +23,7 @@ for (const [name, path, field] of [
   const rows = async () => (await b.web.get<{ items: Array<{ id: string }> }>(`/projects/${b.projectId}/api/plugins/${plugin}/${path}`)).items.map(item => item.id);
   const errorShown = `[...document.querySelectorAll('[role=alert], .is-error, [data-${name}-note]')].some(line => line.checkVisibility() && line.innerText.trim())`;
   let mode = "refresh", writes = 0, misses = 0;
+  const listHeld = Promise.withResolvers<void>(), releaseList = Promise.withResolvers<void>();
   const ids: string[] = [];
   const off = b.on("Fetch.requestPaused", async (event, session) => {
     if (session !== b.sessionId) return;
@@ -44,6 +45,9 @@ for (const [name, path, field] of [
         misses++;
         await b.command("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" }, session);
         return;
+      } else if (method === "GET" && mode === "retry") {
+        listHeld.resolve();
+        await releaseList.promise;
       }
     }
     await b.command("Fetch.continueRequest", { requestId }, session);
@@ -56,14 +60,18 @@ for (const [name, path, field] of [
     await frame.waitFor(`${title}?.checkVisibility() && document.querySelector('[data-refresh-list]:enabled')?.checkVisibility()`);
     assert.ok(misses > 0);
     assert.ok(ids[0]);
-    mode = "ok";
+    mode = "retry";
     await frame.click("[data-refresh-list]");
-    await frame.waitFor(`${listed(0)} && !document.querySelector('[data-refresh-list]')`);
-    assert.equal(writes, 1);
-    assert.ok(await frame.evaluate(`${title}.checkVisibility()`));
+    await listHeld.promise;
+    await frame.waitFor("document.querySelector('[data-refresh-list]')?.disabled");
     await frame.click(`[data-${name}-title]`);
     await b.command("Input.insertText", { text: "保留新建内容" }, b.sessionId);
     await frame.waitFor(`${title}.value.includes('保留新建内容')`);
+    mode = "ok";
+    releaseList.resolve();
+    await frame.waitFor(`${listed(0)} && !document.querySelector('[data-refresh-list]')`);
+    assert.equal(writes, 1);
+    assert.ok(await frame.evaluate(`${title}.checkVisibility() && ${title}.value.includes('保留新建内容')`));
     assert.deepEqual(await rows(), [ids[0]]);
     mode = "refuse";
     await b.command("Fetch.enable", { patterns: [patterns[0]] }, b.sessionId);
@@ -85,7 +93,7 @@ for (const [name, path, field] of [
       lines: [...document.querySelectorAll('[role=alert],.is-error')].map(line=>[line.checkVisibility(),line.textContent.slice(0,60)]), listed: document.querySelectorAll('[data-${name}-id]').length })`).catch(() => null);
     t.diagnostic(JSON.stringify({ name, mode, writes, misses, created: ids.length, screen }));
     throw error;
-  } finally { off(); await b.command("Fetch.disable", {}, b.sessionId); }
+  } finally { releaseList.resolve(); off(); await b.command("Fetch.disable", {}, b.sessionId); }
 });
 
 test("A quiet pause has one pending write. Ending it leaves independent quiet hours intact", { timeout: 90_000 }, async t => {

@@ -1115,9 +1115,9 @@ test("a discussion refresh removes only messages known to be gone and keeps the 
   page = messagePage(2, ["updated after undo"]);
   await room.refreshMessages();
   assert.equal(bodyTextOf("m-2"), "updated after undo");
-  assert.equal(edit.value, "still writing");
+  assert.equal(messagesEl.querySelector("textarea")?.value, "still writing");
   room.readFailed({ status: 403 });
-  assert.equal(edit.isConnected, false);
+  assert.equal(messagesEl.querySelector("textarea"), null);
 });
 
 for (const denied of [false, true]) test("a failed earlier page after a refresh reached the beginning: " + (denied ? "lost access" : "offline"), async () => {

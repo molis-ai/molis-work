@@ -452,6 +452,10 @@ test("R-46 a repeat that was due before the hold and could not be woken goes on 
     const resumed = due.dueNow();
     assert.deepEqual([resumed.due, resumed.expired.map(e => e.due_at), due.readyAt(owner, "hourly")],
       [[], [until], "2026-12-25T02:00:00.000Z"], "the 01:00 tick inside the hold stays skipped after the hold ends");
+    now = new Date("2026-12-25T03:01:00.000Z");
+    due.hold("personal", "2026-12-25T04:00:00.000Z");
+    assert.deepEqual(due.dueNow().due, [], "a gap from 02:00 cannot create a 03:00 wake during another hold");
+    assert.equal(due.readyAt(owner, "hourly"), "2026-12-25T04:00:00.000Z");
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

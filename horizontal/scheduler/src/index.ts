@@ -477,7 +477,10 @@ export class DueRegistry {
             ? Math.max(oldest - 1, now.getTime() - row.repeat.every_minutes * 60_000)
             : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS);
           missed = nextTime(row.repeat, after);
-          if (hold && missed && missed > hold.since && missed < hold.until) missed = nextTime(row.repeat, Date.parse(hold.until) - 1);
+          // Keep earlier missed dates, but only the original outstanding wake may still run from before a hold.
+          if (hold && missed && missed < hold.until && (missed > hold.since || Date.parse(missed) >= oldest)) {
+            missed = nextTime(row.repeat, Date.parse(hold.until) - 1);
+          }
         }
         this.advance(row, missed);
         if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });

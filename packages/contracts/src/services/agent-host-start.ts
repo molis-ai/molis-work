@@ -610,7 +610,7 @@ export interface AgentSessionOwner {
 export type AgentChosenNow = Required<Pick<AgentStartInput, "character">> & Pick<AgentStartInput, "character_skill_ids">;
 
 /** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
-export interface AgentCreateSessionInput { title: string; role_id?: string }
+export interface AgentCreateSessionInput { title: string; role_id?: string; /** What the plugin's page knows it by, as a round says it (`AgentStartInput.session_item`): so that it is known before its first one. */ session_item?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
 export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner & {
@@ -932,6 +932,8 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
+  /** Trusted Host composition only: it would have the side panel, had the person not taken the plugin's permission for it back (`AgentRunView.no_browser`). */
+  side_panel_off?: true;
   /** The round answers one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */

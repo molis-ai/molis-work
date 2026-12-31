@@ -1,6 +1,6 @@
 # 全产品界面、空间布局与行为反馈深度打磨（含开发指引收口）
 
-状态：需求已整理，待实施（2026-11-18；需求维护：Antigravity，实现：第 91／91B 批主会话）。与[对话与执行流式体验](../conversation-execution-ui/spec.md)合并为统一体验专项，排期为路线书[第 91 批（第一段 91A）](../post-anticorruption-roadmap/reference/batches/91.md)与[第 91B 批（第二段 91B）](../post-anticorruption-roadmap/reference/batches/91b.md)（[路线书决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）。
+状态：第 91（91A）与第 91B 批（`91B-0`～`91B-4`）均已合入 `main`，后续逐插件体验细化持续在正文跟进（2026-12-31 同步；原 2026-11-18 整理，实现：第 91／91B 批主会话）。与[对话与执行流式体验](../conversation-execution-ui/spec.md)合并为统一体验专项，排期为路线书[第 91 批（第一段 91A）](../post-anticorruption-roadmap/reference/batches/91.md)与[第 91B 批（第二段 91B）](../post-anticorruption-roadmap/reference/batches/91b.md)（[路线书决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）。
 
 - **档位与分类**（[开发流程 §1.1、§1.2](../post-anticorruption-roadmap/reference/development-workflow.md#1-分档分类与决策)）：大需求；体验与效果（视觉工艺、文案状态、空间布局、行为反馈、轻动效）、横向能力（Design System 原语与控件板、Plugin Frame 客户端脚本、统一日期/等待/Toast/自动保存/确认桥、生成插件渲染器、开发指引与创作台 Skill）、产品线（全产品入口与 23 个内置插件、4 个官方订阅源集成、IM、侧栏、Artifacts、Sessions）。
 - **决策标记**：已定方向（用户 2026-11-18 确认[决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）——采用 `91（91A） + 91B` 双段推进，剔除 `44-7` 待删的桌面胶囊，同步更新后续开发指引与创作台 Skill，并在 `91B-4` 收紧自动化门禁。可选组件沿用 [#2635](https://github.com/molis-ai/molis-work/pull/2635) 标本，目录与发布按 [§2.3](#workbench-directory) 分项验收。仍需复核的有 ① `91B-4` 改动门禁脚本与阈值前按 `AGENTS.md` 门禁流程复核清单；② `UXP-14` 本人实物走查。其余直接做。
@@ -19,7 +19,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 / 11-25 架构与排期终校（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)；[决定 68](../post-anticorruption-roadmap/reference/decisions.md#decision-68)：[`112`](../post-anticorruption-roadmap/reference/batches/112.md) Jelly 瘦身）**：① **执行顺序**：`91-0a`（`#2221`）与 `91-0b`（`#2222`/`#2230`）已合入，`#2258` 已提前完成 `BL-b44-shared-styles-plugin-names`（UXP-19）共享样式去插件名及 `findSharedStylePluginSelectors` 永久门禁，`#2259` 的统一布局要求已由 [§2.3](#workbench-directory) 调整。后续按真实接口逐项排期。② **纯平台部件归 `91B-1`**：Shelf 已收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`）、创作台已归 `horizontal/plugin-studio`，连同 `111` 交付的个人空间置顶切换器与按类市场一并在 `91B-1` 收口；③ **内置插件校准为 20 个平等分区插件 + 3 统一连接器驱动**：移除已于 `#2243` 删除的 `text-stats`、已于 `44B` 彻底删除的旧 `alchemist`（第 82 批重写）、并入 `rss` 的 `youtube` 及不存在的 `goal-canvas.ts`，且 `Jelly` 按 `112-2` 瘦身后「日历日程＋极简随手记」终态在 `91B-3` 打磨（不再保留原进展页、块级格式条与自造模型台）；④ 全量界面文案、词包与走查统一遵循 `#2307` **中 / 英 / 日（`zh`/`en`/`ja`）三语零二元语言分支**铁律（下文 §1～§6 早先基线盘点中提及的 `Alchemist`、`youtube`、`Plugin Builder` 等均以此终校与 [`91b.md`](../post-anticorruption-roadmap/reference/batches/91b.md) 为准）。
+> **2026-11-22 / 11-25 架构与排期终校（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)；[决定 68](../post-anticorruption-roadmap/reference/decisions.md#decision-68)：[`112`](../post-anticorruption-roadmap/reference/batches/112.md) Jelly 瘦身）**：① **执行顺序**：`91-0a`（`#2221`）与 `91-0b`（`#2222`/`#2230`）已合入，`#2258` 已提前完成 `BL-b44-shared-styles-plugin-names`（UXP-19）共享样式去插件名及 `findSharedStylePluginSelectors` 永久门禁，`#2259` 的统一布局要求已由 [§2.3](#workbench-directory) 调整。后续按真实接口逐项排期。② **纯平台部件归 `91B-1`**：Shelf 已收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`）、创作台已归 `horizontal/plugin-studio`，连同 `111` 交付的个人空间置顶切换器与按类市场一并在 `91B-1` 收口；③ **内置插件校准为 20 个平等分区插件 + 3 统一连接器驱动**：移除已于 `#2243` 删除的 `text-stats`、已于 `44B` 彻底删除的旧 `alchemist`（第 82 批重写）、并入 `rss` 的 `youtube` 及不存在的 `goal-canvas.ts`，且 `Jelly` 按 `112-2` 瘦身后「日历日程＋极简随手记」终态在 `91B-3` 打磨（不再保留原进展页、块级格式条与自造模型台）；④ 全量界面文案、词包与走查统一遵循 `#2307` **中 / 英 / 日（`zh`/`en`/`ja`）三语零二元语言分支**铁律（下文 §1～§6 早先基线盘点中提及的 `Alchemist`、`youtube`、`Plugin Builder` 等均以此终校与 [`91b.md`](../post-anticorruption-roadmap/reference/batches/91b.md) 为准）。
 
 ## 2026-12-29 订阅列表与原文（第一项插件适配）
 
@@ -102,12 +102,20 @@
 
 ## 2026-12-30 风险列表、详情与复查
 
-一骏确认「两箱展品可能赶不上今晚的布展」样稿。原先风险等级与负责人分散，进展混在变更记录中，填写入口在正文下方。本片从 `fd56a719ec` 起按 Mode L 单插件、单 PR 交付。核过在途 PR 与主线风险页面，沿用[风险决定](../risk-plugin/spec.md)、全局目录、原动作、数据、授权、复查调度及关联对象的宿主展示。不动其他插件、宿主、设置和共用合同，无须先拆公共能力。
+一骏确认「两箱展品可能赶不上今晚的布展」样稿。原先风险等级与负责人分散，进展混在变更记录中，填写入口在正文下方。本片从 `fd56a719ec` 起按 Mode L 单插件、单 PR 交付。核过在途 PR 与主线风险页面，沿用[风险决定](../archive/risk-plugin/spec.md)、全局目录、原动作、数据、授权、复查调度及关联对象的宿主展示。不动其他插件、宿主、设置和共用合同，无须先拆公共能力。
 
 - 通过已有 `risk.list` 搜索标题、描述和处置计划，保留状态、影响、负责人、关联筛选和分页。按状态分组，名称、等级和负责人对齐。只按当前已加载的分组顺序切换，返回恢复筛选、位置和焦点。区分没有风险、没有匹配、全部关闭、读取失败。
 - 详情置顶编辑和记录进展，标题、描述和处置计划优先。宽窗两列，复查接在概况下，进展和相关内容对齐。窄窗按阅读顺序排成一列，主按钮保持紧凑。保留侧栏快速编辑和展开。进展只看手写内容，切换后查看变更。沿用原事件，关联槽位请求宿主的行视图，不复制来源或私有回复。
 - 编辑即时预览影响与可能性对应的等级。保护草稿、输入法和失败重试。复查选择日期、时间和重点后才提交。提交期间保留并锁定输入，回执不明时在弹窗内核对该风险的复查计划，不重复写入。保留暂停、恢复、删除确认及既有对话入口。关闭后只能重新打开或管理已有复查，保留原撤销语义。320px 触屏按序号仍能在当前筛选结果间切换。
 - 用 `pnpm --filter @molis-ai/molis-work-plugin-risk run build`、`pnpm test:run tests/risk-plugin.test.ts tests/risk-directory-list.test.ts`、`pnpm t1` 及 CI 的风险、列表按压与侧栏用例验证，检查宽窗、600、390、320 像素与深浅色、三语，截图说明数据来源。
+
+## 2026-12-30 工作流编排与正文核对
+
+一骏确认「整理布展交接单」微调稿。原页返回按钮、标题和步骤起点错开，核对正文有内外两层边框，窄窗还为整步预留菜单宽度。以 `471ec64753` 为基线，只调整工作流插件的呈现和相关验证。保留 [124-3](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-3-scope) 与 [124-8](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-8-scope) 的流程、全局目录、授权、调度、草稿和失败处理。无需新增公共组件、接口或数据。
+
+- 保留纵向连线、一句一步、句内选择和步骤引用。返回与序号同轴，标题、句子、处理要求和添加步骤左对齐。右上角保留紧凑的运行或停止按钮。操作菜单出现时不移动正文，窄窗和触屏留足点击空间。运行记录仍在原页展开，时间和状态分列对齐。
+- 保留当前步骤下的核对框，正文直接编辑，单层浅底、聚焦一条细线，确认与结束紧随其下。逐条核对仍可跳过当前项。原文、结果展开、时间配置、批量选择、发送审批和未保存提示各守原位。未保存的编辑不能绕过重试直接运行。
+- 用 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build`、`pnpm test:run tests/workflows-draw.test.ts tests/workflows-editor-words.test.ts` 和 `pnpm t1` 验证。检查宽窗、600、390、320 像素、深浅色与三语。沿用 CI 的工作流编排、核对后传递原文、逐条处理和保存失败用例，截图注明样例数据。
 
 ## 1. 目标与边界分工
 
@@ -195,7 +203,7 @@
 | 整栏切换 | 打开、快捷键与定位共用最近使用顺序，仅当前工具占满整栏，其余保留原位与草稿。点已选底栏工具收起，栏头可切回已开的工具和移入的主区标签。临时查看后能返回来处。取代旧版上下堆叠、折叠和同一文件去重，沿用文件授权、插件显示与隐藏通知和移动协议。 |
 | 右栏五个场景（2026-12-29，一骏定稿） | 编程仅显示一次会话名，环境紧靠输入与示例，区分回列表和移回主区。灵光只留一处标题，归属、正文、头脑风暴和转为操作分层。记忆先读原文和来源，范围、角色、卡片和期限逐项展开，使用与管理分开。风险在标题下直读影响，紧凑展示状态、负责人、计划、复查、关联和进展。讨论决定在前，保留原话定位，合并连续同作者同分钟的标记，次要操作按需出现。沿用现有数据、权限、草稿和写入路径。桌面单行操作 28px，触屏命中区至少 44px，宽度本身不触发触屏样式。保留底栏与整栏切换。用下行命令及编程会话、灵光、记忆、风险、讨论的浏览器用例核对窄栏、320px、触屏、深色、编辑恢复与返回。 |
 | 右栏其余十二个场景（2026-12-29，一骏确认交互稿） | 按走查余下 21 张图和 12 个场景 32 个状态落实。资料按来源和目录归组，置物架保留原位展开，支持逐页阅读的来源共用本机文稿能力、继续阅读位置和来源跳转，其他来源给出真实状态。评论与备注保留定位、草稿和重试，问题记录就地输入、查找与回看。关联内容空态可直接添加。事件对话先看事项和委派，逐项对照先看交付和两项计数，保留逐条状态和历史。编程任务读全步骤，后台任务先处理再看进度。浏览器保留隔离、访问入口与权限，电脑按关闭、等待、操作及确认显示下一步，帮助按问题展开。依 #4641 用公共紧凑高度（鼠标 28px、触屏至少 44px），底栏不变。复用真实数据和既有授权。分场景验证，下行命令另加 pages-actions、issue-page、matters-contents、work-line-event-tab、coding-task-board、browser-search-engine、pr34-assistant-browser、on-demand-help-nux 和置物架用例，验证窄栏、触屏、长文、失败恢复、切换后不串项。 |
-| 右栏各场景 | 统一标题、操作、正文和留白。资料和置物架先看名称和内容，状态与次要操作让位。浏览器、电脑先看工作区，待处理、验收、帮助和插件工具分清列表、空态和下一步。验收摘要上方只在有交付版本时标版本号，帮助标题下不再用当前主题重复标题。事项预览沿用右栏宽度，预留位置，开合时正文不跳。长名称、状态、表单与操作在窄栏也可读可用。讨论按[决定在前](../project-discussion/spec.md)执行。保留现有数据、权限和业务动作。用 `pnpm t1` 和 `node scripts/run-tests.mjs tests/side-fit.test.ts tests/workbench-frame.e2e.test.ts tests/work-line-titlebar.e2e.test.ts tests/side-file-detail.e2e.test.ts tests/discussion.e2e.test.ts`，另走各工具实际入口、窄屏、主题及切换恢复。 |
+| 右栏各场景 | 统一标题、操作、正文和留白。资料和置物架先看名称和内容，状态与次要操作让位。浏览器、电脑先看工作区，待处理、验收、帮助和插件工具分清列表、空态和下一步。验收摘要上方只在有交付版本时标版本号，帮助标题下不再用当前主题重复标题。事项预览沿用右栏宽度，预留位置，开合时正文不跳。长名称、状态、表单与操作在窄栏也可读可用。讨论按[决定在前](../archive/project-discussion/spec.md)执行。保留现有数据、权限和业务动作。用 `pnpm t1` 和 `node scripts/run-tests.mjs tests/side-fit.test.ts tests/workbench-frame.e2e.test.ts tests/work-line-titlebar.e2e.test.ts tests/side-file-detail.e2e.test.ts tests/discussion.e2e.test.ts`，另走各工具实际入口、窄屏、主题及切换恢复。 |
 | 右栏文件详情（2026-12-28，负责人 Codex） | 截图中约 209px 的项目资料与置物架同时显示同一份 PPTX，操作越界，文件类型和模型设置提示占据阅读空间。项目资料保留资料卡和来源。按来源视图及对象 ID 确认打开同一份文件后，只展开最近使用的一处详情，另一处从栏头可切回。不同文件、同名不同 ID、未打开成功的目标和无关工具互不替换。阅读时暂借 320px，退出后恢复默认或原手动宽度。置物架保留打开副本和本机提取，次要命令在更多菜单可达。桌面环境标识避开侧栏操作。无模型时在更多里提供设置，保留真实失败、敏感与不可读原因。预览展示文件名和可读格式，未知二进制不显示内部类型。复用现有文件授权和本机读字，不自动发给模型、改文件或新增幻灯片渲染器。用 `node scripts/run-tests.mjs tests/side-fit.test.ts tests/side-panel-platform.test.ts tests/side-file-detail.e2e.test.ts tests/shelf-client-boundaries.e2e.test.ts` 验证窄栏、切换、读取和恢复。 |
 | 置物架原位展开（2026-12-28，负责人 Codex） | 一骏选定原位展开样稿。原先点一份文件就看不到其他材料，演示稿整段文字没有页序。沿用右栏、标题、宽度保护、工作副本和已有动作，在置物架内用材料、结果、剪贴板切换列表，搜索、添加和多选可达。新建文字按纯文本副本保存，即使只写了链接也不主动读取网页。单击在当前行下展开，另一行接替，再点收起。翻页、复制、打开和提取靠着预览，次要命令从更多进入。需要细读、编辑、确认或对照时用同一份详情，回来保留列表位置和搜索，外部刷新不覆盖编辑或换错文件。PPTX 复用有资源上限的本机 Office 阅读器，仅在预览时返回内嵌封面和按原顺序分开的文字（含无字页），不仿造原稿，不另装 Office、不运行宏、不访问外链。保留不可读与截断提示。插件运行时透传单页选项。整份提取保留无文档元数据时的第一页。无缩略图册、不改变权限、模型读取范围和存储。用 `pnpm t1` 及 `node scripts/run-tests.mjs tests/shelf-client-boundaries.e2e.test.ts tests/side-file-detail.e2e.test.ts tests/shelf-full-text-reads.test.ts tests/shelf-plugin.test.ts` 验证同名文件、展开与收起、窄栏及触屏、编辑失败、翻页、来源和提取。 |
 | 主目录与正文（2026-12-20 细化） | 恢复窗格外阴影后，项目主页左侧出现了一道灰带，设置等页面也能看到。目录并排时与正文共用底色，中间无描边、圆角、阴影或明暗差；2026-12-21 按[决定 110](../post-anticorruption-roadmap/reference/decisions.md#decision-110) 扩大到整个窗口。适用于首页、插件、外部会话、全局与空间设置、最大化助理。保留拖宽时的把手、分屏之间和右栏的层次。目录需要覆盖时，按[参考视频](https://xhslink.cn/o/3y2h58XSgOg)在整片正文上铺一层半透明毛玻璃，保留下面的色块，文字细节虚化，目录文字清晰，不另画抽屉底板。展开时顶栏、底部输入和工具一起淡出，原位只留关闭键。动效沿用工作台缓动和错峰时长，目录各行依次变清晰，长目录可独立滚动。点空白、选中条目、按关闭键或 Esc 收起，目录淡出，正文和上下操作平滑返回。覆盖时右栏及分隔条也不接收点击或 Tab，Esc 只关目录并把焦点还给开关，保留原有右栏、草稿和正文位置。项目和空间选择页的助理短列表下方点空白也能收起，触屏开关原位不动。快速反向操作不闪回，减少动态效果时直接切换。沿用原有宽度判断和开关记忆。外部会话列表的工具标记使用主题强调色。用工作台与最大化助理的浏览器测试核对，录制 390 × 844 的外部会话和设置页。 |
@@ -212,7 +220,7 @@
 
 **插件接入和验证。** 插件声明一个目录动作（[`defineDirectoryListAction`](../../packages/contracts/src/platform/workbench-directory.ts)），返回分组和行，不再往 `workbench.directory` 槽位画 HTML，这个槽位已经退役。行的编号就是 `host.openItem` 用的对象编号，指向集合的行写 `opens: "collection"`，打开走 `host.openView`。宿主核对安装、归属、权限。内置和外装共用公开接口。用一个真实内置、一个外装、一个无目录页面验证安装、跨组、停用和恢复。Pages 用已有列表与定位，Feed 保留来源并归组，Git 不复制暂存或提交区。专业布局无需豁免。
 
-顶部标签页和多选继续遵循[插件标签组](../plugin-tab-groups/spec.md)与[统一工作台](../product-flow-governance/spec.md) PFG-22～26。
+顶部标签页和多选继续遵循[插件标签组](../archive/plugin-tab-groups/spec.md)与[统一工作台](../product-flow-governance/spec.md) PFG-22～26。
 
    - 独立 `kind: "item"` 条目默认聚焦内容，不在每个窗格复制母列表。插件组头可回主页面。
    - **普通点击**：在插件母页（`kind: "plugin"` 组头标签）点击记录行 → **原地打开详情**（不建新标签，组头记住当前记录并压入窗格历史）；在外部入口（首页、搜索 `⌘K`、助理事件卡、引用卡）或已在另一个 `item` 标签内点击 → 在目标插件自动组内打开/激活 `kind: "item"` 标签（无组头先补组头；跨窗格已开则聚焦去重；保留 `opens_items: true` 通用的侧栏速览声明，如 `Risk` 点「展开」再进主区 `item` 标签）。

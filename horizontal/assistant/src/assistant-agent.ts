@@ -59,8 +59,9 @@ export const ASSISTANT_AGENT: AgentManifest = {
     // The round's root is the folder the person chose or the default one. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "Assistant", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-work"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "list", "search", "write", "edit-file"],
-    // Setting up a place to work is one of its methods (`space-setup`), taken up like any other: no conversation is of a kind of its own for it.
-    skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring"), assistantMethod("space-setup")],
+    // What a role carries is told in full as every round opens. Setting up a place to work (`space-setup`) and writing a Skill
+    // (`skill-authoring`) are wanted in few of them, so they stand in the Methods directory, for any conversation to take up.
+    skills: [assistantMethod("project-materials"), assistantMethod("connecting-services")],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,
     // a browser only looked at), no host tools, and no delegate or memory hints.

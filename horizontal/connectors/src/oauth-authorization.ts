@@ -216,6 +216,10 @@ export function pendingConnectorAuthorizations(home: string, serviceId?: string)
     : db.prepare("SELECT id FROM connector_authorization_results WHERE service_id=? AND status='pending' AND expires_at>=?").all(serviceId, Date.now())) as Array<{ id: string }>);
 }
 
+/** Whether any sign-in is still open, overdue ones among them: with none there is nothing to expire and nothing to poll. */
+export const connectorAuthorizationsOpen = (home: string): boolean =>
+  readConnectorsStore(home, false, db => db.prepare("SELECT 1 FROM connector_authorization_results WHERE status IN ('prepared','pending') LIMIT 1").get() !== undefined);
+
 /** The same authority record starts before the person enters a credential or an OAuth session exists. */
 export function prepareConnectorAuthorization(home: string, setup: ConnectorSetupPlan, initiator: ConnectorSetupInitiator, now = Date.now()) {
   const { id, created } = withConnectorsStore(home, db => inConnectorTransaction(db, () => {

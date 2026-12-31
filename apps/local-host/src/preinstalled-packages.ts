@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
+import { freezeCatalogActions, trustCheckedSchemas } from "@molis-ai/molis-work-kernel";
 import { assertPluginPackagePath, pluginLocaleFilePaths, pluginLocaleReader, pluginManifestDigest, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
 import { freezeReleaseManifest } from "@molis-ai/molis-work-plugin-runtime/release-manifest";
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations, errorCode } from "@molis-ai/molis-work-plugin-sdk";
@@ -48,7 +48,10 @@ export type PreinstalledDeclaration = Pick<PreinstalledEntry, "plugin_uuid" | "p
 
 /** The release's list as its file holds it. A build always writes it; a missing list is a broken build, not an empty release. */
 function readPreinstalledList(): readonly PreinstalledEntry[] {
-  return (JSON.parse(readFileSync(join(PREINSTALLED_PLUGINS_DIRECTORY, PREINSTALLED_LIST_FILE), "utf8")) as { plugins: PreinstalledEntry[] }).plugins;
+  const { plugins, checked_contracts } = JSON.parse(readFileSync(join(PREINSTALLED_PLUGINS_DIRECTORY, PREINSTALLED_LIST_FILE), "utf8")) as {
+    plugins: PreinstalledEntry[]; /** The build's check of the platform's own action schemas (`checkedSchemaDigests`). */ checked_contracts: string[] };
+  trustCheckedSchemas(checked_contracts);
+  return plugins;
 }
 
 /**

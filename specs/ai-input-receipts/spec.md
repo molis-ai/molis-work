@@ -593,7 +593,7 @@ interface AgentInputView {
 | --- | --- | --- | --- |
 | 工作有目标与完成标准 | 说一次「帮我把 X 办成」，AI 使用已明确的目标与完成标准，缺必要决定时才询问；没做成前不自称完成 | 工作挂一组要求与完成标准，保存、认可、返工复核都走平台要求—认可能力（32-2）；Prologue Session objective 只认回执；工作可同时关联任意声明了可关联的对象（Goal、待办…） | 阶段 3；BL-034 |
 | 连续交办与后台执行 | A 未完成时仍可交代 B、问 C 或补充 A；先得到有效反馈，能查看和控制真实进展 | 消费同一输入回执、任务与执行事实；完整体验归个人助理需求，统一输入保持目标和原送达语义 | [演进计划](../post-anticorruption-roadmap/spec.md) 2·A/C 先做明确交办，3·A 由主动工作复用；不等待本文阶段 5 全量 |
-| 跨轮的工作计划 | 看得到、改得动这项工作的步骤：谁做（助理、委派给 Coding、你自己）、在等什么、何时跟进 | 复用统一 TaskBoard 中的工作节点、依赖与结果引用，委派和等待沿 [Prologue 采用合同](../prologue-adoption/spec.md)，不另建助理任务图 | 阶段 5；D9 的现行决定以采用合同为准 |
+| 跨轮的工作计划 | 看得到、改得动这项工作的步骤：谁做（助理、委派给 Coding、你自己）、在等什么、何时跟进 | 复用统一 TaskBoard 中的工作节点、依赖与结果引用，委派和等待沿 [Prologue 采用合同](../archive/prologue-adoption/spec.md)，不另建助理任务图 | 阶段 5；D9 的现行决定以采用合同为准 |
 | AI 记下的约定 | 随时看到 AI 说这项工作采纳了哪些约束和决定，每条能点回是哪句话说的；要改就从那条发更正 | 从回执里 AI 自称采纳为 constraint / objective / acceptance 的项派生：AI 自称、未核对、不可编辑，改它就是发一条更正（D41：Goals 的「当前约定」是 Goals 记下的事实，这里只是 AI 的自称，哪里都没有记，所以不叫这个名字） | 阶段 3 |
 | 输入回执 | 本文主体 | — | 阶段 1–3 |
 | 结果归因与撤销 | 每个改动知道是为哪句话做的，可以按输入撤销相关改动 | 网关归因，加撤销记录 | 阶段 3；W3-01 |
@@ -853,7 +853,7 @@ S2-2 接线与验收见[阶段 4 记录](stage-validation.md#阶段-4s2-2)。
 
 ## 13. 跨线接入约定
 
-[原 §13 采用、AI 交互、Goals 与 Coding 的依赖](design-baseline.md#13-与在途工作的关系)记录起草时的分工。当前入口见[Prologue 采用](../prologue-adoption/spec.md)与[AI 交互](../ai-interaction-experience/spec.md)。
+[原 §13 采用、AI 交互、Goals 与 Coding 的依赖](design-baseline.md#13-与在途工作的关系)记录起草时的分工。当前入口见[Prologue 采用](../archive/prologue-adoption/spec.md)与[AI 交互](../ai-interaction-experience/spec.md)。
 
 ## 14. 决策记录
 

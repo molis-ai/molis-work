@@ -106,7 +106,7 @@ export interface CogniaPage {
   nextCursor: string | null;
   filterKey: string;
   /** A newer selection or a return to the list cancels the reader's pending request. */
-  opening?: AbortController;
+  opening?: { controller: AbortController; refreshing: boolean };
   timer: number | undefined;
   listScroll: number;
   listFocus: string | null;

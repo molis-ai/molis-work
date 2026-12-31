@@ -48,7 +48,7 @@ export interface SessionIndex {
   /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
-  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  /** What its plugin's page knows it by, as it was made with or as its latest round that said so did (`session_item`). */
   item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;
@@ -109,6 +109,8 @@ export interface SessionIndex {
     memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { spaces: string[]; carried?: string[]; /** `AgentRecalledMemory.skipped`. */ skipped?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    /** Why it had no browser, where the person can change that (`AgentRunView.no_browser`). */
+    no_browser?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentNoBrowser;
     /** What the round took of a page for the person (prologue-pictures.ts). */
     pictures?: import("./prologue-pictures.js").KeptPicture[];
     /** What the person's checks came to in this round (prologue-checks.ts). */

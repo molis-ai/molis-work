@@ -119,9 +119,44 @@ export const nowView = (words: string, note = ""): string => `<p class="as-now" 
 
 const RESULT = { passed: "plugin-builder.page.checks.passed", failed: "plugin-builder.page.checks.failed", unverifiable: "plugin-builder.page.checks.unverifiable" } as const;
 const requirementMark = ({ result }: StudioRequirementState): string => glyph(result === "passed" ? "check" : result === "failed" ? "x" : result === "unverifiable" ? "eye" : "circle");
+const issueNames: Readonly<Record<string, string>> = {
+  clipped: "plugin-builder.page.proof.clipped", missing: "plugin-builder.page.proof.missing", blocked: "plugin-builder.page.proof.blocked",
+  covered: "plugin-builder.page.proof.covered", contrast: "plugin-builder.page.proof.contrast", focus: "plugin-builder.page.proof.focus", overflow: "plugin-builder.page.proof.overflow",
+};
+function checks(one: StudioRequirementState): string {
+  const note = (text: string) => `<span class="as-why">${esc(text)}</span>`;
+  if (one.carried_from) return note(t("plugin-builder.page.proof.earlier", { version: one.carried_from }));
+  if (!one.verification) return "";
+  const steps = one.verification.steps.map(step => {
+    const status = t(step.ok ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
+    switch (step.kind) {
+      case "invoke": return note(step.completed && step.checks ? t("plugin-builder.page.proof.compared", { action: step.capability_id!, matched: step.matched!, total: step.checks })
+        : t("plugin-builder.page.proof.action", { action: step.capability_id!, status }))
+        + (step.counts ?? []).map(({ expected, actual }) => note(t("plugin-builder.page.proof.count", { expected, actual }))).join("");
+      case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
+      case "reopen": return note(t("plugin-builder.page.proof.reopen", { status }));
+      case "click": case "press": {
+        const visible = t((step.visible ?? step.ok) ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
+        const control = note(t("plugin-builder.page.proof.control", { status: visible }));
+        return !step.capability_id ? control : control + note(t("plugin-builder.page.proof.action", { action: step.capability_id,
+          status: t(step.completed ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed") }));
+      }
+      case "layout": {
+        const samples = step.layout ?? [], failed = samples.filter(sample => sample.issues.length);
+        if (!failed.length) return note(t("plugin-builder.page.proof.layout", { count: samples.length, status }));
+        return failed.map(sample => note(t("plugin-builder.page.proof.problem", { width: sample.width,
+          theme: t(sample.theme === "light" ? "plugin-builder.page.proof.light" : "plugin-builder.page.proof.dark"),
+          issues: listArg(sample.issues.map(issue => t(issueNames[issue]!))) }))).join("");
+      }
+    }
+  });
+  if (one.result === null) steps.push(note(t("plugin-builder.page.proof.incomplete")));
+  return steps.join("");
+}
+
 function requirementLine(one: StudioRequirementState, version: string | null): string {
   const said = one.person?.version === version ? one.person : undefined;
-  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>`,
+  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one)}`,
     esc(one.result === null || said ? "" : t(RESULT[one.result])));
 }
 
@@ -148,9 +183,12 @@ const agreedView = ({ qa }: StudioFacts): string => !qa.requirements.length ? ""
   summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, qa.version)).join("")}</ul>` });
 
 /** What only the person can see: said once, with the two answers beside it. */
-function lookAtView(facts: StudioFacts): string {
-  const all = toLookAt(facts.qa);
-  return !all.length ? "" : `<div ${key("look")}>${heading(t("plugin-builder.page.look"))}${all.map(one => `<div class="as-look" ${key(`look:${one.requirement_id}`)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(one.expected)}</span><span class="as-buttons">${press("seen", t("plugin-builder.page.look.right"), { variant: "secondary", value: `${one.requirement_id} right` })}${press("seen", t("plugin-builder.page.look.wrong"), { variant: "secondary", value: `${one.requirement_id} wrong` })}</span></div>`).join("")}</div>`;
+function lookAtView({ installed, qa }: StudioFacts, { onTrial }: PanelState): string {
+  if (!installed?.current || !qa.version || installed.version !== qa.version || installed.content !== onTrial) return "";
+  const all = toLookAt(qa);
+  const answer = (id: string, result: "right" | "wrong") => press("seen", t(result === "right" ? "plugin-builder.page.look.right" : "plugin-builder.page.look.wrong"),
+    { variant: "secondary", value: `${id} ${result} ${qa.version} ${onTrial}` });
+  return !all.length ? "" : `<div ${key("look")}>${heading(t("plugin-builder.page.look"))}${all.map(one => `<div class="as-look" ${key(`look:${one.requirement_id}`)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(one.expected)}</span><span class="as-buttons">${answer(one.requirement_id, "right")}${answer(one.requirement_id, "wrong")}</span></div>`).join("")}</div>`;
 }
 
 /** A better version is made and the one in use is not it: why, and the press that puts it in. */
@@ -191,7 +229,7 @@ export const turnsView = (at: number, all: number): string => {
   return `${step(at - 1, "chevron-left", t("plugin-builder.page.turns.before"))}<span>${esc(t("plugin-builder.page.turns.of", { at: at + 1, all }))}</span>${step(at + 1, "chevron-right", t("plugin-builder.page.turns.after"))}`;
 };
 
-export interface PanelState { readonly stage: StudioStage; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null }
+export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null }
 
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));
@@ -205,7 +243,8 @@ export function headView(facts: StudioFacts, state: PanelState): string {
   const { stage } = state;
   if (state.busy === "sheet") return standing(facts, state);
   // What it is going to be, and then what it is, stands with how it is with it, before anything that was said of it.
-  return standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts) : "") + madeView(facts) + agreedView(facts) : "");
+  const previous = facts.qa.previous && !state.working ? `<p class="as-note" ${key("previous")}>${esc(t("plugin-builder.page.ready.previous"))}</p>` : "";
+  return previous + standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts, state) : "") + madeView(facts) + agreedView(facts) : "");
 }
 const wrongView = ({ qa }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, qa.version)).join("")}</ul>`; };
 function standing(facts: StudioFacts, state: PanelState): string {
@@ -219,7 +258,16 @@ function standing(facts: StudioFacts, state: PanelState): string {
     case "make": return state.working ? nowView(state.now, t("plugin-builder.page.now.meanwhile")) : "";
     case "halted": return lead(t("plugin-builder.page.halted.title"), t("plugin-builder.page.halted.note")) + halted + place + (busy === "sheet" ? "" : buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "primary", size: "md", loading: busy === "go-on" }),
       facts.builds.length ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""));
-    case "ready": return lead(t(notDone(facts.qa).length ? "plugin-builder.page.ready.partly" : "plugin-builder.page.ready.title"), t("plugin-builder.page.ready.note")) + (unseen(facts.qa).length ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unseen(facts.qa).length }))}</p>` : "") + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
+    case "ready": {
+      const { qa } = facts, pending = toLookAt(qa), unchecked = unseen(qa).length;
+      const complete = !qa.previous && qa.version && !qa.drawn.length && qa.requirements.length && qa.requirements.every(one => one.result === "passed");
+      const title = notDone(qa).length ? t("plugin-builder.page.ready.partly")
+        : complete ? t("plugin-builder.page.ready.title") : t("plugin-builder.page.ready.try-now");
+      const check = pending.length ? `<div ${key("pending")}>${heading(t("plugin-builder.page.ready.check", { count: pending.length }))}<ul class="as-lines">${pending.map(one => `<li>${esc(one.expected)}</li>`).join("")}</ul></div>` : "";
+      return lead(title, t("plugin-builder.page.ready.note")) + check
+        + (unchecked ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unchecked }))}</p>` : "")
+        + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
+    }
     case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
     case "kept": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
   }

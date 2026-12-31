@@ -648,7 +648,7 @@ export function createMatters(host: MattersHost) {
   let leads: WorkPathNow | undefined;
   const look = (now = path().now) => {
     leads = now[0];
-    if (state.stood || view().mainline.revision && host.line.read().state === "ready" && (state.beside || away.ready())) state.stood = leads;
+    if (view().mainline.revision && host.line.read().state === "ready" && (state.stood || state.beside || away.ready())) state.stood = leads;
   };
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   // Only a current step can be acted on in the rail beside a page. An upcoming or idle preview belongs to the menu and its expanded page.

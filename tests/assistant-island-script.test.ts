@@ -1580,7 +1580,8 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     const place = windows();
     await place.open("closed").type("left behind"); place.close("closed");
     const a = place.open("a"), b = place.open("b");
-    assert.deepEqual(await Promise.all([a.back(), b.back()]), ["left behind", "left behind"]);
+    // In a, the first-task suggestion asks for the same draft as the input that is opening.
+    assert.deepEqual(await Promise.all([a.back(), a.draft.read(), b.back()]), ["left behind", "left behind", "left behind"]);
     await b.type("b went on");
     place.close("a"); place.close("b");
     assert.deepEqual([await place.open("a, loaded again").draft.read(), await place.open("b, loaded again").draft.read()], ["left behind", "b went on"]);

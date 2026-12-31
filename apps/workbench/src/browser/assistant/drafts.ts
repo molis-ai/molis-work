@@ -51,7 +51,7 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   /** What the box last held for this draft: words not sent yet, without those of a send on its way. */
   left?: string;
   /** Set until the stored words have been read or the person writes here: an empty box does not yet mean that there are none. */
-  reading?: object;
+  reading?: Promise<void> | "unread";
   /** Its message is on its way, and is still in the list: until the answer, the words not sent yet are in `left`. */
   sending?: true;
   /** Records the current draft's recovery base before an in-flight send allows subsequent edits to overwrite it. */
@@ -211,11 +211,12 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
       if (handedOver && !draft.sending) await handedOver;
       if (draft.sending) return draft.left ?? "";
       // A refused send stays with this window's attachments across conversation switches, and words that could not be saved are only here.
-      if (!unchanged && !unsaved) {
-        const reading = draft.reading = {};
-        const now = await list.read(), others = await windows.others();
-        // Another one when the person wrote here meanwhile, or came back again.
-        if (draft.reading === reading) {
+      // The box and a suggestion can open the same draft together. Neither should see an empty draft while the other reads.
+      if (draft.reading && draft.reading !== "unread") await draft.reading;
+      else if (!unchanged && !unsaved) {
+        const reading: Promise<void> = draft.reading = list.read().then(async now => {
+          const others = await windows.others();
+          if (draft.reading !== reading) return;
           delete draft.reading;
           saved = shown(now, others);
           // Not waited for: from here on what the person writes comes after these words, not instead of them.
@@ -223,7 +224,9 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
           else if (saved && !others.has(saved.from)) takeOver(saved).catch(() => undefined);
           typed = saved?.base === undefined ? undefined : { value: saved.text, base: saved.base };
           looked = true;
-        }
+        });
+        try { await reading; }
+        finally { if (draft.reading === reading) draft.reading = "unread"; }
       }
       draft.savedEdit = saved?.id;
       return saved?.text ?? "";
@@ -523,6 +526,7 @@ export function createDrafts(options: Options) {
   const noteLeft = () => {
     const draft = getDraft();
     if (draft && (input.value || !draft.reading)) draft.left = input.value;
+    else if (draft?.reading) draft.reading = "unread";
   };
   /** The box has handed over this new conversation's message; call the result once its answer is known. */
   const sending = (draft: Draft) => {

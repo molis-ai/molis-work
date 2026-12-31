@@ -152,6 +152,7 @@ export type {
   AgentToolOperationReviewDocument,
   AgentToolReviewField,
   AgentReviewWords,
+  AgentSend,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
   AgentStepContinuationReviewDocument,

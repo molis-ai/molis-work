@@ -23,19 +23,19 @@ export const versionOf = (card: HTMLElement) => card.dataset.deckTogether ?? car
 /** The things a card asks about: its own, then the later steps it lists, each by its step (`later_of`: the review they are answered with). */
 export const membersOf = (card: HTMLElement): { review_id: string; version: string; later_of?: string }[] => card.dataset.deckTogether
   ? (JSON.parse(card.dataset.deckTogether) as [string, string][]).map(([review_id, version], index) => ({ review_id, version, ...(index ? { later_of: cardId(card) } : {}) })) : [{ review_id: cardId(card), version: card.dataset.agentReviewVersion! }];
-const lets = (choice: DeckChoice | null) => choice === "approve" || choice === "always" || choice === "files" || choice === "no-more";
+const lets = (choice: DeckChoice | null) => choice === "approve" || choice === "always" || choice === "sends" || choice === "files" || choice === "no-more";
 export const labelOf = (card: HTMLElement) => one(card, ".agent-review-card__q")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 /** The keyboard was in the deck (or nowhere, after the answered card went away): the next thing to answer takes it. */
 export const keyboardIn = (deck: HTMLElement) => !document.activeElement || document.activeElement === document.body || deck.contains(document.activeElement);
 
 const STATE_WORD: Record<DeckChoice, Word> = {
-  approve: () => t.text("workbench.agent-review.deck-state-approve"), always: () => t.text("workbench.agent-review.deck-state-always"),
+  approve: () => t.text("workbench.agent-review.deck-state-approve"), always: () => t.text("workbench.agent-review.deck-state-always"), sends: () => t.text("workbench.agent-review.deck-state-sends"),
   files: () => t.text("workbench.agent-review.deck-state-files"), "no-more": () => t.text("workbench.agent-review.step-no-more"), skip: () => t.text("workbench.agent-review.deck-state-skip"),
   note: () => t.text("workbench.agent-review.deck-state-note"), fix: () => t.text("workbench.agent-review.checks-fix-first"),
   later: () => t.text("workbench.agent-review.deck-state-later"),
 };
 export const choiceWord = (choice: DeckChoice) => STATE_WORD[choice]();
-const RING: Record<DeckChoice, string> = { approve: "done", always: "done", files: "done", "no-more": "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
+const RING: Record<DeckChoice, string> = { approve: "done", always: "done", sends: "done", files: "done", "no-more": "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
 
 /**
  * 105-1b scheme D: a round's cards, one at a time. agent-review-surface.ts draws every card and this lays the person's state back on: each

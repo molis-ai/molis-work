@@ -2,7 +2,7 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { WORK_EXECUTOR_TELLINGS, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentReviewWords, AgentRunRef, AgentSend, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { OutsideParts } from "./outside.js";
 import type { DispatchRole } from "./roles.js";
@@ -104,6 +104,9 @@ export interface OutsideTools {
   read(space: string, session_key: string, message_id: string, others: readonly string[]): Promise<{ readonly text?: string; readonly over: boolean }>;
 }
 
+/** The one repository, as the person reads it, what is sent there, and the key of each answer. */
+export interface DispatchSends { readonly place: string; readonly what: AgentReviewWords[]; readonly sends: readonly AgentSend[] }
+
 /** Where a part is to be done in another plugin. */
 export interface DispatchPlace { readonly plugin_id: string; readonly title: string; readonly role_id: string; readonly workspace_id: string | null }
 
@@ -121,6 +124,11 @@ export interface DispatchTakers {
   /** `caller_tells`: what whoever hands it over tells the person of it itself (`frozen.caller_tells`); the platform tells the rest in that plugin's name. */
   start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer"> & { readonly caller_tells?: readonly WorkExecutorTelling[]; /** Whose work it is (`AgentStartAuthority.pieces_of_work`); none is said when it is the person's own. */ readonly pieces_of_work?: AgentStartExecution["pieces_of_work"]; readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
   read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
+  /**
+   * What that plugin's AI could send out of a folder of its own (`null`: the one it works in when nobody says) at a time nobody is there, and that the person
+   * gave no answer on yet: a push and what goes with it, to the one repository the folder pushes to (decision 143 ⑤). None where nothing is left to ask.
+   */
+  sends?(space: string, plugin_id: string, workspace_id: string | null): Promise<DispatchSends | undefined>;
   control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
 }
 /**

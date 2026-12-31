@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AssistantScheduledHand } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { reportOnlyAuthority } from "@molis-ai/molis-work-service-assistant";
 import { createScheduledWorks } from "../horizontal/assistant/dist/assistant-scheduled.js";
@@ -140,6 +141,24 @@ test("S-agent-handover the card stands on the page of the plugin that keeps the 
   assert.deepEqual([await ask(), (await b.service.scheduled.takers(PROJECT.project_id)).takers.map(one => [one.plugin_id, one.lets])], [{ lets: true }, [[TAKER, true]]], "what they let already is not asked about");
   await b.takeBack();
   assert.deepEqual((await b.service.scheduled.takers(PROJECT.project_id)).takers.map(one => one.lets), [false]);
+});
+
+test("S-push-standing what goes out from there is let with the same yes or left out of it, for the one repository the card names, and is asked once", { timeout: 60_000 }, async t => {
+  const push = { plugin_id: TAKER, provider_id: "vcs", capability_id: "vcs.push", object: "github.com/team/work", place: "github.com/team/work" };
+  for (const [remember, effect] of [["sends", "allow"], ["permanent", "ask"]] as const) {
+    const b = await once(t, { assistant: [], maker: [] }), person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: PROJECT.project_id, actor_id: "web-user", audience: "user" as const, permissions: [] }, asks: (string | null)[] = [];
+    const kept = async () => (await b.queue.permissions.listGrants(person, { subjectKey: `plugin:${TAKER}` })).items.map(row => [row.capability, row.effect]);
+    b.takers.sends = async (_space, _plugin, folder) => { asks.push(folder); return (await kept()).length ? undefined : { place: push.place, what: [["推送"]], sends: [push] }; };
+    await choose(b);
+    const lets = b.service.scheduled.let({ line: LINE, title: "每晚检查" }, PROJECT.project_id, call(), "person"), card = await asked(b), { document } = card;
+    assert.ok(document.kind === "tool-operation" && document.sends?.place === push.place);
+    assert.match(JSON.stringify(document.fields), /推送.*github\.com\/team\/work/u, "it says what and where");
+    assert.deepEqual((await b.queue.readMany([card.review_id]))[0]!.decisions.keep, ["sends", "permanent"]);
+    await answer(b, "approve", { remember });
+    assert.deepEqual([await lets, await kept(), asks], [{ lets: true }, [[capability.actionOf("vcs", "vcs.push", push.object), effect]], [null]]);
+    assert.deepEqual(await b.service.scheduled.let({ line: LINE, title: "每晚检查" }, PROJECT.project_id, call(), "person"), { lets: true }, "answered once, it is not asked again");
+    assert.equal(b.queue.list(PROJECT.project_id, "pending").length, 0);
+  }
 });
 
 test("S-agent-handover set in a conversation, the Assistant asks the person there", { timeout: 60_000 }, async t => {

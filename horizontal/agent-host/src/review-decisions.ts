@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
-import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionSource, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
+import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type AgentSend, type ReviewDecisionSource, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
 import { capability, handsToKey, subjectKeyOf, type EffectClass, type HandsTo, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -298,11 +299,14 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
 
-/** What an answer for a send stands for: the account and, where the action says which fields of its input name the place (`goes_to`), that place alone. None where the input does not say it. */
-function sentTo({ action: { goes_to } }: ActionView, account: string | undefined, input: unknown): { object?: string; label?: string } | undefined {
-  if (account === undefined || !goes_to) return account === undefined ? {} : { object: account };
-  const place = goes_to.map(name => isRecord(input) ? input[name] : undefined);
-  return place.every(one => typeof one === "string" && one !== "") ? { object: JSON.stringify([account, ...place]), label: place.join("/") } : undefined;
+/** The key of an answer for a send to one repository from one account. */
+export const repositoryFrom = (account: string, repository: string): string => JSON.stringify([account, repository]);
+
+/** What an answer for a send stands for: the account and, where the action says which repository its input names (`to_repository`), that one alone. None where the input does not say it. */
+function sentTo({ action: { to_repository: to } }: ActionView, account: string | undefined, input: unknown): { object?: string; place?: string } | undefined {
+  if (account === undefined || !to || "folder" in to) return account === undefined ? {} : { object: account };
+  const [owner, name] = [to.owner, to.name].map(field => isRecord(input) && typeof input[field] === "string" ? input[field] : ""), repository = owner && name ? repositoryKey(`https://${to.host}/${owner}/${name}`) : undefined;
+  return repository === undefined ? undefined : { object: repositoryFrom(account, repository), place: repository };
 }
 
 /**
@@ -311,7 +315,7 @@ function sentTo({ action: { goes_to } }: ActionView, account: string | undefined
  * asked every time.
  */
 export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean, input?: unknown): ReviewPermission {
-  const { action, capability_id, provider } = view, to = sentTo(view, account, input), object = to ? to.object : account, of = { provider_id: provider.provider_id, capability_id, ...(object === undefined ? {} : { object }), ...(to?.label === undefined ? {} : { place: to.label }) };
+  const { action, capability_id, provider } = view, to = sentTo(view, account, input), object = to ? to.object : account, of = { provider_id: provider.provider_id, capability_id, ...(object === undefined ? {} : { object }), ...(to?.place === undefined ? {} : { place: to.place }) };
   return { scope: action.scope === "home" ? { kind: "home" } : projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.action(capability_id), effect: action.effect,
     action: { provider_id: of.provider_id, ...(object === undefined ? {} : { object }), by_agent: { undoable: false } },
     ...(rulesAllowed && to && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
@@ -397,13 +401,12 @@ export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">
 }
 
 /**
- * Pushing to one repository (decision 143 ⑤): the action the push was asked by, for that repository alone, kept for the AI that asked. Only that lasting
- * allow answers it, and only for a push the platform found to go there by itself.
+ * Sending to one repository (decision 143 ⑤): that action, for that repository alone, kept for the AI that asks. Only that lasting allow answers it. `place`:
+ * the repository as the person reads it.
  */
-export function pushPermission(project_id: string, asked_by: PermissionSubject, action: { readonly provider_id: string; readonly capability_id: string }, repository: string): ReviewPermission {
-  return { scope: projectScope(project_id), subject: asked_by, capability: capability.action(action.capability_id), effect: "external_send",
-    action: { provider_id: action.provider_id, object: repository, by_agent: { undoable: false } },
-    lasting: { label: repository, coverage: { kind: "action", ...action, object: repository, place: repository } } };
+export function sendPermission(project_id: string, { plugin_id, provider_id, capability_id, object, place }: AgentSend): ReviewPermission {
+  return { scope: projectScope(project_id), subject: reviewSubject(plugin_id), capability: capability.action(capability_id), effect: "external_send",
+    action: { provider_id, object, by_agent: { undoable: false } }, lasting: { label: place, coverage: { kind: "action", provider_id, capability_id, object, place } } };
 }
 
 /** Who answers no for the person in work a time they set gave out (`asksNobody`): the platform, in no rule of theirs. */
@@ -444,6 +447,7 @@ const FIELD_KEYS = {
   "hand-said": "workbench.assistant-review.field.hand-said",
   "hand-skill": "workbench.assistant-review.field.hand-skill",
   "hand-task": "workbench.assistant-review.field.hand-task",
+  "hand-sends": "workbench.assistant-review.field.hand-sends",
   "hand-done": "workbench.assistant-review.field.hand-done",
   "hand-look": "workbench.assistant-review.field.hand-look",
   "hand-given": "workbench.assistant-review.field.hand-given",

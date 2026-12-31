@@ -706,11 +706,12 @@ export interface ActionMetadata {
    */
   readonly nothing_to_undo?: true;
   /**
-   * On a send from a connected account: the fields of its input, each a text it requires, that say together where it goes (a repository's owner and
-   * name). What the person lets an AI do for good on its card, or tells it not to, is then for that one place from that account, and any other place
-   * is asked about (decision 143 ⑤). Without it the answer is for the account.
+   * This command sends to one repository, and an input it requires says which: the linked folder it pushes from (`folder`, a workspace id; the platform reads
+   * the address itself), or the owner and name on `host`. What the person lets an AI do for good on its card, or tells it not to, is then for that one
+   * repository, from that account where it goes out from one, and any other is asked about (decision 143 ⑤). They can also be asked ahead, as they
+   * set work for a time nobody is there. Without it the answer is for the account.
    */
-  readonly goes_to?: readonly string[];
+  readonly to_repository?: { readonly folder: string } | { readonly host: string; readonly owner: string; readonly name: string };
   /**
    * How a person sees what this change did, wherever it is listed (「查看改动」): a query declared in the same registration and scope that answers
    * `ActionChangeText`, its input read from this command's output as `undo`'s is. `places` is where the output says how many places it changed.

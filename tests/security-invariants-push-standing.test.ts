@@ -10,6 +10,7 @@ import { gitActions, type GitRemoteOperation } from "@molis-ai/molis-work-plugin
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { actionReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
 import { pullWrites } from "../plugins/official-integrations/catalog/dist/services/github/pull-writes.js";
+import { sendsAhead } from "../apps/local-host/dist/sends-ahead.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { gitHttpServer } from "./fixtures/git-http-server.js";
@@ -33,7 +34,7 @@ test("S-push-standing opening a pull request may be let for good for one reposit
     return actionReviewPermission({ project_id, plugin_id }, { ...definition, provider: { provider_id: "github" } } as unknown as Parameters<typeof actionReviewPermission>[1], account, true, input);
   };
   const work = { owner: "team", repository: "work", title: "One", head: "one", base: "main", body: "" }, create = asked("github.pull.create", work);
-  assert.equal(create.lasting?.coverage.place, "team/work", "the settings page can say which");
+  assert.equal(create.lasting?.coverage.place, "github.com/team/work", "the settings page can say which");
   await permissions.setAnswer({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: create.scope, subjectKey: subjectKeyOf(create.subject), answer: "allow",
     capability: capability.actionOf("github", "github.pull.create", create.action!.object) });
   const answered = async (one: ReturnType<typeof asked>) => await queue.matchRule(one, true) !== undefined;
@@ -96,6 +97,11 @@ test("S-push-standing what the person lets one AI push to for good is one reposi
   const after = await push(assistant), before = ours.head();
   assert.deepEqual([after.outcome, waits(after.review_id), ours.head()], [undefined, true, before], "C-09 taken back, the next one is asked again");
   await withdraw(after.review_id);
+  const ahead = async (folder = f.repo) => { const found = await sendsAhead({ localHost: host, homeDirectory: f.home }, reference, builtinPluginUuid("coding"), folder); return found && [found.place, found.sends.map(({ capability_id, object }) => [capability_id, object])]; };
+  assert.deepEqual(await ahead(), [ours.key, [["git.prepare-remote-operation", ours.key]]], "what a time could send from here is offered ahead, to where the folder pushes; no connected account, no pull request");
+  assert.equal(await ahead(f.root), undefined, "a folder in no repository offers nothing");
+  await permissions.setAnswer(caller, { scope: { kind: "partition", partitionId: f.projectId }, subjectKey: `plugin:${builtinPluginUuid("coding")}`, capability: grant!.capability, answer: "ask" });
+  assert.equal(await ahead(), undefined, "answered, also with 'ask every time', it is not offered again");
   await set("deny");
   const refused = await push(assistant);
   assert.deepEqual([refused.outcome, waits(refused.review_id), ours.head()], ["denied", false, before], "told not to, it is not done and nobody is asked");

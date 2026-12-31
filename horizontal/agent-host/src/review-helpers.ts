@@ -282,7 +282,7 @@ export function keptAnswers({ kind, document }: AgentReviewRequest, { permission
   if (document.kind === "step-continuation") return asksNoMore ? ["conversation"] : [];
   if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
   if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp && !permission?.action) return [];
-  return [...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
+  return [...(permission?.lasting && document.kind === "tool-operation" && document.sends ? ["sends" as const] : []), ...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
 }
 
 /** Validates standing-rule requests against proposal kind and owner permission bounds; returns the rule to persist if any. */

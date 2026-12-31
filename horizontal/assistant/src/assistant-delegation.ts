@@ -355,8 +355,8 @@ export class AssistantDelegations {
   delivery(work: StoredWork): AgentDelivery | undefined { return deliveryOf(this.ports, work); }
 
   /** Whom a scheduled turn of this work is to hand work to is looked up; what comes back asks the person once that turn is set, and names those they may be asked about again (`permitAhead`). */
-  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
-    return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal);
+  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal, sending?: { readonly workspace_id: string | null }): Promise<() => Promise<string[]>> {
+    return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal, sending);
   }
 
   /** What a text that a hand-over card only names says now (`AgentToolReviewField.reads`). */

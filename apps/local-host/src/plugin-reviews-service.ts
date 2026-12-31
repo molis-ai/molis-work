@@ -1,9 +1,10 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import path from "node:path";
 import { asksNobody, invalidActionInput as invalid, type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isDirectLocalPerson, permissionScopeKey, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectLocalPerson, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   PLUGIN_REVIEW_PERMISSION_PREFIX,
   type PluginReviewCommitAs, type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
@@ -14,7 +15,7 @@ import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platf
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  assertPluginReviewHeld, nobodyAsked, pluginOperationOf, pushPermission, reviewProposalVersion,
+  assertPluginReviewHeld, nobodyAsked, pluginOperationOf, reviewProposalVersion, sendPermission,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
@@ -181,9 +182,9 @@ async function pushedRepository(vcs: PluginVcsClient | undefined, workspaceId: s
 }
 
 /** The AI this call is made for, whose answer of the person's may stand for it: none for the person, another plugin's code, a workflow or an outside tool. */
-function askingAgent({ audience, principal }: ActionCallContext): PermissionSubject | undefined {
+function askingAgent({ audience, principal }: ActionCallContext): string | undefined {
   if (audience !== "agent") return undefined;
-  return principal.kind === "assistant" ? { kind: "assistant" } : principal.kind === "plugin" ? { kind: "plugin", pluginUuid: principal.plugin_uuid } : undefined;
+  return principal.kind === "assistant" ? ASSISTANT_PLUGIN_ID : principal.kind === "plugin" ? principal.plugin_uuid : undefined;
 }
 
 function commitAsOf(value: unknown): PluginReviewCommitAs {
@@ -365,7 +366,7 @@ async function preparePluginReview<Result>(
     assertCallCurrent();
     const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
     const pushesTo = repository === undefined ? undefined : { remote: parsed.pushesTo!, repository };
-    const lets = agent && repository !== undefined ? pushPermission(projectId, agent, { provider_id: manifest.plugin_uuid, capability_id: scope.definition.capability_id }, repository) : undefined;
+    const lets = agent && repository !== undefined ? sendPermission(projectId, { plugin_id: agent, provider_id: manifest.plugin_uuid, capability_id: scope.definition.capability_id, object: repository, place: repository }) : undefined;
     const operation: AgentPluginOperation = {
       operation_id: parsed.operation_id, workspace_id: parsed.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
       directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),

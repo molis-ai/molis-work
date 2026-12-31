@@ -1,6 +1,6 @@
 {
-  "revision": "a45ddf09fc5b826d17470e7ace38be54c9bc9469",
-  "generatedAt": "2026-12-31T05:05:29Z",
+  "revision": "230dbd8f0825460912da0f784664c15fd34a314c",
+  "generatedAt": "2026-12-31T05:09:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -9116,7 +9116,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/230dbd8f0825460912da0f784664c15fd34a314c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10144,16 +10144,8 @@
       "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
     },
     {
-      "number": 4733,
-      "title": "修「自动」任务链路五处逻辑错误：等批准显示「等你」、被杀后能续上、改插件不再只改一半"
-    },
-    {
       "number": 4734,
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
-    },
-    {
-      "number": 4746,
-      "title": "工作流：没存上的改动留在页面上并说清，没存上之前不运行"
     },
     {
       "number": 4748,
@@ -10166,10 +10158,6 @@
     {
       "number": 4751,
       "title": "空项目从输入框开始，配置空间改由助理的普通对话承担（决定 147）"
-    },
-    {
-      "number": 4752,
-      "title": "「进行中」圆环样子不变，页面不再每帧重排"
     },
     {
       "number": 4756,

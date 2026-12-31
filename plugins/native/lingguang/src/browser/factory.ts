@@ -169,14 +169,16 @@ export default function mountLingguang(host: LingguangHost): void {
     const { s } = page;
     await page.loadList(signal);
     if (s.conversation) { await page.refreshConversation(signal); return; }
-    const selected = s.selected, base = s.editorBase;
-    const clean = () => !signal.aborted && s.editorBase === base && !s.conversation && s.saveState === "saved";
+    // A save replaces the selected record even when the same editor stays open.
+    const { selected, discussion: previous } = s;
+    const clean = () => !signal.aborted && s.selected === selected && !s.conversation && s.saveState === "saved";
     const summary = s.records.find(item => item.id === selected?.id);
     // A change that names other sparks leaves the open one as it is shown; its own save still meets any unseen edit.
     const named = !target?.subjects?.length || target.subjects.some(subject => subject.kind === "lingguang_spark" && subject.id === selected?.id);
     if (selected && summary && named && summary.updated_at !== selected.updated_at && clean()) {
       const { spark, discussion } = await page.request<SparkDetail>("GET", `${page.api}/${encodeURIComponent(selected.id)}`, undefined, signal);
-      if (clean() && spark.status === "inbox") page.fillEditor(spark, discussion);
+      // The person may have finished a brainstorm turn and returned to the text during this read.
+      if (clean() && spark.status === "inbox") page.fillEditor(spark, s.discussion === previous ? discussion : s.discussion);
     }
   }));
   life.whenVisible(() => () => { if (life.alive && !document.hidden) void page.leaveBlank().catch(() => {}); });

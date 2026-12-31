@@ -66,7 +66,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 6. 交付状态与尚缺项
 
-- 插件没有版本号（决定 70，`113-5`）：预装插件按包摘要随发行版的预装清单对账（第 7 节）；其余插件（装的、生成的）同一 UUID 内容不同由本人确认替换，升级插件就是装一个新插件（新 UUID）。
+- 插件没有版本号（决定 70，`113-5`）：预装插件按包摘要随发行版的预装清单对账（第 7 节）；其余插件（装的、生成的）同一 UUID 内容不同由本人确认替换；本人改自己做的，一直是同一个（[决定 150](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-150)）；别处发来的不兼容升级可以是新插件（新 UUID）。
 - 整个 Home 的备份与恢复命令 `molis-work home snapshot`（Host 运行时在线、否则离线）/ `home restore`（只离线）已实现（见 `docs/installation.md`「备份与恢复边界」）；没有备份保留期与自动清理，定时备份留给后续 C 端就绪方案。
 - 自动发布：`release-macos.yml` 只能手动触发；公开安装包需要 Developer ID 签名与 Apple 公证（`docs/installation.md`）。
 - 账号采用（2026-10-27 用户已定，BL-021）：使用已有个人 Apple Developer 账号，后续接入签名与公证；正式 OAuth 应用优先由公司管理，按[服务接入需求](../../specs/assistant-service-connections/spec.md)逐家核对资格与例外，两项分别管理。当前只确定采用安排，账号有效状态、Team、证书、公证凭据、流水线及最终发行物仍待实施时核验。
@@ -80,7 +80,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 - **谁算应用自带。** 只看应用目录里本发行版自己的预装清单（`dist/preinstalled-plugins/preinstalled.json`：每个包的 UUID、包摘要和 Manifest；`apps/local-host/src/preinstalled-packages.ts`）。插件的 Manifest、包、调用方的输入和存下的记录都写不出「我是应用自带的」；清单里的 UUID 只运行清单给它的那个包，在扩展进程里跑（S-34、S-75）。将来哪个预装插件改成独立分发，下一个发行版的清单不再列它，它就是一份已撤下的安装（见下）。
 - **做什么。** 宿主每次打开 Home 时按清单对一遍 Home 安装表（`apps/local-host/src/preinstall-reconcile.ts`，每次启动一次、在任何分区打开前）：没有记录的装上；记录跑的就是清单里的包，不动；记录内容不同（较早发行版的包），原地换成清单里的包（`PluginRuntime.installPreinstalled`）：`install_id`、`installation_generation`、`state`、`installed_at`、`retain_private_data` 不变，私有数据、事件订阅、持久任务仍绑在这次安装上，不是卸载再重装；本人卸载过的保持卸载（用户 2026-12-12 定），可以再装回；本人在「设置 › 插件」停用、启用、卸载预装插件，与装的包走同一个设置入口（129-6 ⑤a，用户 2026-12-18 同意）；Home 里存着这个 UUID 的另一个包（某人先装的）不碰，它启动时按身份冲突失败。清单不再列、Home 也没存过的记录是已撤下的：不再运行，数据保留到本人卸载，插件列表里那一行写明原因，并为这个发行版提醒本人一次。部署环境与执行边界不能借对账改变。
 - **授权。** 安装即授权（用户 2026-11-28 定）：新装和每次换包都持有新 Manifest 声明的全部，不再声明的去掉、新声明的给上；启动不再改写记录，记录收窄了也不会在下次启动被补回。默认连线与默认输入组的同意按安装应用代为同意（`host_build`），只限来源是平台产出或清单里的插件；本人撤销过的不再补。本人没有逐项开关，不想让插件做某件事就停用或卸载它。安装之后没有改写安装记录授权的方法：插件此刻持有什么一律问统一权限服务（平台服务、路由准入、动作目录、宿主事件同一个答案）。
-- **其余插件。** 不在清单里的插件（装的、生成的）：内容相同就是同一份安装，内容不同只能经本人确认的替换（`upgradeCandidates()` 只答 `{ plugin_id, install_id }`）。要升级为不兼容的新形态时作为新插件（新 UUID，可选 `supersedes` 关联前代）安装；卸载时保留的数据与已授予的长期权限属于插件 UUID，同 UUID 重装平滑续用。
+- **其余插件。** 不在清单里的插件（装的、生成的）：内容相同就是同一份安装，内容不同只能经本人确认的替换（`upgradeCandidates()` 只答 `{ plugin_id, install_id }`）。别处发来的，要升级为不兼容的新形态时作为新插件（新 UUID，可选 `supersedes` 关联前代）安装；本人改自己做的，一直是同一个，旧表不动、旁边建新表，声明了数据同步的只能往上加（[决定 150](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-150)）；卸载时保留的数据与已授予的长期权限属于插件 UUID，同 UUID 重装平滑续用。
 - **不做迁移。** 对账与替换都不跑插件代码做数据迁移，也没有插件库升级步骤；插件库只有一份幂等基线。开发前阶段不兼容的旧开发 Home 按检查清单第 4 节直接清空并干净重建；回退到 129-6 ② 之前的版本不受支持。
 - **用例。** `tests/preinstall-reconcile.test.ts`（对账规划与 Home 上的实际效果）、`tests/bundled-plugin-grants.test.ts`（新包持有声明的全部、记录收窄后启动不补、清单 UUID 上别的包被拒）与 `tests/plugin-install-owners.test.ts`（`installPreinstalled` 与身份规则）。
 

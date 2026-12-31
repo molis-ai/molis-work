@@ -49,15 +49,19 @@ class Row {
 }
 const flush = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const streamResult = (result: unknown) => new Response(JSON.stringify({ type: "result", result }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
 
 interface Spark { id: string; project_id: string; title: string; body: string; source_kind: "manual"; status: "inbox" | "discarded"; created_at: string; updated_at: string }
 const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id: "p", title, body, source_kind: "manual", status: "inbox", created_at: "2026-10-09T00:00:00.000Z", updated_at: "2026-10-09T00:00:00.000Z" });
 
-async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
+async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark;
+  /** Work between the Host taking a snapshot and the page receiving it. */
+  afterGet?: (store: Map<string, Spark>) => void | Promise<void>;
   priorDiscussion?: string; discussionUpdatedAt?: string;
   waitForDiscussion?: () => Promise<void>;
   history?: readonly { role: string; body: string }[];
   discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string }; describe?: () => Response | null } = {}) {
+  let history = options.history ?? [];
   const store = new Map<string, Spark>(initial.map(item => [item.id, item]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown>; keepalive?: boolean; stored_updated_at?: Record<string, string> }> = [];
   let created = 0, clock = 0;
@@ -104,13 +108,21 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       return json({ spark: made });
     }
     const updated_at = options.discussionUpdatedAt ?? "2026-10-09T00:00:00.000Z";
-    if (options.priorDiscussion && parsed.pathname.endsWith("/sparks/conversations/previous")) {
+    const previous = options.priorDiscussion && { id: "previous", updated_at, spark_ids: [options.priorDiscussion] };
+    if (previous && method === "POST" && parsed.pathname.endsWith("/sparks/conversations/previous/messages")) {
+      history = [...history, { role: "user", body: String(body.body) }, { role: "assistant", body: "New reply" }];
+      return streamResult({ conversation: previous, messages: history });
+    }
+    if (previous && parsed.pathname.endsWith("/sparks/conversations/previous")) {
+      const answer = json({ conversation: previous, sparks: previous.spark_ids.map(id => store.get(id)), messages: history });
       await options.waitForDiscussion?.();
-      return json({ conversation: { id: "previous", updated_at, spark_ids: [options.priorDiscussion] }, sparks: [store.get(options.priorDiscussion)], messages: options.history ?? [] });
+      return answer;
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
-      return json({ conversation: { id: ids.length > 1 ? "C-multi" : ids[0] === options.priorDiscussion ? "previous" : "C1", updated_at, spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
+      const conversation = previous && ids.length === 1 && ids[0] === options.priorDiscussion
+        ? previous : { id: ids.length > 1 ? "C-multi" : "C1", updated_at, spark_ids: ids };
+      return json({ conversation, sparks: ids.map(id => store.get(id)), messages: history });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
@@ -122,8 +134,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       return json({ ok: true });
     }
     if (parsed.pathname.endsWith("/sparks/material") || parsed.pathname.endsWith("/sparks/source")) {
-      // The reading routes answer in NDJSON; the last line is the reading (packages/ui-host/src/request-client.ts, `stream`).
-      return new Response(JSON.stringify({ type: "result", result: options.reading ?? null }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
+      return streamResult(options.reading ?? null);
     }
     const id = decodeURIComponent(parsed.pathname.split("/").pop() ?? "");
     const current = store.get(id);
@@ -137,9 +148,9 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       store.set(id, next);
       return json({ spark: next, previous: current });
     }
-    const discussion = options.priorDiscussion === id ? { id: "previous", updated_at, count: options.history?.length ?? 0 } : undefined;
+    const discussion = options.priorDiscussion === id ? { id: "previous", updated_at, count: history.length } : undefined;
     const answer = json({ spark: options.onGet ? options.onGet(current) : current, discussion });
-    options.afterGet?.(store);
+    await options.afterGet?.(store);
     return answer;
   }) as typeof fetch;
   // The page's own timers (the 400 ms autosave) end with its test: one left running would later save into the next test's
@@ -154,14 +165,19 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const restoreText = () => { restoreParts(); restoreWords(); };
   const css = { escape: (value: string) => value.replace(/["\\]/gu, "\\$&") };
   const factory = Function("CSS", "Element", `return (${pageClientScript("lingguang")})`)(css, Row) as (host: ReturnType<typeof lingguangHost>) => void;
-  const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
+  const controller = new AbortController();
+  const life = Object.assign(lifetime.mount(), { signal: controller.signal });
+  life.own(() => controller.abort());
+  // refresh() awaits the handler's own promise, including a failed read.
+  const delivery = createRefreshHandlers(life.signal, () => {}, () => {});
   let handled = Promise.resolve();
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
     delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
   const toasts: Array<{ message: string; undo?: () => void }> = [];
   const openedBeside: (string | undefined)[][] = [];
   const openBeside = (surface: string, id: string, title?: string) => { openedBeside.push([surface, id, title, store.get(id)?.body]); };
-  factory(lingguangHost(lifetime, { root: workbench, onRefresh, openBeside, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
+  factory(lingguangHost(lifetime, { root: workbench, mountPluginClient: () => life, onRefresh, openBeside,
+    showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
@@ -209,6 +225,12 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       if (next.body !== undefined) part("[data-lingguang-body]").value = next.body;
       await part("[data-lingguang-stage-workspace]").listeners.input?.({ target: { closest: () => ({}) } });
     },
+    async send(text: string) {
+      const input = part("[data-lingguang-chat-input]");
+      input.value = text;
+      await input.listeners.input!({ target: input });
+      await part("[data-lingguang-chat]").listeners.submit!({ preventDefault() {} });
+    },
     discards: () => calls.filter(call => call.path === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard"),
     restore() {
       for (const timer of timers) clearTimeout(timer);
@@ -254,13 +276,17 @@ test("The page hands off the selected spark and recent discussion as sourced mat
 });
 
 test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing and stops on unload", async () => {
-  const page = await mounted([spark("S1", "Spark", "Original")]);
+  const page = await mounted([spark("S1", "Spark", "Original")], { async afterGet(store) {
+    if (store.get("S1")?.title !== "Earlier rename") return;
+    await page.write({ title: "My newer title" });
+    await page.saveNow();
+  } });
   try {
     await page.workbenchSelects("S1");
     const body = page.part("[data-lingguang-body]");
     await page.openAsk();
     page.askInput.value = "Compare these";
-    page.store.set("S1", { ...page.store.get("S1")!, title: "Renamed", body: "Another view's edit", updated_at: "2026-10-10" });
+    page.store.set("S1", { ...page.store.get("S1")!, title: "Renamed", body: "Another view's edit", updated_at: "2026-10-09T00:00:00.100Z" });
     await page.refresh();
     assert.equal(body.value, "Another view's edit");
     await page.sendAsk();
@@ -268,6 +294,10 @@ test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing a
     assert.equal(page.part("[data-lingguang-ask-title]").textContent, "Renamed");
     await page.sendAsk();
     assert.equal(page.offers[0]?.materials?.[0]?.text, "Renamed\nAnother view's edit");
+    page.store.set("S1", { ...page.store.get("S1")!, title: "Earlier rename", updated_at: "2026-10-09T00:00:00.200Z" });
+    await page.refresh();
+    assert.equal(page.store.get("S1")!.title, "My newer title");
+    assert.equal(page.part("[data-lingguang-title]").value, "My newer title");
     await page.write({ body: "Still typing" });
     page.store.set("S1", { ...page.store.get("S1")!, body: "Concurrent edit", updated_at: "2026-10-11" });
     await page.refresh();
@@ -827,9 +857,18 @@ test("cancelling an assistant request while the saved discussion loads keeps the
   } finally { finish.resolve(); page.restore(); }
 });
 
-test("P1-73 brainstorm labels user messages with handover.me instead of action.capture", async () => {
+test("P1-73 BCDR-03 brainstorm labels each speaker and keeps a reply that arrived during refresh", async () => {
   const selected = spark("S1", "Window", "Light");
-  const page = await mounted([selected], { history: [{ role: "user", body: "My thought" }, { role: "assistant", body: "Model reply" }] });
+  const page = await mounted([selected], {
+    priorDiscussion: selected.id, history: [{ role: "user", body: "My thought" }, { role: "assistant", body: "Model reply" }],
+    waitForDiscussion: () => page.send("Next idea"),
+    async afterGet(store) {
+      if (store.get(selected.id)?.title !== "Renamed") return;
+      await page.fire(click(BRAINSTORM));
+      await page.send("Another angle");
+      await page.fire(click("[data-lingguang-text]"));
+    },
+  });
   try {
     await page.workbenchSelects(selected.id);
     await page.fire(click(BRAINSTORM));
@@ -837,6 +876,59 @@ test("P1-73 brainstorm labels user messages with handover.me instead of action.c
     assert.equal(messages.length, 2);
     assert.equal(messages[0]!.children[0]!.textContent, "我");
     assert.equal(messages[1]!.children[0]!.textContent, "灵光");
+    await page.refresh();
+    assert.deepEqual(page.part("[data-lingguang-messages]").children.slice(2).map(card => card.children[1]!.textContent), ["Next idea", "New reply"]);
+    assert.equal(page.part("[data-lingguang-count]").textContent, "4");
+    await page.fire(click("[data-lingguang-text]"));
+    page.store.set(selected.id, { ...selected, title: "Renamed", updated_at: "2026-10-10" });
+    await page.refresh();
+    assert.equal(page.part("[data-lingguang-title]").value, "Renamed");
+    assert.equal(page.part("[data-lingguang-count]").textContent, "6");
+  } finally { page.restore(); }
+});
+
+test("BCDR-03 checking a lost reply survives a failed refresh and cannot dismiss a later send failure", async t => {
+  const keys: string[] = [];
+  let reads = 0;
+  const page = await mounted([spark("S1", "Window")], {
+    priorDiscussion: "S1", history: [{ role: "user", body: "My thought" }, { role: "assistant", body: "Model reply" }],
+    async waitForDiscussion() {
+      switch (++reads) {
+        case 1: return page.send("Next idea"); // Retry before the check has shown the saved answer.
+        case 3: return assert.rejects(page.refresh(), { recovery: "retry" });
+        default: throw new Error("Disconnected"); // The second check, then the background refresh.
+      }
+    },
+  });
+  const show = t.mock.method(molisWorkRequest, "show");
+  const request = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).endsWith("/messages")) return request(url, init);
+    keys.push(new Headers(init?.headers).get("x-molis-work-idempotency-key")!);
+    if (keys.length === 1) await request(url, init); // Saved, then disconnected.
+    throw new Error("Connection lost");
+  };
+  const note = page.part("[data-lingguang-note]");
+  const check = async (step: "check_result" | "retry") => {
+    assert.equal(note.hidden, false);
+    const [, error, , steps] = show.mock.calls.at(-1)!.arguments;
+    assert.equal((error as { recovery: string }).recovery, step);
+    steps![step]!();
+    await page.elapse();
+  };
+  try {
+    await page.workbenchSelects("S1");
+    await page.fire(click(BRAINSTORM));
+    await page.send("Next idea");
+    await check("check_result");
+    await check("check_result");
+    await check("retry");
+    assert.ok(keys[0]);
+    assert.deepEqual(keys, [keys[0], keys[0]]);
+    assert.equal(reads, 4);
+    assert.equal(page.part("[data-lingguang-count]").textContent, "4");
+    assert.equal(page.part("[data-lingguang-messages]").children.at(-1)!.children[1]!.textContent, "New reply");
+    assert.equal(note.hidden, true);
   } finally { page.restore(); }
 });
 
@@ -1196,8 +1288,7 @@ test("P2-9⑧ Lingguang chat settles active molisStreamText reveal before removi
       };
       return node;
     };
-    page.part("[data-lingguang-chat-input]").value = "请展开说说";
-    await page.part("[data-lingguang-chat]").listeners.submit!({ preventDefault() {} });
+    await page.send("请展开说说");
     await page.elapse();
     const settleAt = events.indexOf("stream:settle:半句回复");
     const removeAt = events.indexOf("draft:remove");

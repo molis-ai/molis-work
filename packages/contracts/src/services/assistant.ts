@@ -539,8 +539,6 @@ export interface AssistantWorkView {
   done_when?: string;
   /** 无痕 of this work's conversation. Absent: it has no such switch (a comment's reply), or this Home keeps no memory. */
   remembering?: MemoryConversation;
-  /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
-  archived_permission_ended?: true;
   /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
   handoff_checks?: AssistantHandoffCheck[];
   handoff?: AssistantHandoffFact[];
@@ -683,6 +681,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * chose for that round, until they have spoken again.
    */
   goes_on_run?: string;
+  /** Only continue if `goes_on_run` is still the latest round and has ended. Never steer or queue these page words. */
+  only_if_last?: true;
   /** With `written_by: "page"`: the person pressed 「接着做」 on the work's board. Their own act, though the words are the page's: it goes on with a work they stopped. */
   board_go_on?: true;
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */

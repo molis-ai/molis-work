@@ -72,7 +72,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
     const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
       authority: async work => {
         if (!work.delegated_by) await hooks.beforeAuthority?.();
-        const refused = options.refuse?.(); if (refused) throw new ActionError("actions.forbidden", refused, { text_key: "" }); const authority = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
+        const refused = options.refuse?.(); if (refused) throw new ActionError("actions.forbidden", refused, { text_key: "" }); const authority = assistantRoundActions(local, work, undefined, undefined, service.delegation(work));
         const checkChild = options.assertChildCurrent;
         return work.delegated_by && checkChild ? { ...authority, assertBeforeDispatch() {
           authority.assertBeforeDispatch?.(); checkChild();

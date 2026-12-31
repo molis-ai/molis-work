@@ -301,21 +301,47 @@ export class LingguangStore {
   /**
    * Move sparks out of the list, keeping their data. `expected_updated_at` is, per spark, the copy
    * the caller decided on. A spark that has changed since (words written elsewhere) is not discarded, and nothing in the batch is.
+   * Answers with the ones it discarded, each with its new time.
    */
-  discard(ids: readonly string[], expected?: Readonly<Record<string, string>>): void {
+  discard(ids: readonly string[], expected?: Readonly<Record<string, string>>): Record<string, string> {
     const unique = uniqueSparkIds(ids);
     if (!unique.length) throw lingguangErrors.invalid("No sparks selected for discard", { key: "lingguang.error.select-one" });
     if (Object.keys(expected ?? {}).some(id => !unique.includes(id))) throw lingguangErrors.invalid("expected_updated_at names an unselected spark", { key: "common.error.invalid" });
-    this.transaction(() => {
-      const records = unique.map(id => this.get(id));
+    return this.transaction(() => {
+      const records = unique.map(id => this.get(id)), discarded: Record<string, string> = {};
       const changed = records.find(current => current.status !== "discarded" && expected?.[current.id] !== undefined && expected[current.id] !== current.updated_at);
       if (changed) throw lingguangErrors.conflict("A spark changed before discard", { key: "lingguang.error.changed-before-discard" });
       for (const current of records) {
         if (current.status === "discarded") continue;
-        this.db.run("UPDATE sparks SET status = ?, updated_at = ? WHERE id = ?", ["discarded", nextTimestamp(current.updated_at), current.id]);
+        this.db.run("UPDATE sparks SET status = ?, updated_at = ? WHERE id = ?", ["discarded", discarded[current.id] = nextTimestamp(current.updated_at), current.id]);
         this.changes.gone("lingguang_spark", current.id);
       }
+      return discarded;
     });
+  }
+
+  /** Puts discarded sparks back in the list, all of them or none: each as the discard left it (`discarded` is its answer). */
+  restore(discarded: Readonly<Record<string, string>>): void {
+    this.transaction(() => {
+      for (const [id, updatedAt] of Object.entries(discarded)) {
+        if (this.get(id).status !== "discarded") throw changedSince();
+        this.rewrite(id, updatedAt, { status: "inbox" });
+      }
+    });
+  }
+
+  /** Gives a spark the words it had before an edit, while that edit is the last thing that happened to it. */
+  revertUpdate({ id, title, body }: Pick<LingguangSpark, "id" | "title" | "body">, updatedAt: string): LingguangSpark {
+    return this.transaction(() => {
+      this.rewrite(id, updatedAt, { title, body });
+      return this.get(id);
+    });
+  }
+
+  private rewrite(id: string, expected: string, next: Partial<Pick<LingguangSpark, "title" | "body" | "status">>): void {
+    const { title, body, status, updated_at } = { ...this.get(id), ...next };
+    if (updated_at !== expected) throw changedSince();
+    this.db.run("UPDATE sparks SET title = ?, body = ?, status = ?, updated_at = ? WHERE id = ?", [title, body, status, nextTimestamp(updated_at), id]);
   }
 
   detail(id: string): LingguangSparkDetail {
@@ -381,6 +407,7 @@ export class LingguangStore {
   }
 }
 
+const changedSince = () => lingguangErrors.conflict("Spark changed since", { key: "lingguang.error.changed-since" });
 const conversationNotFound = () => lingguangErrors.not_found("Spark conversation not found", { key: "lingguang.error.conversation-not-found" });
 const nextTimestamp = (previous: string): string => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
 /** Two hex digits per byte of SHA-256. */

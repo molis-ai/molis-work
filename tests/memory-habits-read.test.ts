@@ -172,6 +172,10 @@ test("a name is noted with the habits it went by: one for each thing, two hundre
   note("4", "晚到｜四", [other.memory_id]);
   assert.equal(f.ledger().nameOf(LOCAL_PERSON_ACTOR_ID, sheet("4"), ""), undefined, "all it went by was forgotten on the way");
 
+  assert.deepEqual(names(erased.memory_id), ["别处｜三", "放映｜一改"]);
+  f.ledger().forgetSpace({ space: "project-b", prefs_keys: [] });
+  assert.deepEqual(names(erased.memory_id), ["放映｜一改"], "deleting one project keeps names from the other project");
+
   savePrefs(service, person, "project", { learn_from_ui: false });
   note("5", "不学｜五", [erased.memory_id]);
   assert.ok(!names(erased.memory_id).includes("不学｜五"));

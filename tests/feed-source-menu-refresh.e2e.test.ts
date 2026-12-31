@@ -984,11 +984,14 @@ test("91B-2 Feed: the article takes the page, opening turns the row's ring to re
   const row = (id: string) => `[data-feed-item-id="${id}"][data-feed-entry-id]`;
   await view.waitFor(`document.querySelector('${row(second!)}')?.checkVisibility()`);
   assert.equal(await view.evaluate(`document.querySelector('${row(second!)} svg.mw-state-ring').dataset.mwState`), "unread");
+  const drawnRing = (family: string) => `document.querySelectorAll('${row(second!)} svg[data-ring-family="${family}"] [data-ring-segments] path[d]').length`;
+  assert.equal(await view.evaluate(drawnRing("unread")), 12);
 
   // Opening marks the article read, and the row's ring says so in place; the record takes the full area until the list returns.
   await view.click(row(second!));
   await view.waitFor(`document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility()
     && document.querySelector('${row(second!)} svg.mw-state-ring')?.dataset.mwState === 'read'`);
+  assert.equal(await view.evaluate(drawnRing("read")), 12);
   assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => !node.checkVisibility())`), true,
     "the page shows one article without a second column");
 

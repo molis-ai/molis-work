@@ -169,7 +169,7 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
   assert.equal((await f.request("?project_id=other")).status, 403);
   assert.equal((await f.request("", { project_id: "other", title: "Denied" })).status, 403);
   assert.equal((await f.http<{ items: LingguangSpark[] }>("")).items.length, 3, "identity comes from the Runtime instance");
-  assert.deepEqual(await f.http("/discard", { ids: [third.id, second.id] }), { ok: true });
+  assert.equal((await f.http("/discard", { ids: [third.id, second.id] }) as { ok: boolean }).ok, true);
   await f.host.closeProject(f.project.reference);
   const kept = await f.http<{ items: LingguangSparkSummary[] }>("");
   assert.equal(kept.items.length, 1);

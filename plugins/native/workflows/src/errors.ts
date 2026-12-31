@@ -21,6 +21,9 @@ export const workflowsErrors = defineErrorCodes("workflows", {
 /** The run is not where whoever asked saw it any more. */
 export const movedOn = (): never => { throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" }); };
 
+/** What is to be taken back was changed after it. */
+export const changedSince = () => workflowsErrors.conflict("Workflow changed since", { key: "workflows.error.undo-changed" });
+
 export type CodedError = Pick<ActionError, "code" | "kind" | "text_key" | "text_args" | "recovery"> & { readonly message: string };
 
 /** Read an ActionError-shaped failure across realms/bundles without relying on `instanceof`. */

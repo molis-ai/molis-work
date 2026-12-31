@@ -106,7 +106,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, true, step)),
+    authority: async work => assistantRoundActions(local, work, (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, true, step)),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
     projectTitle: async () => "Fixture project",
     // H3's owner read, as the notes plugin would answer it: the note's label while it exists.

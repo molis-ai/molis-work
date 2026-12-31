@@ -30,7 +30,7 @@ export { createSessionIndexStore, type SessionIndex } from "./adapters/prologue-
 export { roundOpenings, toldBefore, withdrawTold } from "./adapters/prologue-openings.js";
 export { commandFile } from "./command-rules.js";
 export { createRoundNetwork, followNetworkCommands } from "./adapters/prologue-network.js";
-export { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "./review-decisions.js";
+export { actionReviewPermission, commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "./review-decisions.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { prologueActionGateway } from "./adapters/prologue-action-gateway.js";
@@ -50,8 +50,7 @@ export { fetchModelList, modelListRequest, readModelListPage, type ModelListTran
 export { waitForSubagentChange } from "./run-wait.js";
 export { actionDigest } from "./review-decisions.js";
 export { ReviewDecisionStore, reviewDecisionKey, type ReviewDecisionControl, type ReviewDecisionStorage } from "./review-decisions.js";
-export type { WorkDelegationStorage } from "./delegations.js";
-export { actionDelegationMatches, delegationScopesNarrow } from "./delegations.js";
+export type { WorkLifetimeStorage } from "./work-lifetimes.js";
 export { PrologueAgentAdapter, type PrologueControlPort, type PrologueRunPort, type PrologueRunTiming, type PrologueRuntimePort } from "./adapters/prologue.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-approvals.js";
 export { observeRun, type RunObservationStart } from "./adapters/prologue-effects.js";

@@ -1,11 +1,11 @@
 {
-  "revision": "2ec1c3b1ae7a53fc37fbefd128019280998b954b",
-  "generatedAt": "2026-12-31T20:27:30Z",
+  "revision": "60de5d0ddd689cad37fe9c3da7e1ab48f60fdf76",
+  "generatedAt": "2026-12-31T21:16:49Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
-    "next": 4,
-    "ready": 3,
+    "active": 5,
+    "next": 5,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,6 +14,7 @@
     "active": [
       "114-4",
       "116-5",
+      "117-6",
       "118-6",
       "120-4"
     ],
@@ -21,12 +22,12 @@
       "73-B",
       "114-5",
       "114-6",
+      "117-7",
       "118-7"
     ],
     "ready": [
       "57",
-      "115-7",
-      "117-6"
+      "115-7"
     ],
     "design": [],
     "check": [],
@@ -6555,12 +6556,10 @@
         "4821",
         "4858"
       ],
-      "openPrs": [
-        "4858"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动；#4798 修正试用反馈的版本归属、失败后保留预览、待验提示、宽表可读性及开发手册。；#4821 助理预先约定验法，QA 在隔离沙箱中实际执行并核对页面交互、数据与视觉结果。 另有对应的开放 PR。",
+      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动；#4798 修正试用反馈的版本归属、失败后保留预览、待验提示、宽表可读性及开发手册。；#4821 助理预先约定验法，QA 在隔离沙箱中实际执行并核对页面交互、数据与视觉结果。；#4858 修掉合入后审查查出的 P2：外部工具做的版本等本人按、放表说明原因、自画检查只看页面、标准页三处、停下的原因、文案、用例与文档。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6873,12 +6872,10 @@
         "4851",
         "4882"
       ],
-      "openPrs": [
-        "4882"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "「跟进」4719、「派活」4762 已合入，这里是「补工具」和能力表。Qoder 国际版与 Gemini CLI 未在真机测；桌面版与本人试用未验。 另有对应的开放 PR。",
+      "note": "真实 Claude Code 与 Codex 试派活后查出的标题问题。桌面版与本人试用未验。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7121,15 +7118,19 @@
       "batch": "117",
       "title": "首次访谈与工作记忆衔接",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4902"
+      ],
+      "openPrs": [
+        "4902"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4902 lane/117-6-about-you",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7471,8 +7472,8 @@
       "batch": "120",
       "title": "材料触发后续任务，回查会话历史",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -7591,12 +7592,15 @@
       "prs": [
         "4717",
         "4784",
-        "4790"
+        "4790",
+        "4906"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4906"
+      ],
       "parts": [],
       "who": "",
-      "note": "走查、修正、评测基线和独立评审已随 #4717 合入；一骏 2026-12-30 签认。桌面版本体、真手指触屏、读屏和 MiniMax 没有走；#4790 修掉合入后审查查出的五处和另外两处同类问题，每处有用例。",
+      "note": "走查、修正、评测基线和独立评审已随 #4717 合入；一骏 2026-12-30 签认。桌面版本体、真手指触屏、读屏和 MiniMax 没有走；#4790 修掉合入后审查查出的五处和另外两处同类问题，每处有用例。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8941,7 +8945,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-6",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -9192,7 +9196,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2ec1c3b1ae7a53fc37fbefd128019280998b954b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/60de5d0ddd689cad37fe9c3da7e1ab48f60fdf76/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10185,10 +10189,6 @@
       "title": "停止并放弃等待后，成员没人回答的提问交给本人"
     },
     {
-      "number": 4876,
-      "title": "账号授权断线后继续等，不再让人从头来"
-    },
-    {
       "number": 4877,
       "title": "差异对比 · 统一文件版本、Coding 与 Git 的阅读布局，按文件核对执行结果"
     },
@@ -10227,6 +10227,30 @@
     {
       "number": 4900,
       "title": "事项 · 临时打开另一件事，保留本人选的「先做这件」"
+    },
+    {
+      "number": 4903,
+      "title": "文档 · 新建后直接打开，不用等整个目录刷新"
+    },
+    {
+      "number": 4904,
+      "title": "助理 · 从「＋」选择页面建议时保留已写的要求"
+    },
+    {
+      "number": 4905,
+      "title": "收件箱只撤销这次处理，保留后来再次处理的结果"
+    },
+    {
+      "number": 4907,
+      "title": "清单里写修改理由时，按 Esc 取消输入法候选并保留原文"
+    },
+    {
+      "number": 4908,
+      "title": "分栏切换时保留刚出现的撤销提示"
+    },
+    {
+      "number": 4909,
+      "title": "拆分移动时保留原记录，等勾选的各项都存好再移走"
     }
   ]
 }

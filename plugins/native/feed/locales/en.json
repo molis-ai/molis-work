@@ -577,6 +577,8 @@
     "feed.actions.sources-delete.description": "Remove the source and stop pulls. Keep local history or permanently delete its messages, materials, Inbox links, goal links, and run history.",
     "feed.actions.sources-stop.title": "Stop automatic fetching",
     "feed.actions.sources-stop.description": "Stop automatic fetching for this source. Received messages stay intact; resume it in Feed.",
+    "feed.actions.sources-list.title": "List all sources",
+    "feed.actions.sources-list.description": "Lists every source in this space with its last fetch time, outcome, and whether it’s fetched automatically. Reads only; doesn’t fetch anything new.",
     "feed.actions.sources-running.title": "List automatically fetched sources",
     "feed.actions.sources-running.description": "Lists sources fetched automatically, including frequency, next fetch time, and last outcome.",
     "feed.actions.sources-schedule.title": "Set fetch schedule",

@@ -541,6 +541,8 @@
     "feed.actions.sources-delete.description": "ソースを取り外し、取得を停止します。端末の履歴を残すか、メッセージ、資料、受信箱の関連項目、目標との関連付け、実行履歴を完全に削除するか選べます。削除は取り消せません。",
     "feed.actions.sources-stop.title": "自動取得を停止",
     "feed.actions.sources-stop.description": "この情報源の自動取得を停止します。受信済みのメッセージは残ります。再開は Feed で行えます。",
+    "feed.actions.sources-list.title": "すべての情報源を一覧表示",
+    "feed.actions.sources-list.description": "このスペースのすべての情報源を、前回の取得時刻と結果、自動取得の有無とともに一覧表示します。読み取りのみで、新しい内容は取得しません。",
     "feed.actions.sources-running.title": "自動取得する情報源を一覧表示",
     "feed.actions.sources-running.description": "自動で取得している情報源を、間隔、次回時刻、前回結果とともに一覧表示します。",
     "feed.actions.sources-schedule.title": "取得スケジュールを設定",

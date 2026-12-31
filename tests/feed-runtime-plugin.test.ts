@@ -33,7 +33,7 @@ import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretSt
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSourceListAction, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot, type FeedSourceListRow } from "@molis-ai/molis-work-plugin-feed";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
@@ -2137,6 +2137,42 @@ test("113-6 every source fetched by itself is listed with its next time, however
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
   const { items } = await f.client.invoke(caller(["feed:sources"]).context, { capability_id: "feed.sources.running" }, {}) as SelfRunningCollection;
   assert.equal(items.filter(item => item.id.startsWith("projection-next-") && item.next_at! > new Date(now).toISOString() && item.stop).length, 205);
+});
+
+test("118-6 every source followed is listed, fetched by itself or not, without saying which account it uses; a deleted one and what was handed in are not", async t => {
+  const f = await connecting(t), account = f.connect("Work mailbox"), feed = createLocalFeedApplication(f.feedDb, undefined, DEMO_PROJECT_ID);
+  type Listed = { items: FeedSourceListRow[]; next_cursor: string | null };
+  const asAgent = (permissions: readonly string[]) => ({ ...caller(permissions).context, audience: "agent" as const, principal: { kind: "assistant" as const } });
+  const list = (input: object = {}, permissions: readonly string[] = READ) => f.client.invoke(asAgent(permissions), feedSourceListAction, input) as Promise<Listed>;
+  const register = async (url: string, name: string) => (await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "address", url, name }) as { source: { source_id: string } }).source.source_id;
+  const manual = await register("https://example.com/manual.xml", "手动的"), timed = await register("https://example.com/timed.xml", "定时的"), paused = await register("https://example.com/paused.xml", "暂停的"), gone = await register("https://example.com/gone.xml", "删掉的");
+  for (const source_id of [timed, paused]) await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id, mode: "interval", enabled: true, interval_minutes: 60 });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: paused, enabled: false });
+  await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id: gone, history_decision: "retain_history" });
+  await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, receive("handed-in"));
+  f.bind(account.connection_id);
+  await f.sync();
+  const at = f.row().last_sync_at;
+  assert.ok(typeof at === "string");
+  // A failed fetch keeps the time of the last one that went through.
+  feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, manual), last_sync_at: at, last_outcome: "failed", last_error_code: "rss.unreachable", status: "error" });
+
+  const { items, next_cursor } = await list(), row = (id: string) => items.find(item => item.source_id === id);
+  assert.equal(next_cursor, null);
+  assert.deepEqual(items.map(item => item.source_id).sort(), [manual, timed, paused, f.sourceId].sort());
+  assert.deepEqual(row(manual), { source_id: manual, name: "手动的", kind: "rss", account: false, state: "error", last_fetched_at: at, last_outcome: "failed", last_error: "rss.unreachable", every_minutes: null, next_fetch_at: null });
+  assert.deepEqual([row(timed)!.every_minutes, row(timed)!.last_fetched_at, row(timed)!.last_outcome], [60, null, null]);
+  assert.ok(Date.parse(row(timed)!.next_fetch_at!) > Date.now());
+  assert.deepEqual([row(paused)!.state, row(paused)!.every_minutes, row(paused)!.next_fetch_at], ["paused", null, null], "a paused one is not fetched by itself, whatever its schedule");
+  assert.deepEqual(row(f.sourceId), { source_id: f.sourceId, name: "GitHub", kind: "github", account: true, state: "active", last_fetched_at: at, last_outcome: "completed", last_error: null, every_minutes: null, next_fetch_at: null });
+  for (const kept of ["Work mailbox", account.connection_id, "example.com"]) assert.equal(JSON.stringify(items).includes(kept), false, `${kept} is not told`);
+
+  const first = await list({ page_size: 3 }), rest = await list({ page_size: 3, cursor: first.next_cursor });
+  assert.deepEqual([...first.items, ...rest.items], items, "pages leave none out");
+  assert.equal(rest.next_cursor, null);
+  await assert.rejects(list({}, ["feed:sources"]), { code: "actions.forbidden" }, "seeing them all takes reading Feed");
+  const declared = feedManifest.actions!.find(action => action.capability_id === feedSourceListAction.capability_id)!.action;
+  assert.deepEqual([declared.audiences, declared.permissions, declared.explicit_plugin_permissions], [["user", "agent"], ["feed:read"], ["feed:read"]], "another plugin on the way holds feed:read itself");
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

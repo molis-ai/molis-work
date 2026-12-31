@@ -2,22 +2,24 @@ import {
   ActionError, assertWorkEventWindow, bindActionHandler, bindArtifactPreview, bindWorkflowContentHandlers,
   defineArtifactPreviewAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkEventsAction,
   defineWorkflowContentActions, retainActionAuthority, searchRevisionOf, searchText, withinWorkEventWindow,
-  type ActionAudience, type ActionCallContext, type ActionSubject, type ActionSubjectContext,
+  type ActionAudience, type ActionCallContext, type InferActionInput, type ActionSubject, type ActionSubjectContext,
   type KeptVersionReader, type SearchEntry, type SelfRunning, type WorkEvent, type WorkflowPayload,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { actionErrorKind, bindDirectoryListHandler, bindSearchEntriesHandler, defineSelfRunningAction, subjectContextPage, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, defineSelfRunningAction, objectSchema as closed, subjectContextPage, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PAGE_REQUEST_PROPERTIES, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { feedDirectory } from "./directory.js";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
 import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, withAddress, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
 import { throwIfCallRefused } from "./out-rules.js";
-import { sourceDeletedAt, sourceStuck } from "./contract/sources.js";
+import { isAccountConnectorSyncKind, sourceDeletedAt, sourceStuck } from "./contract/sources.js";
 import { FEED_SOURCES_PERMISSION, feedSourceActions } from "./source-actions.js";
 import { nextPullAt } from "./source-plan.js";
+import { keyedPage } from "./page-schema.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { feedAttachmentNames, feedTextLeftOut } from "./projection.js";
 
@@ -121,6 +123,29 @@ export const feedContentActions = defineWorkflowContentActions({
 export const feedDirectoryListAction = defineDirectoryListAction("feed.directory.list", ["feed:read"]);
 /** The sources fetched by themselves, for the one table of what runs by itself in the project. */
 export const feedRunningAction = defineSelfRunningAction("feed.sources.running", "自动拉取的来源", [FEED_SOURCES_PERMISSION]);
+export interface FeedSourceListRow {
+  readonly source_id: string; readonly name: string; readonly kind: string; readonly account: boolean; readonly state: string;
+  readonly last_fetched_at: string | null; readonly last_outcome: string | null; readonly last_error: string | null;
+  readonly every_minutes: number | null; readonly next_fetch_at: string | null;
+}
+const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
+const sourceListInput = closed(PAGE_REQUEST_PROPERTIES, []);
+/** Every source followed here, whether or not it is fetched by itself. Which account one uses, its scope and its address are not told. */
+export const feedSourceListAction = createActionDefinition<InferActionInput<typeof sourceListInput>, Page<FeedSourceListRow>>("feed.sources.list", "query", {
+  title: "列出全部来源", description: "List every source followed in this space, including those fetched only on request, with when each was last fetched, how that went, and whether it is fetched automatically. Follow next_cursor until it is null. It does not fetch anything.",
+  audiences: ["user", "agent"], permissions: ["feed:read"], subject_kinds: ["source"], input_schema: sourceListInput,
+  output_schema: closed({
+    items: { type: "array", items: closed({
+      source_id: { type: "string" }, name: { type: "string" }, kind: { type: "string", description: "The service it comes from, such as rss, web_query or gmail." },
+      account: { type: "boolean", description: "Whether it reads one of the person's accounts." },
+      state: { type: "string", description: "active, paused, error, or disconnected when its account is gone." },
+      last_fetched_at: orNull("string", "When a fetch last succeeded. Null: none has yet, so it holds nothing."),
+      last_outcome: orNull("string", "How the latest fetch ended. After a failed one, last_fetched_at still tells the earlier success."), last_error: orNull("string", "Error code of the latest fetch."),
+      every_minutes: orNull("integer", "How often it is fetched automatically. Null: only on request."), next_fetch_at: orNull("string", "When it is next fetched automatically."),
+    }, ["source_id", "name", "kind", "account", "state", "last_fetched_at", "last_outcome", "last_error", "every_minutes", "next_fetch_at"]) },
+    next_cursor: { type: ["string", "null"] },
+  }, ["items", "next_cursor"]),
+});
 export const feedSubjectAction = defineSubjectContextAction("feed.subject.read", "feed_item", "Feed item", ["feed:read"]);
 export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.subject.read", "source", "feed source", ["feed:read"]);
 export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries",
@@ -156,6 +181,16 @@ export function createFeedContentHandlers(
       },
     }),
     bindDirectoryListHandler(feedDirectoryListAction, (_caller, input) => feedDirectory(feed, board, input)),
+    bindActionHandler(feedSourceListAction, input => {
+      // What was handed in by a workflow or by hand is kept under a source of its own, which nothing is ever fetched from.
+      const page = keyedPage(feed.sources.stored(board).filter(source => !isHandInSource(source.source_id)), input, source => source.source_id), now = Date.now();
+      return { ...page, items: page.items.map((source): FeedSourceListRow => {
+        const next_fetch_at = nextPullAt(source, now);
+        return { source_id: source.source_id, name: source.name.trim() || source.source_id, kind: source.kind, account: isAccountConnectorSyncKind(source.sync_kind), state: source.status,
+          last_fetched_at: source.last_sync_at, last_outcome: source.last_outcome, last_error: source.last_error_code,
+          every_minutes: next_fetch_at && source.schedule.mode === "interval" ? source.schedule.interval_minutes : null, next_fetch_at };
+      }) };
+    }),
     bindActionHandler(feedRunningAction, () => ({ items: feed.sources.stored(board).flatMap((source): SelfRunning[] => {
       if (source.schedule.mode !== "interval" || !source.schedule.enabled || sourceDeletedAt(source)) return [];
       const title = source.name.trim() || source.source_id, next_at = nextPullAt(source, Date.now()), stuck = sourceStuck(source);

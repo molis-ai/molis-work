@@ -14,7 +14,7 @@ The result is a set of findings about one field that someone else can write from
 ## Start from what is there
 
 1. Settle the field and the period. The person's own words decide both. When this continues an earlier piece, such as the next issue, read the latest one: the period starts where that one stopped. Otherwise, when no period is given, use the last seven days. Say which period you used.
-2. See every source this space already follows: knowledge.list with kinds ["source"] lists them. They hold what the last fetch brought, so fetch each one again first, unless it fetches by itself and has done so since. Then read what they brought in the period. If they cover the field, go straight to comparing.
+2. See every source this space already follows: feed.sources.list lists them all, with when each was last fetched. They hold what the last fetch brought, so fetch each one again first, unless it fetches by itself and has done so since. Then read what they brought in the period. If they cover the field, go straight to comparing.
 3. Look for new sources only where the field is not covered: something nobody here reports on, or only one side of it.
 
 ## Choose a few sources
@@ -27,7 +27,7 @@ Three to five are enough to begin with; more can join later. Choose them before 
 4. Add a source to the space only when the person asked for sources to be added, or agreed to this one. A feed is added by its own address, not the page's. A source just added holds nothing: fetch it once. One that fails is named at the end and left as it is; do not repair or tidy it now.
 5. Then stop looking. The list of items gives their titles and sources: pick the five to eight that matter most and read only those, once each. What Feed holds is the text the feed carried, often a summary, with a link to the page. In the list, `at` is when an item was fetched and `published_at` is when its source says it was published: leave out what was published before the period without opening it. Where the list gives no `published_at`, none is kept: look for a date in the text; if there is none, say that its date is not known here, not that the source gave none. Search again only for a point they leave open.
 
-In Feed these steps are feed.sources.register, feed.sources.sync, feed.content.list and feed.items.material.
+In Feed these steps are feed.sources.list, feed.sources.register, feed.sources.sync, feed.content.list and feed.items.material.
 
 A source is fetched again only on request until it has a schedule. Offer one, set it only when the person agrees, and do not say that a source keeps itself up to date before then.
 

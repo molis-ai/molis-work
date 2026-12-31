@@ -1,4 +1,4 @@
-import { CONTENT_TAGS, NON_TEXT_TAGS } from "../browser.js";
+import { CONTENT_TAGS, NON_TEXT_TAGS } from "./content-and-dom.js";
 import { escapeHtml } from "../ui/html.js";
 import { BLOCK_TAG_PATTERN, HELD_CR } from "../rich-text/reading.js";
 import { mailHref, safeExternalHref } from "../ui/html.js";

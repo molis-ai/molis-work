@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES, renderIconSprite } from "@molis-ai/molis-work-design-system";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -100,7 +100,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const script = `document.querySelector('[data-shelf=workbench]')?.removeAttribute('hidden');
     ${pageTextScript(locale, "shelf")}
     ${UI_REQUEST_CLIENT_SCRIPT}
-    ${COPY_FEEDBACK_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}
+    ${COPY_FEEDBACK_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}
     window.drawnPage=document.body.innerHTML;window.remountShelf=${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT};window.mountShelf=remountShelf();
     window.confirmed=[];window.refreshers=[];window.saved=[];window.saves=true;
     // Drafts live with the platform, not with the page: another mount finds them.
@@ -185,6 +185,13 @@ test("a short Shelf beside other blocks keeps a material within reach on desktop
       return bar.scrollWidth <= bar.clientWidth && search.width >= 44 && row.contains(document.elementFromPoint(left + width / 2, top + height / 2));
     })()`);
     assert.ok(visible, `search and the first material are usable at ${width}px`);
+    const sizes = await evaluate<number[]>(`(() => {
+      const bar = document.querySelector('.shelf-stage-chrome');
+      const buttons = [...bar.querySelectorAll('.shelf-side-op')];
+      return [bar.clientHeight, bar.querySelector('.shelf-search').offsetHeight,
+        ...buttons.flatMap(button => [button.offsetWidth, button.offsetHeight])];
+    })()`);
+    assert.deepEqual(sizes, Array(6).fill(touch ? 44 : 28), `toolbar and both actions align at ${width}px`);
   }
 });
 

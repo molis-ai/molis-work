@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
+  COMPOSER_LOADER_CLIENT_SCRIPT,
+  COMPOSER_SWEEP_CLIENT_SCRIPT,
   CONTEXT_TOOLBAR_CLIENT_SCRIPT,
+  DROP_ZONE_CLIENT_SCRIPT,
   FILE_PREVIEW_CLIENT_SCRIPT,
   INPUT_RECEIPTS_CLIENT_SCRIPT,
   INTERACTION_CLIENT_SCRIPT_TYPED_DATES,
@@ -128,9 +131,13 @@ const shell = readDist("shell-client.js", true);
 const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle }) => ({ id, plugin_id, bundle }));
 
 /** Only the host catalog and other packages' browser factories need to cross the build boundary. */
-const shellClient = (factory: string) => `
-;${shell}({
-  mountPluginClient: (${factory})(),
+export const CLIENT_SCRIPT = `
+;const mountShell = ${shell}, createMount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});
+${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}
+${SETTINGS_REREAD_CLIENT_SCRIPT}${pluginFrame("createMount")}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}
+${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}
+;mountShell({
+  mountPluginClient: createMount(),
   relay() { ${FRAME_VISIBILITY_RELAY_SCRIPT} },
   renderFilePreview: (() => { ${FILE_PREVIEW_CLIENT_SCRIPT} return renderFilePreview; })(),
   interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
@@ -139,8 +146,3 @@ const shellClient = (factory: string) => `
   packs: ${JSON.stringify(packs)}
 });
 `;
-export const CLIENT_SCRIPT = shellClient(UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT);
-
-// The workbench embeds both clients. Share the factory in the page closure, never the mount instances.
-export const WORKBENCH_PLUGIN_FRAME = `const createMount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});${pluginFrame("createMount")}`;
-export const WORKBENCH_SHELL = shellClient("createMount");

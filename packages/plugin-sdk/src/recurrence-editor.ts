@@ -5,7 +5,7 @@
  * the box sits and what "Done" does stay the page's. Declare `recurrence-editor` in `ui.style_features`.
  */
 import { RECURRENCE_MAX_COUNT, type RecurrenceDay, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { composing } from "./browser.js";
+import { composing } from "./browser/floating-and-ime.js";
 import { firstDayOfWeek, isCalendarDate, localDate } from "./local-date.js";
 import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDate } from "./recurrence.js";
 import { renderInput, renderSelect } from "./ui/field.js";

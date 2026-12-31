@@ -79,7 +79,7 @@ test("the Assistant's conversation in the personal space gives the page back whe
     const { work: { work_id } } = await h.f.web.post<AssistantSendResult>("/api/assistant/send", { text: "看看这个页面", request_id: randomUUID(), scope: PERSONAL_SPACE_PROJECT_ID });
     const read = () => h.f.web.get<AssistantWorkView>(`/api/assistant/works/${work_id}`), waits = async () => (await read()).rounds.at(-1)?.surface_wait?.for;
     await untilPasses(async () => assert.equal(await waits(), "person"), { timeout: 30_000 });
-    const { work, rounds } = await read(), at = path({ runtime_id: "prologue", session_id: work.session_id!, run_id: rounds.at(-1)!.run_id });
+    const { work, rounds } = await read(), at = path({ session_id: work.session_id!, run_id: rounds.at(-1)!.run_id });
     assert.deepEqual((await h.f.call(PERSONAL_SPACE_PROJECT_ID, at)).body, { hand_back: "browser" });
     assert.equal((await h.f.call(PERSONAL_SPACE_PROJECT_ID, at, { hand_back: "browser" })).status, 200);
     await untilPasses(async () => assert.equal((await read()).work.state, "completed"), { timeout: 30_000 });

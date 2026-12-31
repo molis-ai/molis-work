@@ -72,7 +72,7 @@ test("the person gives the page back, or turns the network on and has the page c
     // They leave the plugin and come back to it: the card is there again.
     await page.click("[data-tab-home] .tab-item-trigger");
     await page.wait(`!document.querySelector('${card("hand-back")}')`, { timeoutMs: 15_000 });
-    await page.click(`[data-plugin-strip] [data-work-surface-open="${CODING_PLUGIN_ID}"]`);
+    await page.click(`[data-tab-kind="plugin"][data-plugin="${CODING_PLUGIN_ID}"] .tab-item-trigger`);
     await page.wait(stands("hand-back"), { timeoutMs: 30_000 });
     assert.equal(await frame.evaluate("document.querySelector('[data-coding-surface]').childElementCount"), 0, "the page holds only the empty place");
     await shot("hand-back");

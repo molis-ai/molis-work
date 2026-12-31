@@ -250,9 +250,9 @@ function updateRoundStatus(
   node: HTMLElement, round: Round, run: AssistantActivity[], entries: RoundEntry[],
   kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean, handBack: () => Promise<void>,
 ) {
-  const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"); row.append(el("span")); return row; });
+  const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"), said = el("span"); said.dataset.said = ""; row.append(said); return row; });
   // It ended at a write nobody knew the outcome of, and the person has said: nothing is amiss any more.
-  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.firstElementChild as HTMLElement;
+  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.querySelector<HTMLElement>(":scope > [data-said]")!;
   status.dataset.phase = phase; status.dataset.mwState = PHASE_RING[phase] || "idle";
   const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
   const active = phase === "running" || phase === "starting" || phase === "compacting";

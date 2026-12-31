@@ -312,7 +312,11 @@ export async function reloadInstalledPackageInProject(source: ProjectPluginHost,
 export async function controlPackageInProject(source: ProjectPluginHost, projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
+  const access = await readCatalogAccess(source.options.homeDirectory);
+  const assertManageCurrent = () => access.require("manageProjectPlugins", { projectId });
+  assertManageCurrent();
   return await source.host.withRuntime(reference, async runtime => {
+    assertManageCurrent();
     const installed = await installedPluginsOf(source, reference, runtime), { plugin_id: pluginId, action } = input;
     const read = () => installed.records().find(item => item.plugin_id === pluginId);
     const remember = rememberSwitch(source, projectId);
@@ -320,6 +324,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       const { caller, expected_installation: expected } = input;
       const current = () => {
         assertCallerCurrent(caller);
+        assertManageCurrent();
         if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
         const record = read();
         // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
@@ -353,7 +358,9 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
     }
     // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read.
     if (action === "uninstall") {
-      const retained = await installed.uninstall(pluginId, { keepData: input.keep_data, ...input.target ? { target: input.target } : {}, ...input.assertCurrent ? { assertCurrent: input.assertCurrent } : {} });
+      const assertUninstallCurrent = () => { input.assertCurrent?.(); assertManageCurrent(); };
+      assertUninstallCurrent();
+      const retained = await installed.uninstall(pluginId, { keepData: input.keep_data, ...input.target ? { target: input.target } : {}, assertCurrent: assertUninstallCurrent });
       // The installation is gone: a 「停用」 of it here goes with it.
       await remember?.(pluginId, false);
       installed.noteSwitchedOff(pluginId, false);
@@ -362,17 +369,13 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
     }
     const release = installed.packageOf(pluginId);
     if (!release) throw pluginErrors.state_invalid("Packaged plugin is not installed in this project", { key: "workbench.plugin-slots.error.plugin-not-installed" });
-    if (remember && source.options.homeDirectory) {
-      const membership = await readPartitionMembership(source.options.homeDirectory,
-        catalog => catalog.projectPluginMembership(projectId).plugins.includes(pluginId));
-      if (membership.state !== "known" || !membership.value)
-        (await readCatalogAccess(source.options.homeDirectory)).require("manageProjectPlugins", { projectId });
-    }
     input.assertCurrent?.();
+    assertManageCurrent();
     await installed.lifecycle(action, release, {});
     // The person's 「停用」 is kept in this partition's member row (user decision 2026-11-28): it stays off here after a Host restart until
     // they enable it again, and the same installation keeps running in the other partitions. The Home's install row is not touched.
     input.assertCurrent?.();
+    assertManageCurrent();
     await remember?.(pluginId, true);
     installed.noteSwitchedOff(pluginId, true);
     await installed.refreshPublicActions();

@@ -2,7 +2,7 @@ import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentRunRef, AgentStepContinuationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostStarting } from "./prologue-collaboration.js";
-import { isWorkPart, isWorkRoot } from "./prologue-board-nodes.js";
+import { addedByPerson, isJobStep, isWorkPart, isWorkRoot } from "./prologue-board-nodes.js";
 import { endStep, handedOutUnder } from "./prologue-work-graphs.js";
 import { personsOwn, unsent } from "../dispatch/parts.js";
 import { planOfCell, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
@@ -402,9 +402,35 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
  * them. What it listed itself it rearranges as the work turns out.
  */
 export function registerPlanKept({ runtime, state }: { readonly runtime: Runtime; readonly state: Pick<RoundState, "activeRuns"> }): void {
+  const boardNodes = (board: unknown, run: string | undefined): ReadonlyMap<string, Node> => {
+    const read = (ref: ExactRef<"task-board">): Node[] => {
+      try { return [...runtime.boards.get(ref).nodes]; } catch { return []; }
+    };
+    const named = typeof board === "string" ? read({ kind: "task-board", id: board, revision: 1 }) : [];
+    const nodes = named.length || !run ? named : (() => {
+      const at = runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 });
+      return at ? read(at.board) : [];
+    })();
+    return new Map(nodes.map(one => [one.id, one]));
+  };
+  const isProtected = (id: string, byId: ReadonlyMap<string, Node>): boolean => {
+    const existing = byId.get(id);
+    return Boolean(planOfCell(id)) || isJobStep({ id }) || addedByPerson(existing ?? ({ id } as Node));
+  };
+  const hasProtectedAncestor = (start: string, byId: ReadonlyMap<string, Node>): boolean => {
+    const seen = new Set<string>();
+    for (let id: string | undefined = start; id && !seen.has(id); id = byId.get(id)?.parent) {
+      seen.add(id);
+      if (isProtected(id, byId)) return true;
+    }
+    return false;
+  };
   runtime.hooks.register({ id: "molis-plan-kept", event: "tool-before", blocking: true, toolFilter: ["board-revise"], handler: ({ input, origin }) => {
-    const { node } = (input ?? {}) as { node?: unknown };
-    return typeof node === "string" && planOfCell(node) ? { kind: "deny", why: toolReply(TOOL_PROMPTS.planKept, origin?.run === undefined ? undefined : state.activeRuns.get(origin.run)?.selectPrompt) } : { kind: "allow" };
+    const { board, node, change, parent } = (input ?? {}) as { board?: unknown; node?: unknown; change?: unknown; parent?: unknown };
+    const byId = boardNodes(board, origin?.run);
+    const blocked = typeof node === "string" && isProtected(node, byId)
+      || change === "add" && typeof parent === "string" && hasProtectedAncestor(parent, byId);
+    return blocked ? { kind: "deny", why: toolReply(TOOL_PROMPTS.planKept, origin?.run === undefined ? undefined : state.activeRuns.get(origin.run)?.selectPrompt) } : { kind: "allow" };
   } });
 }
 

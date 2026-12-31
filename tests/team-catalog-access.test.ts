@@ -21,6 +21,7 @@ import { molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginContro
 import { adoptContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { installedPagesPort } from "../apps/local-host/dist/notifications/http.js";
+import { pluginPermissionSettingsDoor } from "../apps/local-host/dist/board-permission.js";
 import { bindTeamAi } from "../apps/local-host/dist/team-ai.js";
 import { projectAccessFor, visibleProjects } from "../apps/local-host/dist/team-project-scope.js";
 import { accountReplicaHome, accountSpace, bindTeamCatalogAuthority, prepareAccountReplicaHome, readCatalogAccess } from "../apps/local-host/dist/team-spaces.js";
@@ -311,6 +312,36 @@ test("P1-5: ADMIN/OWNER who is only editor/viewer on Project P cannot install, d
         catalog.addProjectPlugin({ project_id: id, plugin_id: skillId, actor_id: LOCAL_PERSON_ACTOR_ID });
       }
     }
+  });
+
+  // P1-6: editor on Project E cannot disable, enable, or uninstall an ALREADY-MEMBER package via controlPackageInProject.
+  await host.withProject(editorRef, async () => {
+    const client = host.actionClient(editorRef), person = personFor(created.editor.project_id);
+    const { plugins } = await client.invoke(person, pluginInstallActions.installed, {}) as {
+      plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; manifest_digest: string }>;
+    };
+    const row = plugins.find(item => item.plugin_id === skillId);
+    assert.ok(row, "skill pack should be listed as installed in Project E");
+    await assert.rejects(
+      client.invoke(person, pluginControlActions.disable, { plugin_id: skillId }),
+      policyDenied,
+    );
+    await assert.rejects(
+      client.invoke(person, pluginControlActions.enable, {
+        plugin_id: skillId,
+        expected_installation: { scope: "project", install_id: row.install_id, installation_generation: row.installation_generation, manifest_digest: row.manifest_digest },
+      }),
+      policyDenied,
+    );
+    await assert.rejects(
+      pluginPermissionSettingsDoor.enter(person, null, entry =>
+        client.invoke(entry, pluginControlActions.uninstall, {
+          plugin_id: skillId,
+          keep_data: false,
+          target: { install_id: row.install_id, installation_generation: row.installation_generation, manifest_digest: row.manifest_digest },
+        })),
+      policyDenied,
+    );
   });
   await host.withProject(m1Ref, async () => {
     const client = host.actionClient(m1Ref), person = personFor(created.m1.project_id);

@@ -295,8 +295,8 @@ test("116-4: the person's words in place of a pattern stand by themselves from t
   await service.change({ ...person, operation_id: "off" }, { action: "disable", memory_id: time });
   assert.ok((await seen()).includes(MINE));
   const theirs = (await list()).find(one => one.text === MINE)!, BETTER = "通知先说要做什么，再说时间";
-  const { candidate_id } = await service.propose({ ...person, operation_id: "better" }, { text: BETTER, kind: "preference", basis: "inferred", why: "补一句", from: "extraction", supersedes: theirs.memory_id });
-  await service.accept({ ...person, operation_id: "yes" }, candidate_id);
+  const { candidate_id, version: expected_version } = await service.propose({ ...person, operation_id: "better" }, { text: BETTER, kind: "preference", basis: "inferred", why: "补一句", from: "extraction", supersedes: theirs.memory_id });
+  await service.accept({ ...person, operation_id: "yes" }, candidate_id, { expected_version, expected_target_version: theirs.version });
   assert.ok(!(await seen()).includes(BETTER), "one of what it rests on is off");
   await service.change({ ...person, operation_id: "on" }, { action: "enable", memory_id: time });
   assert.ok((await seen()).includes(BETTER));

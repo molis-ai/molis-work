@@ -74,7 +74,7 @@ async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext,
 const owned = (project_id: string, plugin_id: string, install_id = plugin_id): AgentSessionOwner => ({ project_id, plugin_id, install_id, actor_id: me });
 const assistants = (project_id: string): Place => ({ name: tryUiText("workbench.memory.consumer.assistant") ?? "Assistant", owner: owned(project_id, ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID), unread: 0 });
 /** A part it handed out, an answer written under something and a space being arranged are no conversations of the person's with it. */
-const isTalk = (work: StoredWork) => Boolean(work.session_id) && !work.delegated_by && !work.reply_target && !work.arrangement;
+const isTalk = (work: StoredWork) => Boolean(work.session_id) && !work.delegated_by && !work.reply_target;
 
 const PEOPLE = "discussion:";
 /** What was said between people in these projects' discussions, by the discussions' own action, as the person. None where this Home keeps no discussions. */

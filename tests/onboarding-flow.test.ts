@@ -18,15 +18,17 @@ const PACKS = [
 ];
 
 type Message = { text: string; request_id: string };
-/** `named`: the page was opened for a new project the person named. */
-function openRound(t: test.TestContext, named = "", send?: (message: Message, accept: () => Journey) => Journey | Promise<Journey>) {
-  let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
+function openRound(t: test.TestContext, { named = "", send, space }: {
+  named?: string; space?: () => Promise<Space>;
+  send?: (message: Message, accept: () => Journey) => Journey | Promise<Journey>;
+} = {}) {
+  let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: space ? "project" : "", existing: !!space }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
   let missed = "";
-  let space: (() => Promise<Space>) | undefined;
+  const project = space ? "?project=project" : "";
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
     if (path === missed) throw new Error("Could not read the result");
-    if (path === (host.existing ? "/api/onboarding/context?project=project" : "/api/onboarding/context")) return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
+    if (path === "/api/onboarding/context" + project) return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
     if (path === "/api/onboarding/context/round/space?project=project" && space) return space();
     if (path.endsWith("/library")) return { packs: PACKS };
     if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
@@ -46,14 +48,14 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
     if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
     if (path.endsWith("/apply")) throw new Error("not now");
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
-    if (path.includes("/assistant/works/")) return talk;
-    if (path.startsWith("/api/onboarding/context/round")) return host;
+    if (path === (space ? "/projects/project/api/assistant/works/work" : "/api/assistant/works/work")) return talk;
+    if (path === "/api/onboarding/context/round" + project) return host;
     throw new Error("unexpected " + path);
   };
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
-    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
+    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (space ? "&project=project&tidy" : named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
     molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)),
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -78,12 +80,6 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
   const opened = open(), { flow, selection, page } = opened;
   return {
     ...opened, previews, said, open,
-    tidy(read: () => Promise<Space>) {
-      host = { ...host, existing: true, project_id: "project" };
-      globals.location.search += "&project=project&tidy";
-      space = read;
-      return open();
-    },
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
@@ -116,12 +112,12 @@ const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as 
 test("Retry keeps the message, while deliberately repeating the same words starts a new turn", async t => {
   const sent: Message[] = [], text = "先看  入场安排\n别发公告";
   let refuse = false;
-  const round = openRound(t, "", (message, accept) => {
+  const round = openRound(t, { send(message, accept) {
     sent.push(structuredClone(message));
     if (sent.length === 1) { accept(); throw new Error("Reply lost"); }
     if (refuse) { refuse = false; throw new Error("Not sent"); }
     return message.request_id === sent[0]!.request_id ? round.kept() : accept();
-  });
+  } });
   const { flow, selection, page, said } = round;
   await round.start(text);
   assert.ok(page.error);
@@ -162,11 +158,11 @@ for (const first of [true, false]) test("Retry only reads an accepted " + (first
 });
 
 test("a late project read can be retried without failing the conversation", async t => {
-  const round = openRound(t), pending = Promise.withResolvers<Space>();
+  const pending = Promise.withResolvers<Space>();
   const space = { title: "放映会", plugins: [], roles: ["编辑"] };
   let reads = 0;
-  const { flow, page, start } = round.tidy(async () => ++reads === 1 ? pending.promise : space);
-  await start("整理项目");
+  const round = openRound(t, { space: async () => ++reads === 1 ? pending.promise : space }), { flow, page } = round;
+  await round.start("整理项目");
   pending.reject(new Error("Project unavailable"));
   await round.read();
   assert.equal(page.error, "");
@@ -178,7 +174,7 @@ test("a late project read can be retried without failing the conversation", asyn
 
 for (const target of ["id", "project_id"] as const) test("a late reply cannot replace a new selection after changing " + target, async t => {
   const reply = Promise.withResolvers<Journey>();
-  const round = openRound(t, "", () => reply.promise);
+  const round = openRound(t, { send: () => reply.promise });
   await round.flow.load();
   const previous = round.selection.journey!, next = { ...previous, [target]: "other", wish: "开读书会" };
   const pending = round.flow.tell("办放映会");
@@ -309,7 +305,7 @@ test("118-3 a scene the person picked speaks for itself: what the Assistant said
 });
 
 test("118-3 a new project the person named is made, also by a scene that usually goes in the personal space", async t => {
-  const { flow, previews } = openRound(t, "半导体周报");
+  const { flow, previews } = openRound(t, { named: "半导体周报" });
   await flow.load();
   await flow.choosePack(ASKS); await flow.answer();
   assert.deepEqual([flow.personal(), flow.title(), previews.at(-1)!.target], [false, "半导体周报", { kind: "new_project", display_name: "半导体周报" }]);

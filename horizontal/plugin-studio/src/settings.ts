@@ -71,7 +71,7 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   { id: "manifest-capabilities", group: "platform", enabled: true,
     text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
   { id: "assistant-can-use", group: "platform", enabled: true,
-    text: "Whatever the person can do with the plugin, their Assistant can do for them. Put it behind an action, also what a page could work out by itself, and leave `audiences` out, which opens the action to both. Write `audiences: [\"user\"]` only for what an AI must not do." },
+    text: "Whatever the person can do with the plugin, their Assistant can do for them. Put it behind an action, also what a page could work out by itself, and leave `audiences` out, which opens the action to both. Write `audiences: [\"user\"]` only for what an AI must not do, and name everyone when a workflow is to use it too: `[\"user\", \"agent\", \"workflow\"]`." },
   { id: "ai-by-declaration", group: "platform", enabled: true,
     text: "Declare what the plugin brings to the person's AIs and write no loop, retry, wait or resume of your own: roles in `agent.roles`, Skills in `methods`, the plugin's own conversation in `agent.conversation`, and `takes_work: {}` there when others may hand it work. Use `services.model` for one answer or judgment, and `services.agents.start` for work an AI is to get done: keep its id to read it and stop it." },
   { id: "refresh-discipline", group: "platform", enabled: true,

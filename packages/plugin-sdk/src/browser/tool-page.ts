@@ -4,6 +4,7 @@ import { actionFieldInput, actionFieldLabel, actionFieldLabelSource, actionField
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TextRef, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
+import { withAudiences } from "../open-actions.js";
 import { renderTable } from "../ui/composer.js";
 import { renderEmpty, renderNote } from "../ui/feedback.js";
 import { renderField, renderInput, renderNumberField, renderObjectRow, renderSelect, renderSwitch, renderTextarea, renderToggleGroup } from "../ui/field.js";
@@ -82,7 +83,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   };
   const shown = (key: string, value: unknown, schema: Schema | undefined): string => actionFieldValue(key, value, schema && plain(schema), tryUiText, own);
   // What only answers the platform, by a type of the platform's own, is nothing a person asks for.
-  const actions = (manifest.actions ?? []).filter((one): one is Declared => isRecord(one) && isRecord(one.action) && !(one as unknown as Declared).action!.input_type && ((one as unknown as Declared).action!.audiences ?? []).includes("user"));
+  const actions = (manifest.actions ?? []).map(withAudiences).filter((one): one is Declared => isRecord(one) && isRecord(one.action) && !(one as unknown as Declared).action!.input_type && ((one as unknown as Declared).action!.audiences ?? []).includes("user"));
   const titleOf = ({ capability_id, action }: Declared): string => said(action!.title ?? capability_id, action!.title_text);
   const fieldsOf = ({ action }: Declared): [string, Schema][] => Object.entries(action!.input_schema?.properties ?? {}).filter(([key, schema]) => !PAGING.has(key) || schema.title_text !== undefined);
   const needs = ({ action }: Declared, key: string): boolean => action!.input_schema?.required?.includes(key) === true;

@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, isDeliveredIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
@@ -421,11 +421,14 @@ async function checkSources(root: string, out: string, authored: unknown, result
 }
 
 /**
- * What the person can do with the plugin and their Assistant cannot. An action that is a part the platform asks for (`input_type`) or waits for the
- * person's own decision is theirs for a reason; any other may be, which its author knows and the build does not.
+ * What the person can do with the plugin and their Assistant cannot. Some are the person's for a reason the Manifest shows: a part the platform asks
+ * for (`input_type`, `thread_source`, a delivered intake), and a decision of their own with what it is made from. Any other may be, which its author
+ * knows and the build does not.
  */
 export function outOfReach(manifest: Pick<PluginManifest, "actions" | "ui">): string[] {
-  const actions = manifest.actions ?? [], alone = actions.filter(({ action }) => action.audiences.includes("user") && !action.audiences.includes("agent") && action.input_type === undefined && !action.requires_trusted_decision);
+  const actions = manifest.actions ?? [], decidedFrom = new Set(actions.map(({ action }) => action.trusted_decision_request?.capability_id));
+  const alone = actions.filter(({ capability_id, action }) => action.audiences.includes("user") && !action.audiences.includes("agent") && action.input_type === undefined && !action.thread_source
+    && !(action.intake && isDeliveredIntake(action.intake)) && !action.requires_trusted_decision && !decidedFrom.has(capability_id));
   if (alone.length) return [`Only the person can use ${alone.map(({ capability_id }) => capability_id).join(", ")}: their Assistant cannot when they ask it to. Leave audiences out to open an action to both. Keep ["user"] only where an AI must not do it, and say why.`];
   return manifest.ui.contributions.length && !actions.some(({ action }) => action.audiences.includes("agent"))
     ? ["The page is all there is: the person's Assistant finds nothing here it could use for them. Put what the page does behind actions, also what it works out by itself, and have the page call them."] : [];

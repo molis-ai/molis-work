@@ -7,8 +7,9 @@ import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginM
 import { UI_HOME_VIEW_HEIGHTS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
-import { inspectActionDeclarations, withAudiences } from "./action-declarations.js";
+import { inspectActionDeclarations } from "./action-declarations.js";
 import { readManifestRefreshFields } from "./manifest-advisories.js";
+import { withAudiences } from "./open-actions.js";
 import { inspectAgentDeclaration, takesWorkProblems } from "./agent-declarations.js";
 import { inspectDeclarationsOnly } from "./declaration-problems.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";

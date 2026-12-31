@@ -3,8 +3,12 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { assertManifest, defineAction, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { loadDevelopmentPlugin } from "@molis-ai/molis-work-plugin-runtime";
+import { assertManifest, defineAction, defineGoalCheckAction, definePlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
@@ -340,4 +344,17 @@ test("decision 153: an action that does not say who may call it is the person's 
   assert.deepEqual(written, before, "what the author wrote is left as it is");
   assert.deepEqual(defineAction(add as never, () => ({})).definition.action.audiences, ["user", "agent"]);
   assert.throws(() => parsePluginManifest({ ...written, actions: [{ ...add, action: action({ audiences: [] }) }] }), "nobody at all is a mistake, not a choice");
+});
+
+test("decision 153: a plugin whose code brings in the Manifest as it was written loads from its directory, and runs on the one that says who may call", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-open-actions-"));
+  try {
+    const action = { title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } };
+    const written = { ...currentManifest(), actions: [{ capability_id: "coding.add", operation: "command", action }] };
+    const entry = (manifest: object) => writeFileSync(join(directory, "entry.mjs"), `export default { manifest: ${JSON.stringify(manifest)}, start: () => ({}) };`);
+    writeFileSync(join(directory, "manifest.json"), JSON.stringify(written)); entry(written);
+    assert.deepEqual((await loadDevelopmentPlugin(directory)).manifest.actions![0]!.action.audiences, ["user", "agent"]);
+    const made = definePlugin({ manifest: written as never, start: () => ({}) as never });
+    assert.deepEqual([made.manifest.actions![0]!.action.audiences, Object.isFrozen(made)], [["user", "agent"], true]);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

@@ -286,11 +286,15 @@ async function askingConversation(t: TestContext) {
     await asked.promise;
     return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
   }, `(()=>{if(window!==window.top)return;const held={},inner=window.fetch;window.hold=what=>{let go;const gate=new Promise(done=>{go=done;});held[what]={gate,go};};window.release=what=>{held[what].go();delete held[what];};
-    const presses=new Set();window.told=0;window.reading=0;document.addEventListener('molis:side-context-command',event=>{if(event.detail.command.kind==='open')presses.add(event.detail.command.request_id);});
+    const presses=new Set(),boards=new Set();window.told=0;window.reading=0;document.addEventListener('molis:side-context-command',event=>{if(event.detail.command.kind==='open')presses.add(event.detail.command.request_id);});
     document.addEventListener('molis:side-context-result',event=>{if(presses.delete(event.detail.request_id))window.told++;});
     window.fetch=async(input,init)=>{const path=String(input?.url||input);if(path.includes('?window=')){window.reading++;try{const answer=await inner(input,init);await held.read?.gate;return answer;}finally{window.reading--;}}
-      const answer=await inner(input,init);if(!path.includes('/plugin-board-stream')||!answer.body)return answer;
-      return new Response(answer.body.pipeThrough(new TransformStream({async transform(chunk,to){await held.board?.gate;to.enqueue(chunk);}})),{status:answer.status,headers:answer.headers});};})()`);
+      // Every stream comes on the window's one connection: a board's frames are told by the number its request was given, and only they are held.
+      const name=new Headers(init?.headers).get('x-molis-plugin-stream');if(name&&path.includes('/plugin-board-stream'))boards.add(Number(name.split(':')[1]));
+      const answer=await inner(input,init);if(!path.includes('/plugin-streams')||!answer.headers.get('content-type')?.startsWith('text/event-stream'))return answer;
+      let rest='';const coder=new TextEncoder(),decoder=new TextDecoder();
+      return new Response(answer.body.pipeThrough(new TransformStream({transform(chunk,to){const frames=(rest+decoder.decode(chunk,{stream:true})).split('\\n\\n');rest=frames.pop();
+        for(const frame of frames){const put=()=>to.enqueue(coder.encode(frame+'\\n\\n'));if(held.board&&boards.has(JSON.parse(frame.slice(6)).n))void held.board.gate.then(put);else put();}}})),{status:answer.status,headers:answer.headers});};})()`);
   const { side } = await opened.work("Write a reminder.");
   await side.waitFor("document.querySelector('[data-coding-tasks] button[data-task][data-state=running]')", 30_000);
   const say = (what: "hold" | "release", of: "board" | "read") => opened.page.evaluate(`window.${what}('${of}')`);

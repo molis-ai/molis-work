@@ -768,6 +768,8 @@ export interface AgentSessionStatus {
   steps?: { mine: number; subtasks: number; unowned: number };
   /** The rounds the platform started (`AgentFrozenStart.goes_on`), oldest first: a plugin that keeps something of each round itself takes in here those it has not got, however late it looks. */
   goes_on_runs?: string[];
+  /** As `AgentSessionView.forked_from`: a page that lists conversations says which one branched off which. */
+  forked_from?: import("./agent-conversations.js").AgentForkOrigin;
 }
 
 /** One of a plugin's own conversations in the list of them. `state`: where the whole of it stands (`WORK_EXECUTOR_SESSION_STATES`), not only its latest round. */

@@ -8,6 +8,7 @@ import { isAbortError, jsonComparisonText, setContentHtml, svgIcon } from "@moli
 import { controls, defaultWay, followMemory, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
 import { renderHome } from "./home.js";
 import { drawGoal } from "./goals.js";
+import { drawOrigin, foldsEarlier } from "./forks.js";
 import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
 import type { SessionData, RunView, QueuedRound } from "./shapes.js";
@@ -107,7 +108,7 @@ function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean,
   const { s } = page, before = s.configurations.get(id);
   const taken = page.refs.draft.adoptChoices(id, {
     character: data.character ?? null, character_skill_ids: data.character_skill_ids, configuration: data.configuration ?? undefined,
-    materials: data.materials || [], mcp_sources: data.mcp_sources || [], skills: data.skills || [],
+    materials: data.materials || [], brought: data.brought || [], mcp_sources: data.mcp_sources || [], skills: data.skills || [],
   }, asOf);
   // Older than a save of this page's: read once more, so nothing changed elsewhere meanwhile is missed.
   if (!taken) s.readAgain = true;
@@ -177,6 +178,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
   const { runtime_id, runtime_session_id } = data.session;
   s.runtimeId = runtime_id ?? null;
   page.host.showNetwork(q("[data-coding-network]"), runtime_id && runtime_session_id ? { runtime_id, session_id: runtime_session_id } : null);
+  s.lastData = data;
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));
   s.planEntries = [...s.olderPlanEntries, ...(data.round_plans || [])];
@@ -185,9 +187,10 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
     if (id === s.current) showSavedHistory(page, found.saved_history, loadHistory, true);
   };
   showSavedHistory(page, data.saved_history, loadHistory);
-  if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
+  drawOrigin(page, data);
+  // A branch stands where it goes on from; a copy from another device is read from its start.
+  if (data.saved_history?.total && !data.forked_from && !s.allRuns.length) s.follow.release();
   s.reviewsOf = "";
-  s.lastData = data;
   page.refs.hooks.renderRuns(page, [...changed.flatMap(read => read.runs), ...data.runs], s.allRuns);
   renderEarlier(page);
   usageMeter.render(data, s.lastRun);
@@ -349,9 +352,18 @@ export function showSavedHistory(page: Page, history: SavedHistory | undefined, 
   section.dataset.historyState = history.state || "";
   section.dataset.historyTotal = String(history.total);
   section.replaceChildren();
-  const title = document.createElement("p");
+  const from = page.s.lastData?.forked_from, folded = Boolean(from) && foldsEarlier(page, page.s.current);
+  const title = document.createElement(from ? "button" : "p");
   title.dataset.codingSavedHistoryTitle = "";
-  title.textContent = uiText.text("coding.saved-history.title", { count: history.total });
+  section.toggleAttribute("data-coding-fork-earlier", Boolean(from));
+  section.toggleAttribute("data-folded", folded);
+  if (title instanceof HTMLButtonElement) {
+    title.type = "button";
+    title.dataset.codingForkFold = "";
+    title.setAttribute("aria-expanded", String(!folded));
+    title.innerHTML = icon("chevron-right");
+    title.append(el("span", uiText.text("coding.fork.earlier", { count: history.total })));
+  } else title.textContent = uiText.text("coding.saved-history.title", { count: history.total });
   section.append(title);
   if (history.offset) {
     const earlier = document.createElement("button");

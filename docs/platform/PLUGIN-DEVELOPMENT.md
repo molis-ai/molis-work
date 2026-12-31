@@ -285,6 +285,7 @@ These methods of the page's `host` are not covered elsewhere in this manual. The
 | `openPlugin(surface, view?, panel?)` | Opens a plugin's main view. |
 | `setTitle(title)` | Sets the window title while this pane has focus. |
 | `recordSelected(itemId, title)`, `recordGone(itemId)` | Tells the workbench which record the page now shows and what it is called, so its tab carries the current name; or that the open record no longer exists. |
+| `closeItem(itemId, said?)` | Closes this page's own tab on the item it shows, and nothing else. With `said`, a toast says it and its Undo opens the same item beside again as a new page, so keep what that page is to bring back yourself (`sessionStorage`, gone with the window). |
 | `hideDirectory()` | Closes the directory at the left. |
 | `projectId()`, `projectTitle()` | The current project's id and name. |
 | `route(path)`, `pluginRoute(path)` | Turns a platform path, or a path of this plugin's own routes, into an address in the current project or the Home. |
@@ -1688,6 +1689,8 @@ Only the editor knows which ranges came from a person's input. The third argumen
 ### Following an Agent turn
 
 A page shows a turn of its own plugin's Agent session live with `host.runs.follow(session, run, receive, done)` (`UiRunFollower`). The Host checks that the session belongs to the page's project, plugin, installation and person, and checks the page's grant again before every frame. It never queues behind a slow page: `receive` gets the turn's whole current view each time it changes, at most as fast as the page reads. `done(true)` follows the turn's end. `done(false)` means the stream was refused or cut (access withdrawn, account switched, connection lost); read the turn again with `agent.run.read` if the page still needs it. Call the returned function to stop following. Use it for live progress instead of polling a wait action.
+
+What a window's pages follow, turns and boards alike, comes over one connection of that window, so pages side by side leave the browser's other connections free. You do nothing for it. A page that stops reading for long is cut (`done(false)`) and starts again from the whole view.
 
 A turn that took screenshots in the side panel's browser lists them in `AgentRunView.pictures`, oldest first: `picture_id`, the `call_id` of the step, `media_type`, `site` and `at`, and `view` (the width, `phone`, and a `page` that is equal for the same address) when the AI chose how wide the page is laid out. `takenPictures(block, pictures, read, changedBetween)` from `@molis-ai/molis-work-plugin-sdk/conversation-reading` draws them and returns what to place: each page at each width by its newest picture, then the others as thumbnails. Say in `changedBetween` whether the turn changed files between two pictures: then the first and the newest show side by side as before and after. The page reads one with `GET` on `host.route(PLUGIN_RUN_PICTURE_PATH)` and the query `runtime`, `session`, `run` and `picture`; the answer is `{ media_type, data }`, `data` in base64. A picture may show what the person is signed in to. So only an open page of the plugin whose turn took it can read it, no action answers with it, and a plugin that tells another of its turns leaves it out (`agentRunForOthers`). Do not store it: it goes when the person deletes the conversation (`S-round-pictures`).
 

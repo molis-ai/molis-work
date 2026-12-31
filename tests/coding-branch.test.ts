@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Read, type Session, codingPage } from "./fixtures/coding-page.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
@@ -28,6 +29,11 @@ test("a branch of a conversation keeps what was set for it, shows the rounds it 
   const grown = await c.read(branch.session_id), after = await c.read(id);
   assert.deepEqual([grown.run_count, grown.saved_history.total], [1, 1]);
   assert.deepEqual([after.run_count, after.draft, after.forked_from], [before.run_count, "还没发出去的话", undefined]);
+
+  // The project's list says which conversation it is of and after which turn, so each side can lead to the other.
+  const listed = await c.f.call<{ sessions: { session_id: string; forked_from?: { session_id?: string; run_id?: string } }[] }>(c.f.project.project_id, `/api/plugins/${builtinPluginUuid("coding")}/state`);
+  assert.deepEqual(listed.body.sessions.map(session => [session.session_id, session.forked_from]).sort(), [[id, undefined], [branch.session_id, { session_id: id, run_id: first.run_id }]].sort());
+  assert.equal(grown.forked_from?.apart, false, "both work in the one folder");
 
   // A branch of the branch shows both, each read where it was run.
   const again = (await c.ok<{ session: Session }>(`/${branch.session_id}/fork`, {})).session, both = await c.read(again.session_id);

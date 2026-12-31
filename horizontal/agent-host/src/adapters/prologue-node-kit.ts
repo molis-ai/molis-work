@@ -618,6 +618,7 @@ export interface PrologueRuntimePort {
       latest?: PrologueRestoredSession["runs"][number];
       planned?: AgentRunRef;
       /** `AgentSessionStatus.goes_on_runs`. */ goes_on_runs: string[];
+      forked_from?: PrologueRestoredSession["forked_from"];
     } | undefined>;
     /** `AgentSessionView.unsettled_write`; answered at once while no write is unknown. */ unsettledWrite?(sessionId: string): false | Promise<boolean>;
     /** `AgentRuntimeAdapter.unsettledBelow`. */ unsettledBelow?(sessionId: string): Promise<readonly string[]>;

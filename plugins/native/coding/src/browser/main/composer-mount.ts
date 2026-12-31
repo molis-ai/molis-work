@@ -1,4 +1,4 @@
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { stepOf, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
@@ -12,6 +12,7 @@ import { codingImages } from "./goals.js";
 import { roundActive, sessionSending, unread, wayNow } from "./helpers.js";
 import { showTalk, workPlace } from "./home.js";
 import { controls, counts } from "./helpers.js";
+import { askBeside } from "./aside.js";
 import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./configuration.js";
 import type { Page } from "./page.js";
 import { readCurrent, showWaitingReview } from "./read.js";
@@ -86,11 +87,25 @@ function sceneControls(page: Page): ComposerControl[] {
  * chose this place over the bottom row on 2026-11-22). Drawn with the composer (`refs.nextRound`), from the same commands ＋ lists.
  */
 function drawNextRound(page: Page): void {
-  const { q, s } = page, row = q("[data-coding-next-round]"), held = counts(page);
+  const { q, readText, s } = page, row = q("[data-coding-next-round]"), held = counts(page), id = s.current;
   const chosen: Record<string, number> = { materials: held.materials, character: held.character ? 1 : 0, methods: held.methods, mcp: held.mcp };
   const tags = s.current ? codingCommands(page).filter(command => (chosen[command.slash] ?? 0) > 0) : [];
-  row.hidden = !tags.length;
-  row.replaceChildren(...tags.map(command => {
+  // What was asked beside it and brought here goes once, with the next words, a round under way or not.
+  const brought = (s.brought.get(id) ?? []).map(one => {
+    const tag = document.createElement("span"), name = document.createElement("span"), off = document.createElement("button");
+    tag.className = "coding-brought";
+    tag.title = name.textContent = one.title;
+    tag.innerHTML = svgIcon("message");
+    off.type = "button";
+    off.innerHTML = svgIcon("x");
+    off.title = readText("coding.aside.leave-out");
+    off.setAttribute("aria-label", readText("coding.aside.leave-out") + " · " + one.title);
+    off.addEventListener("click", () => { spend(page, id, [one]); page.refs.composer.focus(); });
+    tag.append(name, off);
+    return tag;
+  });
+  row.hidden = !tags.length && !brought.length;
+  row.replaceChildren(...brought, ...tags.map(command => {
     const tag = document.createElement("button");
     tag.type = "button";
     tag.className = "mw-btn mw-btn--ghost mw-btn--sm";
@@ -100,6 +115,15 @@ function drawNextRound(page: Page): void {
     tag.addEventListener("click", () => void command.run());
     return tag;
   }));
+}
+
+/** These go no more with the next words: they went, or the person took them off. */
+function spend(page: Page, id: string, gone: readonly { readonly ref: unknown }[]): void {
+  const { refs, s } = page, keys = new Set(gone.map(selectionMaterialKey));
+  if (!keys.size) return;
+  s.brought.set(id, (s.brought.get(id) ?? []).filter(one => !keys.has(selectionMaterialKey(one))));
+  controls(page);
+  void refs.draft.saveChoices(id).catch(error => status(page, { error }));
 }
 
 /** The page's commands under `/`; those that set what the next round is given are in ＋ too, with their glyph. */
@@ -164,6 +188,14 @@ function asUnderWay(page: Page): boolean {
 async function submit(page: Page, id: string, input: ComposerSubmission, acknowledge: () => void): Promise<ComposerOutcome> {
   const { readText, refs, s } = page;
   if (s.current !== id || sessionSending(page, id)) return { state: "failed", message: readText("coding.composer.busy") };
+  // Written out in full, the command takes what follows it as the question: that is asked beside the conversation, and nothing is sent to it.
+  const aside = /^\/btw\s+(?=\S)/u.exec(input.text);
+  if (aside) {
+    if (input.materials.length) return { state: "failed", message: readText("coding.aside.words-only") };
+    // Once this box has let go of the words: the other half then has the box, and the next ones go there.
+    page.lifetime.timeout(() => askBeside(page, input.text.slice(aside[0].length)), 0);
+    return { state: "sent" };
+  }
   // A chosen prompt command (A2) makes the task: its text with what was typed as the argument.
   const first = !s.sessionOnShow, command = refs.prompts?.take(input.text) ?? null, commandPrompt = command ? true : undefined;
   const run = roundActive(page) ? s.lastRun! : null, task = command?.task ?? input.text;
@@ -182,10 +214,13 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   });
   // A new round takes the session's own materials too, each once.
   const given: unknown[] = run ? uniquePicks : [...s.materialSelections.get(id) ?? []], known = new Set(given.map(selectionMaterialKey));
+  const brought = (s.brought.get(id) ?? []).filter(one => !known.has(selectionMaterialKey(one)));
+  for (const one of brought) { known.add(selectionMaterialKey(one)); given.push({ ref: one.ref, title: one.title }); }
   if (!run) for (const pick of uniquePicks) if (!known.has(selectionMaterialKey(pick))) { known.add(selectionMaterialKey(pick)); given.push(pick); }
   // Taken: the command chosen for them goes, and so does a draft of them kept since the person turned elsewhere and the box was let go.
   const box = refs.composer, taken = () => {
     command?.sent();
+    spend(page, id, brought);
     if (refs.composer !== box) void refs.draft.took(id, input.text).catch(error => status(page, { error }));
   };
   const arrived = () => { acknowledge(); taken(); };

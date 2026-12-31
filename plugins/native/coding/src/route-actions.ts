@@ -257,8 +257,9 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.excerpts": entry(define<unknown>()("excerpts.keep", "保存摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
       "local_write",
       closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
-        source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
-      ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
+        source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]),
+        bring: { const: true, description: "Also put it on the session's message box, to go with the next words the person sends there." } }, ["session_id", "text", "source"]),
+      ["artifact:read", "artifact:write", "storage:private"], LOCAL, undefined, "concurrent"), {
     toInput: sessionBody, toRequest: postSession }),
   // Read by the round that carries it; no outside client and no workflow is offered what the person chose elsewhere.
   "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {

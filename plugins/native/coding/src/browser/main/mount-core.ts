@@ -31,7 +31,7 @@ import { renderRuns, select } from "./select.js";
 function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
     ROLE_NAMES: roleNames(),
-    allRuns: [], answeredQuestions: new Set(), artifactRows: null, artifactTicket: 0,
+    allRuns: [], aside: null, forking: false, forkFolds: new Map(), brought: new Map(), leaveOverlap: null, answeredQuestions: new Set(), artifactRows: null, artifactTicket: 0,
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, unsettledWrite: false, answeredAfter: "", checkpointKey: "", checkpointLoading: false,
     choiceDialogs: ["workspace", "goal", "worktrees", "method", "mcp", "character"], composerDrawn: "", composerSendingSessions: new Set(),
@@ -339,7 +339,7 @@ function mountDraft(page: Page) {
     premise: id => page.refs.inputEditor.premise(id),
     confirmed: id => page.refs.inputEditor.confirmed(id),
     questions: s.questionDrafts,
-    choices: [{ character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections },
+    choices: [{ character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections }, { brought: s.brought },
       { mcp_sources: s.mcpSourceSelections }, { skills: s.methodSelections }],
   });
 }

@@ -30,6 +30,14 @@ test("S-13 a passage from elsewhere is kept unsent, reaches the round fenced and
   assert.notEqual((await keep({ text, source: { ...source, id: "g-2" } })).body.ref.subject.id, kept.body.ref.subject.id, "the same words from elsewhere are another");
   for (const bad of [{ text: "   ", source }, { text }, { text, source: { kind: "goal" } }]) assert.equal((await keep(bad)).status, 400, JSON.stringify(bad));
 
+  // Brought to the box from beside the conversation, it stands there for the next words until they went or it is taken off; nothing starts.
+  const box = async () => (await call<{ brought: Kept[] }>(project.project_id, path)).body.brought;
+  assert.deepEqual(await box(), [], "keeping one alone puts nothing there");
+  for (let twice = 0; twice < 2; twice++) assert.equal((await keep({ text, source, bring: true })).status, 200);
+  assert.deepEqual(await box(), [{ ref: kept.body.ref, title: kept.body.title }], "once, however often it is brought");
+  assert.equal((await call(project.project_id, path, { brought: [] }, "zh", "PATCH")).status, 200);
+  assert.deepEqual([await box(), rounds().length], [[], 0]);
+
   const start = (projectId: string, id: string, materials: Kept[]) => call<{ run: { ref: AgentRunRef }; details?: { failed_materials: { failure_kind: string }[] } }>(projectId, `${prefix}/sessions/${id}/runs`,
     { task: "看看这段说得对不对", intent: "discuss", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model", materials });
   const started = await start(project.project_id, session, [{ ref: kept.body.ref, title: kept.body.title }]);

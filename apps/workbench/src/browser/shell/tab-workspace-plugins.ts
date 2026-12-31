@@ -641,15 +641,14 @@ function createViewAndRecordActions(workspace: OpeningsWorkspace) {
     },
     closeItem(plugin: string, itemId?: string) {
       let closed = false;
-      workspace.state.panes.forEach((pane) =>
-        pane.tabs
-          .filter((tab) => tab.plugin === plugin && tab.kind === "item" && tab.itemId === itemId)
-          .map((tab) => tab.id)
-          .forEach((id) => {
-            workspace.ops.closeTab(workspace.state, pane.id, id);
-            closed = true;
-          }),
-      );
+      for (const pane of [...workspace.state.panes]) {
+        const ids = pane.tabs.filter((tab) => tab.plugin === plugin && tab.kind === "item" && tab.itemId === itemId).map((tab) => tab.id);
+        for (const id of ids) workspace.ops.closeTab(workspace.state, pane.id, id);
+        closed ||= ids.length > 0;
+        // Half a window that held it and nothing else goes with it: the plugin's own page was only ever behind it there.
+        if (ids.length && workspace.state.panes.length > 1 && workspace.state.panes.includes(pane) && pane.tabs.every((tab) => tab.kind === "plugin" && tab.plugin === plugin))
+          workspace.ops.closePane(workspace.state, pane.id);
+      }
       const moved = workspace.state.side.blocks.find(
         (tab) => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId,
       );

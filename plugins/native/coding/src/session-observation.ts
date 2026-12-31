@@ -5,11 +5,14 @@ import { isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
+import { savedConfiguration } from "./run-inputs.js";
+import type { CodingForkOrigin } from "./words.js";
 import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
 import { type CodingWaitView, waitViewOf } from "./waits.js";
 import { takeInRounds } from "./start-round.js";
 import { codingRefusalText } from "./words.js";
 import { agentConversationRounds, agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunRef, type AgentSavedHistoryRun, type AgentSessionStatus, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -101,8 +104,8 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   };
   const sessions = [], unstarted = execution.sessions.unstarted();
   for (const record of records) {
-    const begun = unstarted.get(record.session_id);
-    sessions.push({ ...await describe(record), ...(begun ? { unstarted: begun } : {}) });
+    const begun = unstarted.get(record.session_id), status = statuses.get(`${record.runtime_id}:${record.runtime_session_id}`), from = status && "forked_from" in status ? status.forked_from : undefined;
+    sessions.push({ ...await describe(record), ...(begun ? { unstarted: begun } : {}), ...(from ? { forked_from: forkedFrom(execution, projectId, from) } : {}) });
   }
   return sessions;
 }
@@ -143,14 +146,23 @@ const asCopy = (run: ReturnType<typeof withRound>): AgentSavedHistoryRun => {
     ...(error_code ? { error_code } : {}), ...(stop_reason ? { stop_reason } : {}), ...(stop_category ? { stop_category } : {}), ...(model_failure ? { model_failure } : {}), ...(turn_changes ? { turn_changes } : {}), ...(checks ? { checks } : {}) };
 };
 
+/** Which conversation of the project a branch is of, and the round it branched after. One this project has no record of any more is left unnamed. */
+const forkedFrom = (execution: CodingExecution, projectId: string, { session, run }: AgentForkOrigin): CodingForkOrigin => {
+  const of = execution.sessions.byRuntimeSession(projectId, session.session_id);
+  return { ...(of ? { session_id: of.session_id } : {}), ...(run ? { run_id: run.run_id } : {}) };
+};
+
 /** What a branch was given, and the conversation it is of, by this plugin's own record of it. Nothing for one that branched off none. */
 export async function carriedOver(a: CodingActivation, view: Pick<AgentSessionView, "session" | "runs" | "continues" | "forked_from">, beforeWrite: CodingBeforeWrite) {
   if (!view.forked_from) return undefined;
   const actions = codingActions(a.context, beforeWrite), { runtime_id } = view.session;
   const all = await agentConversationRounds(view, session => actions.invoke(agent.readSession, [session])), runs = all.slice(0, all.length - view.runs.length);
-  const of = a.execution.sessions.byRuntimeSession(a.projectId, view.forked_from.session.session_id);
+  const of = a.execution.sessions.byRuntimeSession(a.projectId, view.forked_from.session.session_id), place = (id: string) => { const chosen = savedConfiguration(a.execution.sessions.configuration(id)); return [chosen?.workspace_id, chosen?.worktree?.worktree_id]; };
+  const mine = a.execution.sessions.byRuntimeSession(a.projectId, view.session.session_id);
   const rounds: CarriedRounds = { runs, read: async run => asCopy(withRound(a.context, await actions.invoke(agent.readRun, [{ runtime_id, session_id: run.session_id }, run]))) };
-  return { rounds, from: { session: of && { session_id: of.session_id, title: of.title, untitled: of.untitled, archived: of.archived }, rounds: runs.length } };
+  // Working in a folder of its own, neither writes over the other.
+  const [there, here] = [of, mine].map(one => one ? place(one.session_id) : []), apart = Boolean(there![0] && here![0]) && JSON.stringify(there) !== JSON.stringify(here);
+  return { rounds, from: { session: of && { session_id: of.session_id, title: of.title, untitled: of.untitled, archived: of.archived }, rounds: runs.length, apart }, forked_from: forkedFrom(a.execution, a.projectId, view.forked_from) };
 }
 
 /**

@@ -315,6 +315,7 @@ function mountHomeAndDeferred(
       headers: () => molisWorkControlHeaders(),
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
+      closeItem: (plugin, id) => tw?.closeItem!(plugin, id),
       openPlugin: (...args) => tw?.openPlugin(...args),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),

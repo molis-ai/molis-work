@@ -25,6 +25,8 @@ import { mountFileReview } from "./file-review.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
+import { asideOf, leaveAside, mountAside, openAside } from "./aside.js";
+import { mountExport } from "./export-talk.js";
 import { followPull, mountPullStrip } from "./pull-strip.js";
 import { worktrees } from "../worktrees.js";
 
@@ -50,6 +52,8 @@ export function mountCoding(host: CodingHost): void {
   mountControlEvents(page);
   mountForms(page);
   mountPullStrip(page);
+  mountAside(page);
+  mountExport(page);
   mountComposer(page);
   // A moved frame keeps its session. In the side column the bottom bar belongs to another page.
   page.lifetime.observe(new MutationObserver(() => {
@@ -70,6 +74,9 @@ function listenSelect(page: Page) {
   lifetime.listen(root, "molis-work:select-item", event => {
     const { itemId, intent, directory, at } = detailOf<SelectDetail>(event) ?? {};
     event.preventDefault();
+    const about = itemId ? asideOf(itemId) : "";
+    if (about) { openAside(page, about); return; }
+    leaveAside(page);
     // The workbench says again what its tab holds, at a press in the page for one: what the person has open beside the conversation stays.
     if (intent === "restore" && itemId && itemId === s.current && s.sessionOnShow && !s.reportItem && !s.changeItem) { sayName(page, itemId); if (at) void showRound(page, at); return; }
     // A press on a task still on its way does not bring the conversation back over what was chosen since.

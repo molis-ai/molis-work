@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import type { ServerResponse } from "node:http";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase, PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
+import { hostLog, WEB_PAGE_SESSION_HEADER, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILDER_PLUGIN_ID, builderManifest, isStudioDraftInstallId, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
@@ -25,6 +24,7 @@ import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import { runReader } from "./web-mcp-action-settings.js";
 import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
+import { SHARED_STREAM_HEADER, type StreamOut } from "./plugin-shared-streams.js";
 import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "./team-page-drafts.js";
 import { platformSurfaceText } from "./ui-text-provider.js";
 import { markSyncUnchanged, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -41,10 +41,27 @@ const samePageOwner = (page: StreamPage, owner: { project_id?: string; plugin_id
     ? owner.project_id === PERSONAL_SPACE_PROJECT_ID && owner.install_id !== undefined && isStudioDraftInstallId(owner.install_id)
     : owner.project_id === page.project_id && owner.install_id === page.install_id);
 
+/**
+ * Writes a page's stream to its own response, or, where the window names its shared connection, to a place on that: the request is then answered
+ * as soon as the stream is admitted (or refused, as it would be), and the stream goes on under the page's grant.
+ */
+async function carried(context: WebRequestContext, pages: ReturnType<typeof pluginPagesFor>, page: NonNullable<ReturnType<typeof pluginPageRequest>>,
+  follow: (page: StreamPage, out: StreamOut) => Promise<void>): Promise<void> {
+  const { request, response } = context, name = request.headers[SHARED_STREAM_HEADER];
+  if (name === undefined) { await follow(page, response); return; }
+  const out = pages.streams.attach(name), held = page.held(), admitted = new Promise<void>(resolve => out.once("admitted", () => resolve()));
+  const work = follow(held, out).finally(() => { held.release(); out.close(); });
+  await Promise.race([admitted, work]);
+  // Past this the request is over; a stream that breaks off ends like any other, and its page reads again.
+  work.catch(error => hostLog.error("web", "plugin_stream_failed", error));
+  // No body: one nobody reads would hold the very connection this is to spare.
+  response.writeHead(204).end();
+}
+
 /** Shared SSE loop for plugin page streams: checks page grant before every frame, collapses bursts to newest state, and cleans up on abort/close. */
 async function pumpPluginPageSse(
   page: StreamPage,
-  response: ServerResponse,
+  response: StreamOut,
   subscribe: (notify: () => void) => () => void,
   hasPending: () => boolean,
   writeNext: (write: (frame: AgentConversationBoardFrame | AgentRunStreamFrame) => Promise<void>, signal: AbortSignal) => Promise<boolean>,
@@ -89,7 +106,7 @@ async function pumpPluginPageSse(
  * account or a closed page ends the stream and lets go of the board. A board that could not be read is said once as `unreadable`,
  * never sent as an empty board. A board has no end: the stream lasts as long as the page follows it.
  */
-export async function followPluginBoard(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, response: ServerResponse,
+export async function followPluginBoard(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, response: StreamOut,
   /** The background tasks on it as their owners read them now, and hearing that one of those owners changed. */
   jobs?: { shown(view: AgentConversationBoardView): Promise<AgentConversationBoardView>; changed(hear: (provider_id: string) => void): () => void }): Promise<void> {
   const boards = adapter.conversationBoard;
@@ -182,7 +199,7 @@ async function requireOwnRun(page: StreamPage, adapter: AgentRuntimeAdapter, ses
  * once it has read, the next frame carries everything since the last one it got. The stream ends with `end` once the round has ended.
  * `readable` gives each view as the page's reader sees it (`runReader`).
  */
-export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, response: ServerResponse,
+export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, response: StreamOut,
   readable: (view: AgentRunView) => AgentRunView = view => view): Promise<void> {
   await requireOwnRun(page, adapter, session, run);
   let latest: AgentRunView | undefined, sent: AgentRunView | undefined, shown: AgentRunView | undefined;
@@ -389,7 +406,8 @@ async function handlePluginPageStreamOrDirect(
       throw new ActionError("actions.forbidden", "Run stream requires the current plugin page", { text_key: "common.error.forbidden" });
     markSyncUnchanged(response);
     await context.agentReady();
-    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, homeDirectory, project));
+    const reader = await runReader(localHost, homeDirectory, project);
+    await carried(context, pages, page, (held, out) => followPluginRun(held, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, out, reader));
     return true;
   }
   if (routes.runPicture) {
@@ -411,8 +429,8 @@ async function handlePluginPageStreamOrDirect(
     markSyncUnchanged(response);
     await context.agentReady();
     const { project_id } = page, scene = project_id === null ? undefined : context.agentHost.dispatches({ ...page, project_id });
-    await followPluginBoard(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, response, scene && { shown: view => scene.withJobs(view),
-      changed: hear => pluginPagesFor(homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === project_id) hear(owner.provider_id); }) });
+    await carried(context, pages, page, (held, out) => followPluginBoard(held, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, out, scene && { shown: view => scene.withJobs(view),
+      changed: hear => pluginPagesFor(homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === project_id) hear(owner.provider_id); }) }));
     return true;
   }
   if (routes.drafts) {
@@ -483,6 +501,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const runStream = url.pathname === "/api/host/plugin-run-stream" && request.method === "GET";
   const runPicture = url.pathname === PLUGIN_RUN_PICTURE_PATH && request.method === "GET";
   const boardStream = url.pathname === "/api/host/plugin-board-stream" && request.method === "GET";
+  const sharedStreams = url.pathname === "/api/host/plugin-streams" && (request.method === "GET" || request.method === "POST");
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
   const drafts = url.pathname === "/api/host/plugin-page-drafts" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
@@ -494,10 +513,21 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
   const sending = url.pathname === "/api/host/plugin-page-send" && request.method === "POST";
   const granting = url.pathname === "/api/host/plugin-page-grant" && request.method === "POST";
-  if (!realtime && !runStream && !runPicture && !boardStream && !drafts && !invalidate && !install && !slot && !need && !letter && !sending && !granting && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!realtime && !runStream && !runPicture && !boardStream && !sharedStreams && !drafts && !invalidate && !install && !slot && !need && !letter && !sending && !granting && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Plugin pages require a Home", { text_key: "common.error.unavailable" });
     const pages = pluginPagesFor(serverOptions.homeDirectory);
+    if (sharedStreams) {
+      // The window's own, never a page's: what it carries is each page's to ask for.
+      if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined)
+        throw new ActionError("actions.forbidden", "Shared streams belong to the workbench", { text_key: "common.error.forbidden" });
+      markSyncUnchanged(response);
+      if (request.method === "GET") { pages.streams.open(response); return true; }
+      const body = await readLocalWebBody(request);
+      pages.streams.drop(body.id, body.drop);
+      sendLocalWebJson(response, 200, {});
+      return true;
+    }
     if (await handlePluginPageStreamOrDirect(context, serverOptions.homeDirectory, pages, project, { realtime, runStream, runPicture, boardStream, drafts, invalidate })) return true;
     // A package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));

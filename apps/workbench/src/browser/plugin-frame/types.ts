@@ -52,6 +52,7 @@ export interface FrameHost {
   openBehind?(...args: unknown[]): void;
   openItem?(...args: unknown[]): void;
   openBeside?(...args: unknown[]): void;
+  closeItem?(...args: unknown[]): void;
   openPlugin?(...args: unknown[]): void;
   focusPane?(paneId: string): void;
   hideDirectory?(): void;
@@ -266,7 +267,7 @@ export type FrameUp =
   | { type: "download"; id: number; files: readonly { filename: string; mime: string; bytes: ArrayBuffer }[]; credential?: string }
   | { type: "print"; id: number; html: string; credential?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
+  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "closeItem" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
   | { type: "navigate-own"; path: string; replace?: boolean }
   | { type: "replace-own-url"; path: string; push?: boolean }
   | { type: "frame-assets-list"; id: number }

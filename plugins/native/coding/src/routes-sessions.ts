@@ -15,7 +15,7 @@ import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessio
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
-import { inspectCodingEnvironment } from "./git-actions.js";
+import { canSeparate, inspectCodingEnvironment } from "./git-actions.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -297,6 +297,7 @@ const ROUTES: RouteMaker[] = [
       const inputPatch=codingInputPatch(body), held=codingHeldChange(body.held);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
       if (materials && busy.has(record.session_id)) throw codingSessionErrors.materials_busy("Cannot change materials during submission or delivery", { key: "coding.server.materials-busy" });
+      const brought = body.brought === undefined ? undefined : materialSelection(body.brought);
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
       const picked = body.character === undefined ? undefined : characterSelection(body.character);
       // Keep the checked role reference and its title. The Host reads current content when the next round begins.
@@ -320,6 +321,7 @@ const ROUTES: RouteMaker[] = [
       if (budget === null) context.services!.storage!.delete(`budget:${record.session_id}`);
       else if (budget !== undefined) context.services!.storage!.set(`budget:${record.session_id}`, JSON.stringify(budget));
       if (materials) context.services!.storage!.set(`materials:${record.session_id}`, JSON.stringify(materials));
+      if (brought) context.services!.storage!.set(`brought:${record.session_id}`, JSON.stringify(brought));
       return {
         session,
         input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
@@ -417,7 +419,7 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       checkRoundNotices(body);
       const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite);
-      return { overlaps };
+      return { overlaps, ...(overlaps.length ? { separable: await canSeparate(a.context.services?.actions, String(body.workspace_id), codingActionControl(beforeWrite)) } : {}) };
     });
   },
   // A parked session: start it now (the wait is taken up by the person), give the wait up, or stop the sub-tasks left going.

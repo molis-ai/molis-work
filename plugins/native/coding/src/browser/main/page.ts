@@ -46,6 +46,16 @@ export interface State {
   /** The last press on a task (`openTask`); aborted by the next one and by a hand on the page, so an answer that comes late opens nothing over them. */
   taskPress: AbortController | null;
   changeItem: string;
+  /** What is asked beside a conversation on this page (aside.ts), while it shows that. */
+  aside: import("./aside.js").Aside | null;
+  /** A branch is being made: one press, one branch. */
+  forking: boolean;
+  /** By branch: whether the rounds it was given are folded to one line. */
+  forkFolds: Map<string, boolean>;
+  /** By session: what was brought to its box from beside it, for the next words sent. */
+  brought: Map<string, readonly { readonly ref: unknown; readonly title: string }[]>;
+  /** The question about work on the same files is open: left unanswered with the conversation. */
+  leaveOverlap: (() => void) | null;
   characterSelections: Map<string, CharacterRef | null>;
   characterSkills: Map<string, readonly string[]>;
   characterTitles: Map<string, string>;

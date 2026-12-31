@@ -29,6 +29,7 @@ import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { PageActionRequest } from "./plugin-actions-client.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-installation.js";
+import { SharedPageStreams } from "./plugin-shared-streams.js";
 import { projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 export { installedPageRelease };
 
@@ -333,6 +334,8 @@ export function retainHostPluginPages(home: string) {
 
 export class PluginPageAuthority {
   readonly events = new ShellEvents();
+  /** What the open pages of a window follow, over one connection of that window (plugin-shared-streams.ts). */
+  readonly streams = new SharedPageStreams();
   private readonly owners = new Map<Activation, RefreshOwner & { lifetime: AbortController; generation: string }>();
   private readonly activations = new Set<Activation>();
   private readonly pages = new Map<string, Page>();
@@ -627,6 +630,14 @@ export class PluginPageAuthority {
   }
 }
 
+/** A page's grant past the request that showed it (`held`): checked before every frame, given back with `release`. */
+export interface HeldPluginPage {
+  readonly actor_id: string; readonly install_id: string; readonly plugin_id: string; readonly project_id: string | null;
+  readonly signal: AbortSignal;
+  beforeEffect(): Promise<void>;
+  release(): void;
+}
+
 /** Only the transport guard can populate this association; request JSON and copied headers cannot fabricate it. */
 export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
@@ -644,6 +655,18 @@ export function pluginPageRequest(request: IncomingMessage) {
     async beforeEffect(fallbackScope?: () => Promise<void>) {
       await (authority.page.assertScope ? authority.page.assertScope() : fallbackScope?.());
       authority.check();
+    },
+    /**
+     * For a stream carried on the window's shared connection, which goes on after the request that asked for it was answered: the page's own checks
+     * for as long as the page is open, and the same end as a request's when it closes, loses its grant or the person is another one.
+     */
+    held(): HeldPluginPage {
+      authority.check();
+      const { page, pageCurrent } = authority, own = new AbortController(), { activation } = page;
+      page.requests.add(own);
+      return { actor_id: activation.actor_id, install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, project_id: page.project_id, signal: own.signal,
+        async beforeEffect() { await page.assertScope?.(); own.signal.throwIfAborted(); pageCurrent(); },
+        release() { own.abort(); page.requests.delete(own); } };
     },
     /** The installed activation routing uses, even when a Home page is drawn inside a project. */
     installedRoute() {

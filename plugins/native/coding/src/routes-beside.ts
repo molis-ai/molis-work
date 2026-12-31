@@ -6,7 +6,7 @@ import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf, codingActions } from "./route-entry.js";
 import { savedConfiguration } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
-import { codingErrors, sessionTitleFor } from "./words.js";
+import { codingErrors, sessionTitleFor, type CodingForkOrigin } from "./words.js";
 
 /** What the person does beside a conversation, on its page: branch off it, ask about it without a trace, take a copy of it. It goes on as it was. */
 
@@ -37,7 +37,7 @@ function forkRoute(a: CodingActivation): PluginRouteBinding {
     await beforeWrite(); beforeWrite.assert_current();
     const storage = context.services!.storage!;
     for (const key of KEPT) { const saved = storage.get(`${key}:${record.session_id}`); if (saved !== null && saved !== undefined) storage.set(`${key}:${made.session_id}`, saved); }
-    return { session: made };
+    return { session: { ...made, forked_from: { session_id: record.session_id, ...(run_id === undefined ? {} : { run_id }) } satisfies CodingForkOrigin } };
   });
 }
 
@@ -56,7 +56,10 @@ function exportRoute(a: CodingActivation): PluginRouteBinding {
   return a.route("coding.export-session", async (request, _api, execution, beforeWrite) => {
     const record = selected(a, request, execution), { format } = request.query;
     if (!(AGENT_CONVERSATION_EXPORT_FORMATS as readonly unknown[]).includes(format)) throw codingErrors.invalid("Unknown export format", { key: "common.error.invalid" });
-    const file = await codingActions(a.context, beforeWrite).invoke(agentConversationActions.export, { session: runtimeSession(record), format: format as AgentConversationExportFormat, title: sessionTitleFor(record) });
+    const session = runtimeSession(record), actions = codingActions(a.context, beforeWrite);
+    // One without a name of its own goes by what the page calls it, which for a branch is another word.
+    const title = sessionTitleFor(record.untitled ? { ...record, forked_from: (await actions.invoke(agent.readSession, [session])).forked_from ? {} : null } : record);
+    const file = await actions.invoke(agentConversationActions.export, { session, format: format as AgentConversationExportFormat, title });
     if (!file.rounds) throw nothingFinished();
     return file;
   });

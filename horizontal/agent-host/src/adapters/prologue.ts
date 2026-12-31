@@ -259,7 +259,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       : (projected!.latest ? restorePrologueRun(projected!.latest, waiting => this.#runtime.unexecutedApprovalCall?.(projected!.latest!.ref, waiting)).phase : null);
     return { owner: { ...facts.owner }, status: { session_id: session.session_id, latest_phase: phase,
       recovery: Boolean(facts.recovery), ...(unsettled && await unsettled ? { unsettled_write: true as const } : {}), ...((await this.unsettledBelow(session)).length ? { unsettled_below: true as const } : {}), checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
-      ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}), ...(goes_on_runs.length ? { goes_on_runs } : {}) } };
+      ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}), ...(goes_on_runs.length ? { goes_on_runs } : {}), ...(facts.forked_from ? { forked_from: forkOrigin(session, facts.forked_from) } : {}) } };
   }
 
   async readPicture(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }> {

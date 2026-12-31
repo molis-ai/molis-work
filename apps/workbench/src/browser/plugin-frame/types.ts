@@ -175,7 +175,7 @@ export type ChecksCardDown = { type: "checks-card-size"; id: number; height: num
   | { type: "checks-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiChecksCardOutcome; error?: string };
 /** The card about the page or the computer of a round, on a place the page keeps for it (surface-card.ts, 115-4). Up: which round, a place and closing. Down: its height and what came of it; not what the person had to turn on. */
 export type SurfaceCardUp = { type: "surface-card-open"; id: number; target: unknown } | { type: "surface-card-layout"; id: number; box: FrameBox | null } | { type: "surface-card-close"; id: number };
-export type SurfaceCardDown = { type: "surface-card-size"; id: number; height: number } | { type: "surface-card-shown"; id: number } | { type: "surface-card-reveal"; id: number }
+export type SurfaceCardDown = { type: "surface-card-size"; id: number; height: number } | { type: "surface-card-shown"; id: number; label: string } | { type: "surface-card-reveal"; id: number }
   | { type: "surface-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSurfaceCardOutcome; error?: string };
 /**
  * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the

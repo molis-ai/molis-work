@@ -123,7 +123,8 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
       return () => own.sizes?.disconnect();
     } });
     if (own.box) own.area.layout(own.box);
-    send("shown", id);
+    // The place's name for a screen reader: the page has none of the workbench's words.
+    send("shown", id, { label: uiText.text("workbench.surface-card.place") });
   };
   return (message: SurfaceCardUp) => {
     if (!message || !isSafePositiveId(message.id)) return;
@@ -141,7 +142,7 @@ export function childSurfaceCard(port: MessagePort, scope: FrameScope) {
     makeOpen: (id, { session_id, run_id }) => ({ type: "surface-card-open", id, target: { session_id, run_id } }),
     makeLayout: (id, box) => ({ type: "surface-card-layout", id, box }),
     makeClose: id => ({ type: "surface-card-close", id }),
-    onShown: element => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text("workbench.surface-card.place")); },
+    onShown: (element, { label }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", String(label)); },
     normalizeOutcome: ({ status }) => ({ status }),
   });
 }

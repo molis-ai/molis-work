@@ -19,13 +19,14 @@ export interface SurfaceCardShown {
   readonly closed?: { readonly plugin: string; readonly everywhere: boolean };
 }
 
-/** The platform's one-line card beside a conversation about the page or the computer (115-4): what it is, and the person's one press. A switch that speaks for every project says so beside it. */
+/** The platform's one-line card beside a conversation about the page or the computer (115-4): what it is, and the person's one press. A switch that speaks for every project says so
+ * beside it. A press counts while its words and the whole line stand uncovered (`data-framed-area-head`, `-foot`). */
 export function renderSurfaceCard(need: AgentSurfaceNeed, { busy = false, refused, closed }: SurfaceCardShown = {}): string {
   const off = need.blocked?.[0] ?? "none";
   const [key, press] = need.hand_back ? ["workbench.side-panel-browser.looks-again-after", "workbench.side-panel-browser.hand-back-assistant"] as const : BLOCKED[off];
   const everywhere = !need.hand_back && (off === "ai" || off === "plugin" && closed?.everywhere);
   const said = [uiText.text(key, { plugin: closed?.plugin ?? "" }), everywhere ? uiText.text("workbench.closed-permissions.every-project") : ""].filter(Boolean).join(" · ");
-  return `<div class="surface-card" data-surface-card="${need.hand_back ? "hand-back" : "not-checked"}"${busy ? ' aria-busy="true"' : ""}><span class="surface-card__mark" aria-hidden="true">${icon(need.hand_back ? "user" : "globe")}</span>
-    <p>${escapeHtml(said)}</p>${renderButton({ label: uiText.text(press), variant: "secondary", size: "sm", disabled: busy, attrs: { "data-framed-control": "press" } })}
+  return `<div class="surface-card" data-surface-card="${need.hand_back ? "hand-back" : "not-checked"}"${busy ? ' aria-busy="true"' : ""} data-framed-area-foot><span class="surface-card__mark" aria-hidden="true">${icon(need.hand_back ? "user" : "globe")}</span>
+    <p data-framed-area-head>${escapeHtml(said)}</p>${renderButton({ label: uiText.text(press), variant: "secondary", size: "sm", disabled: busy, attrs: { "data-framed-control": "press" } })}
     ${refused ? `<p class="surface-card__refused" role="alert">${escapeHtml(refused)}</p>` : ""}</div>`;
 }

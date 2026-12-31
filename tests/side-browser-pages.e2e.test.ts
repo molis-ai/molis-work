@@ -128,6 +128,32 @@ test("the side panel's browser follows the conversation in front, shows its page
   await front(null);
   await ui.waitFor(`${line}.hidden && ${key}.textContent.includes('我的页面')`);
 
+  // They go back by the button, which keeps the focus: the address goes back with the page.
+  await pages(null).navigate(`${origin}/hotel`); await at("/hotel");
+  await ui.click("[data-browser-action=back]");
+  await at("/signup");
+  assert.equal(await ui.evaluate("document.activeElement.dataset.browserAction"), "back");
+  assert.match(String(await ui.evaluate("document.querySelector('[data-browser-address]').value")), /\/signup$/u);
+  // A conversation's page that comes while they are writing an address waits: what they write goes to the page they are on.
+  const late = createBrowserSurfaceDriver(pages("c3")), third = surfaceContext("c3"); t.after(() => late.close());
+  await front("c3");
+  await ui.click("[data-browser-address]");
+  await ui.command("Input.insertText", { text: `${origin}/gate` }, ui.sessionId);
+  await observeSurface(late, "dom", third);
+  await performSurface(late, { what: "navigate", url: origin + "/hotel" }, third);
+  await ui.waitFor(`${line}.querySelector('[data-browser-action=page-back]')`);
+  assert.deepEqual([await ui.evaluate(bar), await ui.evaluate("document.querySelector('[data-browser-address]').value")], [`${origin}/signup`, `${origin}/gate`]);
+  for (const type of ["rawKeyDown", "char", "keyUp"]) await ui.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "char" ? { text: "\r" } : {}) }, ui.sessionId);
+  await at("/gate");
+  assert.equal(late.waitsFor!(third), null, "nothing was taken from the round");
+  assert.match(pages("c3").snapshot().url, /\/hotel$/u);
+  // Done in the panel, they see the page of the conversation in front.
+  await ui.evaluate("document.activeElement.blur()");
+  await at("/hotel");
+  await late.close();
+  await front(null);
+  await ui.waitFor(`${key}.textContent.includes('我的页面')`);
+
   // The panel is away, and AI starts on the page of the conversation in front: it comes at half the window, with its line under the page.
   await pages(null).navigate(`${origin}/gate`); await at("/gate");
   await ui.click("[data-side-block=browser] [data-side-close]");

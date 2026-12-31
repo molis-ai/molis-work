@@ -517,6 +517,8 @@ export interface PrologueStartInput {
   session_item?: string;
   /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
   side_panel?: () => boolean;
+  /** It would have, had the person not taken the plugin's permission for it back (`AgentFrozenRole.side_panel_off`). */
+  side_panel_off?: true;
   /** Who starts the round (`AgentFrozenRole.started_by`). */
   started_by?: "person" | "job" | "telling";
   /** The pick of a role it was started with at hand (`AgentStartExecution.saw_pick`). */

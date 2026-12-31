@@ -25,20 +25,25 @@ interface PagesHost {
   show(page: Page, arrived: boolean): void;
   /** The pages are others, or stand otherwise. */
   listed(): void;
+  /** The person is at something in the panel: writing an address, or on the page itself. */
+  inUse(): boolean;
 }
 /** Where the page on show stands, for the line under it. */
 export interface PagePlace { readonly name: string; readonly own: boolean; /** It is not the page this place would be on by itself. */ readonly elsewhere: boolean }
 
 /**
  * Which of the project's pages the panel shows. By itself it is the one of the conversation in front, once that has one, and else the person's
- * own; another they pick stays until they go to another conversation, go back, or close the panel. Picking is by sight: the page steps back
- * among the others, each as it looks now.
+ * own; another they pick stays until they go to another conversation, go back, or close the panel. A page that comes by itself waits until the
+ * person is done in the panel, so what they are writing goes where they began it. Picking is by sight: the page steps back among the others,
+ * each as it looks now.
  */
-export function bindPages({ root, projectId, show, listed }: PagesHost) {
+export function bindPages({ root, projectId, show, listed, inUse }: PagesHost) {
   const key = document.querySelector<HTMLButtonElement>("[data-browser-pages-open]"), grid = root.querySelector<HTMLElement>("[data-browser-pages]");
   let pages: readonly BrowserPageEntry[] = [], front: readonly string[] = [], picked: Page | undefined, now: Page = OWN;
   /** The order they were in when the person opened the list: it does not move under the pointer. */
   let order: Page[] = [];
+  /** Another page has come while the person was at this one. */
+  let waits = false;
   const blank: BrowserPageEntry = { conversation_id: OWN, conversation_title: "", url: "", title: "", control: "person", away: false, half_filled: false, seen_at: 0 };
   const entryOf = (page: Page) => pages.find((entry) => entry.conversation_id === page) ?? (page === OWN ? blank : undefined);
   const home = (): Page => {
@@ -113,7 +118,8 @@ export function bindPages({ root, projectId, show, listed }: PagesHost) {
   const settle = (arrived: boolean) => {
     if (picked !== undefined && !entryOf(picked)) picked = undefined;
     const to = picked === undefined ? home() : picked;
-    if (to !== now) { now = to; show(to, arrived); }
+    waits = to !== now && !arrived && inUse() && entryOf(now) !== undefined;
+    if (to !== now && !waits) { now = to; show(to, arrived); }
     draw();
     // The same page may be this place's own now, or no longer.
     listed();
@@ -140,6 +146,8 @@ export function bindPages({ root, projectId, show, listed }: PagesHost) {
       markSideBusy("browser", next.some(({ control }) => control === "assistant") ? "running" : null);
       settle(false);
     },
+    /** The person may have left the panel: a page that waited for that comes now. */
+    left() { if (waits) settle(false); },
     /** The panel was closed: opened again, it is on the conversation in front. */
     closed() { fold(false); picked = undefined; settle(true); },
     pick,

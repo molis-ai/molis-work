@@ -12,7 +12,7 @@ import type { PermissionSubject } from "@molis-ai/molis-work-contracts/platform/
 import { deliverDesktopAct, describeBrowserAction, describeDesktopAction, surfaceActionWords, type SurfaceReviewDetail } from "./prologue-surface-review-words.js";
 import { SURFACE_TOOLS } from "../tool-catalog.js";
 import { UnheardWords, waitForSurface } from "./prologue-surface-wait.js";
-import type { AgentSurfaceWait, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentNoBrowser, AgentSurfaceWait, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 
@@ -189,6 +189,8 @@ export interface PrologueSurfacePorts {
    * stays the same when the conversation goes on in a fresh session, and so does its page (Decision 138).
    */
   driverFor(owner: string, conversation: string): HostSurfaceDriver | null | Promise<HostSurfaceDriver | null>;
+  /** The person turned AI's use of the browser off: that is why there is none to offer. */
+  browserOff?(): boolean;
   /** The page the person has open themselves in that project, to look at (`HostSurfaceDriver.looks_only`); null while they have none. */
   personPage?(owner: string): HostSurfaceDriver | null;
   /** That conversation is archived or deleted: nothing is kept open for it. */
@@ -240,6 +242,8 @@ export interface SurfaceAttachment {
   readonly readObservationText?: (id: string, offset: number, length?: number) => Promise<TextRange | undefined>;
   /** The desk's target id when the desktop is attached, so the round's record knows its calls are desktop steps. */
   readonly desktop_target?: string;
+  /** What the person can change for it to have the browser it has not (`AgentRunView.no_browser`). */
+  readonly no_browser?: AgentNoBrowser;
   readonly sight?: RoundSight;
   /** What the person wrote to the round and it was not given yet: the round's control says so, and a look that waits stops waiting for it. */
   readonly words?: UnheardWords;
@@ -427,7 +431,8 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       try {
         await round.beforeEffect();
         // Offline there is no browser to offer, and the computer stays the round's.
-        const browser = networkOpen(session.ref.id) ? await ports.driverFor(owner, options.conversation ?? session.ref.id) : null; round.assertCurrent();
+        const online = networkOpen(session.ref.id), browser = online ? await ports.driverFor(owner, options.conversation ?? session.ref.id) : null; round.assertCurrent();
+        const no_browser = browser ? undefined : !online ? "network" as const : ports.browserOff?.() ? "ai" as const : undefined;
         const browserBinding = browser ? attachDriver(round, browser, session.ref, sessionId, options) : undefined;
         const theirs = browserBinding && ports.personPage?.(owner);
         const readable = [browserBinding, theirs ? attachDriver(round, theirs, session.ref, sessionId, options) : undefined].filter(binding => binding?.driver.readObservationText);
@@ -442,7 +447,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         const present = [...new Set(round.bindings.map(binding => binding.driver.kind))];
         const notices = present.length && options.readOnly ? [SURFACE_READONLY] : [];
         return { tools: !present.length ? [] : options.readOnly ? SURFACE_TOOL_NAMES.filter(name => name !== "surface-act") : SURFACE_TOOL_NAMES,
-          notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}),
+          notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}), ...(no_browser ? { no_browser } : {}),
           ...(readObservationText ? { readObservationText } : {}),
           sight: round.sight, words: round.words, noteRun: round.noteRun, release: round.release };
       } catch (error) {

@@ -449,7 +449,8 @@ export async function launchAgentRun(
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
         // A round for what another plugin handed over, its AI or a call of its own, has no side panel, like a role's (S-surface-round).
-        ...(authority.sidePanel && !part && !(ctx.parts?.sentFor?.(session_id) && !(handouts && byPerson(handouts, session_id, opens))) ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
+        ...(part || ctx.parts?.sentFor?.(session_id) && !(handouts && byPerson(handouts, session_id, opens)) ? {}
+          : authority.sidePanel ? { side_panel: authority.sidePanel } : authority.sidePanelOff ? { side_panel_off: true as const } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
         ...(caller_tells ? { caller_tells: [...caller_tells] } : {}),
         prompts: prompts.map(prompt => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),

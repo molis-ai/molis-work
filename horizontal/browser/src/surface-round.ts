@@ -94,6 +94,12 @@ export class BrowserSurfaceRound {
     this.idle.unref?.();
   }
 
+  /** The round is at something else than the page now. It is still its page, and the person may use it meanwhile without that being a takeover. */
+  leftAlone(): void {
+    const { control } = this.page.snapshot();
+    if (this.live && !this.reading.looksOnly && control.mode === "assistant" && !control.elsewhere) this.page.setControl({ ...control, activity: null, elsewhere: true });
+  }
+
   private releaseControl(): void {
     if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
   }

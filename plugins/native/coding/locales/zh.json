@@ -2090,6 +2090,7 @@
     "coding.checkpoints.look": "查看",
     "coding.round.run-check": "检查并修复",
     "coding.round.run-check-prompt": "把测试和检查跑一遍，有问题就修好。",
+    "coding.round.look-prompt": "打开改过的页面看一遍，不对就修好。",
     "coding.agent-prompt.rerun-check.title": "重新运行已核实的检查",
     "coding.agent-prompt.rerun-check.purpose": "核实原命令和当前项目后，只重新运行这项检查。",
     "coding.change.reader.check-record": "回到 Coding 查看本轮记录",

@@ -1,4 +1,4 @@
-import { CODING_PLUGIN_ID } from "../../contract.js";
+import { CHECK_PAGE_SKILL, CODING_PLUGIN_ID } from "../../contract.js";
 import { waitsForCommit } from "../../round-checks.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, planKey } from "../dom.js";
@@ -378,6 +378,32 @@ function placeChecks(page: Page, block: HTMLElement, run: RunView, all: readonly
   }).catch(error => { spot.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
 }
 
+/**
+ * What the person can do about the page or the computer where the newest round stands: give back what they took while it waits for it, or, once it is
+ * over, turn on what kept it from a look at the page it changed. That it meant to look is known by the Skill it read for that. The platform reads
+ * which it is, draws the card and takes the press; the page says which round, and has its AI look once nothing keeps it out.
+ */
+function placeSurface(page: Page, block: HTMLElement, run: RunView, last: boolean, settled: boolean, end: HTMLElement) {
+  const { s } = page, waits = run.surface_wait?.for === "person" ? run.surface_wait.surface : "";
+  const missed = run.phase === "completed" && settled && s.lookAsked !== run.ref.run_id && run.no_browser !== undefined && run.skill_reads?.some(({ ref }) => ref.skill_id === CHECK_PAGE_SKILL);
+  const about = !last || !s.runtimeSessionId ? "" : waits || (missed ? "missed" : "");
+  let place = block.querySelector<HTMLElement>(":scope > [data-coding-surface]");
+  if (place && place.dataset.codingSurface !== about) { place.remove(); place = null; }
+  if (!about) return;
+  if (place) { if (place.nextElementSibling !== end) block.insertBefore(place, end); return; }
+  place = el("div", "", "coding-surface-place");
+  place.dataset.codingSurface = about;
+  block.insertBefore(place, end);
+  const spot = place, id = s.current;
+  void page.host.surfaceCard(spot, { session_id: s.runtimeSessionId!, run_id: run.ref.run_id }, { ...(s.viewSignal ? { signal: s.viewSignal } : {}) }).then(async ({ status: came }) => {
+    // It keeps its place, empty, until the round stands otherwise: drawn again meanwhile, the card would come back.
+    spot.hidden = true;
+    if (came !== "on" || s.current !== id) return;
+    s.lookAsked = run.ref.run_id;
+    await sendBeside(page, id, uiText.text("coding.round.look-prompt"), () => undefined);
+  }).catch(error => { spot.hidden = true; if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
+}
+
 /** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, roundView } = page.refs, last = run === all.at(-1), over = isTerminalOrReconcilingAgentPhase(run.phase);
@@ -401,6 +427,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   if (block.lastElementChild !== now) block.append(now);
   placeReview(page, block, run, all, now);
   placeChecks(page, block, run, all, now);
+  placeSurface(page, block, run, last, settled, now);
   // Its files are known; how many lines they gained and lost is read once, and the round drawn again with it.
   if (last) readChangeTally(page, run, () => { drawRounds(page, page.s.allRuns.filter(one => one.ref.run_id === run.ref.run_id)); renderChanged(page); });
 }

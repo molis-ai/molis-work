@@ -21,6 +21,8 @@ export { sendCardHtml, type SendCardContent, type SendCardView } from "./send-ca
 export { grantCardHtml, type GrantCardContent, type GrantCardView } from "./grant-card.js";
 export { renderCatchingUp, renderHeldStep, renderRepositoryAsk } from "./checks-view.js";
 export { CHECKS_STYLES } from "./styles/checks.js";
+export { renderSurfaceCard } from "./surface-card-view.js";
+export { SURFACE_CARD_STYLES } from "./styles/surface-card.js";
 export { renderConnectorMark } from "./settings-connectors.js";
 export { renderConnectionLine } from "./settings-connection-lines.js";
 export { CONNECTION_PAGE_STYLES } from "./styles/connection-page.js";

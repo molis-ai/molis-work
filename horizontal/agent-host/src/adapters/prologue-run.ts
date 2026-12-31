@@ -283,7 +283,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(res.panel ? { side_panel: true as const } : {}), ...(res.saw_pick ? { saw_pick: res.saw_pick } : {}),
       ...(res.childRoles.size ? { subagent_roles: [...res.childRoles] } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
-      ...(res.surface.desktop_target ? { desktop_target: res.surface.desktop_target } : {}),
+      ...(res.surface.desktop_target ? { desktop_target: res.surface.desktop_target } : {}), ...(res.surface.no_browser ? { no_browser: res.surface.no_browser } : {}),
     }, fences.openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...res.dispatchGuard, recheckTold: res.recheckTold, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);

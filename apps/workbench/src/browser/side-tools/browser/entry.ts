@@ -202,10 +202,12 @@ function bindBrowserDom(
   root.addEventListener("submit", (event) => {
     event.preventDefault();
     navigate(chrome.address.value);
+    delete chrome.address.dataset.typed;
     chrome.address.blur();
     focusPage();
   });
   chrome.address.addEventListener("input", () => {
+    chrome.address.dataset.typed = "";
     chrome.picker.hidden = true;
     session.submittedAddress = null;
   });
@@ -221,6 +223,7 @@ function bindBrowserDom(
   chrome.address.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && session.state) {
       chrome.address.value = session.state.url || "";
+      delete chrome.address.dataset.typed;
       event.stopPropagation();
       event.preventDefault();
       focusPage();
@@ -314,7 +317,9 @@ export function mountBrowser() {
       if (session.state) chrome.renderControl(session.state);
       recheck();
     },
+    inUse: () => root.contains(document.activeElement),
   });
+  root.addEventListener("focusout", () => { setTimeout(pages.left, 0); });
   chrome.placed(() => pages.place);
   const { copied, lifted, invalidateCopy, focusPage } = bindPageInput({
     root,

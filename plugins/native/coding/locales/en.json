@@ -2390,6 +2390,7 @@
     "coding.checkpoints.look": "View",
     "coding.round.run-check": "Check and fix",
     "coding.round.run-check-prompt": "Run the tests and checks, and fix what fails.",
+    "coding.round.look-prompt": "Open the page you changed, check it, and fix what is wrong.",
     "coding.agent-prompt.rerun-check.title": "Rerun a verified check",
     "coding.agent-prompt.rerun-check.purpose": "Verify the original command and the current project, then rerun just that check.",
     "coding.change.reader.check-record": "Return to Coding to check this turn’s record",

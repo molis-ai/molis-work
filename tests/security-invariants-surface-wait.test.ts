@@ -111,16 +111,44 @@ test("AI's use of the browser turned off while a round waits for the page: the w
   assert.equal(s.looks(), seen);
 });
 
-test("the person writes to a round that waits for the page: it reads that instead of waiting on", { timeout: 40_000 }, async t => {
+// What came with their words makes the Host hand the whole on, with what they wrote kept as theirs: a file, a selection, a Skill, an `@`.
+for (const [how, sent] of [["by itself", { text: "先别看页面，直接说结论。", key: "words-1" }],
+  ["with something that came along", { text: "先别看页面，直接说结论。\n\n<material>说明</material>", key: "words-2", source: "host", original: { text: "先别看页面，直接说结论。", source: "person" } }]] as const) {
+  test(`S-surface-browser-round the person writes to a round that waits for the page, ${how}: it reads that instead of waiting on`, { timeout: 40_000 }, async t => {
+    const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
+    await s.waits(run, PERSON);
+    const seen = s.looks();
+    await s.adapter.inputs!.send(run, sent);
+    assert.equal((await s.settled(run)).phase, "completed");
+    assert.equal(s.looks(), seen);
+    const told = wire(s.requests.at(-1)!);
+    assert.ok(told.includes(JSON.stringify(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "surface.words")!.body).slice(1, -1)));
+    assert.match(told, /先别看页面，直接说结论。/u);
+  });
+}
+
+test("a note of the Host's own does not end a wait for the page: it is read whenever the round goes on", { timeout: 40_000 }, async t => {
   const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
   await s.waits(run, PERSON);
-  const seen = s.looks();
-  await s.adapter.inputs!.send(run, { text: "先别看页面，直接说结论。", key: "words-1" });
+  await s.adapter.inputs!.send(run, { text: "The plan changed.", key: "note-1", source: "host" });
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert.deepEqual([(await s.adapter.read(run)).phase, (await s.adapter.read(run)).surface_wait], ["running", PERSON]);
+  s.page.handBack();
   assert.equal((await s.settled(run)).phase, "completed");
-  assert.equal(s.looks(), seen);
-  const told = wire(s.requests.at(-1)!);
-  assert.ok(told.includes(JSON.stringify(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "surface.words")!.body).slice(1, -1)));
-  assert.match(told, /先别看页面，直接说结论。/u);
+});
+
+test("S-surface-browser-round while the round is at something else the page is the person's to use: no takeover, and the round comes back once they have left it alone", { timeout: 40_000 }, async t => {
+  const during: unknown[] = [];
+  const s: Awaited<ReturnType<typeof stand>> = await stand(t, [() => listed, look, () => ({ name: "context-remaining", input: {} }), body => {
+    during.push(s.page.controlMode, s.page.worked, s.page.snapshot().control.elsewhere, s.page.personActs("down"), s.page.snapshot().control.mode);
+    return look(body);
+  }]), run = await s.start();
+  await s.waits(run, { surface: "browser", for: "pause" });
+  assert.deepEqual(during, ["assistant", false, true, false, "person"], "their click is the page's, and nothing has to be handed back");
+  s.write("what the person left");
+  const now = Date.now; t.mock.method(Date, "now", () => now() + 10_000);
+  assert.equal((await s.settled(run)).phase, "completed");
+  assert.match(lastResult(s.requests.at(-1)!), /what the person left/u);
 });
 
 test("a page the person is using is theirs until they have left it alone: the round's first look waits and does not take it", { timeout: 40_000 }, async t => {

@@ -248,11 +248,11 @@ function collectRoundEntries(node: HTMLElement, round: Round, view: View | null)
 /** What the line above the answer cannot say: the wait for a slow reply or a retry, and why a round that ended by itself did. */
 function updateRoundStatus(
   node: HTMLElement, round: Round, run: AssistantActivity[], entries: RoundEntry[],
-  kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean,
+  kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean, handBack: () => Promise<void>,
 ) {
   const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"); row.append(el("span")); return row; });
   // It ended at a write nobody knew the outcome of, and the person has said: nothing is amiss any more.
-  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.lastElementChild as HTMLElement;
+  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.firstElementChild as HTMLElement;
   status.dataset.phase = phase; status.dataset.mwState = PHASE_RING[phase] || "idle";
   const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
   const active = phase === "running" || phase === "starting" || phase === "compacting";
@@ -269,6 +269,16 @@ function updateRoundStatus(
     : phase === "reconcile-required" && round.stop_reason_code !== "person" && !unsettled ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
     : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
   status.hidden = !statusText.textContent;
+  // They have what it waits for, and give it back right here.
+  let back = status.querySelector<HTMLButtonElement>("[data-assistant-hand-back]");
+  if (!(held && round.surface_wait?.for === "person")) back?.remove();
+  else if (!back) {
+    back = el("button", "mw-btn mw-btn--secondary mw-btn--sm");
+    back.type = "button"; back.dataset.assistantHandBack = ""; back.textContent = globalThis.t.text("workbench.side-panel-browser.hand-back-assistant");
+    const button = back;
+    back.onclick = event => { if (!event.isTrusted || button.disabled) return; button.disabled = true; void handBack().finally(() => { button.disabled = false; }); };
+    status.append(back);
+  }
   put(status);
 }
 
@@ -672,7 +682,11 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled);
+    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled, async () => {
+      const project = work.scope.project_id, wait = round.surface_wait?.surface;
+      try { await api("", "POST", { hand_back: wait }, (project === PERSONAL_SPACE_PROJECT_ID ? "" : "/projects/" + encodeURIComponent(project)) + "/api/agent/surface?" + new URLSearchParams({ session: work.session_id!, run: round.run_id })); }
+      catch (error) { showWorkError(work.work_id, error); }
+    });
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     for (const one of taken) put(one);

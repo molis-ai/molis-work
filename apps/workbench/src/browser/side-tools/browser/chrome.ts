@@ -274,6 +274,10 @@ function controlLine(state: BrowserPageState, place: PagePlace): ControlLine | n
   const you = globalThis.t.text("workbench.side-panel-browser.you-have-it");
   if (mode === "assistant") {
     const who = aiName(plugin_id);
+    if (state.control.elsewhere) return {
+      mode, title: globalThis.t.text("workbench.side-panel-browser.at-something-else", { who }), sub: globalThis.t.text("workbench.side-panel-browser.yours-meanwhile"),
+      answer: browserButton("takeover", globalThis.t.text("workbench.side-panel-browser.take-over")),
+    };
     return {
       mode,
       title: state.laid_out === "phone" ? globalThis.t.text("workbench.side-panel-browser.looks-as-phone", { who })
@@ -315,7 +319,7 @@ function paintBrowserControl(els: ChromeElements, state: BrowserPageState, place
     els.marker.style.left = offsetLeft + (point.x * offsetWidth) / (state.viewport.width || 1) + "px";
     els.marker.style.top = offsetTop + (point.y * offsetHeight) / (state.viewport.height || 1) + "px";
   }
-  return line?.mode === "assistant" ? line.sub || line.title : "";
+  return line?.mode === "assistant" && !state.control.elsewhere ? line.sub || line.title : "";
 }
 
 /** Address bar, status announcements and controls rendered from the page's current state. */
@@ -406,7 +410,9 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     tool("stop").hidden = !state.loading;
     tool("give").disabled = !state.url;
     els.address.dataset.url = state.url;
-    if (!els.bar.contains(document.activeElement) && els.picker.hidden) els.address.value = atRest(state.url);
+    // What the person is typing there stays until it is sent, also while they are on their way to a button beside it.
+    const active = document.activeElement, typing = active === els.address || els.address.dataset.typed !== undefined && els.bar.contains(active);
+    if (!typing && els.picker.hidden) { delete els.address.dataset.typed; els.address.value = atRest(state.url); }
     els.lock.hidden = !state.secure;
     els.identity.hidden = state.secure;
     els.addressField.title = state.origin

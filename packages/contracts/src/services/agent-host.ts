@@ -138,6 +138,7 @@ export type {
   AgentEvidenceCheckRequest,
   AgentRunView,
   AgentSurfaceWait,
+  AgentNoBrowser,
   AgentRetryWait,
   AgentTurnChanges,
   AgentSessionView,

@@ -4,9 +4,10 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget, UiSurfaceCardOutcome, UiSurfaceCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
+export type { UiSurfaceCardOutcome, UiSurfaceCardTarget } from "./ui-surface-types.js";
 export type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
 export type { UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
@@ -823,6 +824,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * the person presses there. With nothing to ask it answers `none` and draws nothing. One card at a time on a page. Rejects as `sendCard` does.
    */
   checksCard(place: Element, target: UiChecksCardTarget, options?: { signal?: AbortSignal }): Promise<UiChecksCardOutcome>;
+  /**
+   * The platform's card about the page or the computer of a round, at `place` (115-4): the person gives back what they took while the round waits for it
+   * (`AgentRunView.surface_wait`), or turns on what kept the browser from a round that has ended (`AgentRunView.no_browser`). The platform reads which it
+   * is, draws it and takes the press. With nothing to press it answers `none` and draws nothing. One card at a time on a page. Rejects as `sendCard` does.
+   */
+  surfaceCard(place: Element, target: UiSurfaceCardTarget, options?: { signal?: AbortSignal }): Promise<UiSurfaceCardOutcome>;
   /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys

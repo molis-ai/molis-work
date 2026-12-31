@@ -27,7 +27,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
   let mode = "assistant", id = "first", asks = 0, delivered = false;
   const posted: unknown[] = [], reported: Array<{ error: unknown; fallback?: string }> = [];
   const { bindComputerReviews } = browserModule("side-tools/computer/reviews", {
-    document, setTimeout, clearTimeout,
+    document, CustomEvent, setTimeout, clearTimeout,
     window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } },
     t: { text: en },
     say: createTextReader({ locale: "en", packs }),
@@ -49,6 +49,8 @@ test("a computer review asks once per request, keeps rejection first and withdra
   });
   const panel = bindComputerReviews({ state: () => ({ control: { mode, session_id: "task" } }), visible: () => true, routePrefix: "", approval,
     sayError(error: unknown, fallback?: string) { reported.push({ error, fallback }); } });
+  const opened: unknown[] = [];
+  document.addEventListener("molis:side-open", event => { opened.push((event as CustomEvent).detail); });
   const actions = () => [...approval.innerHTML.matchAll(/data-computer-review="([^"]+)"/g)].map(match => match[1]);
   panel.follow();
   await setImmediate();
@@ -74,6 +76,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
   assert.ok(!approval.innerHTML.includes(en("workbench.side-panel-computer.allow-permanent")));
   mode = "assistant";
   panel.follow();
+  assert.deepEqual(structuredClone(opened), [{ tab: "computer", roomy: true }], "it takes its room as AI starts, and handing back in sight of it moves nothing");
   await setImmediate();
   await panel.decide("approve", { remember: "permanent" });
   await setImmediate();
@@ -102,7 +105,7 @@ test("P1-9 computer review sync-redraws on takeover/pause even if refresh fails,
   const reported: Array<{ error: unknown; fallback?: string }> = [];
 
   const { bindComputerReviews } = browserModule("side-tools/computer/reviews", {
-    document, setTimeout, clearTimeout, crypto: { randomUUID },
+    document, CustomEvent, setTimeout, clearTimeout, crypto: { randomUUID },
     window: { molisCraft: { ask() {} } },
     t: { text: en },
     say: createTextReader({ locale: "en", packs }),
@@ -208,9 +211,10 @@ test("P1-9 computer side panel entry refuses untrusted review clicks and accepts
       if (selector === "[data-computer-approval]") return approval;
       if (selector === "[data-computer-live]") return live;
       if (selector === "[data-computer-canvas]") return { width: 0, height: 0, getContext: () => ({ drawImage() {} }), getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) };
-      return { hidden: false, style: {}, textContent: "", toggleAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) };
+      return { hidden: false, dataset: {}, style: {}, textContent: "", toggleAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) };
     },
     querySelectorAll: () => [],
+    closest: () => null,
   });
   const document = Object.assign(new EventTarget(), {
     body: { dataset: { projectId: "p1" } },

@@ -133,6 +133,8 @@ async function browserBeside(t: TestContext) {
   await waitFor("document.querySelector('[data-browser-canvas]')?.getClientRects().length");
   await evaluate(`(() => { const field = document.querySelector('[data-browser] form input'); field.value = '${origin}/'; field.form.requestSubmit(); })()`);
   await waitFor("document.querySelector('[data-browser-view]').ariaLabel.includes('集合通知') && document.querySelector('[data-browser-cover]').hidden");
+  // The panel takes no press before the page is drawn: a person would be pressing on what they cannot see yet.
+  await waitFor("!document.querySelector('[data-browser-view]').hasAttribute('data-turning')");
   const shown = page!;
   const at = async (id: string): Promise<Point> => {
     const [view, inside] = [await evaluate<Point>("(() => { const r = document.querySelector('[data-browser-canvas]').getBoundingClientRect(); return { x: r.left, y: r.top }; })()"),

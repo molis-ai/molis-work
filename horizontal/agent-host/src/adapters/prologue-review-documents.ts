@@ -11,6 +11,7 @@ import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reviewField, reviewText } from "../review-decisions.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
@@ -22,11 +23,11 @@ import { bindUnknownWrite, headOf, isUnknownWrite, settleSaid } from "./prologue
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
-import { reviewRefresh, reviewNotice } from "../review-helpers.js";
+import { reviewRefresh, reviewNotice, type PolicySource } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
-import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
-import { reversibleAppAction, standingPlaces } from "./prologue-surfaces.js";
+import { commandPermission, localPagePermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
+import { BLANK_PAGE, reversibleAppAction, servedHere, standingPlaces } from "./prologue-surfaces.js";
 
 /**
  * What the person reviews before a held operation goes through (W4-06 split this out of the Node composition): the
@@ -48,6 +49,10 @@ interface ReviewDeps {
 type Pending = Parameters<ProloguePendingPort["document"]>[0];
 type Effect = NonNullable<ReturnType<Runtime["effects"]["get"]>>;
 type Card = Awaited<ReturnType<ProloguePendingPort["document"]>>;
+type ActiveRun = NonNullable<ReturnType<RoundState["activeRuns"]["get"]>>;
+type RunDirectories = NonNullable<Awaited<ReturnType<typeof attemptOf>>["attempt"]>["frozen"]["directories"];
+/** A lasting answer to a step on an interface; `permission` is what it rests on, when that is not the interface's own. */
+interface SurfaceAnswer { readonly source: PolicySource; readonly permission?: ReviewPermission; assertCurrent(): void }
 
 const attemptOf = async (deps: ReviewDeps, pending: Pending) => {
   const index = await deps.index.read(pending.origin!.session!);
@@ -236,6 +241,19 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   const surfaceReviews = new WeakMap<Pending, SurfaceReview>();
   const exactPermissions = new WeakMap<Pending, ExactPermission>();
   const proposalPermissions = new WeakMap<Pending, ReviewPermission>();
+  /**
+   * What lets a plugin's round act on a page served from this computer without a question (Decision 138): it works in the project's own
+   * read-write folder, and the project is not cautious. Either one taken back is asked about again from the next step on. A page that shows
+   * another site inside it is asked about as that site is: the sign-ins there are the person's.
+   */
+  const localPage = async (owner: { project_id: string; plugin_id: string }, directories: RunDirectories, run: ActiveRun, action: string, review: SurfaceReview): Promise<SurfaceAnswer | undefined> => {
+    if (!directories || directories.review_each_change || owner.plugin_id === ASSISTANT_PLUGIN_ID || !run.stop || !run.usePolicy || run.workSelection) return undefined;
+    const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
+    if (!directories.read_write.includes(folder) || action !== "navigate" && await review.showsOtherSites()) return undefined;
+    const permission = localPagePermission(owner);
+    const [tier, writable] = await Promise.all([options.reviewQueue?.matchRule(permission, false), options.reviewQueue?.matchRule(folderWritePermission(owner, folder, true), false)]);
+    return tier && writable ? { source: tier.source, permission, assertCurrent: () => { tier.assertCurrent(); writable.assertCurrent(); } } : undefined;
+  };
   return {
     async read(ref) {
       return runtime.effects.pendings.read(ref);
@@ -284,11 +302,13 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const mcp = nativeMcp && effect && typeof subject.input === "string"
         ? run.mcp?.approval(effect.ref, effect.proposal.origin, subject.name, jsonObject(subject.input, "Original MCP arguments unavailable")) : undefined;
       if (nativeMcp && !mcp) throw agentErrors.mcp_refused("Original MCP call or tool binding unavailable", { key: "workbench.prologue.error.tool-changed" });
-      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, runtime.surfaces.reviewTarget(effect.ref)?.expected.scope, Boolean(run.workSelection)) : [];
-      const app = places.length ? await attemptOf(deps, pending).then(async ({ index }) => {
-        const matched = await Promise.all(places.map(place => index && options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place)));
+      const acting = subject?.what === "surface" ? subject.action : "", leaving = effect && subject?.what === "surface" ? runtime.surfaces.reviewTarget(effect.ref)?.expected.scope : undefined;
+      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, leaving, Boolean(run.workSelection)) : [];
+      const app = places.length ? await attemptOf(deps, pending).then(async ({ index, attempt }) => {
+        const matched = await Promise.all(places.map(async (place): Promise<SurfaceAnswer | undefined> => index && ((leaving === BLANK_PAGE ? undefined : await options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place))
+          ?? (servedHere(place) ? await localPage(index.owner, attempt?.frozen.directories, run, acting, surfaceReview!) : undefined))));
         // Where the step ends is what answers it; the page it leaves for another site has to be let as well.
-        return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;
+        return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, permission: matched[0].permission, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;
       }) : undefined;
       // A page changes by itself. On a site the person lets AI act on, one that changed is refused by the runtime as the step is done, and the model looks
       // again. Held for a card that reads the page as it was, it would leave them one they can only refuse. Should the allow not answer it after all, it is
@@ -300,7 +320,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
       const facts = mcp?.facts ?? action?.mcp_tool;
       const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
-        : proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
+        : app?.permission ?? proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
           ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the

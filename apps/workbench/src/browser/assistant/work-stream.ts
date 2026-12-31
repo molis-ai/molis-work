@@ -32,7 +32,7 @@ export function applyRound(round: Round, changes: readonly AssistantRoundChange[
       }
       case "turns": next.turns = tail(next.turns, change.tail); break;
       case "activity-upsert": next.activity = tail(next.activity, change.tail); break;
-      case "phase": next.phase = change.phase; next.retry_wait = change.retry_wait; break;
+      case "phase": next.phase = change.phase; next.retry_wait = change.retry_wait; next.surface_wait = change.surface_wait; break;
       case "usage": next.usage = change.usage; break;
       default: throw new Error("Unknown Assistant change");
     }

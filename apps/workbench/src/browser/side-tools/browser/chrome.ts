@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
   BrowserControlMode,
   BrowserPageProblem,
@@ -7,6 +8,7 @@ import type {
 import { attentionStore } from "../../attention-store.js";
 import { bindReviewCard } from "../review-card.js";
 import { aiName, surfaceReviews, type SurfaceReview } from "../reviews.js";
+import type { PagePlace } from "./pages.js";
 
 export const browserButton = (action: string, label: string, kind = "secondary", scope?: string) =>
   '<button class="mw-btn mw-btn--' +
@@ -69,14 +71,20 @@ function problemText(fault: BrowserPageProblem | null): string {
   }
 }
 
+/** The address while nobody is at it: where it leads, without what the mark beside it says already. */
+export const atRest = (url: string): string => url.replace(/^https?:\/\//u, "").replace(/^([^/?#]+)\/$/u, "$1");
+
 interface ChromeElements {
   view: HTMLElement;
+  bar: HTMLElement;
   address: HTMLInputElement;
   cover: HTMLElement;
   coverCopy: HTMLElement;
   strip: HTMLElement;
   sheet: HTMLElement;
   control: HTMLElement;
+  controlAnswers: HTMLElement;
+  canvas: HTMLElement;
   marker: HTMLElement;
   fileInput: HTMLInputElement;
   picker: HTMLElement;
@@ -242,6 +250,7 @@ function paintBrowserSheet(
       encodeURIComponent(projectId) +
       "/api/browser/downloads/" +
       encodeURIComponent(download.id) +
+      (state.conversation_id ? "?conversation=" + encodeURIComponent(state.conversation_id) : "") +
       '" download="' +
       esc(download.filename) +
       '">' +
@@ -257,46 +266,56 @@ function paintBrowserSheet(
   }
 }
 
-function paintBrowserControl(
-  els: ChromeElements,
-  state: BrowserPageState,
-): string {
-  const mode = state.control?.mode || "person",
-    activity = state.control?.activity;
+interface ControlLine { readonly mode: "assistant" | "you" | "look"; readonly title: string; readonly sub: string; readonly answer: string }
+
+/** Who has the page and what comes next, in one line under it; nothing while it is simply the person's to use. */
+function controlLine(state: BrowserPageState, place: PagePlace): ControlLine | null {
+  const { mode, activity, plugin_id } = state.control, waits = state.awaited_by;
+  const you = globalThis.t.text("workbench.side-panel-browser.you-have-it");
   if (mode === "assistant") {
-    const working = globalThis.t.text("workbench.side-panel-browser.assistant-working-here", { who: aiName(state.control.plugin_id) });
-    els.control.hidden = false;
-    els.control.dataset.mode = mode;
-    els.control.innerHTML =
-      "<p><strong>" +
-      esc(working) +
-      "</strong> · " +
-      esc(activity?.summary || state.origin) +
-      "</p>" +
-      browserButton("takeover", globalThis.t.text("workbench.side-panel-browser.take-over"));
-    if (activity?.point) {
-      const scaleX = els.view.clientWidth / (state.viewport.width || 1),
-        scaleY = els.view.clientHeight / (state.viewport.height || 1);
-      els.marker.style.left = activity.point.x * scaleX + "px";
-      els.marker.style.top = activity.point.y * scaleY + "px";
-      els.marker.hidden = false;
-    } else els.marker.hidden = true;
-    return activity?.summary || working;
-  } else if (mode === "taken-over") {
-    els.control.hidden = false;
-    els.control.dataset.mode = mode;
-    els.marker.hidden = true;
-    els.control.innerHTML =
-      "<p>" +
-      esc(globalThis.t.text("workbench.side-panel-browser.have-taken-over-assistant-paused")) +
-      "</p>" +
-      browserButton("handback", globalThis.t.text("workbench.side-panel-browser.hand-back-assistant"), "primary");
-  } else {
-    els.control.hidden = true;
-    els.control.innerHTML = "";
-    els.marker.hidden = true;
+    const who = aiName(plugin_id);
+    return {
+      mode,
+      title: state.laid_out === "phone" ? globalThis.t.text("workbench.side-panel-browser.looks-as-phone", { who })
+        : state.laid_out === "desktop" ? globalThis.t.text("workbench.side-panel-browser.looks-as-desktop", { who })
+          : globalThis.t.text("workbench.side-panel-browser.assistant-working-here", { who }),
+      sub: activity?.summary || state.origin,
+      answer: browserButton("takeover", globalThis.t.text("workbench.side-panel-browser.take-over")),
+    };
   }
-  return "";
+  if (mode === "taken-over") return {
+    mode: "you", title: you,
+    sub: waits ? globalThis.t.text("workbench.side-panel-browser.looks-again-after") : globalThis.t.text("workbench.side-panel-browser.left-alone-until"),
+    answer: browserButton("handback", globalThis.t.text("workbench.side-panel-browser.hand-back-assistant"), "primary"),
+  };
+  if (waits) return {
+    mode: "you", title: you, sub: globalThis.t.text("workbench.side-panel-browser.comes-after-pause", { who: aiName(waits.plugin_id) }),
+    answer: browserButton("handback", globalThis.t.text("workbench.side-panel-browser.let-in")),
+  };
+  return place.elsewhere ? {
+    mode: "look", title: place.name, answer: "",
+    sub: place.own ? globalThis.t.text("workbench.side-panel-browser.ai-only-looks") : globalThis.t.text("workbench.side-panel-browser.other-conversation-page"),
+  } : null;
+}
+
+function paintBrowserControl(els: ChromeElements, state: BrowserPageState, place: PagePlace): string {
+  const line = controlLine(state, place), point = state.control.mode === "assistant" ? state.control.activity?.point : null;
+  els.control.hidden = !line;
+  if (line) {
+    els.control.dataset.mode = line.mode;
+    els.control.querySelector("b")!.textContent = line.title;
+    els.control.querySelector("small")!.textContent = line.sub;
+    const answers = (place.elsewhere ? browserButton("page-back", globalThis.t.text("workbench.side-panel-browser.back-to-page"), "ghost") : "") + line.answer;
+    // Drawn again only when they are others: a button the person is on keeps the focus.
+    if (els.controlAnswers.dataset.as !== answers) { els.controlAnswers.dataset.as = answers; els.controlAnswers.innerHTML = answers; }
+  }
+  els.marker.hidden = !point;
+  if (point) {
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = els.canvas;
+    els.marker.style.left = offsetLeft + (point.x * offsetWidth) / (state.viewport.width || 1) + "px";
+    els.marker.style.top = offsetTop + (point.y * offsetHeight) / (state.viewport.height || 1) + "px";
+  }
+  return line?.mode === "assistant" ? line.sub || line.title : "";
 }
 
 /** Address bar, status announcements and controls rendered from the page's current state. */
@@ -305,12 +324,15 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
   const tool = (name: string) => $<HTMLButtonElement>('[data-browser-action="' + name + '"]');
   const els: ChromeElements = {
     view: $("[data-browser-view]"),
+    bar: $("[data-browser-bar]"),
     address: $<HTMLInputElement>("[data-browser-address]"),
     cover: $("[data-browser-cover]"),
     coverCopy: $("[data-browser-cover-copy]"),
     strip: $("[data-browser-strip]"),
     sheet: $("[data-browser-sheet]"),
     control: $("[data-browser-control]"),
+    controlAnswers: $("[data-browser-control-answers]"),
+    canvas: $("[data-browser-canvas]"),
     marker: $("[data-browser-marker]"),
     fileInput: $<HTMLInputElement>("[data-browser-file]"),
     picker: $("[data-search-picker]"),
@@ -324,6 +346,7 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
   let lastFault = "",
     lastControl = "",
     lastOpened = "";
+  let place = (): PagePlace => ({ name: "", own: true, elsewhere: false });
 
   const clearError = () => {
     if (!live) return;
@@ -367,20 +390,23 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
 
   const renderSheet = (state: BrowserPageState) => paintBrowserSheet(els, projectId, seenDownloads, state);
   const renderControl = (state: BrowserPageState) => {
-    const controlLine = paintBrowserControl(els, state);
-    if (controlLine && controlLine !== lastControl) window.molisAnnounce?.(controlLine);
-    lastControl = controlLine;
+    const said = paintBrowserControl(els, state, place());
+    if (said && said !== lastControl) window.molisAnnounce?.(said);
+    lastControl = said;
   };
   // Only this workbench instance's last successfully loaded page. No browser history or URLs on disk.
   const recent = root.querySelector<HTMLButtonElement>("[data-browser-recent]");
   let lastVisit = "";
   const render = (state: BrowserPageState) => {
+    if (state.laid_out) els.view.dataset.laidOut = state.laid_out;
+    else delete els.view.dataset.laidOut;
     tool("back").disabled = !state.can_go_back;
     tool("forward").disabled = !state.can_go_forward;
     tool("reload").hidden = state.loading;
     tool("stop").hidden = !state.loading;
     tool("give").disabled = !state.url;
-    if (document.activeElement !== els.address && els.picker.hidden) els.address.value = state.url || "";
+    els.address.dataset.url = state.url;
+    if (!els.bar.contains(document.activeElement) && els.picker.hidden) els.address.value = atRest(state.url);
     els.lock.hidden = !state.secure;
     els.identity.hidden = state.secure;
     els.addressField.title = state.origin
@@ -421,6 +447,7 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
   return {
     lastVisit: () => lastVisit,
     view: els.view,
+    bar: els.bar,
     address: els.address,
     picker: els.picker,
     cover: els.cover,
@@ -431,6 +458,8 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     render,
     renderSheet,
     renderControl,
+    /** Where the page on show stands among the others, asked as the line under it is drawn. */
+    placed(ask: () => PagePlace) { place = ask; },
     markDownloadSeen(id: string) {
       seenDownloads.add(id);
     },
@@ -448,8 +477,12 @@ export const setSite = (scope: string, decision: Site["decision"] | "forget") =>
     fallback: globalThis.t.text("workbench.side-panel-browser.not-saved"),
   });
 
-function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
+/** Whether a page is one this computer serves. The person is asked about each step there only once they said so, or in a cautious project. */
+const servedHere = (origin: string) => !!origin && isLoopbackHostname(new URL(origin).hostname);
+
+function sitesMarkup(here: string, rows: Site[], enabled: boolean, localUnasked: boolean): string {
   const mine = rows.find((row) => row.scope === here);
+  const local = !mine && servedHere(here);
   const label = (row: Site) =>
     row.decision === "allow"
       ? globalThis.t.text("workbench.side-panel-browser.routine-actions-allowed")
@@ -463,9 +496,27 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
       ? "<p>" +
         esc(here) +
         " · " +
-        esc(mine ? label(mine) : globalThis.t.text("workbench.side-panel-browser.asks-before-every-action")) +
-        '</p><div class="side-browser-actions-row">' +
-        (mine?.decision !== "allow"
+        esc(
+          mine
+            ? label(mine)
+            : globalThis.t.text(
+                local && localUnasked
+                  ? "workbench.side-panel-browser.local-pages-state"
+                  : "workbench.side-panel-browser.asks-before-every-action",
+              ),
+        ) +
+        "</p>" +
+        (local
+          ? '<label class="side-browser-toggle"><input type="checkbox" data-browser-local' +
+            (localUnasked ? " checked" : "") +
+            "> " +
+            esc(globalThis.t.text("workbench.side-panel-browser.local-pages-label")) +
+            '</label><p class="side-browser-cover-copy">' +
+            esc(globalThis.t.text("workbench.side-panel-browser.local-pages-hint")) +
+            "</p>"
+          : "") +
+        '<div class="side-browser-actions-row">' +
+        (!local && mine?.decision !== "allow"
           ? browserButton(
               "site-allow",
               globalThis.t.text("workbench.side-panel-browser.may-act-without-asking"),
@@ -529,10 +580,11 @@ export function bindSites(
   const renderSites = async () => {
     const here = current()?.origin || "",
       request = ++sitesRender;
-    let rows: Site[], enabled: boolean;
+    let rows: Site[], enabled: boolean, localUnasked: boolean;
     try {
       rows = (await molisWorkRequest<{ sites: Site[] }>(sitesUrl)).sites || [];
       enabled = (await molisWorkRequest<{ enabled: boolean }>("/api/browser/ai")).enabled !== false;
+      localUnasked = servedHere(here) && (await molisWorkRequest<{ unasked: boolean }>("/api/browser/local-pages")).unasked;
     } catch (error) {
       if (request !== sitesRender || sitesBox.hidden) return;
       sitesBox.innerHTML =
@@ -545,10 +597,26 @@ export function bindSites(
       return;
     }
     if (request !== sitesRender || sitesBox.hidden) return;
-    sitesBox.innerHTML = sitesMarkup(here, rows, enabled);
+    sitesBox.innerHTML = sitesMarkup(here, rows, enabled, localUnasked);
   };
   sitesBox.addEventListener("change", async (event) => {
     const target = event.target as HTMLInputElement | null;
+    if (target?.nodeType === 1 && target.matches("input[data-browser-local]")) {
+      const unasked = target.checked;
+      try {
+        await molisWorkRequest("/api/browser/local-pages", { body: { unasked } });
+      } catch (error) {
+        target.checked = !unasked;
+        fail(error, globalThis.t.text("workbench.side-panel-browser.not-saved"));
+        return;
+      }
+      window.molisAnnounce?.(
+        globalThis.t.text(unasked ? "workbench.side-panel-browser.local-pages-state" : "workbench.side-panel-browser.asks-before-every-action"),
+      );
+      await renderSites();
+      sitesBox.querySelector<HTMLElement>("input[data-browser-local]")?.focus();
+      return;
+    }
     if (target?.nodeType !== 1 || !target.matches("input[data-browser-ai]")) return;
     const enabled = target.checked;
     try {
@@ -581,15 +649,19 @@ interface BrowserReviews {
   approval: HTMLElement;
   visible(): boolean;
   current(): BrowserPageState | null;
+  /** The session whose steps are asked about here: that of the conversation whose page is on show. Null: nobody's. */
+  session(): string | null;
   fail(error: unknown, fallback?: string, saved?: string): void;
 }
 
 const fieldOf = (row: SurfaceReview, key: string) => (row.request.document.fields || []).find((field) => field.key === key);
 
 /** The browser's approval card: the page's site can be allowed for good, unless this step carries a warning of its own. */
-export function bindBrowserReviews({ routePrefix, approval, visible, current, fail }: BrowserReviews) {
+export function bindBrowserReviews({ routePrefix, approval, visible, current, session, fail }: BrowserReviews) {
   let lastMode: BrowserControlMode = "person",
-    lastWork: string | null = null;
+    lastWork: string | null = null,
+    quiet = false,
+    askedFor: string | null = null;
   const siteOf = (row: SurfaceReview) => fieldOf(row, "site")?.value || current()?.origin || "";
   const card = bindReviewCard({
     tab: "browser",
@@ -601,7 +673,11 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, fa
       current()?.control?.mode === "taken-over"
         ? globalThis.t.text("workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand")
         : "",
-    read: async (again) => surfaceReviews(await attentionStore().reviews(routePrefix, again), "site"),
+    // Another conversation's step is asked about where that conversation is.
+    read: async (again) => {
+      const rows = surfaceReviews(await attentionStore().reviews(routePrefix, again), "site");
+      return rows.filter((row) => row.request.run?.session_id === session());
+    },
     omits: (field) => field.key === "site",
     lasting: (row) =>
       !fieldOf(row, "warning") && /^https?:\/\//.test(siteOf(row))
@@ -622,14 +698,20 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, fa
   });
   return {
     watchReview: card.watch,
+    /** The person went to another page: that AI is at work there is no news, and opens nothing. */
+    quietly: () => { quiet = true; },
+    /** The conversation on show may be in another session than before. */
+    recheck: () => { if (session() !== askedFor) { askedFor = session(); void card.refresh(); } },
     follow: (state: BrowserPageState) => {
       const mode = state.control?.mode || "person",
         work = state.control?.work_id || null;
-      if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !visible())
-        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser" } }));
+      // In sight already it takes its room too, unless it only goes on from where the person handed it back.
+      if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !quiet && (lastMode !== "taken-over" || !visible()))
+        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser", roomy: true } }));
       const changed = mode !== lastMode || work !== lastWork;
       lastMode = mode;
       lastWork = work;
+      quiet = false;
       if (changed) card.redraw();
       if (changed || !card.everRead) void card.refresh(changed);
     },

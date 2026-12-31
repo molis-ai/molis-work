@@ -7,9 +7,9 @@ test("the desktop panel has its own reading width at every tool capacity", () =>
     assert.equal(sideWidth(width, null, true), 320);
     assert.equal(sideWidth(width, 256, true), 256);
     assert.equal(sideWidth(width, 100, true), 209);
-    assert.equal(sideWidth(width, 2000, true), Math.floor(width * 0.45));
+    assert.equal(sideWidth(width, 2000, true), Math.floor(width / 2));
   }
-  assert.equal(sideMax(1440), 648);
+  assert.equal(sideMax(1440), 720);
   assert.equal(sideMin(true), 209);
 });
 
@@ -19,6 +19,11 @@ test("a protected area temporarily gets reading room without replacing the autom
   assert.equal(sideWidth(1440, 256, true, true), 320);
   assert.equal(sideWidth(1440, 256, true, false), 256);
   assert.equal(sideWidth(1440, 420, true, true), 420);
+});
+
+test("a view AI came to work in takes half the window, and a width the person set stays theirs", () => {
+  for (const [width, half] of [[761, 380], [1024, 512], [1440, 720], [1920, 960]] as const) assert.equal(sideWidth(width, null, true, false, true), half);
+  assert.equal(sideWidth(1440, 360, true, false, true), 360);
 });
 
 test("without the project tool strip the original reading widths still apply", () => {

@@ -13,7 +13,7 @@ export function runViewVersion(view: AgentRunView): string {
     view.activity.map(item => item.state[0] + (item.output?.length ?? 0)).join(""),
     view.awaiting_input.length ? sha256Json(view.awaiting_input.map(item => [item.pending_id, item.pending_revision])) : "",
     view.usage.tokens.input + view.usage.tokens.output, view.step_board?.version ?? 0,
-    view.turn_changes?.length ?? 0, view.skill_reads?.length ?? 0, view.sleeping_until ?? "", view.retry_wait?.until ?? "", view.model_switch?.now ?? "", view.model_switch?.now_provider_id ?? "", view.model_switch?.requested ?? "", view.model_switch?.requested_provider_id ?? "",
+    view.turn_changes?.length ?? 0, view.skill_reads?.length ?? 0, view.sleeping_until ?? "", view.retry_wait?.until ?? "", view.surface_wait ? `${view.surface_wait.surface} ${view.surface_wait.for}` : "", view.model_switch?.now ?? "", view.model_switch?.now_provider_id ?? "", view.model_switch?.requested ?? "", view.model_switch?.requested_provider_id ?? "",
     view.turns.map(turn => turn.steer?.state ?? "").join(",")].join(":");
 }
 

@@ -19,7 +19,8 @@ export interface CodingRound {
   readonly replay?: {
     readonly opening?: MaterialText;
     readonly reask?: ReaskRef;
-    readonly rerun_check?: true;
+    /** Which original turn to read. A call narrows this to one earlier command. */
+    readonly read_check?: { readonly run_id: string; readonly call_id?: string };
     /** The round went on from where this earlier round of its session stopped (`resume: "from-stop"`); a repeat does the same. */
     readonly resume_from?: string;
     readonly images?: readonly AgentImageMaterial[];
@@ -27,7 +28,7 @@ export interface CodingRound {
     readonly required_materials?: readonly string[];
     /**
      * What the person named with @ for this round (`changed: "read-latest"`): a repeat or a continuation from where it stopped takes them
-     * again with the session's picks, each read as it is then; a rerun check and a reask take none.
+     * again with the session's picks, each read as it is then; a read-only check and a reask take none.
      */
     readonly mentions?: readonly AgentPickedMaterial[];
     readonly unavailable?: true;
@@ -120,7 +121,10 @@ export function goneOn(storage: Storage | undefined, { frozen, turns }: AgentRun
   const words = codingText(answered ? "coding.turn.answer-received" : "coding.turn.wait-ended"), served = before?.replay?.reask ? undefined : before;
   const opening = turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
   return { request: served?.origin_task || words, origin_task: served?.origin_task || words, ...(served?.model_origin ? { model_origin: served.model_origin } : {}), resumes: answered ? "parked_question_answered" : "wait",
-    ...(directories?.execution.kind === "worktree" ? { in_worktree: true as const } : {}), replay: answered || !opening ? { unavailable: true } : { opening: { text: opening } } };
+    ...(directories?.execution.kind === "worktree" ? { in_worktree: true as const } : {}), replay: {
+      ...(answered || !opening ? { unavailable: true as const } : { opening: { text: opening } }),
+      ...(served?.replay?.read_check ? { read_check: served.replay.read_check } : {}),
+    } };
 }
 
 export const fileReviewKey = (ref: AgentRunView["ref"]) => `file-review:${ref.session_id}:${ref.run_id}`;

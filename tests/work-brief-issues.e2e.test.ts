@@ -17,8 +17,8 @@ import { recordingTextModel } from "./fixtures/recording-text-model.js";
 /** A whole round of the Assistant, on a busy machine. */
 const ROUND_MS = 40_000;
 
-test("117-4 the sentence sets when, one is written to see, turned on, changed in place, and the next one does not push away what is read", { timeout: 150_000 }, async t => {
-  const directory = await realpath(await mkdtemp(join(tmpdir(), "brief-issues-page-"))), handed = [["The venue opens at 18:30.", "Dusk has 12 seats left."], ["The poster is printed."]];
+test("117-4 the sentence sets when, one is written to see, turned on, changed in place, and the next one does not push away what is read", { timeout: 200_000 }, async t => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "brief-issues-page-"))), handed = [["The venue opens at 18:30.", "Dusk has 12 seats left."], ["The poster is printed."], ["The stalls are booked."]];
   let gate = Promise.withResolvers<void>();
   await recordingTextModel(t, directory, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
@@ -35,7 +35,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     const page = await browser.page();
     await page.viewport(1440, 900);
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, WORK_BRIEF_PLUGIN_ID);
-    const key = async (name: string, code = name, text?: string) => { for (const type of [text ? "keyDown" : "rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: ({ Enter: 13, Escape: 27, ArrowDown: 40 } as Record<string, number>)[name], ...(text && type === "keyDown" ? { text } : {}) }); };
+    const key = async (name: string, code = name, text?: string) => { for (const type of [text ? "keyDown" : "rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: ({ Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 } as Record<string, number>)[name], ...(text && type === "keyDown" ? { text } : {}) }); };
     const held = () => frame.evaluate<string | undefined>("document.activeElement?.dataset.wbFocus"), read = (selector: string) => frame.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, ' ') ?? ''`);
     await page.command("Page.navigate", { url: `${home.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`)}` });
     await frame.waitFor("document.querySelector('.wi-first')?.checkVisibility()");
@@ -68,15 +68,34 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     assert.deepEqual((await view()).rhythms.map(one => [one.enabled, one.timing.time]), [[false, "12:00"]]);
     await frame.click("[data-wb-act=switch-on]");
     await frame.waitFor("!document.querySelector('.wi-ask')");
-    assert.equal((await view()).rhythms[0]!.enabled, true);
+    await until("the rhythm to be on", async () => (await view()).rhythms[0]!.enabled);
 
     // Said in the issue too, and it leads to where that is chosen.
     assert.match(await read(".wi-gap"), /Not read for this one: feeds and mail/iu);
     await frame.click(".wi-gap [data-wb-act=choose-reads]");
     await frame.waitFor("document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']:focus\")");
+    const mail = "document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']\")";
     await frame.click(".wi-fold[data-open] [data-wi-read='feed:read']");
-    await frame.waitFor("document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']\")?.checked");
+    await frame.waitFor(`${mail}?.checked`);
     await off();
+    // Taken back in the workbench's own note, the switch stands as it is: it never says that something is left alone which is read.
+    const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
+    await page.wait(`${toast}?.innerText.includes('will be read') && ${toast}.querySelector('[data-toast-action]')`);
+    await page.click("[data-toast-action]"); await off("feed:read"); await frame.waitFor(`${mail}.checked === false && !${mail}.disabled`);
+    await frame.click(".wi-fold[data-open] [data-wi-read='feed:read']"); await off(); await frame.waitFor(`${mail}.checked && !${mail}.disabled`);
+    // Nor when it could not be kept.
+    await page.command("Network.enable");
+    const offline = (on: boolean) => page.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await offline(true); await frame.click(".wi-fold[data-open] [data-wi-read='feed:read']");
+    await frame.waitFor(`${mail}.checked && !${mail}.disabled`); await offline(false); await off();
+
+    // Each part of a time is a change of its field, so it is kept once the person is through with it, and not before.
+    await frame.click(".wi-fold[data-open] [data-wb-act=menu][data-wb-value$=':time']"); await frame.waitFor("document.querySelector('[data-wi-time]')");
+    await frame.evaluate("document.querySelector('[data-wi-time]').focus()"); await key("ArrowUp");
+    await frame.waitFor("document.querySelector('[data-wi-time]')?.value === '13:00'");
+    assert.equal((await view()).rhythms[0]!.timing.time, "12:00");
+    await frame.click(".wi-head h2");
+    await until("the time to be kept", async () => (await view()).rhythms[0]!.timing.time === "13:00");
 
     // What is typed for one more stays through a look at the other and through Escape; only Cancel lets it go.
     const typed = () => frame.evaluate<string>("document.querySelector('[data-wi-focus=\"+\"]')?.value ?? 'gone'"), open = "document.querySelector('.wi-fold[data-open] [data-wi-focus=\"+\"]')";
@@ -90,8 +109,13 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.click("[data-wb-act=add]"); await frame.waitFor(open);
     await frame.click("[data-wb-act=add-off]"); await frame.waitFor("!document.querySelector('[data-wi-focus=\"+\"]')");
 
-    // A sentence is changed where it stands. Escape leaves it as it was.
+    // A sentence is changed where it stands. Escape leaves it as it was, and the key that ends a composition is the input method's, also where it comes after.
     const words = ".wi-claim .wi-words";
+    await frame.click(words);
+    await frame.evaluate("(at => { for (const type of ['compositionstart', 'compositionend']) at.dispatchEvent(new CompositionEvent(type, { bubbles: true })); at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })); })(document.activeElement)");
+    assert.ok(await frame.evaluate<boolean>(`document.activeElement === document.querySelector('${words}')`));
+    await frame.click(".wi-head h2");
+    await frame.waitFor(`document.activeElement !== document.querySelector('${words}')`);
     await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "Never mind." });
     await key("Escape");
     await frame.waitFor(`document.querySelector('${words}').innerText === 'The venue opens at 18:30.'`);
@@ -101,8 +125,6 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:00.");
 
     // One that did not reach the Host stays as typed, and goes through the next time.
-    await page.command("Network.enable");
-    const offline = (on: boolean) => page.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "The venue opens at 18:15." });
     await offline(true); await key("Enter", "Enter", "\r");
     await frame.waitFor("document.querySelector('.wi-claim .wi-edited')?.innerText === 'Not saved'");
@@ -125,5 +147,16 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.waitFor("document.querySelector('.wi-issue').innerText.includes('The poster is printed.')");
     assert.match(await read(".wi-earlier"), /18:15/u);
     assert.equal(await held(), "heading");
+
+    // One the person pressed for comes while they type somewhere else: it waits as well, and every letter stays where it was typed.
+    gate = Promise.withResolvers<void>();
+    await frame.click(".wi-title [data-wb-act=write]");
+    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=stop]')", ROUND_MS);
+    await frame.click("[data-wb-act=add]"); await frame.waitFor(open);
+    await frame.click("[data-wi-focus='+']"); await page.command("Input.insertText", { text: "Stalls " });
+    gate.resolve();
+    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=read]')", ROUND_MS);
+    await page.command("Input.insertText", { text: "first" });
+    assert.deepEqual([await typed(), await held()], ["Stalls first", "focus:+"]);
   } finally { await browser.close(); }
 });

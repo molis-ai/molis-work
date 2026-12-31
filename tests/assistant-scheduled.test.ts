@@ -15,13 +15,13 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 /** The two actions over a real conversation store; what the model runtime would say of a round is the test's. */
 function bench(db = new DatabaseSync(":memory:")) {
   db.exec("CREATE TABLE IF NOT EXISTS test_runs (work_id TEXT, run_id TEXT)");
-  const store = new AssistantStore(db), started: string[] = [], held: unknown[] = [], takenUp: string[] = [];
+  const store = new AssistantStore(db), started: string[] = [], held: unknown[] = [], takenUp: string[] = [], stopped: string[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>(),
     /** Where the Host is killed as a conversation is opened: nothing of it goes on, and what is stored stays. */
     killed: null as "asking" | "started" | "recorded" | null };
   const works = createScheduledWorks({ reviews: async () => { throw new Error("nobody is asked"); }, letAhead: async () => { throw new Error("nobody is asked"); }, partsAsk: async () => false, actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
     // Skills, what a report is held to and a stop are asked for in tests/security-invariants-scheduled-hand-in.test.ts.
-    skills: async () => [], stop: async () => {}, stillReads: () => true, pluginTitle: id => id === OTHER ? "Other" : undefined, reportTo: async () => ({ bind: (() => {}) as never, reads_by: { permissions: [], ticks: [] }, without: [], takenBack: () => false }),
+    skills: async () => [], stop: async work => { stopped.push(work.work_id); }, stillReads: () => true, pluginTitle: id => id === OTHER ? "Other" : undefined, reportTo: async () => ({ bind: (() => {}) as never, reads_by: { permissions: [], ticks: [] }, without: [], takenBack: () => false }),
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     firstRun: async work => { const run_id = db.prepare("SELECT run_id FROM test_runs WHERE work_id=?").get(work.work_id)?.run_id; return run_id ? { ref: { session_id: work.session_id!, run_id: String(run_id) }, started_at: "2026-12-14T01:00:00.000Z" } : null; },
     takenUp: (work, run) => { takenUp.push(`${work.work_id} ${run.run_id}`); },
@@ -44,7 +44,7 @@ function bench(db = new DatabaseSync(":memory:")) {
   const call = async <O>(definition: { capability_id: string }, input: unknown, plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}): Promise<O> =>
     await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: "person", project_id: PROJECT, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin },
       host_plugin: { plugin_id: plugin }, permissions: ["agent:run"], beforeEffect: async () => {}, ...caller } as unknown as ActionExecutionContext, input) as O;
-  return { store, works, world, started, held, takenUp, addRound, call,
+  return { store, works, world, started, held, takenUp, stopped, addRound, call,
     run: (request_id = "one", plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}, more = {}) => call<{ work_id: string }>(assistantScheduledActions.run, { request_id, title: "周报", text: "写三句话。", ...more }, plugin, caller),
     read: async (work_id: string, plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}) => (await call<{ works: AssistantScheduledWork[] }>(assistantScheduledActions.read, { work_ids: [work_id], with_reply: true }, plugin, caller)).works[0]! };
 }
@@ -96,6 +96,16 @@ test("125-4b a time cut off as the Host was killed is carried out once after all
   db.prepare("DELETE FROM assistant_works").run();
   await assert.rejects(again.run("one"), { code: "assistant.pending_request" }, "what the person deleted does not come back");
   assert.equal(again.started.length, 0);
+});
+
+test("a plugin stops the round its time opened also while that stands still for the person, and nothing once it is over", async () => {
+  const b = bench(), { work_id } = await b.run(), stop = (plugin = KEEPER) => b.call(assistantScheduledActions.stop, { work_id }, plugin);
+  b.world.state = "completed";
+  assert.deepEqual([await stop(), b.stopped], [{ stopped: false }, []]);
+  b.world.state = "waiting-input";
+  assert.equal((await b.read(work_id)).state, "waiting");
+  assert.deepEqual([await stop(OTHER), b.stopped], [{ stopped: false }, []], "another plugin's");
+  assert.deepEqual([await stop(), b.stopped], [{ stopped: true }, [work_id]]);
 });
 
 test("125-4b a plugin hears only of the conversations its own times opened", async () => {

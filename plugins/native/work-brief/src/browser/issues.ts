@@ -122,7 +122,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       passed(id => !all.some(one => one.id === id));
       // The text is read before the page moves: should that fail, it stays where it is, and the one to turn to is still to come.
       if (came) state.shown ??= known ?? null;
-      if (!turns) known = newest;
+      if (!turns && newest !== opened) known = newest;
       if (front?.is === "issue" && (held?.brief?.brief_id !== front.id || held.brief.revision !== front.line.revision)) {
         brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: front.id });
         if (!current()) return false;

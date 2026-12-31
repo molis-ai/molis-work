@@ -1,6 +1,6 @@
 {
-  "revision": "db7b4b2e9de9af98cdcce8674b8881d85d83a0d9",
-  "generatedAt": "2026-12-31T16:24:10Z",
+  "revision": "f62e4e7ea231d4ce23a39575796dc9dd9162ae45",
+  "generatedAt": "2026-12-31T16:31:35Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 6,
@@ -9160,7 +9160,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/db7b4b2e9de9af98cdcce8674b8881d85d83a0d9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f62e4e7ea231d4ce23a39575796dc9dd9162ae45/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10185,10 +10185,6 @@
     {
       "number": 4831,
       "title": "逐包精简 48 · 主轮次、新子任务和续跑共用运行状态与停止操作"
-    },
-    {
-      "number": 4832,
-      "title": "审批列表不再复制整段历史，收件箱只取没处理完的，Cognia 只读相关来源和草稿"
     },
     {
       "number": 4839,

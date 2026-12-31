@@ -595,8 +595,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     return previous ? { ...state, previous: true } : state;
   };
   /** A build as it is answered: with what the installed version makes of it, which the build itself does not know. */
-  const answered = (buildId: string, built: StudioBuildResult, locale: string | null) => localizeBuildResult({ ...built, warnings: [...built.warnings, ...(built.ok ? movedIn(buildId) : []).map(({ code, reason, text_key, text_args }) =>
-    ({ code, file: PLUGIN_PACKAGE_FILES.manifest, text: reason, message: { owner: "workbench", key: text_key, args: textArgs(text_args) } }))] }, locale);
+  const answered = (buildId: string, built: StudioBuildResult, locale: string | null) => localizeBuildResult({ ...built, warnings: [...built.warnings, ...(built.ok ? movedIn(buildId) : []).map(problem =>
+    ({ code: problem.code, file: PLUGIN_PACKAGE_FILES.manifest, text: problem.reason, message: { owner: "workbench", key: problem.text_key, args: textArgs(problem.text_args) } }))] }, locale);
   const changed = (build_uuid: string) => studioErrors.package_changed("The version being reviewed has changed", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
   /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
   const leadInTurn = (buildId: string, what: string) => {

@@ -8,6 +8,7 @@ import { PRESS_ATTEMPTS } from "@molis-ai/molis-work-test-kit/browser";
 import { reviewPrimitives, row } from "./fixtures/agent-review-row.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
@@ -309,6 +310,33 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await drawn.ask("send"); await drawn.line("send");
   assert.equal(await drawn.press("send"), SHOW_WHOLE, "beside another page, with a line of it covered");
   await drawn.bare();
+});
+
+// The page's own dictionary has the shared words and the plugin's, none of the workbench's: a card's name comes with the card.
+test("the place a page keeps for a card of the platform's is read out by that card's name, in the person's language", { timeout: 240_000 }, async t => {
+  const { browser, stage, url, go } = await open(t), held = { check_id: "one", display_name: "类型检查", command: "pnpm typecheck" };
+  await browser.setViewport(900, 900);
+  const places = {
+    send: [CARDS.send, "workbench.send-card.place"], grant: [CARDS.grant, "workbench.grant-card.place"], letter: [CARDS.letter, "workbench.letter-card.place"],
+    surface: [CARDS.surface, "workbench.surface-card.place"],
+    checks: [{ open: `pageHost.checksCard(place, { session_id: "one", run_id: "two" })`, read: { folders: [], folder: { workspace_id: "one" }, checks: [], sandboxed: true, round: { held } } }, "workbench.checks.place"],
+    connection: [CARDS.connection, "common.connection-need.name-needs-be-connected-here-connection-card-page", { name: "GitHub" }],
+    install: [CARDS.install, "common.package-install.install-confirmation-is-on-the-page"],
+  } as const;
+  for (const lang of ["zh", "en", "ja"]) {
+    await go(`${browser.origin}/locale?lang=${lang}&next=${encodeURIComponent(url.slice(browser.origin.length))}`);
+    await stage.waitFor(`window.pageHost && document.documentElement.dataset.uiLanguageTag === "${lang}" && document.querySelector('[data-rk-act=new]')?.checkVisibility()`, 60_000);
+    await cards(browser, stage, stage, "window", "");
+    await browser.evaluate(`void (() => { const real = window.fetch; window.fetch = function (input) { return String(input?.url ?? input).includes("/api/agent/checks?")
+      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(places.checks[0].read))}, { headers: { "content-type": "application/json" } })) : real.apply(this, arguments); }; })()`);
+    const words = pageTextForPacks(lang, [shippedPagePack("workbench", lang)]);
+    for (const [kind, [card, key, args]] of Object.entries(places)) {
+      await stage.evaluate(`void (() => { document.getElementById("card-place")?.remove(); const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = "position:fixed;z-index:9;left:24px;bottom:6px;width:560px";
+        document.body.append(place); ${card.open}.catch(() => 0); })()`);
+      await stage.waitFor("document.getElementById('card-place').hasAttribute('aria-label')", 20_000);
+      assert.deepEqual(await stage.evaluate("['role', 'aria-label'].map(name => document.getElementById('card-place').getAttribute(name))"), ["note", words(key, args)], `${kind}, ${lang}`);
+    }
+  }
 });
 
 test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package-install-sheet a card in a side view takes no press under a toast of the window around it", { timeout: 240_000 }, async t => {

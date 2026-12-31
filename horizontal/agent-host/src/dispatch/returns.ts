@@ -285,11 +285,11 @@ export class DispatchReturns {
     // A question asked while the conversation was paused, or while a message to it was on its way, has nobody to answer it until now.
     const parts = this.parts(boards, of).filter(({ part, handout }) => !handout.pending && !part.taken_back && !part.archived);
     if (!parts.length) return;
-    // What the person gave up brings nothing about by itself, a question no more than a result: their next round is told of it.
-    if (boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up) return;
-    for (const { part } of parts) this.asked(part);
+    // What the person gave up brings nothing about by itself: their next round is told of it. What was asked since then they did not give up.
+    const given_up = boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up;
+    for (const { part } of parts) this.asked(part, given_up);
     const latest = await this.latest(of);
-    if (!latest || !agentRoundOver(latest)) return;
+    if (!latest || !agentRoundOver(latest) || given_up) return;
     const [untold] = await this.back(of, false, latest);
     if (untold) await boards.goOn(of.board, untold.step.node_id, () => {
       untold.check();
@@ -297,16 +297,16 @@ export class DispatchReturns {
     }, true).catch(error => { if (!(error instanceof ActionError && error.code === "agent.handout_changed")) throw error; });
   }
 
-  /** Ask the existing board wait to continue early. Re-reading it never creates another continuation. */
-  asked(part: DispatchConversation): void {
-    void this.ask(part).catch(error => { if (!this.over) this.scene.failures.failed(part.id, error); });
+  /** Ask the existing board wait to continue early. Re-reading it never creates another continuation. `after`: only for what was asked since. */
+  asked(part: DispatchConversation, after?: string): void {
+    void this.ask(part, after).catch(error => { if (!this.over) this.scene.failures.failed(part.id, error); });
   }
 
-  private async ask(part: DispatchConversation) {
+  private async ask(part: DispatchConversation, after = "") {
     const parent = this.scene.parentOf(part);
     if (!parent?.board || !parent.session_id || parent.archived || parent.held || this.over) return;
     const { adapter, boards } = await boardsOf(this.scene), question = await this.question(parent, part);
-    if (!question || this.over || !this.scene.latestRun(parent)) return;
+    if (!question || question.pending.information!.asked_at <= after || this.over || !this.scene.latestRun(parent)) return;
     await boards.handouts.load(parent.session_id);
     const handout = handoutOf(boards, parent, part);
     if (!handout || handedTo(boards.handouts.told(parent.session_id)).has(questionReceipt(question.pending))) return;

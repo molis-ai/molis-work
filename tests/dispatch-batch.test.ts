@@ -933,6 +933,27 @@ test("the person stops the round that handed a role its part, and what it waits 
   assert.deepEqual([(await w.rounds()).length, w.answers, w.failures], [1, [], []]);
 });
 
+test("the person gives up waiting for March while the round is at work, and that hands May out and ends before it hears what May asks: the conversation goes on with the question, which they did not give up", { timeout: 60_000 }, async t => {
+  const march = Promise.withResolvers<void>(), given = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+  t.after(() => { for (const one of [march, given, asked, words]) one.resolve(); });
+  const w = await world(t, { parent: [() => step, () => toRole("March"), async () => { await given.promise; return toRole("May"); }, async () => { await asked.promise; return { name: "board-read", input: {} }; },
+    async () => { reached.resolve(); await words.promise; return "Handed out."; }, ...finishes()],
+    part: Array.from({ length: 2 }, () => async (body: Body) => { if (said(body).includes("of May")) return { name: "ask-user", input: { purpose: "information", why: "Which May?" } }; await march.promise; return "March is right."; }) });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await until(() => w.seen.part.length === 1, "March at work");
+  await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id: (await wait(w))!.wait!.wait_id }, OWNER.actor_id);
+  given.resolve();
+  await until(async () => (await wait(w))?.continuation?.state === "claimed", "the wait over with the question");
+  asked.resolve();
+  await reached.promise;
+  await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting anew");
+  words.resolve();
+  await w.ended(ref);
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of the question");
+  assert.match(said(w.seen.parent.at(-1)!), /Which May/u);
+  assert.deepEqual([(await w.rounds()).length, w.failures], [2, []]);
+});
+
 for (const ends of ["fails", "is stopped"] as const)
   test(`the very round that sent a helper off ${ends}: ${ends === "fails" ? "what it brings still has the conversation go on" : "it is stopped with it, and nothing goes on"}`, { timeout: 60_000 }, async t => {
     const march = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();

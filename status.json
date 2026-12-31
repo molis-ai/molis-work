@@ -1,6 +1,6 @@
 {
-  "revision": "4a2e161eedc6e1e36016a07fcd687d1a101957f8",
-  "generatedAt": "2026-12-31T19:06:04Z",
+  "revision": "37a27b6d49c7657564225a3d9583c5d2aaa68d55",
+  "generatedAt": "2026-12-31T19:09:41Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -4859,7 +4859,7 @@
       "code": "84-1",
       "anchor": "batch-84-item-1",
       "batch": "84",
-      "title": "`84-A` · 平台插件 CLI 声明合同、Coding 非交互 `D1/D7` 与极简会话四件套 `C1～C4`（独立并行 PR 1） （→ `115-5`，决定 76）",
+      "title": "`84-A` · 平台插件 CLI 声明合同、Coding 非交互 `D1/D7` 与极简会话四件套 `C1～C4`（独立并行 PR 1） （→ `115-5`，决定 76；其中 ① 的命令行 2026-12-30 按决定 148移到待办）",
       "kind": "无需处理",
       "status": "无需处理",
       "progressText": "无需处理",
@@ -9169,7 +9169,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4a2e161eedc6e1e36016a07fcd687d1a101957f8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/37a27b6d49c7657564225a3d9583c5d2aaa68d55/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10188,6 +10188,10 @@
     {
       "number": 4870,
       "title": "逐包精简 50 · 复用合同的非空文本判断和 SDK 的时间校验"
+    },
+    {
+      "number": 4874,
+      "title": "停止并放弃等待后，成员没人回答的提问交给本人"
     }
   ]
 }

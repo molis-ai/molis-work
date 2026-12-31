@@ -519,6 +519,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
     & .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
     & .assistant-folder-list small, & .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    & .assistant-put-in { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--surface-soft); }
+    & .assistant-put-in > .mw-note { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; } & .assistant-put-in > .mw-btn { margin-left: auto; }
     & .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
     & .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
     & [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }

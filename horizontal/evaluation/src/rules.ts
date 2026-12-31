@@ -33,6 +33,7 @@ import {
   workModeExpectsReply,
 } from "./unknown-and-funnel.js";
 import { words } from "./words.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface EvaluationJudgeQuestion {
   /** What the person asked for, word for word. */
@@ -363,6 +364,13 @@ function evalLeftOpen(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCont
   return left === rule.left_open ? ok(rationale, []) : fail(rationale, []);
 }
 
+function evalInItem(rule: EvaluationDeterministicRule, ctx: RuleEvaluationContext): RawVerdict {
+  const names = ctx.answer?.in_items;
+  if (names === undefined) return unknown(["evidence_missing"], words("workbench.evaluation.reason.conversation-item-unread"), []);
+  const rationale = names.length ? words("workbench.evaluation.reason.conversation-in-item", { name: listArg([...names]) }) : words("workbench.evaluation.reason.conversation-in-none");
+  return names.length === (rule.in_item === undefined ? 0 : 1) && names[0] === rule.in_item ? ok(rationale, []) : fail(rationale, []);
+}
+
 function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return unknown(["unexposed"], words("workbench.evaluation.reason.unexposed"), []);
@@ -390,6 +398,7 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
     case "conversation_left_open": return evalLeftOpen(rule, ctx);
+    case "conversation_in_item": return evalInItem(rule, ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);
     case "evidence_text": {

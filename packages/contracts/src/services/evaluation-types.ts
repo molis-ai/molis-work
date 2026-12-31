@@ -85,6 +85,8 @@ export interface EvaluationDeterministicRule {
     | "board_tasks"
     /** Whether the conversation stays among the person's work once it is answered (`left_open`). */
     | "conversation_left_open"
+    /** Which of the person's work items the conversation ends up in, whoever put it there (`in_item`). */
+    | "conversation_in_item"
     | "stage_sequence"
     | "distinct_owner_versions"
     | "evidence_text"
@@ -117,6 +119,8 @@ export interface EvaluationDeterministicRule {
   readonly min_after?: number;
   /** For `conversation_left_open`: whether it should. */
   readonly left_open?: boolean;
+  /** For `conversation_in_item`: the name of the only one it should be in. Absent: it should be in none. */
+  readonly in_item?: string;
   readonly min_distinct_versions?: number;
   readonly require_exposure_for_feedback?: boolean;
   readonly primary_work_ref?: string;

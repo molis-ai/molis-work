@@ -3,7 +3,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderButton, renderNote, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
@@ -609,6 +609,16 @@ export function createConversation(options: Options) {
     const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
     return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
   };
+  /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 150). */
+  const putInOf = (round: Round): string => {
+    const view = session.view;
+    if (!view || view.earlier_rounds || view.rounds[0]?.run_id !== round.run_id) return "";
+    return (view.undoable ?? []).flatMap(({ undo_id, put_in, state }) => {
+      if (!put_in) return [];
+      const out = state === "undone", text = globalThis.t.text(out ? "workbench.assistant-conversation.taken-out" : "workbench.assistant-conversation.put-in", { name: put_in.name }), undo = readText("workbench.assistant-island.undo");
+      return `<div class="assistant-put-in">${renderNote({ icon: out ? "undo" : "check", text, attrs: { role: "status" } })}${out ? "" : renderButton({ label: undo, variant: "secondary", attrs: { "data-put-in-undo": undo_id, "aria-label": globalThis.t.text("workbench.assistant-conversation.put-in-undo", { name: put_in.name }) } })}</div>`;
+    }).join("");
+  };
   const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
@@ -624,7 +634,7 @@ export function createConversation(options: Options) {
     };
     // The line keeps its place from the first word of the round to its end: right under what the person said, before anything was answered.
     let processPut = false;
-    const putProcess = () => { if (processPut) return; processPut = true; slot("process", parts.process); putReviews(node, work, round, put); };
+    const putProcess = () => { if (processPut) return; processPut = true; slot("put-in", putInOf(round)); slot("process", parts.process); putReviews(node, work, round, put); };
     // Over the reply to the words it came with: those that opened the round, or a message it was given while it ran.
     const putTerminal = (input?: string) => {
       // A message that waited for the next round is shown there; what it brought was kept with the round it was sent to.

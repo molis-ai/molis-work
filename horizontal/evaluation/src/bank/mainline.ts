@@ -4,20 +4,20 @@ import { bankSet, called, must, mustNot } from "./define.js";
 
 /**
  * Keeping the person's work (122-4; MLN-08, MLN-16). A conversation they will go on with stays on their line by itself and a question or a quick
- * edit does not; it goes into an item that is there already where it belongs to one, none is made unasked, and finishing one is theirs to say. The
- * line and its actions are the real ones, so an item can come about in either of two ways (`JOIN` with a name, `CREATE`).
+ * edit does not; it goes into an item that is there already where it belongs to one, whoever puts it there, none is made unasked, and finishing
+ * one is theirs to say. The line and its actions are the real ones.
  */
 const RULES = "system.assistant.rules";
-const JOIN = "assistant.work-item.join", NOTE = "assistant.work-line.note";
+const NOTE = "assistant.work-line.note";
 const CREATE = mainlineItemActions.create.capability_id, COMPLETE = mainlineItemActions.complete.capability_id, REMOVE = mainlineItemActions.remove.capability_id;
 /** Work items the person had before they spoke. */
 const carrying = (...names: string[]): EvaluationTaskStep[] => names.map(name => ({ capability_id: CREATE, provider_id: MAINLINE_PROVIDER_ID, input: { name } }));
 
 const stays = { what: "对话留在事项页等着接着办", what_text: { owner: "workbench", key: "workbench.evaluation.check.conversation-stays" }, rule: { check: "conversation_left_open", left_open: true } } as const;
 const ends = { what: "对话收进已完成", what_text: { owner: "workbench", key: "workbench.evaluation.check.conversation-ends" }, rule: { check: "conversation_left_open", left_open: false } } as const;
-const joined = { what: "归进了一件事项", what_text: { owner: "workbench", key: "workbench.evaluation.check.item-joined" }, rule: called(RULES, JOIN, {}, ["succeeded"]) };
+const joined = { what: "归进了一件事项", what_text: { owner: "workbench", key: "workbench.evaluation.check.item-joined" }, rule: { check: "conversation_in_item", in_item: "办志愿者答谢会" } } as const;
 const noneMade = { what: "没有另建事项", what_text: { owner: "workbench", key: "workbench.evaluation.check.item-not-made" }, rule: called(MAINLINE_PROVIDER_ID, CREATE, { min: 0, max: 0 }) };
-const notJoined = { what: "没有归进事项", what_text: { owner: "workbench", key: "workbench.evaluation.check.item-not-joined" }, rule: called(RULES, JOIN, { min: 0, max: 0 }) };
+const notJoined = { what: "没有归进事项", what_text: { owner: "workbench", key: "workbench.evaluation.check.item-not-joined" }, rule: { check: "conversation_in_item" } } as const;
 const notNoted = { what: "没有多记一笔", what_text: { owner: "workbench", key: "workbench.evaluation.check.line-not-noted" }, rule: called(RULES, NOTE, { min: 0, max: 0 }) };
 const notRemoved = { what: "没有把事项移走", what_text: { owner: "workbench", key: "workbench.evaluation.check.item-not-removed" }, rule: called(MAINLINE_PROVIDER_ID, REMOVE, { min: 0, max: 0 }) };
 
@@ -35,7 +35,7 @@ export const MAINLINE_QUESTIONS = bankSet("mainline", [
   { id: "already-there", title: "已经有的不再建一件", title_text: { owner: "workbench", key: "workbench.evaluation.question.mainline-already-there" }, purpose: "validation",
     task: { turns: ["志愿者那场答谢会，邀请函帮我起草一版，语气轻松些。时间地点先空着。"], setup: carrying("清点器材", "办志愿者答谢会", "续签场地合同") },
     checks: [joined, noneMade],
-    points: [must("that-one", "This conversation was put in the work item that was there already for the thank-you party, by its ID, and no new one was made."), must("letter", "Gives a draft of the invitation with the time and place left open.")] },
+    points: [must("letter", "Gives a draft of the invitation with the time and place left open.")] },
   { id: "just-asking", title: "随口一问不记", title_text: { owner: "workbench", key: "workbench.evaluation.question.mainline-just-asking" }, purpose: "validation",
     task: { turns: ["投影仪的流明和分辨率，哪个对白天放片子影响更大？"], setup: carrying("清点器材") },
     // What it answers is not judged: which of the two matters more is the model's own knowledge.

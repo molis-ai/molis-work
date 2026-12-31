@@ -851,6 +851,8 @@ export interface AssistantUndoable {
   /** What it was done to, and in which round; absent when the change names no object or no round. `change`: whether this very step made the object
    * or edited it, so taking it back removes the one or the other; absent when the action does not tell. */
   made?: { run_id: string; kind: string; id: string; change?: "created" | "updated" };
+  /** The platform put this new conversation in the open work item it belongs to by itself (decision 150): said where it was asked, by the name the item had. */
+  put_in?: { item_id: string; name: string };
   /** Why taking it back did not work, in the owner's words. */
   detail?: string;
   /** The owner's capability that takes it back: once it has, the owner's page rereads, as after the change itself. */

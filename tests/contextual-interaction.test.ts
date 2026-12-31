@@ -12,7 +12,6 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { webWords } from "../apps/workbench/src/browser/contextual/carry-web.js";
 import type { MakeToolbar, ToolbarView } from "../apps/workbench/src/browser/contextual/view.ts";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
@@ -947,6 +946,7 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.deepEqual(prepareSearchFragmentOffers(word).map(offer => offer.input), [{ query: "转化率" }]);
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
   const words = "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\r\n\r\n  竞品普遍提供十四天试用。";
+  const { webWords } = browserModule("contextual/carry-web", { crypto });
   const page = webWords({ title: "留存分析", url: "https://example.com/retention" }, words);
   const [spark] = prepareLingguangFragmentOffers(fragmentOffersInput(page, "r2"));
   const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
@@ -969,6 +969,7 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep 
   const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
   const [todo] = todoResult.offers;
   assert.ok(spark && todo);
+  assert.deepEqual((spark.input as { source: unknown }).source, { kind: "pages_document", id: "d1", title: "Spec" });
   assert.equal((spark.input as { body: string }).body, words);
   assert.equal(todo.input.notes, words);
   assert.equal(todo.input.sources[0]!.excerpt, words);

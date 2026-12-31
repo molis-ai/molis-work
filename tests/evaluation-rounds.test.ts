@@ -531,7 +531,7 @@ test("114-3b the plugin a question made is kept with its run for the person alon
   assert.deepEqual(await fx.call(evaluationActions.runsPackage, { run_id }), { bundle });
   assert.equal(JSON.stringify(await fx.call(evaluationActions.runsList, {})).includes("molis-plugin"), false);
   await assert.rejects(fx.service.invoke({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] }, evaluationActions.runsPackage, { run_id }));
-  await fx.call(evaluationActions.samplesRemove, { sample_id: "own-kept", with_runs: true });
+  await fx.call(evaluationActions.samplesRemove, { sample_id: "own-kept", delete_runs: true });
   await assert.rejects(fx.call(evaluationActions.runsPackage, { run_id }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.not_found");
   const db = new DatabaseSync(join(fx.home, "observation", "observation.db"), { readOnly: true });
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM evaluation_run_packages").get()!.n, 0);

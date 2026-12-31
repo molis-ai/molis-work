@@ -2,7 +2,7 @@ import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/pla
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { askDialog, required, textCard, type ConversationPayload, type Failure, type LingguangPage, type Message, type Reading, type Spark } from "./page.js";
+import { askDialog, required, textCard, type ConversationPayload, type Failure, type LingguangPage, type Message, type Reading, type Spark, type SparkDetail } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -35,24 +35,26 @@ function createDraftCard(): { draft: HTMLElement; draftBody: HTMLParagraphElemen
 
 /*
  * Handing this spark to the Assistant: the spark itself and recent brainstorm messages.
- * A short conversation can fit in full. Submitting the form is the person's asking; “只带过去” leaves Send to them.
+ * The person confirms what the dialog describes. Attaching alone leaves Send to them.
  */
-async function handOverSpark(page: LingguangPage, purpose: string, text: string): Promise<void> {
-  const { host, el, s } = page;
-  const base = s.editorBase, turn = s.askTurn;
-  if (!base) return;
-  const current = () => page.life.alive && s.askTurn === turn && s.editorBase === base && !s.wantedId && s.saveState === "saved" && !s.composing;
-  await page.save();
-  if (!current()) return;
-  const discussion = s.discussion;
-  if (discussion?.count && !s.recent) {
-    const result = await page.request<ConversationPayload>("GET", `${page.api}/conversations/${encodeURIComponent(discussion.id)}`);
-    if (!current() || s.discussion !== discussion) return;
-    const { spark_ids } = result.conversation;
-    if (spark_ids.length !== 1 || spark_ids[0] !== base.record.id) return;
-    s.recent = result.messages?.slice(-HANDOVER_MESSAGE_LIMIT);
+type Attachment = Pick<Spark, "title" | "body"> & { discussion: SparkDetail["discussion"]; last?: string };
+const sameDiscussion = (a: Attachment["discussion"], b: Attachment["discussion"]) =>
+  (a?.count ?? 0) === (b?.count ?? 0) && (!a?.count || a.id === b?.id);
+
+// Messages are appended in pairs. With their text already here, the note's detail gives the full count even when only six go along.
+async function readAttachment({ request, api, s }: LingguangPage, id: string) {
+  const { discussion, recent } = s;
+  if (!discussion?.count || recent) {
+    const detail = await request<SparkDetail>("GET", api + "/" + encodeURIComponent(id));
+    return { ...detail, recent: sameDiscussion(discussion, detail.discussion) ? recent : undefined };
   }
-  const open = base.record, recent = s.recent ?? [];
+  const { conversation, sparks, messages } = await request<ConversationPayload>("GET", api + "/conversations/" + encodeURIComponent(discussion.id));
+  if (conversation.id !== discussion.id || conversation.spark_ids.length !== 1 || conversation.spark_ids[0] !== id || !messages) return;
+  return { spark: sparks?.[0], discussion: { id: conversation.id, count: messages.length }, recent: messages.slice(-HANDOVER_MESSAGE_LIMIT) };
+}
+
+function handOverSpark(page: LingguangPage, purpose: string, text: string, open: Spark): void {
+  const { host, el, s } = page, recent = s.recent ?? [];
   const name = open.title || uiText.text("lingguang.page.title");
   const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
   if (recent.length) {
@@ -112,7 +114,6 @@ export function installChat(page: LingguangPage): void {
       page.showDiscussion({ id: s.conversation.id, count: messages?.length ?? 0 });
       s.recent = messages?.slice(-HANDOVER_MESSAGE_LIMIT);
     }
-    if (el.askDialog.open) showAttachment();
     el.messagesEl.replaceChildren(...(messages ?? []).map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
     talk()?.pin();
   };
@@ -127,31 +128,54 @@ export function installChat(page: LingguangPage): void {
     bring.disabled = pending === s.askTurn;
     sendAsk.disabled = bring.disabled || !el.askInput.value.trim();
   };
-  const showAttachment = () => {
+  let shown: Attachment | undefined;
+  const showAttachment = (changed: boolean, spark?: Spark) => {
     const count = Math.min(s.discussion?.count ?? 0, HANDOVER_MESSAGE_LIMIT);
-    required(el.askForm, "[data-lingguang-ask-title]").textContent = el.titleInput.value || s.selected?.title || uiText.text("lingguang.untitled");
-    required(el.askForm, "[data-lingguang-ask-note]").textContent = count
-      ? uiText.text("lingguang.assistant.recent", { count }) : uiText.text("lingguang.assistant.note");
+    const title = spark?.title ?? el.titleInput.value.trim(), body = spark?.body ?? el.bodyInput.value;
+    shown = { title, body, discussion: s.discussion, last: s.recent?.at(-1)?.id };
+    required(el.askForm, "[data-lingguang-ask-title]").textContent = title || uiText.text("lingguang.untitled");
+    const scope = count ? uiText.text("lingguang.assistant.recent", { count }) : uiText.text("lingguang.assistant.note");
+    required(el.askForm, "[data-lingguang-ask-note]").textContent = changed ? uiText.text("lingguang.assistant.changed", { scope }) : scope;
   };
   page.showAsk = open => {
     ++s.askTurn;
     el.askForm.hidden = !open;
     el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
     if (open) {
-      showAttachment();
+      showAttachment(false, s.saveState === "saved" ? s.editorBase?.record : undefined);
       showActions();
       el.askDialog.showModal();
-    } else if (el.askDialog.open) el.askDialog.close();
+    } else { shown = undefined; if (el.askDialog.open) el.askDialog.close(); }
   };
   el.askInput.addEventListener("input", showActions);
   el.askDialog.addEventListener("cancel", () => page.showAsk(false));
   page.handOver = async (purpose, text) => {
-    const turn = s.askTurn;
-    if (pending === turn) return;
+    const turn = s.askTurn, id = s.editorBase?.record.id;
+    if (pending === turn || !shown || !id) return;
+    const current = () => page.life.alive && s.askTurn === turn && s.editorBase?.record.id === id && !s.wantedId && s.saveState === "saved" && !s.composing;
     pending = turn;
     showActions();
-    try { await handOverSpark(page, purpose, text); }
-    catch (error) {
+    try {
+      await page.save();
+      if (!current()) return;
+      const { discussion, editorBase } = s;
+      const read = await readAttachment(page, id);
+      if (!current()) return;
+      if (s.editorBase !== editorBase || s.discussion !== discussion) {
+        showAttachment(true, s.editorBase?.record);
+        return;
+      }
+      const spark = read?.spark;
+      if (!spark || spark.id !== id || spark.status !== "inbox") throw new Error(uiText.text("lingguang.error.gone"));
+      if (!sameDiscussion(discussion, read.discussion)) page.showDiscussion(read.discussion);
+      s.recent = read.recent;
+      if (shown.title !== spark.title || shown.body !== spark.body || !sameDiscussion(shown.discussion, read.discussion)
+        || (shown.last && shown.last !== read.recent?.at(-1)?.id) || (read.discussion?.count && !read.recent)) {
+        showAttachment(true, spark);
+        return;
+      }
+      handOverSpark(page, purpose, text, spark);
+    } catch (error) {
       if (s.askTurn !== turn) return;
       page.showAsk(false);
       page.showFailure(error, s.saveState === "failed" ? uiText.text("lingguang.save.failed") : undefined);

@@ -38,6 +38,7 @@
     "lingguang.assistant.bring": "仅附加",
     "lingguang.assistant.example": "例如，整理成一份现场操作清单",
     "lingguang.assistant.send": "发送给助理",
+    "lingguang.assistant.changed": "附加内容已更新。{scope}",
     "lingguang.assistant.note": "将附上这条想法。",
     "lingguang.assistant.recent": "将附上这条想法和最近 {count} 条头脑风暴消息。",
     "lingguang.chat.draft-head": "灵光 · 生成中（未保存）",

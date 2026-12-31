@@ -38,6 +38,7 @@
     "lingguang.assistant.bring": "添付のみ",
     "lingguang.assistant.example": "例：当日の作業リストにまとめて",
     "lingguang.assistant.send": "送信",
+    "lingguang.assistant.changed": "添付内容が変わりました。{scope}",
     "lingguang.assistant.note": "このアイデアを添付します。",
     "lingguang.assistant.recent": "このアイデアと直近 {count} 件のブレストのメッセージを添付します。",
     "lingguang.chat.draft-head": "Lingguang · 生成中（未保存）",

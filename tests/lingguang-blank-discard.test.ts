@@ -81,6 +81,9 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const parts = new Map<string, FakeNode>();
   const part = (selector: string) => { let found = parts.get(selector); if (!found) { found = element(); parts.set(selector, found); } return found; };
   workbench.querySelector = (selector?: string) => part(selector ?? "");
+  const ask = part("[data-lingguang-ask]"), askInput = part("[data-lingguang-ask-input]");
+  ask.hidden = true;
+  ask.querySelector = workbench.querySelector;
   part("[data-lingguang=directory]").contains = () => true;
   const documentListeners: Record<string, (event: unknown) => void> = {}, windowListeners: Record<string, (event: unknown) => void> = {};
   Object.assign(globalThis, {
@@ -102,11 +105,11 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     }
     if (options.priorDiscussion && parsed.pathname.endsWith("/sparks/conversations/previous")) {
       await options.waitForDiscussion?.();
-      return json({ conversation: { id: "previous", spark_ids: [options.priorDiscussion] }, messages: options.history });
+      return json({ conversation: { id: "previous", spark_ids: [options.priorDiscussion] }, sparks: [store.get(options.priorDiscussion)], messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
-      return json({ conversation: { id: ids.length > 1 ? "C-multi" : "C1", spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
+      return json({ conversation: { id: ids.length > 1 ? "C-multi" : ids[0] === options.priorDiscussion ? "previous" : "C1", spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
@@ -133,7 +136,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       store.set(id, next);
       return json({ spark: next, previous: current });
     }
-    const discussion = options.priorDiscussion === id ? { id: "previous", count: options.history?.length } : undefined;
+    const discussion = options.priorDiscussion === id ? { id: "previous", count: options.history?.length ?? 0 } : undefined;
     const answer = json({ spark: options.onGet ? options.onGet(current) : current, discussion });
     options.afterGet?.(store);
     return answer;
@@ -162,6 +165,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
     store, calls, fire, parts, part, lifetime, offers, toasts, openedBeside,
+    ask, askInput, openAsk: () => fire(click("[data-lingguang-ask-toggle]")),
+    sendAsk: () => ask.listeners.submit!({ preventDefault() {} }), bring: () => fire(click("[data-lingguang-ask-bring]")),
     async refresh() { delivery.receive({ trigger: "invalidated" }); await handled; },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
@@ -217,14 +222,23 @@ test("The page hands off the selected spark and recent discussion as sourced mat
   const recent = Array.from({ length: 6 }, (_, index) => ({
     role: index % 2 ? "assistant" : "user", body: "Turn #" + index + "\n  記録を残す。",
   }));
-  const page = await mounted([selected], { history: [{ role: "user", body: "Earlier turn" }, ...recent] });
+  const history = [{ role: "user", body: "Earlier turn" }, { role: "assistant", body: "Other reply" }, ...recent.slice(0, 4)];
+  const page = await mounted([selected], { priorDiscussion: selected.id, history });
   try {
     await page.workbenchSelects(selected.id);
     await page.fire(click(BRAINSTORM));
-    await page.fire(click("[data-lingguang-ask-bring]"));
-    const request = "What changed?  保留原文";
-    page.part("[data-lingguang-ask-input]").value = request;
-    await page.part("[data-lingguang-ask]").listeners.submit!({ preventDefault() {} });
+    await page.openAsk();
+    const note = page.part("[data-lingguang-ask-note]"), before = note.textContent;
+    const request = page.askInput.value = "What changed?  保留原文";
+    history.push(...recent.slice(4));
+    await page.bring();
+    assert.equal(page.offers.length, 0, "six messages on both sides, but two of them have changed");
+    assert.notEqual(note.textContent, before);
+    assert.match(note.textContent, /6/);
+    await page.bring();
+    assert.equal(page.askInput.value, request);
+    await page.openAsk();
+    await page.sendAsk();
     assert.deepEqual(page.offers.map(({ purpose, text }) => [purpose, text]), [["suggest", ""], ["delegate", request]]);
     for (const offer of page.offers) {
       assert.equal(offer.source.surface, LINGGUANG_PLUGIN_ID);
@@ -243,9 +257,16 @@ test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing a
   try {
     await page.workbenchSelects("S1");
     const body = page.part("[data-lingguang-body]");
-    page.store.set("S1", { ...page.store.get("S1")!, body: "Another view's edit", updated_at: "2026-10-10" });
+    await page.openAsk();
+    page.askInput.value = "Compare these";
+    page.store.set("S1", { ...page.store.get("S1")!, title: "Renamed", body: "Another view's edit", updated_at: "2026-10-10" });
     await page.refresh();
     assert.equal(body.value, "Another view's edit");
+    await page.sendAsk();
+    assert.deepEqual([page.offers.length, page.ask.hidden, page.askInput.value], [0, false, "Compare these"]);
+    assert.equal(page.part("[data-lingguang-ask-title]").textContent, "Renamed");
+    await page.sendAsk();
+    assert.equal(page.offers[0]?.materials?.[0]?.text, "Renamed\nAnother view's edit");
     await page.write({ body: "Still typing" });
     page.store.set("S1", { ...page.store.get("S1")!, body: "Concurrent edit", updated_at: "2026-10-11" });
     await page.refresh();
@@ -721,10 +742,10 @@ test("stepping between ideas keeps the ask and the saved discussion with their o
   try {
     await page.workbenchSelects("S1");
     assert.equal(page.part("[data-lingguang-count]").textContent, "2");
-    await page.fire(click("[data-lingguang-ask-bring]"));
+    await page.openAsk(); await page.bring();
     assert.match(page.offers.at(-1)!.materials![1]!.text, /Blue hour/);
     assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/conversations")).length, 0);
-    const ask = page.part("[data-lingguang-ask-input]");
+    const ask = page.askInput;
     ask.value = "Where was the sun?";
     await page.write({ body: "Evening light" });
     await page.fire(click("[data-lingguang-next]"));
@@ -732,7 +753,7 @@ test("stepping between ideas keeps the ask and the saved discussion with their o
     assert.equal(page.context()?.object?.id, "S2");
     assert.equal(ask.value, "");
     assert.equal(page.part("[data-lingguang-count]").textContent, "");
-    await page.fire(click("[data-lingguang-ask-bring]"));
+    await page.openAsk(); await page.bring();
     const second = page.offers.at(-1)!;
     assert.equal(second.materials!.length, 1);
     assert.equal(second.materials![0]!.text, "Lamp\nGlass");
@@ -741,11 +762,32 @@ test("stepping between ideas keeps the ask and the saved discussion with their o
     await page.fire(click(BRAINSTORM));
     await page.fire(click("[data-lingguang-back]"));
     await page.workbenchSelects("S2");
-    await page.fire(click("[data-lingguang-ask-bring]"));
+    await page.openAsk(); await page.bring();
     assert.equal(page.offers.at(-1)!.materials!.length, 1);
     await page.workbenchSelects("S1");
     assert.equal(ask.value, "Where was the sun?");
     assert.equal(page.part("[data-lingguang-body]").value, "Evening light");
+  } finally { page.restore(); }
+});
+
+for (const send of ["sendAsk", "bring"] as const) test("the handover waits for the updated discussion to be confirmed: " + send, async () => {
+  const history = [{ role: "user", body: "Sunset" }, { role: "assistant", body: "Blue hour" }];
+  const page = await mounted([spark("S1", "Window", "Light")], { priorDiscussion: "S1", history });
+  try {
+    await page.workbenchSelects("S1");
+    await page.openAsk();
+    const note = page.part("[data-lingguang-ask-note]"), request = "Compare  both\n  時間を残す。";
+    page.askInput.value = request;
+    assert.match(note.textContent, /2/);
+    history.push({ role: "user", body: "Morning" }, { role: "assistant", body: "Dawn" });
+    await page[send]();
+    assert.deepEqual([page.offers.length, page.ask.hidden, page.askInput.value], [0, false, request]);
+    assert.match(note.textContent, /4/);
+    await page[send]();
+    const delegate = send === "sendAsk";
+    assert.deepEqual(page.offers.map(({ purpose, text }) => [purpose, text]), [delegate ? ["delegate", request] : ["suggest", ""]]);
+    assert.equal(page.askInput.value, delegate ? "" : request);
+    assert.equal(page.offers[0]!.materials![1]!.text, "我：Sunset\n灵光：Blue hour\n我：Morning\n灵光：Dawn");
   } finally { page.restore(); }
 });
 
@@ -757,21 +799,19 @@ test("cancelling an assistant request while the saved discussion loads keeps the
   });
   try {
     await page.workbenchSelects("S1");
-    const ask = page.part("[data-lingguang-ask]");
-    ask.hidden = true;
-    await page.fire(click("[data-lingguang-ask-toggle]"));
-    const input = page.part("[data-lingguang-ask-input]");
+    const { ask, askInput: input } = page;
+    await page.openAsk();
     input.value = "Check the time";
-    const sent = ask.listeners.submit!({ preventDefault() {} });
+    const sent = page.sendAsk();
     await reading.promise;
     await page.fire(click("[data-lingguang-ask-cancel]"));
-    await page.fire(click("[data-lingguang-ask-toggle]"));
+    await page.openAsk();
     finish.resolve();
     await sent;
     assert.equal(page.offers.length, 0);
     assert.equal(input.value, "Check the time");
     assert.equal(ask.hidden, false);
-    await ask.listeners.submit!({ preventDefault() {} });
+    await page.sendAsk();
     assert.deepEqual(page.offers.map(offer => offer.text), ["Check the time"]);
     assert.equal(input.value, "");
   } finally { finish.resolve(); page.restore(); }
@@ -790,30 +830,24 @@ test("P1-73 brainstorm labels user messages with handover.me instead of action.c
   } finally { page.restore(); }
 });
 
-test("P1-73 ask form catches save rejection without unhandled promise or handover", async () => {
-  const page = await mounted([spark("S1", "Title", "Body")]);
-  const savedFetch = globalThis.fetch;
-  const savedRequest = (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest;
+test("P1-73 ask form catches save rejection without unhandled promise or handover", async t => {
+  let refuse = true;
+  const page = await mounted([spark("S1", "Title", "Body")], { update: () => refuse ? json({ error: "暂时存不上" }, 503) : null });
+  const show = t.mock.method(globalThis.molisWorkRequest, "show");
   try {
     await page.workbenchSelects("S1");
     await page.write({ body: "Unsaved edit" });
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      const parsed = new URL(url, "http://lingguang.test");
-      if (init?.method === "POST" && parsed.pathname.endsWith("/sparks/S1")) return json({ error: "Save failed" }, 500);
-      return savedFetch(url, init);
-    }) as typeof fetch;
-    (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest = {
-      show(target: { textContent: string }, _error: unknown, fallback: string) { target.textContent = fallback; },
-    };
-    page.part("[data-lingguang-ask-input]").value = "Summarize this";
-    await page.part("[data-lingguang-ask]").listeners.submit!({ preventDefault() {} });
+    await page.openAsk();
+    page.askInput.value = "Summarize this";
+    await page.sendAsk();
     assert.equal(page.offers.length, 0);
     assert.equal(page.part("[data-lingguang-note]").hidden, false);
-    assert.equal(page.part("[data-lingguang-note]").textContent, "保存失败");
-  } finally {
-    (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest = savedRequest;
-    page.restore();
-  }
+    assert.equal(show.mock.calls.at(-1)?.arguments[2], "保存失败");
+    assert.equal(page.part("[data-lingguang-note]").textContent, "暂时存不上");
+    refuse = false;
+    await page.openAsk(); await page.sendAsk();
+    assert.deepEqual(page.offers.map(offer => [offer.text, offer.materials?.[0]?.text]), [["Summarize this", "Title\nUnsaved edit"]]);
+  } finally { page.restore(); }
 });
 
 test("P1-73 pressing Escape on the ask form hides it and resets aria-expanded to false", async () => {
@@ -822,12 +856,12 @@ test("P1-73 pressing Escape on the ask form hides it and resets aria-expanded to
     const toggle = page.part("[data-lingguang-ask-toggle]");
     const aria = new Map<string, string>();
     toggle.setAttribute = (name?: string, value?: string) => { if (name !== undefined && value !== undefined) aria.set(name, value); };
-    page.part("[data-lingguang-ask]").hidden = true;
-    await page.fire(click("[data-lingguang-ask-toggle]"));
-    assert.equal(page.part("[data-lingguang-ask]").hidden, false);
+    await page.workbenchSelects("S1");
+    await page.openAsk();
+    assert.equal(page.ask.hidden, false);
     assert.equal(aria.get("aria-expanded"), "true");
-    await page.part("[data-lingguang-ask]").listeners.keydown!({ key: "Escape" });
-    assert.equal(page.part("[data-lingguang-ask]").hidden, true);
+    await page.ask.listeners.keydown!({ key: "Escape" });
+    assert.equal(page.ask.hidden, true);
     assert.equal(aria.get("aria-expanded"), "false");
   } finally { page.restore(); }
 });

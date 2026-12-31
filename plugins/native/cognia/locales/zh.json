@@ -283,6 +283,7 @@
     "cognia.edit.title-kept": "标题已在其他位置改为「{title}」，当前保留了你输入的标题。",
     "cognia.edit.title-kept-short": "另一处也改了标题，已保留你输入的标题。",
     "cognia.edit.kept": "未保存的修改已暂存，下次编辑时会自动恢复。",
+    "cognia.edit.draft-unavailable": "暂时无法读取草稿，请稍后再试。",
     "cognia.edit.not-kept": "修改还没有暂存。请先保存为新版本，再查看原件。",
     "cognia.edit.discard": "放弃未保存的修改？",
     "cognia.edit.discard-note": "放弃后，未保存的修改将不会保留。",

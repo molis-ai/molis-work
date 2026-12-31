@@ -1,5 +1,5 @@
 import { composing, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { formDraft, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { formDraft, formDraftKey, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canEditMaterial } from "../types.js";
 import { reload } from "./list.js";
@@ -170,7 +170,7 @@ function showMaterial(page: CogniaPage, data: Detail, revision?: number, refresh
   q(page, "[data-cognia-action=delete-material]").hidden = fixed;
   for (const action of page.root.querySelectorAll<HTMLElement>("[data-cognia-action=synthesize-current]")) action.hidden = !text;
   part(q(page, "[data-cognia-action=edit-material]"), "span").textContent =
-    uiText.text(page.drafts.entry(readKey(material.id)).value ? "cognia.edit.keep-writing" : "cognia.action.edit");
+    uiText.text(page.drafts.entry(draftKey(material.id)).value || page.drafts.entry(domainKey(material.id)).value ? "cognia.edit.keep-writing" : "cognia.action.edit");
   const raw = q(page, "[data-cognia-action=raw]");
   raw.hidden = !text || Boolean(data.json_invalid);
   const asWritten = refresh && !raw.hidden && raw.getAttribute("aria-pressed") === "true";
@@ -279,96 +279,21 @@ export const unsaved = (page: CogniaPage): boolean => Boolean(page.editing) && c
 function follow(page: CogniaPage): void {
   if (!page.editing) return;
   const now = written(page), dirty = changed(now, page.editing.base);
-  q<HTMLButtonElement>(page, "[data-cognia-save]").disabled = page.editing.saving || !!page.editing.restoring || !dirty || !now.title.trim();
+  q<HTMLButtonElement>(page, "[data-cognia-save]").disabled = page.editing.saving || !dirty || !now.title.trim();
   publishContext(page, dirty);
-  // DraftStore also calls follow while it is bringing the words back. The freshly drawn sheet must not clear their version.
-  if (page.editing.restoring !== "draft") markRead(page, page.editing, now);
 }
 
-/**
- * The version the words kept for a material were written on. They can come back after a reload, over a material changed elsewhere
- * meanwhile, and are then saved as an edit of that version, not of the newer one.
- */
-const readKey = (id: string | null) => "material-read:" + (id ?? "new");
-/** formDraft keeps text, not the picker. Its original choice distinguishes a move from an untouched domain. */
-interface ReadBase { revision?: number; title?: string; body?: string; domain?: { from: string; to: string } }
-// formDraft compares fields with the first sheet it saw for this key in this page. Reuse that sheet's starting
-// values on a return, so a change in the library does not look like typing done during restore. No extra draft copy.
-const firstSheet = new WeakMap<ReadBase, Words>();
+const formKey = (id: string | null) => "material:" + (id ?? "new");
+const draftKey = (id: string | null) => formDraftKey(formKey(id));
 
-function clearRead(page: CogniaPage, id: string | null): void {
-  const key = readKey(id);
-  if (page.drafts.entry(key).value) page.drafts.edit(key, null);
-}
-
-function markRead(page: CogniaPage, editing: Editing, now: Words, saved?: Material): void {
-  const { base, id } = editing, key = readKey(id);
-  const { value } = page.drafts.entry<ReadBase>(key);
-  // While opening the earlier text, a move changes only the picker in the draft.
-  const textChanged = now.title !== base.title || now.body !== base.body;
-  const revision = editing.restoring === "version" ? value?.revision : textChanged ? editing.revision : undefined;
-  const domain = now.domain === base.domain ? undefined : { from: base.domain, to: now.domain };
-  if (!saved && value?.revision === revision && value?.domain?.from === domain?.from && value?.domain?.to === domain?.to) return;
-  if (!revision && !domain) { clearRead(page, id); return; }
-  // A move alone leaves the latest library text intact. Only a merge can make the saved version differ from what was sent.
-  const text = saved ? { ...(base.title !== saved.title && { title: base.title }), ...(base.body !== saved.body && { body: base.body }) } : value;
-  const next: ReadBase = { ...(revision && { ...text, revision }), domain };
-  if (revision) firstSheet.set(next, (!saved && value && firstSheet.get(value)) || base);
-  page.drafts.edit(key, next);
-}
-
-async function standOnRead(page: CogniaPage, editing: Editing, material: Material | null): Promise<void> {
-  const current = () => page.editing === editing && page.host.scope.alive;
-  try {
-    const readBase = () => page.drafts.read<ReadBase>(readKey(editing.id));
-    let basis;
-    if (!editing.kept) {
-      // restore() returns false both on failure and for an empty form. Read its key once through the same cache
-      // before binding the fields, so a failed read can neither write the current material nor forget the draft's base.
-      const draft = await page.drafts.read("form-draft:" + formKey(editing.id));
-      // Only recovered text already has a base. The first keystroke must keep its version even on immediate Back.
-      if (!draft.value && current()) basis = await readBase();
-      if (!current() || editing.kept) return;
-      const sheet = editorForm(page), fields = sheet.querySelectorAll("textarea");
-      for (const field of fields) field.readOnly = false;
-      editing.kept = keepWords(page, editing.id, sheet);
-      const restored = await editing.kept.restore();
-      if (!current()) return;
-      if (restored) for (const field of fields) window.molisFit?.(field);
-    }
-    const { value } = basis ?? await readBase();
-    if (!current()) return;
-    if (editing.restoring === "draft") {
-      const picker = part<HTMLSelectElement>(editorForm(page), "[name=domain_id]");
-      if (value?.domain) {
-        const { from, to } = value.domain;
-        if (to && !page.state.domains.some(domain => domain.id === to)) notice(page, uiText.text("cognia.error.domain-not-found"));
-        else {
-          picker.value = to;
-          editing.base = { ...editing.base, domain: from };
-        }
-      }
-      picker.disabled = false;
-      editing.restoring = "version";
-    }
-    if (editing.kept.restoredAt !== null && material && value?.revision) {
-      if (!firstSheet.has(value)) firstSheet.set(value, editing.base);
-      const version = value.revision === material.revision ? material : (await readMaterial(page, material.id, value.revision, page.host.scope.signal)).material;
-      if (!current()) return;
-      editing.base = { ...editing.base, title: value.title ?? version.title, body: value.body ?? version.body };
-      editing.revision = value.revision;
-    }
-  } catch (error) {
-    if (!current()) return;
-    noticeFailure(page, error, { retry: () => {
-      if (!current() || !editing.restoring) return;
-      notice(page, "");
-      void standOnRead(page, editing, material);
-    } });
-    return;
-  }
-  editing.restoring = undefined;
-  follow(page);
+// formDraft owns the text. The select needs its own starting value to distinguish moving from leaving it alone.
+interface DomainMove { from: string; to: string }
+const domainKey = (id: string | null) => "material-domain:" + (id ?? "new");
+function keepDomain(page: CogniaPage, id: string | null, move?: DomainMove): void {
+  const key = domainKey(id), { value } = page.drafts.entry<DomainMove>(key);
+  if (!move || move.from === move.to) {
+    if (value) page.drafts.edit(key, null);
+  } else if (value?.from !== move.from || value.to !== move.to) page.drafts.edit(key, move);
 }
 
 /** The sheet's heading and its button say whether this is a new material or one of the library. */
@@ -377,21 +302,28 @@ function named(page: CogniaPage): void {
   q(page, "[data-cognia-save]").textContent = uiText.text(page.editing?.id ? "cognia.edit.save" : "cognia.add.save");
 }
 
-const formKey = (id: string | null) => "material:" + (id ?? "new");
-const keepWords = (page: CogniaPage, id: string | null, sheet: HTMLElement): FormDraft =>
-  formDraft(page.drafts, formKey(id), sheet, { status: sheet.querySelector<HTMLElement>("[data-cognia-kept]") ?? undefined });
+const keepWords = (page: CogniaPage, id: string | null, sheet: HTMLElement, base: Words): FormDraft =>
+  formDraft(page.drafts, formKey(id), sheet, {
+    original: { title: base.title, body: base.body },
+    status: sheet.querySelector<HTMLElement>("[data-cognia-kept]") ?? undefined,
+  });
 
 /**
  * Writes a material on the sheet it is read on (the open one, or a new one), in place of a box over the page. The words not saved
  * yet are kept at the platform (`formDraft`): leaving by a link or a reload loses nothing, and they are back the next time.
  */
 export async function openEditor(page: CogniaPage, material: Material | null): Promise<void> {
-  // A read still under way would take the sheet from under the words.
-  page.opening?.controller.abort();
+  // A first keystroke must not save the other fields before their draft is known. restore() reuses this read.
+  const id = material?.id ?? null;
+  const opened = await withOpening(page, () => Promise.all([page.drafts.read(draftKey(id)), page.drafts.read<DomainMove>(domainKey(id))])).catch(() => {
+    notice(page, uiText.text("cognia.edit.draft-unavailable"));
+  });
+  if (!opened) return;
   closeEditor(page);
   const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
-  const id = material?.id ?? null, pending = page.savingEdits?.get(id);
-  const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
+  // A pending save owns the whole sheet, even a field changed back to its initial value (absent from the draft).
+  const pending = page.savingEdits?.get(id);
+  const base = pending?.base ?? { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
   if (!material) { page.cur = null; page.draft = null; page.trail = []; }
   const sheet = editorForm(page), top = material ? position(page).top : 0;
   sheet.innerHTML = `<div class="cognia-page"><textarea class="mw-textarea cognia-title" name="title" rows="1" data-fit spellcheck="false" aria-label="${uiText("cognia.field.title")}" placeholder="${uiText("cognia.field.title")}"></textarea>`
@@ -402,30 +334,34 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
         <button type="button" aria-pressed="false" data-mode="preview">${uiText("cognia.edit.preview")}</button>
         ${material ? `<button type="button" aria-pressed="false" data-mode="saved">${uiText("cognia.edit.saved")}</button>` : ""}
       </div><div class="cognia-body" hidden></div><textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}"></textarea>` : "") + "</div>";
-  // Parsing a textarea as HTML drops its first newline.
-  // A save can already be in the library although its response has not reached this page.
-  const stored = id ? page.drafts.entry<ReadBase>(readKey(id)).value : null;
-  const shown = pending?.left ?? (stored && firstSheet.get(stored)) ?? base;
-  part<HTMLTextAreaElement>(sheet, "[name=title]").value = shown.title;
-  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = shown.body;
-  const picker = part<HTMLSelectElement>(sheet, "[name=domain_id]");
-  picker.value = pending?.left?.domain ?? base.domain;
-  picker.disabled = !pending;
-  if (pending) {
-    pending.kept = keepWords(page, id, sheet);
-    pending.reopenedNew = id === null;
-  } else for (const field of sheet.querySelectorAll("textarea")) field.readOnly = true;
-  page.editing = pending ?? { id, revision: material?.revision, base, saving: false, restoring: "draft", follow: () => follow(page) };
+  // The HTML parser would swallow an initial newline in a textarea.
+  const words = pending?.left ?? base, move = !pending && opened.value[1].value;
+  const moved = move && (!move.to || page.state.domains.some(domain => domain.id === move.to)) ? move : null;
+  part<HTMLTextAreaElement>(sheet, "[name=title]").value = words.title;
+  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = words.body;
+  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = moved?.to ?? words.domain;
+  const kept = keepWords(page, id, sheet, base);
+  page.editing = pending ? Object.assign(pending, { kept, left: undefined, view: undefined, reopenedNew: id === null })
+    : { id, kept, base: moved ? { ...base, domain: moved.from } : base, saving: false, follow: () => follow(page) };
   openSheet(page, "editor");
   named(page);
-  notice(page, "");
+  notice(page, move && !moved ? uiText.text("cognia.error.domain-not-found") : "");
   follow(page);
   const focus = part<HTMLTextAreaElement>(sheet, material && text ? "[name=body]" : "[name=title]");
   focus.focus({ preventScroll: true });
   if (material) focus.setSelectionRange(0, 0);
   window.molisFit?.(focus);
   sheet.scrollTop = top;
-  if (!pending) await standOnRead(page, page.editing, material);
+  if (pending) return;
+  const editing = page.editing;
+  const restored = await kept.restore();
+  if (page.editing !== editing) return;
+  if (restored) {
+    for (const field of sheet.querySelectorAll("textarea")) window.molisFit?.(field);
+    const original = kept.restoredOriginal;
+    if (original) editing.base = { ...editing.base, title: original.title ?? base.title, body: original.body ?? base.body };
+  }
+  follow(page);
 }
 
 /** Puts the sheet away without asking: what was typed stays kept. */
@@ -438,7 +374,7 @@ function closeEditor(page: CogniaPage): void {
 function putAway(page: CogniaPage): void {
   if (page.editing) {
     page.editing.left = written(page);
-    page.editing.kept?.stop();
+    page.editing.kept.stop();
   }
   page.editing = null;
   editorForm(page).replaceChildren();
@@ -452,12 +388,12 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
   const top = editorForm(page).scrollTop;
   let cleared: Promise<void> | undefined;
   // During a save the original words can themselves be a new edit relative to the submitted text.
-  if (editing.kept && (editing.saving || unsaved(page)) && (discard || page.drafts.state !== "ready")) {
+  if ((editing.saving || unsaved(page)) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
       cancelLabel: uiText.text("cognia.edit.keep-writing"), tone: "danger" }) || page.editing !== editing) return;
     page.savingEdits?.delete(editing.id);
     putAway(page);
-    clearRead(page, editing.id);
+    keepDomain(page, editing.id);
     cleared = editing.kept.clear();
   } else closeEditor(page);
   // A save can finish during confirmation. Show the current reader before waiting for draft storage.
@@ -467,23 +403,29 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
   await cleared;
 }
 
-/**
- * The words typed while a save was out, kept as that material's and measured against what was saved: a new material is no longer a
- * new one, so its words must not come back on the next new sheet. The person may go on writing, or have left meanwhile.
- */
-function keepRest(page: CogniaPage, editing: Editing, material: Material, sent: Words, rest: Words): Promise<void> {
-  const { id, revision } = material;
-  const cleared = editing.kept!.clear();
-  editing.kept!.stop();
-  const wasNew = editing.id === null;
-  Object.assign(editing, { id, revision, base: sent });
-  markRead(page, editing, rest, material);
-  if (wasNew) clearRead(page, null);
-  // A key's starting values are taken from the first form seen for it, so one holding what was saved goes first.
-  keepWords(page, id, sheetOf(sent)).stop();
-  editing.kept = keepWords(page, id, page.editing === editing ? editorForm(page) : sheetOf(rest));
+/** Move the draft to the submitted words as soon as the write succeeds, before waiting for the display to refresh. */
+function keepAfterSave(page: CogniaPage, editing: Editing, material: Material, sent: Words): Promise<void> {
+  const here = page.editing === editing, rest = here ? written(page) : editing.left ?? sent;
+  if (!here && !changed(rest, sent)) {
+    keepDomain(page, editing.id);
+    return editing.kept.clear();
+  }
+  const created = editing.id !== material.id;
+  if (created) {
+    // The directory can already show the new item. Never replace words written there before the receipt arrived.
+    const target = page.drafts.entry(draftKey(material.id));
+    const choice = page.drafts.entry(domainKey(material.id));
+    if (target.saved || target.value !== null || choice.saved || choice.value !== null) return Promise.resolve();
+    keepDomain(page, editing.id);
+  }
+  const cleared = created ? editing.kept.clear() : Promise.resolve();
+  editing.kept.stop();
+  editing.id = material.id;
+  editing.base = sent;
+  keepDomain(page, material.id, { from: sent.domain, to: rest.domain });
+  editing.kept = keepWords(page, material.id, here ? editorForm(page) : sheetOf(rest), sent);
   editing.kept.save();
-  if (page.editing !== editing) editing.kept.stop();
+  if (!here) editing.kept.stop();
   return cleared;
 }
 
@@ -528,32 +470,31 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   const { material, previous } = await page.api<{ material: Material; previous?: Material }>(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null,
     ...(editing.id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) });
   const here = () => page.editing === editing;
-  // The version just written is read before the sheet turns back: editing it again must never start from the old text.
-  const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
-  // An explicit discard, or words on another new sheet, have taken this draft out of the save's hands.
+  // A deliberate discard or a second new entry took this draft out of the save's hands.
   if (page.savingEdits?.get(editing.id) !== editing) return refreshWritten(page, material.id);
   page.savingEdits.delete(editing.id);
-  const rest = here() ? written(page) : editing.left ?? sent;
-  if (changed(rest, sent)) {
-    const kept = keepRest(page, editing, material, sent, rest);
-    if (here()) {
-      // Cancel goes back to reading what was saved; when that could not be read, to the list.
-      page.cur = read?.detail ?? null;
-      page.fixedRevision = undefined;
-    }
-    await kept;
-  } else {
-    const cleared = editing.kept!.clear();
-    const active = here(), top = active ? editorForm(page).scrollTop : 0;
-    if (active) putAway(page);
-    clearRead(page, editing.id);
-    if (active) {
-      if (editing.reopenedNew) await openEditor(page, null);
-      else if (read?.detail) { showMaterial(page, read.detail); restore(page, { top }); } else fold(page);
-    }
-    await cleared;
+  if (editing.reopenedNew && here()) {
+    // This sheet now belongs to the next entry. It must never be rebound to the previous material.
+    putAway(page);
+    keepDomain(page, null);
+    await Promise.all([editing.kept.clear(), openEditor(page, null)]);
+    return reload(page);
   }
+  const kept = keepAfterSave(page, editing, material, sent);
+  const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
+  const leftDuringRead = read && !here();
+  if (here()) {
+    page.cur = read?.detail ?? null;
+    page.fixedRevision = undefined;
+    if (!unsaved(page)) {
+      const top = editorForm(page).scrollTop;
+      putAway(page);
+      if (read?.detail) { showMaterial(page, read.detail); restore(page, { top }); } else fold(page);
+    }
+  }
+  await kept;
   if (previous) sayMerged(page, sent, base, previous, material);
+  if (leftDuringRead) return refreshWritten(page, material.id);
   await reload(page);
   if (read?.error && !here()) noticeFailure(page, read.error, { retry: () => void openMaterial(page, material.id).catch((next: unknown) => noticeFailure(page, next)) });
 }
@@ -562,7 +503,7 @@ export function installEditor(page: CogniaPage): void {
   const sheet = editorForm(page), button = q<HTMLButtonElement>(page, "[data-cognia-save]");
   const send = async (): Promise<void> => {
     const { editing } = page;
-    if (!editing?.kept || editing.saving || editing.restoring) return;
+    if (!editing || editing.saving) return;
     editing.saving = true;
     const key = editing.id, saves = page.savingEdits ??= new Map();
     saves.set(key, editing);
@@ -601,6 +542,7 @@ export function installEditor(page: CogniaPage): void {
       page.savingEdits.delete(null);
       page.editing = { ...editing, saving: false, reopenedNew: false };
     }
+    if (page.editing) keepDomain(page, page.editing.id, { from: page.editing.base.domain, to: part<HTMLSelectElement>(sheet, "[name=domain_id]").value });
     follow(page);
   };
   sheet.addEventListener("input", edited);

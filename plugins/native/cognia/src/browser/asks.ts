@@ -175,25 +175,30 @@ function synthesize(page: CogniaPage, form: HTMLFormElement): void {
  */
 export async function goForModel(page: CogniaPage): Promise<void> {
   closeSynthesis(page);
-  page.drafts.edit(QUESTION, searchBox(page).value || null);
-  try { await back(page, await page.host.returns.go({ kind: "model" }, { step: "query", draft_key: QUESTION })); }
+  const question = searchBox(page).value;
+  if (question) page.drafts.edit(QUESTION, question);
+  const carry = question ? { step: "query", draft_key: QUESTION } : { step: "query" };
+  try { await back(page, await page.host.returns.go({ kind: "model" }, carry)); }
   catch (error) { noticeFailure(page, error); }
 }
 
 async function back(page: CogniaPage, outcome: UiReturnOutcome): Promise<void> {
-  const kept = outcome.carry.draft_key === QUESTION ? await page.drafts.read<string>(QUESTION).then(entry => entry.value, () => null) : null;
-  if (kept && !searchBox(page).value) write(page, kept);
-  forget(page);
+  if (outcome.carry.draft_key === QUESTION) await finishQuestion(page, true);
   page.modelReady = outcome.status === "ready";
   await reload(page);
 }
 
-const forget = (page: CogniaPage): void => { void page.drafts.read(QUESTION).then(entry => { if (entry.value !== null) page.drafts.edit(QUESTION, null); }, () => undefined); };
+async function finishQuestion(page: CogniaPage, restore: boolean): Promise<void> {
+  const entry = await page.drafts.read<string>(QUESTION).catch(() => null);
+  if (!entry || entry.value === null) return;
+  if (restore && !searchBox(page).value) write(page, entry.value);
+  page.drafts.edit(QUESTION, null);
+}
 
 export function installAsks(page: CogniaPage): void {
   q<HTMLFormElement>(page, "[data-cognia-synthesis]").addEventListener("submit", event => {
     event.preventDefault();
     synthesize(page, event.currentTarget as HTMLFormElement);
   });
-  void page.host.returns.arrived().then(outcome => { if (outcome) void back(page, outcome); else forget(page); }, () => undefined);
+  void page.host.returns.arrived().then(outcome => { if (outcome) void back(page, outcome); else void finishQuestion(page, false); }, () => undefined);
 }

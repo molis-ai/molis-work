@@ -9,6 +9,8 @@ import { type AgentSubtaskRead, type AgentSubtaskSourcePorts, createAgentSubtask
 
 /** The platform's actions a page calls for it, as the plugin. Their contracts with every schema stay out of a page's own code. */
 export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control", part: "agent.subagents.command", sent: "agent.subagents.request", undo: "agent.conversation.undo" } as const;
+/** Those that only read: one with no answer can simply be asked again. */
+const READS: ReadonlySet<keyof typeof CONVERSATION_CALLS> = new Set(["session", "round", "waits", "sent"] as const);
 
 export interface AgentConversationSourcePorts extends Pick<AgentSubtaskSourcePorts, "drafts" | "labels" | "text" | "action"> {
   /** The page's own client and followers, as its host gives them. */
@@ -40,7 +42,7 @@ export function createAgentConversationSource({ host, start, details, ...ports }
   /** What parts ask, by the name it has here: two of them may call theirs the same. And what was answered of it, by the request. */
   const ofParts = new Map<string, AgentPartQuestion>(), sentTo = new Map<string, AgentPartQuestion>();
   const shown = new Map<string, Shown>(), session = (session_id: string) => ({ runtime_id: "prologue", session_id });
-  const invoke = <Output>(call: keyof typeof CONVERSATION_CALLS, input: unknown) => host.invokeAction<Output>({ capability_id: CONVERSATION_CALLS[call] }, input);
+  const invoke = <Output>(call: keyof typeof CONVERSATION_CALLS, input: unknown) => host.invokeAction<Output>({ capability_id: CONVERSATION_CALLS[call] }, input, { readOnly: READS.has(call) });
   /** What the platform refused did not happen, and why is said; an answer that was lost says neither. */
   const refusable = async (done: () => Promise<AgentSubagentRequestResult>): Promise<AgentSubagentRequestResult> => {
     try { return await done(); } catch (error) {

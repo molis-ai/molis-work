@@ -71,7 +71,6 @@
     "work-brief.empty.refresh": "集計してブリーフを保存",
     "work-brief.empty.title": "ブリーフはまだありません",
     "work-brief.error.failed": "操作を完了できませんでした。ブリーフの内容を確認してから、もう一度お試しください。",
-    "work-brief.error.no-answer": "応答がありませんでした。変更を送信した場合は、再試行する前に結果をご確認ください。",
     "work-brief.error.not-found": "このブリーフはもうありません。",
     "work-brief.error.version-not-found": "この版のブリーフは見つかりません。",
     "work-brief.error.proposal-not-found": "この下書きは確認待ちの一覧から外れました。ブリーフを更新してください。",

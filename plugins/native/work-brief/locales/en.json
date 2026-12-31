@@ -72,7 +72,6 @@
     "work-brief.empty.refresh": "Compile and save brief",
     "work-brief.empty.title": "No brief yet",
     "work-brief.error.failed": "The action didn’t finish. Check the brief before trying again.",
-    "work-brief.error.no-answer": "No response received. If you submitted a change, check the result before trying again.",
     "work-brief.error.not-found": "This brief no longer exists.",
     "work-brief.error.version-not-found": "This version of the brief is no longer available.",
     "work-brief.error.proposal-not-found": "This draft is no longer pending. Refresh the brief.",

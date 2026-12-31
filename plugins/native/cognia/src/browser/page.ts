@@ -53,22 +53,15 @@ export interface Ask { readonly title: string; readonly input: AskInput; readonl
 /** What a sheet holds. */
 export interface Words { readonly title: string; readonly body: string; readonly domain: string }
 
-/**
- * The sheet being written on: a material of the library (`id`), or a new one until its first save. `base` is what the library holds,
- * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
- */
+/** The open sheet or a save in progress. `base` holds the words this edit started from, `left` the last words on a closed sheet. */
 export interface Editing {
-  view?: Viewport;
   id: string | null;
-  revision?: number;
-  /** Bound once reading this form succeeds so typing cannot replace an unseen draft. */
-  kept?: FormDraft;
+  kept: FormDraft;
   base: Words;
   left?: Words;
+  view?: Viewport;
   saving: boolean;
-  /** Until the draft's earlier version is known, editing can continue but saving would merge against the wrong text. */
-  restoring?: "draft" | "version";
-  /** Re-entered New while its previous submission was still waiting. */
+  /** A second New sheet was opened while a first save was still pending. */
   reopenedNew?: boolean;
   follow(): void;
 }

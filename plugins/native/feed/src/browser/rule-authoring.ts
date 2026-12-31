@@ -55,7 +55,7 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
       });
     }
   };
-  const action = <T>(name: Parameters<typeof authoring>[0], input: unknown): Promise<T> => host.invokeAction<T>(authoring(name), input);
+  const action = <T>(name: Parameters<typeof authoring>[0], input: unknown): Promise<T> => host.invokeAction<T>(authoring(name), input, { readOnly: name === "list" || name === "get" });
   const catalog = async (section: HTMLElement) => {
     const select = q<HTMLSelectElement>("[data-feed-out-rule-function-key]", section); if (!select) return;
     const check = page.guard(), sequence = String(Number(select.dataset.catalogRequest || 0) + 1);

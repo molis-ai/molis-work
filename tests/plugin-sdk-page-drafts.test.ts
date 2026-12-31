@@ -239,22 +239,98 @@ test("a change made again on another view's value stops after three tries in a r
 test("a draft left out when putting one back is not written over unseen, and taking a draft away leaves another view's", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts();
-  storage.saved.set("form-draft:note:r9", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } }));
-  const form = noteForm();
-  const draft = formDraft(new DraftStore(storage), "note:r9", asForm(form));
-  form.fields[0]!.value = "typed title"; // changed after the page drew the form, so the kept title is left out
-  assert.equal(await draft.restore(), true);
-  await settled();
-  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r9")!).fields.title, "kept title");
-  assert.equal(form.fields[0]!.kept, false);
+  const key = "form-draft:note:r9";
+  const remote = JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } });
+  storage.saved.set(key, remote);
+  const afterClear = new DraftStore(storage);
+  await afterClear.clear(key);
+  for (const current of [new DraftStore(storage), afterClear]) {
+    const form = noteForm(), draft = formDraft(current, "note:r9", asForm(form));
+    const restoring = draft.restore();
+    form.fields[0]!.value = "typed title"; // changed after the page drew the form, so the kept title is left out
+    assert.equal(await restoring, true);
+    await settled();
+    assert.equal(form.fields[0]!.value, "typed title");
+    assert.equal(form.fields[1]!.value, "kept body");
+    assert.equal(storage.saved.get(key), remote);
+    assert.equal(form.fields[0]!.kept, false);
+  }
 
-  const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other));
+  const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other), { original: { title: "", body: "" } });
+  assert.equal(await mine.restore(), false);
   other.type(other.fields[1]!, "this view");
   await settled();
-  storage.saved.set("form-draft:note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { body: "another view" } }));
+  storage.saved.set("form-draft:note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", original: { body: "before\r\nediting" }, fields: { body: "another view" } }));
   await mine.clear();
   assert.equal(JSON.parse(storage.saved.get("form-draft:note:r10")!).fields.body, "another view", "clearing this view's draft leaves the other view's words");
   assert.equal(store.state, "ready", "nothing of this view's was lost");
+
+  mine.stop();
+  const reopened = noteForm();
+  reopened.fields[0]!.value = "new title";
+  reopened.fields[1]!.value = "new body";
+  const draftAgain = formDraft(store, "note:r10", asForm(reopened), { original: { title: "new title", body: "new body" } });
+  assert.equal(await draftAgain.restore(), true);
+  assert.equal(reopened.fields[1]!.value, "another view");
+  assert.equal(reopened.fields[0]!.value, "new title");
+  assert.deepEqual(draftAgain.restoredOriginal, { body: "before\r\nediting" });
+  reopened.type(reopened.fields[1]!, "another view, continued");
+  await settled();
+  const continued = JSON.parse(storage.saved.get("form-draft:note:r10")!);
+  assert.deepEqual(continued.fields, { body: "another view, continued" });
+  assert.deepEqual(continued.original, { body: "before\r\nediting" });
+  await draftAgain.clear();
+  assert.equal(storage.saved.has("form-draft:note:r10"), false);
+});
+
+test("retrying an interrupted clear removes only the original draft and reopening waits for that result", async () => {
+  const storage = drafts(), store = new DraftStore(storage);
+  for (const newer of [false, true]) {
+    const key = newer ? "changed" : "unchanged";
+    await store.write(key, "original");
+    storage.refuse = true;
+    await assert.rejects(store.clear(key), /Draft refused/);
+    storage.refuse = false;
+    if (newer) await storage.write(key, JSON.stringify("in another window"));
+    const retry = store.retry(), opening = store.read<string>(key);
+    await retry;
+    const expected = newer ? "in another window" : null;
+    assert.equal(storage.saved.get(key), expected ? JSON.stringify(expected) : undefined);
+    assert.equal((await opening).value, expected);
+    assert.equal(store.unsaved, false);
+  }
+});
+
+test("a late retry cannot turn a later discard into permission to delete another view’s draft", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  await storage.write("k", JSON.stringify("another view"));
+  await assert.rejects(store.write("k", "my draft"), isDraftChanged);
+  const read = storage.read, answer = Promise.withResolvers<string | null>();
+  storage.read = () => answer.promise;
+  const retry = store.retry();
+  await store.clear("k");
+  answer.resolve(await read("k"));
+  await retry;
+  assert.equal(storage.saved.get("k"), JSON.stringify("another view"));
+  assert.equal(store.entry("k").value, null);
+  assert.equal((await store.read("k")).value, "another view");
+});
+
+test("a late reopen does not replace a newer edit or its failure", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  await storage.write("k", JSON.stringify("another view"));
+  await store.clear("k");
+  const answer = Promise.withResolvers<string | null>();
+  storage.read = () => answer.promise;
+  const opening = store.read("k");
+  await assert.rejects(store.write("k", "new draft"), isDraftChanged);
+  answer.reject(new Error("lost read"));
+  await assert.rejects(opening, /lost read/);
+  assert.equal(store.entry("k").value, "new draft");
+  assert.equal(store.unsaved, true);
+  assert.equal(storage.saved.get("k"), JSON.stringify("another view"));
 });
 
 test("DraftStore: two changes of one key at once each build on the one before, and a write made while the key is read wins", async () => {

@@ -31,7 +31,6 @@
     "risk.empty.body": "写明可能出现的问题和影响，再选择发生的可能性。处置计划和负责人可以稍后补充。",
     "risk.empty.title": "还没有风险",
     "risk.error.failed": "操作未能完成，请稍后重试。",
-    "risk.error.no-answer": "未收到响应。请先刷新页面，查看最新状态。",
     "risk.error.verify": "没有收到保存结果，请先核对更改是否已生效。",
     "risk.error.link-unreadable": "要关联的内容已不存在，或当前无法读取。",
     "risk.error.link-self": "风险不能关联自身。",

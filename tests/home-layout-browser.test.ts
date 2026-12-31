@@ -1216,20 +1216,6 @@ test("P2-6③ createClientLoader localizes load failures via common.error.unavai
 });
 
 test("mountHome cleans up shell-event stream and timers if initialization throws halfway through, isolates rollback errors, and avoids double-dispose", async () => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export { mountHome } from "./project-home.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
-
   const activeTimers = new Set<number>();
   let nextTimerId = 1;
   const fakeSetTimeout = () => {
@@ -1323,7 +1309,7 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
       clearTimeout: fakeClearTimeout,
       console,
     });
-    vm.runInContext(homeBundle, ctx);
+    installHome(ctx);
     const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
       mountHome(host: Record<string, unknown>): { dispose(): void };
     };

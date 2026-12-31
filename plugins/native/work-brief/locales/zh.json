@@ -66,7 +66,6 @@
     "work-brief.empty.refresh": "汇总并保存简报",
     "work-brief.empty.title": "还没有简报",
     "work-brief.error.failed": "操作未完成，请核对简报内容后再试。",
-    "work-brief.error.no-answer": "未收到响应。如果刚才提交了更改，请先核对结果，再决定是否重试。",
     "work-brief.error.not-found": "这份简报已不存在。",
     "work-brief.error.version-not-found": "找不到该版本的简报。",
     "work-brief.error.proposal-not-found": "这份草稿已不再待处理。请刷新简报。",

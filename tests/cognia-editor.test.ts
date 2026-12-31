@@ -75,7 +75,9 @@ function mount(t: TestContext, locale = "zh") {
   button.setAttribute("data-cognia-save", "");
   const reading = new Element();
   reading.setAttribute("data-cognia-reading", "");
-  root.append(sheet, button, reading);
+  const notice = new Element();
+  notice.setAttribute("data-cognia-notice", "");
+  root.append(sheet, button, reading, notice);
   const find = root.querySelector.bind(root);
   root.querySelector = key => find(key) ?? new Element();
   const local = new Map<string, string>();
@@ -88,8 +90,9 @@ function mount(t: TestContext, locale = "zh") {
     },
   };
   const gate = Promise.withResolvers<void>();
-  let nextWrite: Promise<void> | undefined;
-  let hold = true, fail = false, readStatus: number | Promise<number> = 0;
+  let nextWrite: Promise<void> | undefined, nextRead: Promise<void> | undefined;
+  let hold = true, fail = false;
+  const historicalReads: string[] = [];
   const writes: Material[] = [];
   const page = {
     root, seq: 0, trail: [], outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
@@ -103,10 +106,8 @@ function mount(t: TestContext, locale = "zh") {
       const id = key.split("/")[2]?.split("?")[0];
       if (input && "seen" in input) return boundActions.invoke(cogniaActions.settleRecheck, { ...input, id: id! });
       if (key.startsWith("/rechecks")) return store.rechecks({}, {});
-      if (key.includes("?revision=")) {
-        const status = await readStatus;
-        if (status) throw Object.assign(new Error("Cannot read earlier version"), { status });
-      }
+      if (key.includes("?revision=")) historicalReads.push(key);
+      if (!input && nextRead) { const reading = nextRead; nextRead = undefined; await reading; }
       if (!input) return store.detail(id!, Number(key.split("?revision=")[1]) || undefined);
       if (fail) { fail = false; throw new Error("Save failed"); }
       if (nextWrite) { const wait = nextWrite; nextWrite = undefined; await wait; }
@@ -122,6 +123,7 @@ function mount(t: TestContext, locale = "zh") {
   const field = (key: string) => sheet.querySelector("[name=" + key + "]")!;
   return {
     store, writes, errors, retries, toast, reload, button, field, storage, drafts: () => [...local.values()],
+    holdRead() { const ready = Promise.withResolvers<void>(); nextRead = ready.promise; return ready.resolve; },
     holdWrite() { const ready = Promise.withResolvers<void>(); nextWrite = ready.promise; return ready.resolve; },
     fixed(id: string, revision: number) { page.cur = store.detail(id, revision); page.fixedRevision = revision; },
     viewed: () => page.cur?.material, reading, sheet,
@@ -146,7 +148,7 @@ function mount(t: TestContext, locale = "zh") {
       const row = { dataset: { cogniaRecheck: item.id, seen: JSON.stringify(seen) } };
       await editor.settleRecheck(page, { closest: () => row }, () => editor.reload(page));
     },
-    versionStatus(status: number | Promise<number>) { readStatus = status; },
+    historicalReads, notice, editing: () => !!page.editing,
     async open(id?: string) {
       page.state.domains = store.domains();
       page.cur = id ? store.detail(id) : null;
@@ -228,14 +230,16 @@ async function startFirstSave(p: ReturnType<typeof mount>, id?: string) {
 
 for (const create of [true, false]) {
   const kind = create ? "new" : "existing";
-  test("Cognia " + kind + " material: an old receipt does not erase new typing after leaving and returning", async t => {
+  for (const pending of create ? ["write", "read"] : ["write"]) test("Cognia " + kind + " material: typing after returning during " + pending, async t => {
     const p = mount(t), id = create ? undefined : p.store.createMaterial({ title: "Original", body: "Start" }).id;
     await startFirstSave(p, id);
     p.leave();
     await p.open(id);
+    const resume = pending === "read" ? p.holdRead() : null;
+    if (resume) await p.release();
     p.write("title", "Second");
     p.write("body", "New  draft\n二");
-    await p.release();
+    if (resume) { resume(); await settle(); } else await p.release();
     assert.equal(p.read("body"), "New  draft\n二");
     p.reload();
     await p.open(id);
@@ -288,15 +292,17 @@ for (const leave of [true, false]) {
   });
 }
 
-for (const view of ["new", "current", "fixed", "confirm", "clear"]) test("Cognia dropping later edits while saving: " + view, async t => {
+for (const view of ["new", "current", "fixed", "confirm", "clear", "reading"]) test("Cognia dropping later edits while saving: " + view, async t => {
   const p = mount(t), id = view === "new" ? undefined : p.store.createMaterial({ title: "First", body: "Original" }).id;
   await startFirstSave(p, id);
   p.write("body", id ? "Original" : "Not kept");
   const wait = view === "confirm" || view === "clear" ? p.holdDiscard(view) : null;
+  const resume = view === "reading" ? p.holdRead() : null;
+  if (resume) await p.release();
   const done = p.discard();
   await (wait?.started ?? done);
   if (view === "fixed") p.fixed(id!, 1);
-  await p.release();
+  if (resume) { resume(); await settle(); } else await p.release();
   wait?.finish();
   await done;
   if (id) assert.equal(p.viewed()?.body, view === "fixed" ? "Original" : "Sent");
@@ -369,105 +375,46 @@ for (const change of ["no other edit", "after saving", "before saving", "before 
   });
 }
 
-for (const [fault, resume] of [["form", "reload"], ["form", "retry"], ["form", "return"], ["basis", "retry"], ["basis before typing", "retry"]]) {
-  test("D6 Cognia " + resume + " after an unreadable " + fault + " keeps the draft and the other writer's changes", async t => {
-    const { p, id } = await openOriginal(t);
-    const first = fault === "basis before typing", latest = { title: "Renamed", body: "Start\nElsewhere" };
-    if (!first) { p.write("body", "My  text"); await settle(); }
+for (const [source, resume] of [["form-draft:material:", "reload"], ["material-domain:", "retry"], ["form-draft:material:", "return"]] as const) {
+  test("D6 Cognia keeps the material and draft intact while a read fails, then recovers on " + resume, async t => {
+    const { p, id } = await openOriginal(t), folder = p.store.createDomain("Field notes");
+    p.write("body", "My  text");
+    p.write("domain_id", folder.id);
+    await settle();
     p.reload();
-    if (!first) p.store.updateMaterial(id, latest);
-    const saved = p.drafts(), read = p.storage.read, error = new Error("Draft unavailable");
-    const key = (fault === "form" ? "form-draft:material:" : "material-read:") + id;
-    const pending = Promise.withResolvers<string | null>();
-    p.storage.read = name => name === key ? pending.promise : read(name);
-    const opening = p.open(id); await settle();
-    const locked = () => [p.field("title").readOnly, p.field("body").readOnly, p.field("domain_id").disabled, p.button.disabled];
-    const waiting = locked();
-    pending.reject(error); await opening;
+    const latest = p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
+    const saved = p.drafts(), read = p.storage.read, pending = Promise.withResolvers<string | null>();
+    p.storage.read = key => key === source + id ? pending.promise : read(key);
+    const opening = p.open(id);
+    await settle();
+    assert.equal(p.editing(), false, "no typing over an unknown draft");
+    pending.reject(new Error("Draft unavailable"));
+    await opening;
+    assert.equal(p.editing(), false);
+    assert.equal(p.notice.hidden, false);
+    assert.ok(p.notice.textContent);
+    assert.deepEqual(p.drafts(), saved);
+    assert.deepEqual(p.store.read(id), latest);
     p.storage.read = read;
-    const kept = p.drafts(), mine = fault === "basis" ? "Continued" : "My  text";
-    if (resume === "reload") { p.reload(); await p.open(id); }
-    else if (resume === "return") {
-      await p.back(); await p.open();
-      p.retries[0]!(); await settle();
-      assert.equal(p.read("body"), "");
-      assert.equal(p.field("body").readOnly, false, "another key is independent");
+    if (resume === "reload") p.reload();
+    if (resume === "return") {
+      await p.open();
+      assert.equal(p.read("body"), "", "a different entry remains usable");
       p.store.updateMaterial(id, { title: "Later", body: latest.body });
-      await p.open(id);
-    } else {
-      const readOnly = fault !== "basis";
-      assert.deepEqual(waiting, [readOnly, readOnly, true, true]);
-      assert.deepEqual(locked(), waiting);
-      if (fault === "basis") { assert.equal(p.read("body"), "My  text"); p.write("body", mine); }
-      p.retries.at(-1)!(); await settle();
-      if (first) {
-        p.write("body", mine); await settle(); await p.back();
-        p.store.updateMaterial(id, latest);
-        p.reload(); await p.open(id);
-      }
     }
-    assert.equal(p.read("body"), mine);
-    assert.equal(p.field("body").readOnly, false);
+    await p.open(id);
+    assert.equal(p.read("body"), "My  text");
+    assert.equal(p.read("domain_id"), folder.id);
     assert.equal(p.writes.length, 0);
+    p.write("body", "My  text continued");
     await p.save(); await p.release();
     const current = p.store.read(id);
-    assert.deepEqual([current.title, current.body], [resume === "return" ? "Later" : "Renamed", mine + "\nElsewhere"]);
-    assert.deepEqual(kept, saved);
-    assert.deepEqual(p.errors, [error]);
+    assert.deepEqual([current.title, current.body, current.domain_id],
+      [resume === "return" ? "Later" : "Renamed", "My  text continued\nElsewhere", folder.id]);
+    assert.deepEqual(p.historicalReads, [], "the edited field and its original reopen together");
     assert.deepEqual(p.drafts(), []);
   });
 }
-
-test("D6 Cognia retries only the missing version without sending the recovered text", async t => {
-  const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
-  const draft = p.store.createDomain("Research"), selected = p.store.createDomain("Report");
-  await p.open(id);
-  p.write("body", "Draft");
-  p.write("domain_id", draft.id);
-  p.reload();
-  const current = p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
-  const held = Promise.withResolvers<number>(), during = p.store.createDomain("Notes");
-  p.versionStatus(held.promise);
-  const opening = p.open(id);
-  await settle();
-  assert.deepEqual([p.read("domain_id"), p.button.disabled], [draft.id, true]);
-  p.write("domain_id", during.id);
-  await settle();
-  await p.back();
-  p.reload();
-  p.versionStatus(503);
-  await p.open(id);
-  held.resolve(0);
-  await opening;
-  assert.equal(p.read("domain_id"), during.id);
-  assert.equal(p.read("body"), "Draft");
-  assert.equal(p.button.disabled, true);
-  assert.equal(p.retries.length, 1);
-  p.write("body", "Draft continued");
-  p.write("domain_id", selected.id);
-  p.versionStatus(403);
-  p.retries[0]!();
-  await settle();
-  assert.equal(p.button.disabled, true);
-  assert.equal(p.read("body"), "Draft continued");
-  await p.back();
-  p.reload();
-  await p.open(id);
-  assert.deepEqual(p.store.read(id), current);
-  assert.deepEqual(p.errors.map(error => (error as { status: number }).status), [503, 403, 403]);
-  p.versionStatus(0);
-  p.retries.at(-1)!();
-  await settle();
-  assert.equal(p.button.disabled, false);
-  assert.equal(p.writes.length, 0);
-  assert.equal(p.read("domain_id"), selected.id);
-  await p.save();
-  await p.release();
-  assert.equal(p.store.read(id).body, "Draft continued\nElsewhere");
-  assert.equal(p.store.read(id).domain_id, selected.id);
-  assert.equal(p.store.read(id).title, "Renamed");
-  assert.deepEqual(p.drafts(), []);
-});
 
 test("D6 Cognia returning to the same page after an edit elsewhere preserves both versions", async t => {
   const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });

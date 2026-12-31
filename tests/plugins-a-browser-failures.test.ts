@@ -540,7 +540,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
         reads += 1;
         if (mode === "fail-read") throw structuredReadError;
         if (mode === "fail-read-unreachable") throw unreachable;
-        return { brief: null, version: null, proposal: null, marks: [] };
+        return { brief: null, version: null, proposal: null, edits: [], marks: [] };
       }
       if (capability_id === "work-brief.briefs.refresh") {
         refreshes += 1;
@@ -553,29 +553,32 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mount(host);
   await flush();
 
-  // The page opens on the briefs written at set times; the main brief is one step from there. Either's read fails the same way.
-  const failedRead = (index: number) => {
-    assert.equal(showCalls.length, index + 1, "a read failure renders through molisWorkRequest.show");
-    assert.equal(showCalls[index]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
-    assert.equal(typeof showCalls[index]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
-    assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[index]!.target), "the read failure is on the page before retry");
-  };
-  failedRead(0);
+  // The page opens on the briefs written at set times; the main brief is one step from there.
+  assert.equal(showCalls.length, 1, "a read failure renders through molisWorkRequest.show");
+  assert.equal(showCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+  assert.equal(typeof showCalls[0]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
+  assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[0]!.target), "the read failure is on the page before retry");
   showCalls[0]!.steps!.retry!();
   await flush();
   assert.deepEqual([lists, reads], [2, 0]);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the page");
-  root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
-  await flush();
+  const openMain = async () => {
+    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
+    await flush();
+  };
+  // A brief that cannot be read is not opened: the page stays where it was and says why.
+  await openMain();
   assert.equal(reads, 1);
-  failedRead(1);
+  assert.equal(showCalls.length, 1);
+  assert.equal(toastCalls.length, 1);
+  assert.equal(toastCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+  assert.equal(root.querySelector('[data-wb-act="refresh"]'), null, "the brief view is not opened");
 
-  // Retry succeeds and clears the failure alert.
+  // Asked again, it opens.
   mode = "ok-read";
-  showCalls[1]!.steps!.retry!();
-  await flush();
+  await openMain();
   assert.equal(reads, 2);
-  assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the brief view");
+  assert.equal(root.querySelector("[data-wb-failure]"), null);
 
   // Trigger a refresh that loses its write receipt (status 0 + ui_host.outcome_unknown / check_result).
   mode = "fail-refresh-unknown";
@@ -584,25 +587,28 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: refreshBtn, preventDefault() {} });
   await flush();
 
-  assert.equal(toastCalls.length, 1, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
+  assert.equal(toastCalls.length, 2, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
   assert.ok(refreshBtn.isConnected && !refreshBtn.disabled, "the same refresh button is available again after the failure");
-  assert.equal(toastCalls[0]!.error, outcomeUnknown);
-  assert.equal((toastCalls[0]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message must not be clobbered with work-brief.error.no-answer");
-  assert.equal((toastCalls[0]!.error as { recovery?: string }).recovery, "check_result");
-  assert.equal(typeof toastCalls[0]!.options?.steps?.check_result, "function", "check_result recovery step is wired");
+  assert.equal(toastCalls[1]!.error, outcomeUnknown);
+  assert.equal((toastCalls[1]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message is said as the platform says it");
+  assert.equal((toastCalls[1]!.error as { recovery?: string }).recovery, "check_result");
+  assert.equal(typeof toastCalls[1]!.options?.steps?.check_result, "function", "check_result recovery step is wired");
 
-  // Unreachable read (status 0, not outcome_unknown) still applies work-brief.error.no-answer.
+  // A read that got no answer is said in the platform's own words too.
   mode = "fail-read-unreachable";
-  toastCalls[0]!.options!.steps!.check_result!();
+  toastCalls[1]!.options!.steps!.check_result!();
   await flush();
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
-  assert.equal(showCalls.length, 3);
-  const noAnswer = shippedPagePack("work-brief", "en").messages["work-brief.error.no-answer"];
-  assert.ok(typeof noAnswer === "string" && noAnswer.length > 0);
-  assert.equal(showCalls[2]!.error, unreachable);
-  assert.equal(unreachable.message, noAnswer);
+  assert.equal(showCalls.length, 2);
+  assert.equal(showCalls[1]!.error, unreachable);
+  assert.equal(unreachable.message, "Failed to fetch");
   assert.equal(unreachable.recovery, "retry");
+  mode = "ok-read";
+  showCalls[1]!.steps!.retry!();
+  await flush();
+  assert.deepEqual([reads, refreshes], [4, 1], "retry reads again without resubmitting the refresh");
+  assert.equal(root.querySelector("[data-wb-failure]"), null);
   scope.dispose();
 });
 

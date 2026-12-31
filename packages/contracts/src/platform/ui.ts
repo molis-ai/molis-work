@@ -204,7 +204,12 @@ export interface UiPageView<Element = unknown> {
 
 /** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
 export interface UiPageActions {
-  invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
+  /**
+   * An own action whose declared effect is `read` is sent as a read: with no answer the person is told that it can be tried again. Any
+   * other call may have done something, so its lost answer is an unknown outcome. The page does not hold another provider's declaration:
+   * say `readOnly` when what is called there only reads. It changes what a lost answer means, never what is allowed.
+   */
+  invokeAction<Output = unknown>(reference: ActionReference, input: unknown, options?: Pick<UiRequestInit, "readOnly">): Promise<Output>;
   /** Metadata under this page's actual caller, grants and provider; no action is executed. */
   actionAvailability(reference: ActionReference): Promise<ActionAvailability>;
 }

@@ -626,6 +626,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.projects/projects.delete.scope": { title: { key: "workbench.capability-library.system-projects--projects-delete-scope.title" } },
   "system.projects/projects.delete": { title: { key: "workbench.capability-library.system-projects--projects-delete.title" } },
   "system.projects/navigation.pins.read": { title: { key: "workbench.capability-library.system-projects--navigation-pins-read.title" } },
+  "system.projects/navigation.usages": { title: { key: "workbench.capability-library.system-projects--navigation-usages.title" } },
   "system.projects/navigation.pins.write": { title: { key: "workbench.capability-library.system-projects--navigation-pins-write.title" } },
   "system.memory/memory.conversation.skip": { title: { key: "workbench.capability-library.system-memory--memory-conversation-skip.title" } },
   "system.memory/memory.conversation.set": { title: { key: "workbench.capability-library.system-memory--memory-conversation-set.title" } },

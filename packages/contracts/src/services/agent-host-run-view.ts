@@ -86,7 +86,7 @@ type Step = AgentRunView["activity"][number];
  * A published view and everything in it is read-only. Host and page subscribers share entries. Freeze only the new parts
  * of each publication; an unchanged tail or field is already frozen.
  */
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
   Object.freeze(value);
   for (const child of Object.values(value)) deepFreeze(child);

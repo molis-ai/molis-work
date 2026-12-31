@@ -84,6 +84,7 @@ export function materialRole(path: string, text: boolean, kind: string): Materia
 const textExtensions = materialFormats.filter(format => format.extractor === "text").flatMap(format => format.extensions);
 
 export function linksFor(material: Material, all: Material[]): Link[] {
+  if (!material.body.includes("[[") && !material.body.includes("](")) return [];
   const links: Link[] = []; const seen = new Set<string>();
   const candidates = all.filter(m => m.source_id === material.source_id);
   const add = (raw: string, label: string) => {

@@ -1,11 +1,11 @@
 {
-  "revision": "1c3ab9dc7cd8ceeab01bdfe8ef77f19c77a99972",
-  "generatedAt": "2026-12-31T17:43:01Z",
+  "revision": "f8f4cc06ac16ff07e248ae1a253e7cd722e04be5",
+  "generatedAt": "2026-12-31T18:00:32Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 6,
+    "active": 7,
     "next": 5,
-    "ready": 3,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -17,7 +17,8 @@
       "115-5",
       "115-12",
       "116-5",
-      "118-6"
+      "118-6",
+      "120-4"
     ],
     "next": [
       "73-B",
@@ -28,8 +29,7 @@
     ],
     "ready": [
       "57",
-      "117-6",
-      "120-4"
+      "117-6"
     ],
     "design": [],
     "check": [],
@@ -7441,15 +7441,19 @@
       "batch": "120",
       "title": "材料触发后续任务，回查会话历史",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4864"
+      ],
+      "openPrs": [
+        "4864"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4864 lane/120-4-keep-waits",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9159,7 +9163,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1c3ab9dc7cd8ceeab01bdfe8ef77f19c77a99972/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f8f4cc06ac16ff07e248ae1a253e7cd722e04be5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10158,10 +10162,6 @@
       "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
     },
     {
-      "number": 4844,
-      "title": "Git · 分开仓库列表和 PR 阅读，打通概览、差异与行内讨论"
-    },
-    {
       "number": 4846,
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
@@ -10196,6 +10196,10 @@
     {
       "number": 4863,
       "title": "round-openings：修 main 上红着的助理压缩用例（第一段事情太短被并段）"
+    },
+    {
+      "number": 4865,
+      "title": "「自动」任务一次授权：设任务时问清能不能推送和开 PR，到点不等人"
     }
   ]
 }

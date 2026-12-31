@@ -107,6 +107,8 @@
 | 只读打开一版 | `defineArtifactPreviewAction` | 上面四个，加 Work Brief、Feed、Coding | 输入改成按版本编号取内容 |
 | 另存成自己的对象 | `defineArtifactContinueAction` | Pages、PPT、Form、Dataset | 增加请求编号，重试不重复新建 |
 
+**待办。** 固定版本和项目里另存的副本保留任务原文、状态、计划，以及在等谁、等什么、从哪天开始等和计划跟进的日期。联系人邮箱字段和上次催办时间只留在原件。本人写在标题、备注或等待内容里的邮箱照原文保留。待办插件在固定和另存时用同一套字段选择，普通复制、移动和既有固定版本不变。
+
 现行合同要求声明「固定」的类型同时声明「比较」（`defineArtifactCompareAction`），成果库靠它显示「原文已改」。本批保留这条声明，PR 2 再核对能否改由摘要比对代替。
 
 `push.kinds` 每项只有三样：种类、使用哪三个动作、局部引用怎么处理。旧字段 `export_action`、`put_action`、`revision`、`children` 去掉。`PushPublication` 和 `PushReference` 改为以 `AssetRef` 为基础；`revision` 可空，加上 `ordinal` 和 `sha256`。不新增 `molis.push.save-copy` 类型。
@@ -178,6 +180,8 @@
 4. **模式**：PR 1～3 碰 `packages/storage` 与 C-11，按 Mode C，单写手、带拒绝测试；用户已过目授权设计。PR 4 按 Mode P。
 
 ## 7. 验收
+
+待办单独用 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=publishing tests/todo-plugin.test.ts` 核对原件、固定版本正文、项目预览和另存后回读。只改联系人邮箱和上次催办时间，再发布仍是同一版。
 
 以下场景都用 Pages 和一个外装测试插件各跑一遍，走同一套接口。
 

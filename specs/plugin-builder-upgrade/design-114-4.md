@@ -1,6 +1,6 @@
 # 114-4 · 改已装的插件、恢复与导出：方案
 
-状态：**主线 2026-12-30 已定**（[决定 150](../post-anticorruption-roadmap/reference/decisions.md#decision-150)），样稿第三版同日定稿。⓪ 已合入，①、② 做好了（各见第 6 节）。做法对着 `origin/main`（`a45ddf09fc`）和当天合入的 [molis-work#4749](https://github.com/molis-ai/molis-work/pull/4749) 逐处查过，再请两位没参与写的评审分别对代码和对审查 Skill 挑过两轮错，查出的都改在下面。除了写明「实测」的，结论都来自读代码。范围见 [114 批](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)，样稿见[整体设计](../../docs/design/whole-product/README.md#studio-114-4)。
+状态：**主线 2026-12-30 已定**（[决定 150](../post-anticorruption-roadmap/reference/decisions.md#decision-150)），样稿第三版同日定稿。⓪、① 已合入，② 做好了（各见第 6 节）。做法对着 `origin/main`（`a45ddf09fc`）和当天合入的 [molis-work#4749](https://github.com/molis-ai/molis-work/pull/4749) 逐处查过，再请两位没参与写的评审分别对代码和对审查 Skill 挑过两轮错，查出的都改在下面。除了写明「实测」的，结论都来自读代码。范围见 [114 批](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)，样稿见[整体设计](../../docs/design/whole-product/README.md#studio-114-4)。
 
 第 1 节是定下来的事；第 2 节是一次修改从头到尾；第 3 节是每一步怎么做；第 4 节是边界情况；第 5 节逐条对审查 Skill；第 6、7 节是分几个 PR 和怎么验。
 

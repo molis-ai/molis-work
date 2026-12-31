@@ -2333,7 +2333,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
     if (scenario === "live observer") {
       const check = (id: string) => f.service.subtaskReports.checkStop(work_id, id, { beforeEffect() {}, assertCurrent() {} });
       assert.equal((await check("unseen-request")).state, "unknown");
-      for (const stage of ["before", "read", "commit", "busy"]) {
+      for (const stage of ["before", "missing", "commit", "busy"]) {
         const page = new AbortController(), request_id = `stop-cut-${stage}`;
         const current = () => page.signal.throwIfAborted();
         if (stage === "before") page.abort();
@@ -2342,16 +2342,17 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
           inside = true;
           if (stage === "commit") page.abort();
           // Lose the original round before dispatch, without relying on controls reading its whole progress.
-          return control(stage === "read" ? { ...ref, run_id: "missing-round" } : ref, command);
+          return control(stage === "missing" ? { ...ref, run_id: "missing-round" } : ref, command);
         });
         const unlock = stage === "busy" ? f.store.permissionTransitions.holdWorkPermissions([work_id]) : undefined;
         try {
           const expected = stage === "before" ? { name: "AbortError" }
+            : stage === "missing" ? { code: "agent.run_unknown", details: { control_accepted: false } }
             : { code: stage === "busy" ? "assistant.state" : "assistant.pending_request" };
           await assert.rejects(f.service.control(work_id, { ...request, request_id }, { beforeEffect: current, assertCurrent: current }), expected);
           assert.equal((await check(request_id)).state, "not-applied", stage);
         } finally { unlock?.(); enter.mock.restore(); }
-        assert.equal(inside, stage === "read" || stage === "commit");
+        assert.equal(inside, stage === "missing" || stage === "commit");
         assert.equal((await read(run)).phase, "running");
         assert.equal((await f.service.read(work_id)).work.state, "running", stage);
         assert.equal((await check(request_id)).state, "not-applied", stage);

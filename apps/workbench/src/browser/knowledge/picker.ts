@@ -548,6 +548,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       previous ?? (rows.length > 1 ? "" : undefined), uiText.text("common.connection-slot.choose-account-connection"));
     account.disabled = !offer || !rows.length || sources?.sources?.[offer.source] === false;
     note.textContent = problem ? offerProblemText(problem)
+      : !offer && sources?.offered.length ? ""
       : !offer || (rows.length && account.disabled) ? uiText.text("common.error.unavailable")
       : rows.length ? uiText.text("workbench.import.document-read-account-needs-read-access")
       : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
@@ -562,7 +563,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       const prior = sources?.offered.find(item => item.source === source.value);
       const same = prior && next.offered.find(item => item.source === prior.source && item.plugin_id === prior.plugin_id && item.service_id === prior.service_id);
       showChoices(source, next.offered.map(item => new Option(globalThis.say.text(item.label_ref), item.source)),
-        sources ? same?.source ?? "" : undefined, uiText.text("workbench.import.choose-source"));
+        sources ? same?.source ?? "" : undefined, uiText.text("workbench.artifacts.error.source-required"));
       sources = next;
       source.disabled = !next.offered.length;
       showAccounts(same ? account.value : undefined);

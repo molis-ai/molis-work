@@ -288,6 +288,7 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
   headerClose.click(); openButton.click();
   await flush();
   assert.equal(sourcePicker.value, "");
+  assert.equal(connectionNote.textContent, "", "other providers can still be chosen");
   assert.equal(urlInput.value, chosen.url);
   assert.equal(submit.disabled, true);
 });

@@ -1,4 +1,4 @@
-import { errorCode, objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { errorCode, isRecord, objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { feedErrors } from "./contract/feed.js";
 import { FEED_PLUGIN_ID } from "./constants.js";
 import { isAccountConnectorSyncKind } from "./contract/sources.js";
@@ -9,7 +9,6 @@ import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
 import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./page-schema.js";
 import type { FeedSourceSyncResult } from "./source-sync-support.js";
 import { followedSourceLabels } from "./helpers.js";
-import { throwIfCallRefused } from "./out-rules.js";
 import { removeFeedSource } from "./source-history.js";
 import type { FeedSourceService } from "./source-service.js";
 import { pullDueSource, type FeedDuePullOutcome } from "./source-scheduler.js";
@@ -28,7 +27,7 @@ const sourceResult: ActionSchema = { type: "object", properties: { source }, req
 export const FEED_SOURCES_PERMISSION = "feed:sources";
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
 /** An AI fetches through `sync_many`: each call is a card of its own, and one card for each source is what the person should not have to press through. */
-const NOT_AI: readonly ActionAudience[] = ["user", "mcp"];
+const NOT_AI: readonly ActionAudience[] = ["user", "mcp", "plugin"];
 /** Disconnecting removes an account's credentials: only the person at this computer does that. */
 const LOCAL: readonly ActionAudience[] = ["user"];
 /**
@@ -40,8 +39,8 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
   return createActionDefinition<InferActionInput<S>, O>(`feed.sources.${suffix}`, effect, { title, description, ...(execution ? { execution } : {}),
     audiences, permissions, subject_kinds: ["source"], input_schema: input, output_schema: output,
     // Adding one answers with the source; every other names it. No version is told: a source goes on by its own pulls. A deleted one is no result to open.
-    // One that fetches several names none of them as its own object.
-    ...(suffix === "sync_many" ? { result_subject: false as const } : suffix === "register" || suffix === "add_account" ? { result_subject: { id: "source.source_id" } }
+    // One that fetches several names none of them as its own object. A yes to it is for this list this once: a name kept for good could come to mean another source.
+    ...(suffix === "sync_many" ? { result_subject: false as const, delegation: "confirmation-only" as const } : suffix === "register" || suffix === "add_account" ? { result_subject: { id: "source.source_id" } }
       : { input_subject: { id: "source_id" }, ...(suffix === "delete" ? { result_subject: false as const } : {}) }), ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) });
 };
 
@@ -74,7 +73,7 @@ export const feedSourceActions = {
     syncInput, { type: "object" }, NOT_AI, undefined, "concurrent", { cost: "metered" }),
   sync_many: define<{ sources: FeedSourceFetched[] }>()("sync_many", "拉取多个来源", "Fetch new items from one or more sources now and apply current capture rules. Put every source to fetch in one call: the person approves the list once. Items already received are not duplicated. Each source answers for itself, so one that fails does not stop the others. retry_set_aside also tries again the messages of an account source that could not be read in.", "local_write",
     syncManyInput, closed({ sources: { type: "array", items: closed({ source_id: { type: "string" }, name: { type: "string" }, outcome: { type: "string", description: "completed, partial, or how it fell short." },
-      created: { type: "integer", description: "How many items are new." }, error: { type: ["string", "null"], description: "Error code when it did not go through." } }) } }), ["user", "agent"], undefined, "concurrent", { cost: "metered" }),
+      created: { type: "integer", description: "How many items are new." }, error: { type: ["string", "null"], description: "Error code of what went wrong. Beside a completed outcome, the items came in and judging them by the capture rules did not finish." } }) } }), ["user", "agent"], undefined, "concurrent", { cost: "metered" }),
   // Each source records its own failure, so a wake that got as far as pulling is over whatever came of it.
   wake: define<{ outcome: FeedDuePullOutcome }>()("wake", "拉取到期来源", "平台到点叫醒 Feed 时拉取这一个来源，并把它的下一次往后排", "local_write",
     closed({ source_id: id, due_at: { type: "string", minLength: 1 } }, ["source_id", "due_at"]), closed({ outcome: { enum: ["completed", "failed", "skipped"] } }, ["outcome"]), ["plugin"], ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
@@ -149,23 +148,29 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       const asked = sources.map(label => followed.get(label) ?? fail(label));
       const fetched = new Array<FeedSourceFetched>(asked.length);
       let next = 0;
-      await Promise.all(Array.from({ length: Math.min(SYNCS_AT_ONCE, asked.length) }, async () => {
+      // All of them come to rest before the call answers, also when it is refused: nothing of it goes on behind it.
+      const settled = await Promise.allSettled(Array.from({ length: Math.min(SYNCS_AT_ONCE, asked.length) }, async () => {
         while (next < asked.length) {
           const index = next++, { source_id, name } = asked[index]!;
           await caller.beforeEffect();
+          const before = ports.feed().sources.get(board, source_id);
           try {
             const { run, created } = await sync({ source_id, ...options }, caller);
             fetched[index] = { source_id, name, outcome: run.outcome ?? run.phase, created, error: run.error_code };
           } catch (error) {
-            // A refusal of the call ends it for every source; what a source itself could not do is that source's answer.
-            throwIfCallRefused(error);
+            // The call itself, asked again, says whether it was refused, which ends it for every source. Anything else is this source's own answer,
+            // a "forbidden" of its rule included, and what it had already brought in stays.
+            caller.signal?.throwIfAborted();
             await caller.beforeEffect();
-            const code = errorCode(error);
-            if (!code) throw error;
-            fetched[index] = { source_id, name, outcome: "failed", created: 0, error: code };
+            const { error_code } = (error instanceof ActionError && isRecord(error.details) ? error.details : {}) as { error_code?: unknown };
+            // Judging what waits comes after the fetch, and may meet another source's message: that one was fetched all the same.
+            const now = ports.feed().sources.list(board).find(row => row.source_id === source_id), went = now && now.last_sync_at !== before.last_sync_at;
+            fetched[index] = { source_id, name, outcome: went && now.last_outcome || "failed", created: now ? Math.max(0, now.item_count - before.item_count) : 0,
+              error: typeof error_code === "string" ? error_code : errorCode(error) ?? "feed.source_sync_interrupted" };
           }
         }
       }));
+      for (const one of settled) if (one.status === "rejected") throw one.reason;
       return { sources: fetched };
     }),
     bindWaiting(a.wake, async (input, caller) => {

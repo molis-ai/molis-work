@@ -20,7 +20,8 @@ export function followedSourceLabels<S extends Pick<FeedSourceRecord, "source_id
   for (const { name } of followed) shared.set(name.trim(), (shared.get(name.trim()) ?? 0) + 1);
   return new Map(followed.map(source => {
     const name = source.name.trim();
-    return [name && shared.get(name) === 1 && !LOOKS_LIKE_ID.test(name) ? name : `${name} · ${source.source_id}`, source];
+    // A name that already ends as a label with an id does could be taken for that label.
+    return [name && shared.get(name) === 1 && !LOOKS_LIKE_ID.test(name) && !followed.some(other => name.endsWith(` · ${other.source_id}`)) ? name : `${name} · ${source.source_id}`, source];
   }));
 }
 

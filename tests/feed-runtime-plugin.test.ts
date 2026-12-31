@@ -2217,6 +2217,12 @@ test("118-6 a source is named on the card or nothing is fetched: a bare id, a na
   const labels = items.filter(row => row.name === "甲").map(row => row.label).sort();
   assert.deepEqual(labels, [`甲 · ${f.ids.a}`, `甲 · ${twin}`].sort());
   assert.deepEqual((await f.many(labels)).sources.map(row => row.created), [1, 1]);
+  // A name that reads like another source's label takes a label of its own, so neither stands for the other.
+  const mimic = `甲 · ${f.ids.a}`, third = await f.add(mimic, "mimic");
+  const again = await f.client.invoke(asAssistant(caller(READ).context), feedSourceListAction, {});
+  assert.equal(new Set(again.items.map(row => row.label)).size, again.items.length);
+  assert.deepEqual((await f.many([mimic])).sources.map(row => row.source_id), [f.ids.a]);
+  assert.equal(f.items(third), 0);
 });
 
 test("118-6 fetching still asks the person each time, and an AI has no way to fetch one card at a time", async t => {
@@ -2224,23 +2230,52 @@ test("118-6 fetching still asks the person each time, and an AI has no way to fe
   const views = await f.client.discover(asAssistant(caller(SYNC).context)), many = views.find(view => view.capability_id === feedSourceActions.sync_many.capability_id);
   assert.ok(many);
   assert.equal(directEligible(many, views, new Set()), false, "it cannot be taken back, so it never runs without a yes");
+  assert.equal(many.action.delegation, "confirmation-only", "a yes is for this list this once, never kept for good");
   assert.equal(views.some(view => view.capability_id === feedSourceActions.sync.capability_id), false);
   await assert.rejects(f.client.invoke(asAssistant(caller(SYNC).context), feedSourceActions.sync, { source_id: f.ids.a }), { code: "actions.forbidden" });
   await assert.rejects(f.many(["甲"], caller(SYNC.filter(permission => permission !== "sources:pull_public_feed"))), { code: "actions.forbidden" });
   assert.equal(f.items(f.ids.a), 0);
 });
 
-test("118-6 a yes that is taken back stops the whole list: no source is told as one that merely failed", async t => {
+test("118-6 a yes that is taken back or a stop ends the whole list, and nothing is written once the call has answered", async t => {
   const probe = caller(SYNC), whole = await several(t);
   await whole.many(["甲", "乙", "丙"], probe);
-  const f = await several(t);
-  let refused = 0;
-  for (const from of [1, 2, Math.floor(probe.checks() / 3), Math.floor(probe.checks() / 2), probe.checks()]) {
-    const was = f.fetched.length, answer = await f.many(["甲", "乙", "丙"], caller(SYNC, from)).then(() => null, (error: unknown) => error as { code?: string });
-    if (answer) { refused += 1; assert.equal(answer.code, "actions.forbidden", `from check ${from}`); }
-    if (from === 1) assert.equal(f.fetched.length, was, "refused before anything is asked of a source");
+  const f = await several(t), all = () => [f.ids.a, f.ids.b, f.ids.c].map(f.items), settle = () => new Promise(done => setTimeout(done, 60));
+  await assert.rejects(f.many(["甲", "乙", "丙"], caller(SYNC, 1)), { code: "actions.forbidden" });
+  assert.deepEqual([f.fetched.length, all()], [0, [0, 0, 0]], "refused before anything is asked of a source");
+  for (const from of [2, 6, Math.floor(probe.checks() / 3), Math.floor(probe.checks() / 2)]) {
+    await assert.rejects(f.many(["甲", "乙", "丙"], caller(SYNC, from)), { code: "actions.forbidden" }, `from check ${from}`);
+    const answered = all(); await settle();
+    assert.deepEqual(all(), answered, `nothing goes on behind the refusal from check ${from}`);
   }
-  assert.ok(refused >= 4, `the sweep met the refusal (${refused})`);
+  const stopped = caller(SYNC), call = f.many(["甲", "乙", "丙"], stopped);
+  stopped.cancel();
+  await assert.rejects(call, { code: "actions.cancelled" });
+  const answered = all(); await settle();
+  assert.deepEqual(all(), answered);
+});
+
+test("118-6 what goes wrong inside one source is its own answer: a rule that may not file does not take the others with it, nor hide what came in", async t => {
+  const f = await judging(t);
+  f.feeds.set("https://example.com/plain.xml", feedXml([{ id: "plain", title: "Plain" }]));
+  await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "address", url: "https://example.com/plain.xml", name: "普通的" });
+  const { items: listed } = await f.client.invoke(asAssistant(caller(READ).context), feedSourceListAction, {}), ruled = listed.find(row => row.source_id === f.sourceId)!;
+  await f.rule({ source_id: f.sourceId });
+  const { sources } = await f.client.invoke(asAssistant(caller(JUDGING_SYNC.filter(permission => permission !== "inbox:write")).context), feedSourceActions.sync_many, { sources: [ruled.label, "普通的"] });
+  assert.deepEqual(sources.map(row => [row.outcome, row.created]), [["completed", 2], ["completed", 1]], "both came in");
+  // Whichever is done first judges what waits for both.
+  assert.deepEqual(sources.map(row => row.error).filter(Boolean), ["actions.forbidden"]);
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sources[1]!.source_id), 1);
+});
+
+test("118-6 an account source without its account says so in the same list, and the others are fetched", async t => {
+  const f = await connecting(t), account = f.connect(), other = f.of("feed-source-github-2");
+  f.feedDb.prepare("UPDATE feed_sources SET name = '工作 GitHub' WHERE source_id = ?").run(other.sourceId);
+  f.bind(account.connection_id);
+  const { sources } = await f.client.invoke(asAssistant(caller(SYNC).context), feedSourceActions.sync_many, { sources: ["GitHub", "工作 GitHub"] });
+  assert.deepEqual(sources.map(row => [row.name, row.outcome, row.created]), [["GitHub", "completed", 1], ["工作 GitHub", "failed", 0]]);
+  assert.match(sources[1]!.error!, /needs_auth|connection|auth/u);
+  assert.equal(other.items(), 0);
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

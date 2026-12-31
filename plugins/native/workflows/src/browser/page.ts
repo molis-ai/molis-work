@@ -73,6 +73,7 @@ export interface Ui {
   /** The thing of a run that is opened, and what was read of it. */
   opened: { readonly run: string; readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
   busy: boolean;
+  starting?: boolean;
 }
 
 /** What the person changed of a workflow, as a save takes it; `start: null` takes the start away. */

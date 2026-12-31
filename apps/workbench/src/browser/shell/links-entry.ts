@@ -73,7 +73,10 @@ export function installSideLinks() {
       // The system browser, on purpose. The desktop shell has its own way out; the web keeps the browser's default.
       if (globalThis.molisWorkOpenExternalUrl) {
         event.preventDefault();
-        void globalThis.molisWorkOpenExternalUrl(url);
+        const external = globalThis.molisWorkOpenExternalUrl;
+        void (async () => external(url))().catch(error => {
+          if (error?.name !== "AbortError") window.molisToast?.(globalThis.t.text("workbench.external.open-failed"));
+        });
       }
       return;
     }

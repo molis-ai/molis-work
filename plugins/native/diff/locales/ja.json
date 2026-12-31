@@ -44,6 +44,7 @@
     "diff.sign.delete": "削除",
     "diff.sign.insert": "追加",
     "diff.sign.same": "変更なし",
+    "diff.stage.switching": "「{name}」に切り替えています…",
     "diff.stage.open-materials": "プロジェクト資料を開く",
     "diff.stage.reading": "差分を読み込んでいます…",
     "diff.stage.refresh": "更新",

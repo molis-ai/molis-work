@@ -44,6 +44,7 @@
     "diff.sign.delete": "Removed",
     "diff.sign.insert": "Added",
     "diff.sign.same": "Unchanged",
+    "diff.stage.switching": "Switching to {name}…",
     "diff.stage.open-materials": "Open project materials",
     "diff.stage.reading": "Loading diff…",
     "diff.stage.refresh": "Refresh",

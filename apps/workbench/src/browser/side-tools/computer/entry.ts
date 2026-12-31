@@ -6,7 +6,7 @@ import type {
   ComputerServerMessage,
   ComputerState,
 } from "@molis-ai/molis-work-contracts/services/computer";
-import { aiName, createSideToolSocket, type SideShown } from "../reviews.js";
+import { aiName, controlTransfer, createSideToolSocket, type SideShown } from "../reviews.js";
 import { bindComputerReviews } from "./reviews.js";
 
 type Control = "stop" | "takeover" | "handback" | "shelf";
@@ -26,6 +26,7 @@ interface ShelfHost {
   sayError(error: unknown, fallback: string): void;
   readText: UiTextTool["text"];
   state: { record_id?: string | null } | null;
+  current?: () => boolean;
 }
 
 // Put the current round's record on the Shelf (specs/computer-use §5): the goal, the result and a short step summary as text,
@@ -33,10 +34,12 @@ interface ShelfHost {
 export async function putComputerRecordOnShelf(env: ShelfHost) {
   const id = env.state?.record_id;
   if (!id) return;
+  let receiving = false;
   try {
     const result = await env.request<{ record: ComputerRecord | null }>(
       COMPUTER + "/records/" + encodeURIComponent(id),
     );
+    if (env.current && !env.current()) return;
     const record = result.record;
     if (!record) throw new Error(env.readText("workbench.side-panel-computer.could-not-add-shelf"));
     const outcome =
@@ -72,13 +75,14 @@ export async function putComputerRecordOnShelf(env: ShelfHost) {
     const title =
       env.readText("workbench.side-panel-computer.computer-operation") +
       env.readText("common.punctuation.in-parens", { value: startedText });
+    receiving = true;
     await env.request(COMPUTER + "/records/" + encodeURIComponent(id) + "/receive", {
       body: { title, text: lines.join("\n") },
       fallback: env.readText("workbench.side-panel-computer.could-not-add-shelf"),
     });
     env.say(env.readText("workbench.side-panel-computer.added-shelf"));
   } catch (error) {
-    env.sayError(error, env.readText("workbench.side-panel-computer.could-not-add-shelf"));
+    env.sayError(error, receiving ? env.readText("workbench.side-panel-computer.could-not-add-shelf") : env.readText("workbench.side-panel-computer.record-read-failed"));
   }
 }
 
@@ -284,6 +288,11 @@ function createComputerSocket(opts: {
     }
     void draw();
   };
+  const transfer = controlTransfer(
+    () => [...els.controls].filter(key => ["takeover", "handback"].includes(key.dataset.computerAction!)),
+    () => els.activityEl, () => transport.reconnect(),
+  );
+  let last: ComputerState | null = null;
   const transport = createSideToolSocket<ComputerClientMessage, ComputerServerMessage>({
     path: "/computer",
     token: () => document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content || "",
@@ -296,15 +305,24 @@ function createComputerSocket(opts: {
       transport.sendRaw({ type: "visible", visible: visible() });
     },
     onMessage: (message) => {
-      if (message.type === "state") onState(message.state);
-      else if (message.type === "error") sayError(message);
+      if (message.type === "state") {
+        last = message.state;
+        onState(last);
+        transfer.state(last.control?.mode ?? "idle");
+      } else if (message.type === "error") {
+        if (last) onState(last);
+        transfer.rejected();
+        sayError(message);
+      }
     },
+    onClose() { last = null; transfer.lost(); },
   });
   const syncVisibility = () => {
     transport.syncVisibility();
     transport.sendRaw({ type: "visible", visible: visible() });
   };
-  return { sendRaw: transport.sendRaw, connect: transport.connect, syncVisibility };
+  return { press: (action: "takeover" | "handback") => transfer.press(action, () => transport.sendRaw({ type: action })),
+    connect: transport.connect, syncVisibility };
 }
 
 export function mountComputer() {
@@ -346,6 +364,13 @@ export function mountComputer() {
   };
   const visible = () => shown && document.visibilityState === "visible";
   const { follow, decide } = bindComputerReviews({ state: () => state, visible, sayError, routePrefix, approval });
+  const adding = new Set<string>();
+  const shelf = block.querySelector<HTMLButtonElement>('[data-computer-action="shelf"]')!;
+  const paintShelf = () => {
+    if (!shelf) return;
+    shelf.disabled = !!state?.record_id && adding.has(state.record_id);
+    shelf.ariaBusy = shelf.disabled ? "true" : null;
+  };
   const ws = createComputerSocket({
     els,
     visible,
@@ -354,6 +379,7 @@ export function mountComputer() {
     onState: (next) => {
       state = next;
       renderComputerPanel(els, state, projectId);
+      paintShelf();
       follow();
     },
   });
@@ -364,10 +390,21 @@ export function mountComputer() {
       return;
     }
     if (action === "shelf") {
-      await putComputerRecordOnShelf({ request: molisWorkRequest, say, sayError, readText, state });
+      const id = state?.record_id;
+      if (!id || adding.has(id)) return;
+      adding.add(id); paintShelf();
+      say(readText("workbench.side-panel-computer.adding-shelf"));
+      try {
+        await putComputerRecordOnShelf({ request: molisWorkRequest, say, sayError, readText, state,
+          current: () => {
+            if (state?.record_id === id) return true;
+            say(readText("workbench.side-panel-computer.record-changed"));
+            return false;
+          } });
+      } finally { adding.delete(id); paintShelf(); }
       return;
     }
-    ws.sendRaw({ type: action });
+    ws.press(action);
   };
   block.addEventListener("click", (event) => {
     const target = event.target as Element;
@@ -410,6 +447,6 @@ export function mountComputer() {
       came = now && !shown;
     shown = now;
     if (came) ws.connect();
-    ws.sendRaw({ type: "visible", visible: visible() });
+    ws.syncVisibility();
   });
 }

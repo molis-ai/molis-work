@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { fixedVersionCell, isAbort, stepOf, svgIcon } from "./content-and-dom.js";
+import { t } from "#ui-text";
 import { afterPress } from "./floating-and-ime.js";
 
 /** What one record says in its row, in the plugin's words. */
@@ -124,4 +125,43 @@ export function showModelReason(target: HTMLElement, options: { readonly availab
   link.href = "/settings/models";
   link.textContent = options.settingsLabel;
   target.append(document.createTextNode(" "), link);
+}
+
+/** A confirmed creation belongs in the editor even if the directory cannot be read.
+ * Recovery only reads the list, never repeats the write or refills a draft. */
+export async function createAndOpen<T>(
+  create: () => Promise<T>, open: (answer: T) => Promise<void> | void,
+  load: () => Promise<unknown>, note: HTMLElement | null, current: (answer: T) => boolean,
+): Promise<void> {
+  let answer: T;
+  try { answer = await create(); }
+  catch (error) {
+    if (stepOf(error) === "check_result") await load().catch(() => undefined);
+    throw error;
+  }
+  await open(answer);
+  try { await load(); }
+  catch (error) {
+    if (!note || !current(answer) || isAbort(error)) return;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "mw-btn mw-btn--link";
+    retry.dataset.refreshList = "";
+    retry.textContent = t.text("common.directory-list.refresh");
+    const text = document.createElement("span");
+    text.textContent = t.text("common.directory-list.created-refresh-failed");
+    retry.onclick = async () => {
+      if (retry.disabled) return;
+      retry.disabled = true;
+      retry.textContent = t.text("common.reading.working");
+      try {
+        await load();
+        if (note.contains(retry)) { retry.remove(); text.remove(); note.hidden = !note.textContent; }
+      } catch (failure) {
+        if (!isAbort(failure)) molisWorkRequest.show(text, failure, t.text("common.directory-list.created-refresh-failed"));
+      } finally { retry.disabled = false; retry.textContent = t.text("common.directory-list.refresh"); }
+    };
+    note.hidden = false;
+    note.append(text, retry);
+  }
 }

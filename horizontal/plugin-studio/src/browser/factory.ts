@@ -390,7 +390,9 @@ function studioPage(host: StudioHost): void {
     parts.work.dataset.side = which;
     for (const one of parts.work.querySelectorAll<HTMLElement>('[data-act="side"]')) one.setAttribute("aria-pressed", String(one.dataset.value === which));
   }
-  const settings = settingsPage(parts.settings, call, signal, failed, () => host.confirm({ title: t("plugin-builder.settings.reset.title"), body: t("plugin-builder.settings.reset.note"), confirmLabel: t("plugin-builder.settings.reset"), tone: "danger" }), () => { if (open) show("work"); else void openStart(); });
+  const settings = settingsPage(parts.settings, call, signal, failed, options => host.confirm(options), () => {
+    if (open) show("work"); else void openStart();
+  });
 
   /** What is shown on the tool goes on the box as a file, and the person says beside it what they want. */
   async function showOnTool(one: Open, way: "part" | "drawing"): Promise<void> {

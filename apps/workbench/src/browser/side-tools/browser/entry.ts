@@ -119,8 +119,6 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
   }
   if (action === "takeover" || action === "handback") {
     sendRaw({ type: action });
-    if (action === "handback")
-      window.molisAnnounce?.(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
     return;
   }
   if (action === "approve-once" || action === "reject" || action === "approve-site") {
@@ -189,6 +187,7 @@ function bindBrowserDom(
   session: BrowserSession,
   ready: () => boolean,
   viewport: () => { width: number; height: number; dpr: number },
+  paintTransfer: () => void,
   onShown: (detail: SideShown<{ url?: string }>["detail"]) => void,
 ): void {
   const { root, chrome, sendRaw, focusPage, navigate } = session;
@@ -238,7 +237,7 @@ function bindBrowserDom(
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (ready() && chrome.view.clientWidth) sendRaw({ type: "resize", viewport: viewport() });
-      if (session.state) chrome.renderControl(session.state);
+      if (session.state) { chrome.renderControl(session.state); paintTransfer(); }
     }, 120);
   }).observe(chrome.view);
   document.addEventListener("molis:side-shown", (event) => {
@@ -316,7 +315,7 @@ export function mountBrowser() {
       ws?.turn();
     },
     listed() {
-      if (session.state) chrome.renderControl(session.state);
+      if (session.state) { chrome.renderControl(session.state); ws.paintTransfer(); }
       recheck();
     },
     inUse: () => root.contains(document.activeElement),
@@ -376,7 +375,7 @@ export function mountBrowser() {
 
   document.addEventListener("visibilitychange", ws.syncVisible);
   ws.connect();
-  bindBrowserDom(session, ws.isReady, viewport, (detail) => {
+  bindBrowserDom(session, ws.isReady, viewport, ws.paintTransfer, (detail) => {
     const now = detail.open !== false,
       came = now && !shown;
     shown = now;

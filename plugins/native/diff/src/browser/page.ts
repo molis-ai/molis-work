@@ -124,6 +124,7 @@ export function diffPage(host: Host): void {
   const request = pluginRequest(host, { fallback: () => uiText.text("diff.error.unreadable") });
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const sources = required(root, "[data-diff-sources]");
+  let switching = false;
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
   let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", tools: HTMLElement | undefined;
   const opened = new Set<string>();
@@ -144,9 +145,9 @@ export function diffPage(host: Host): void {
   const paintTools = () => {
     if (!tools || !shown) return;
     tools.querySelectorAll<HTMLElement>("[data-diff-layout]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.diffLayout === layout)));
-    const layouts = tools.querySelector<HTMLElement>("[data-diff-layouts]"), copy = tools.querySelector<HTMLElement>("[data-diff-copy]");
+    const layouts = tools.querySelector<HTMLElement>("[data-diff-layouts]"), copy = tools.querySelector<HTMLButtonElement>("[data-diff-copy]");
     if (layouts) layouts.hidden = narrow() || !shown.view.rows.length;
-    if (copy) copy.hidden = !patchOf(shown.view);
+    if (copy) { copy.hidden = !patchOf(shown.view); copy.disabled = switching; }
   };
   /** Draws what was read. The same comparison in the same layout is left as it is, with the reader's place and the folds they opened. */
   const draw = () => {
@@ -198,7 +199,12 @@ export function diffPage(host: Host): void {
       lifetime.assertCurrent(signal);
       return id === read ? answer : null;
     };
-    // Said only when it takes long enough to wonder, and never over a comparison already on show.
+    switching = !!shown && (shown.index !== index || !!chosen && chosen !== shown.view.group);
+    if (switching && shown) {
+      const name = chosen && chosen !== shown.view.group ? uiText.text(SOURCE_KEY[chosen]) : shown.view.files[index]?.path;
+      note.textContent = name ? uiText.text("diff.stage.switching", { name }) : uiText.text("diff.stage.reading");
+      paintTools();
+    } else if (shown) { note.textContent = ""; paintTools(); }
     const slow = shown ? 0 : setTimeout(() => { if (id === read) note.textContent = uiText.text("diff.stage.reading"); }, 250);
     try {
       let group = chosen, at = index;
@@ -223,16 +229,24 @@ export function diffPage(host: Host): void {
       }
       if (at !== shown?.index || comparisonKey(shown) !== comparisonKey(state)) { opened.clear(); drawn = ""; tools = undefined; }
       index = at;
+      switching = false;
       shown = { ...state, index: at };
       draw();
       note.textContent = "";
     } catch (error) {
       if (!signal.aborted && !isAbort(error) && lifetime.visible && id === read) {
         body.replaceChildren();
-        shown = undefined; drawn = ""; reading = undefined;
+        shown = undefined; drawn = ""; reading = undefined; tools = undefined;
         molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
-    } finally { clearTimeout(slow); }
+    } finally {
+      clearTimeout(slow);
+      if (id === read && switching) {
+        switching = false;
+        if (signal.aborted) note.textContent = "";
+        paintTools();
+      }
+    }
   });
 
   const setLayout = (next: DiffMode) => {
@@ -266,7 +280,7 @@ export function diffPage(host: Host): void {
     else if (file) { index = Number(file.dataset.changeIndex); opened.clear(); void load(); }
     else if (source) selectSource(source.dataset.diffSource as DiffInputGroup);
     else if (mode) setLayout(mode.dataset.diffLayout === "split" ? "split" : "unified");
-    else if (copy && shown) void window.molisCopy?.(copy, patchOf(shown.view), { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });
+    else if (copy && shown && !switching) void window.molisCopy?.(copy, patchOf(shown.view), { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });
     else if (at("[data-companion-refresh]")) void work.press(reload, () => load());
   });
   // A pane made narrower or wider takes the layout that fits it.

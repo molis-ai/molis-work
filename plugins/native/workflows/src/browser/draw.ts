@@ -275,7 +275,7 @@ export function drawFlow(page: WorkflowsPage): void {
   const live = isLive(ui), locked = live || ui.past, run = ui.run?.run, steps = locked && run ? run.definition : flow.steps;
   // After an edit the last run no longer matches the steps, so it is only in the list below.
   const shown = run && (locked || sameSteps(run.definition, flow.steps)) ? run : undefined;
-  const start = live ? button(t("workflows.page.stop"), "stop") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
+  const start = live ? button(t("workflows.page.stop"), "stop") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? ' disabled aria-busy="true"' : ""}>${icon("play")}<span>${ui.starting ? t("workflows.page.starting") : shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
   const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : ranWords(run))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
   const list = steps.length ? `${listHtml({ page, steps, lane: steps, run: shown, locked }, steps, startHtml(page, ui.past))}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
     : firstStep(page);

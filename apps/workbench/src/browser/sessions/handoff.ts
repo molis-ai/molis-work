@@ -52,6 +52,7 @@ interface HandoffState {
   again: number;
   uncopied: boolean;
   quote: string;
+  sourceRead?: { phase: "loading" | "missing" | "failed" };
   readonly dropped: Set<number>;
 }
 
@@ -90,9 +91,16 @@ function renderHandoffUnread(error: unknown): string {
   return `<p class="sessions-handoff-note" data-tone="attention" role="status">${uiText("workbench.sessions.handoff.unread")}${escapeHtml(molisWorkRequest.text(error))}</p><div class="sessions-handoff-actions">${button("load", uiText("common.recovery.retry"))}</div>`;
 }
 
-function renderHandoffItems({ draft, whole, dropped, shown, quote }: Pick<HandoffState, "draft" | "whole" | "dropped" | "shown" | "quote">): string {
+function renderHandoffItems({ draft, whole, dropped, shown, quote, sourceRead }: Pick<HandoffState, "draft" | "whole" | "dropped" | "shown" | "quote" | "sourceRead">): string {
+  const source = (index: number) => {
+    if (quote) return `<blockquote class="sessions-handoff-quote">${escapeHtml(quote)}</blockquote>`;
+    if (!sourceRead) return "";
+    const text = sourceRead.phase === "loading" ? uiText("workbench.sessions.handoff.locating") : sourceRead.phase === "missing"
+      ? uiText("workbench.sessions.handoff.missing") : uiText("workbench.sessions.handoff.failed-source");
+    return `<p class="sessions-handoff-note" role="status">${text}${sourceRead.phase === "loading" ? "" : button("retry-source:" + index, uiText("common.recovery.retry"))}</p>`;
+  };
   const check = (action: string, on: boolean, label: string, index?: number) => `<div class="sessions-handoff-item"><button type="button" role="checkbox" aria-checked="${on}" data-handoff="${action}">${on ? icon("check") : ""}<span>${label}</span></button>${
-    index !== undefined ? `<button type="button" data-handoff="source:${index}" aria-pressed="${shown === index}" aria-label="${uiText("workbench.sessions.handoff.source-of", { text: label })}">${uiText("workbench.sessions.handoff.source")}</button>` : ""}</div>${index !== undefined && shown === index && quote ? `<blockquote class="sessions-handoff-quote">${escapeHtml(quote)}</blockquote>` : ""}`;
+    index !== undefined ? `<button type="button" data-handoff="source:${index}" aria-pressed="${shown === index}" aria-label="${uiText("workbench.sessions.handoff.source-of", { text: label })}">${uiText("workbench.sessions.handoff.source")}</button>` : ""}</div>${index !== undefined && shown === index ? source(index) : ""}`;
   const all = check("whole", whole, uiText("workbench.sessions.handoff.whole"));
   if (draft.phase === "reading") return `<p class="sessions-handoff-note" role="status">${uiText("workbench.sessions.handoff.reading")}</p><div class="sessions-handoff-waiting" aria-hidden="true"><i></i><i></i><i></i></div>${button("own", uiText("workbench.sessions.handoff.own"), "ghost")}`;
   if (draft.phase === "failed") return `<p class="sessions-handoff-note" data-tone="attention" role="status">${uiText("workbench.sessions.handoff.unprepared")} ${button("prepare", uiText("workbench.sessions.handoff.prepare-again"))}</p>${all}`;
@@ -199,12 +207,22 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
     case "whole": state.whole = !state.whole; draw(); return;
     case "own": state.draft = { phase: "own", items: [] }; draw(); paneEl.querySelector<HTMLElement>("[data-handoff-task]")?.focus(); return;
     case "prepare": await prepare(); return;
+    case "retry-source":
     case "source": {
-      const at = state.shown = state.shown === Number(value) ? null : Number(value);
+      const at = state.shown = name === "source" && state.shown === Number(value) ? null : Number(value);
+      const read = state.sourceRead = at === null ? undefined : { phase: "loading" as const };
       state.quote = "";
       draw();
-      const said = await options.showEntry(at === null ? null : state.draft.items[at]!.position).catch(() => "");
-      if (at !== null && state.shown === at) { state.quote = said; draw(); }
+      try {
+        const said = await options.showEntry(at === null ? null : state.draft.items[at]!.position);
+        if (at === null || state.sourceRead !== read) return;
+        state.quote = said;
+        state.sourceRead = said ? undefined : { phase: "missing" };
+      } catch {
+        if (at === null || state.sourceRead !== read) return;
+        state.sourceRead = { phase: "failed" };
+      }
+      draw();
       return;
     }
   }
@@ -298,12 +316,13 @@ export function createSessionHandoff(options: Options) {
     const held = paneEl.contains(document.activeElement);
     paneEl.hidden = true;
     delete paneEl.parentElement!.dataset.handoffOpen;
-    if (state.shown !== null) { state.shown = null; void options.showEntry(null); }
+    if (state.shown !== null) { state.shown = null; state.sourceRead = undefined; state.quote = ""; void options.showEntry(null); }
     changed();
     if (held) detailEl.querySelector<HTMLElement>("[data-session-handoff]")?.focus({ preventScroll: true });
   }
   async function prepare(): Promise<void> {
     const mine = state.reading, session_key = state.row!.session_key;
+    state.shown = null; state.sourceRead = undefined; state.quote = "";
     state.draft = { phase: "reading", items: [] };
     state.dropped.clear();
     draw();
@@ -390,7 +409,7 @@ export function createSessionHandoff(options: Options) {
     drawn(next: ExternalSessionRow | null): void {
       if (next?.session_key === state.row?.session_key) { state.row = next; return; }
       state.reading.abort(); state.reading = new AbortController(); clearTimeout(state.again);
-      Object.assign(state, { row: next, record: null, known: false, unread: null, tools: [], draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null, busy: false, sending: "", uncopied: false });
+      Object.assign(state, { row: next, record: null, known: false, unread: null, tools: [], draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null, quote: "", sourceRead: undefined, busy: false, sending: "", uncopied: false });
       state.dropped.clear(); paneEl.innerHTML = ""; delete paneEl.dataset.mode;
       if (isOpen()) close();
       if (next) void load();

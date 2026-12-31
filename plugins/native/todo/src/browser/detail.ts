@@ -351,7 +351,15 @@ export function installDetail(page: TodoPage): void {
     page.$("[data-todo-toast] [data-todo-undo]").hidden = !options.undo;
     if (options.failure) { if (!toast.hidden) molisWorkRequest.toast(words, options.failure.error, text, { ms: 8000, steps: options.failure.steps }); return; }
     words.textContent = text;
-    if (text) toastTimer = window.setTimeout(() => { toastTimer = 0; toast.hidden = true; }, options.undo ? 12000 : 4000);
+    if (options.refresh) {
+      for (const node of [el.noteText, words]) {
+        const refresh = document.createElement("button");
+        refresh.type = "button"; refresh.className = "mw-btn mw-btn--link"; refresh.dataset.todoReadBack = "";
+        refresh.textContent = uiText.text("common.directory-list.refresh");
+        node.append(refresh);
+      }
+    }
+    if (text && !options.refresh) toastTimer = window.setTimeout(() => { toastTimer = 0; toast.hidden = true; }, options.undo ? 12000 : 4000);
   };
   const fillEditor = (item: TodoItem) => {
     const switching = !state.selected || state.selected.id !== item.id, wasHidden = el.workspace.hidden;

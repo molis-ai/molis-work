@@ -363,6 +363,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       const form = box.querySelector<HTMLFormElement>("[data-artifact-attach-target-form]")!,
         select = box.querySelector("select")!,
         status = box.querySelector<HTMLElement>("[data-artifact-attach-target-status]")!;
+      const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
       const subject = artifactTargetOf(form);
       const pending: PlacementTargetPage[] = [];
       box.querySelector<HTMLElement>("[data-attach-more]")?.remove();
@@ -376,7 +377,9 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       select.replaceChildren();
       let several = false;
       const load = async (page: (typeof pending)[number]) => {
-        more.disabled = true;
+        form.ariaBusy = "true";
+        submit.disabled = select.disabled = more.disabled = true;
+        status.textContent = globalThis.t.text("workbench.browser-ui.loading-targets");
         try {
           const payload = await molisWorkRequest<{ kinds: PlacementAttachKindView[] }>(
             route("/api/placement/attach-targets"),
@@ -387,6 +390,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
             },
           );
           if (lifetime.signal.aborted) return;
+          more.textContent = globalThis.t.text("workbench.placement.load-more");
           several ||= payload.kinds.length > 1;
           for (const kind of payload.kinds) {
             for (const target of kind.targets)
@@ -405,10 +409,15 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
         } catch (error) {
           if (lifetime.signal.aborted) return;
           pending.unshift(page);
+          more.textContent = globalThis.t.text("common.recovery.retry");
           showTargetFailure(status, error);
         } finally {
-          more.hidden = !pending.length;
-          more.disabled = false;
+          if (!lifetime.signal.aborted) {
+            form.ariaBusy = null;
+            submit.disabled = select.disabled = !select.options.length;
+            more.hidden = !pending.length;
+            more.disabled = false;
+          }
         }
       };
       more.onclick = () => load(pending.shift()!);

@@ -52,13 +52,15 @@ export async function showEntry(ctx: Reader, position: string | null): Promise<s
     const index = ctx.detail?.entries.findIndex(entry => entry.position === position) ?? -1;
     return index < 0 ? null : ctx.detailEl.querySelector<HTMLElement>(".mw-transcript__log")?.children[index] as HTMLElement | undefined ?? null;
   };
+  // A local hit or a collapse also supersedes a history read started for the previous source.
+  const seq = ++ctx.detailSeq;
+  ctx.detailEl.querySelector("[data-shown]")?.removeAttribute("data-shown");
   if (position !== null && !node() && ctx.detail) {
-    const seq = ++ctx.detailSeq, next = await sessionsApi.history({ session_key: ctx.detail.row.session_key, from: { around: position } });
+    const next = await sessionsApi.history({ session_key: ctx.detail.row.session_key, from: { around: position } });
     if (seq !== ctx.detailSeq || !ctx.detail) return "";
     ctx.detail = { ...ctx.detail, entries: next.entries, olderCursor: next.older_cursor, history: next };
     paintReader(ctx);
   }
-  ctx.detailEl.querySelector("[data-shown]")?.removeAttribute("data-shown");
   const found = position === null ? null : node();
   found?.setAttribute("data-shown", "true");
   found?.scrollIntoView({ block: "center" });

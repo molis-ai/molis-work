@@ -106,6 +106,7 @@ interface Read { readonly workflow: Workflow; readonly gaps: StepGaps; readonly 
 /** Opens a workflow with its latest run under its steps, where one is under way or the steps have not changed since. */
 async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   const { ui } = page, nav = ++page.nav, before = ui.rules;
+  ui.busy = ui.starting = false;
   flush(page);
   // What was changed here is stored before it is read again.
   const { saving } = page;
@@ -193,7 +194,7 @@ async function createFlow(page: WorkflowsPage, first?: WorkflowStep): Promise<vo
 }
 
 function closeFlow(page: WorkflowsPage): void {
-  page.nav++; flush(page);
+  page.nav++; page.ui.busy = page.ui.starting = false; flush(page);
   Object.assign(page.ui, { flow: null, auto: null, asking: null, timing: false, run: null, past: false, runs: [], menu: null });
   show(page, false); page.view.replaceChildren(); drawList(page); tell(page);
   writeStoredJson(placeKey(page), { workflow: null }, "session");
@@ -443,31 +444,40 @@ function enterGroup(page: WorkflowsPage, group: WorkflowsPage["ui"]["within"]): 
 
 // ── Running ──
 
-async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>): Promise<void> {
+async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>, starting = false): Promise<void> {
   const { ui } = page, nav = page.nav;
   if (ui.busy) return;
-  ui.busy = true;
+  ui.busy = true; ui.starting = starting;
   try {
+    if (starting) {
+      flush(page);
+      drawRun(page);
+      window.molisAnnounce?.(t.text("workflows.page.starting"));
+    }
     const answer = await run();
     // A run just started is shown in place of one of before; an answer about that one leaves it on the page.
     if (answer && nav === page.nav) { ui.past &&= answer.run.run_id === ui.run?.run.run_id; ui.run = answer; }
   } catch (error) {
-    if (isAbort(error)) return;
+    if (isAbort(error) || nav !== page.nav) return;
     page.failure(error);
     // What it says no to may have moved on: the page shows where it stands now.
     const id = ui.run?.run.run_id, read = id && nav === page.nav ? await readRun(page, id).catch(() => null) : null;
     if (read && nav === page.nav) ui.run = read;
   } finally {
-    ui.busy = false;
+    if (nav === page.nav) ui.busy = ui.starting = false;
     if (nav === page.nav && ui.flow) {
-      await Promise.all([readRuns(page, ui.flow.workflow_id).catch(() => undefined), readList(page).catch(() => undefined)]);
+      // The returned run can already be inspected or stopped while history is read.
+      draw(page);
+      await Promise.all([readRuns(page, ui.flow.workflow_id), readList(page)]).catch(error => {
+        if (nav === page.nav && !isAbort(error)) page.failure(error);
+      });
       // The page did not follow the run while this was on its way, so it may have moved on since the answer was written; what is done for each thing moves without the run's own time changing.
       const shown = nav === page.nav ? ui.run?.run : undefined, moved = shown && (ui.runs.find(one => one.run_id === shown.run_id)?.updated_at !== shown.updated_at || Object.keys(ui.run!.items).length > 0);
       const read = moved ? await readRun(page, shown.run_id).catch(() => null) : null;
       if (nav === page.nav) ui.run = laterRun(ui.run, read);
     }
     // Another workflow may be open by now: it can be started again.
-    if (ui.flow) { draw(page); readItem(page); }
+    if (nav === page.nav && ui.flow && !ui.busy) { draw(page); readItem(page); }
   }
 }
 
@@ -499,10 +509,12 @@ const handsOf = (page: WorkflowsPage): StartHands => ({
 });
 
 async function start(page: WorkflowsPage): Promise<void> {
-  const { ui } = page, flow = ui.flow!;
-  if (!await nothingMissing(page)) return;
-  ui.undo = null; ui.asking = null; ui.asked = false; ui.folds = {};
-  await act(page, () => page.api<RunView>(`/${encodeURIComponent(flow.workflow_id)}/runs`, {}));
+  const { ui, nav } = page, id = ui.flow!.workflow_id;
+  await act(page, async () => {
+    if (!await nothingMissing(page) || nav !== page.nav || ui.flow?.workflow_id !== id) return;
+    ui.undo = null; ui.asking = null; ui.asked = false; ui.folds = {};
+    return page.api<RunView>(`/${encodeURIComponent(id)}/runs`, {});
+  }, true);
 }
 
 /** What is known of the thing that is open: whole while it waits for the person, else what was read when it was opened. */

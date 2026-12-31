@@ -44,6 +44,7 @@
     "diff.sign.delete": "删除",
     "diff.sign.insert": "新增",
     "diff.sign.same": "未改变",
+    "diff.stage.switching": "正在切换到「{name}」…",
     "diff.stage.open-materials": "打开项目资料",
     "diff.stage.reading": "正在加载对比内容…",
     "diff.stage.refresh": "刷新",

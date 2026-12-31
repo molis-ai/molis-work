@@ -1,5 +1,5 @@
 import type { ActionCallContext, ActionSubject, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions, type ObservationCleanupResult, type ObservationFactInput, type ObservationRecorder, type ObservationService, type ObservationSink } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationCleanupResult, type ObservationFactInput, type ObservationHandiwork, type ObservationRecorder, type ObservationService, type ObservationSink } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ObjectTouches, ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { sweepExpiredRecords } from "./cleanup.js";
@@ -30,7 +30,7 @@ import {
   type Origin,
 } from "./records.js";
 import { handleRecordsSummarize } from "./summary.js";
-import { readObjectTouches, readObjectViews } from "./touches.js";
+import { readHandiwork, readObjectTouches, readObjectViews } from "./touches.js";
 import { ObservationWriter } from "./writer.js";
 
 export interface ObservationLayerOptions {
@@ -133,6 +133,8 @@ export class ObservationLayer {
 
   /** What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). */
   objectTouches(caller: ActionCallContext, since: string, only?: { readonly about?: ActionSubject; readonly changed?: true }): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since, only); }
+  /** What the person did by hand at least `times` times in the caller's project since a moment, by the action it was (117-5). `dayOf`: the day of an instant, where the person is. */
+  handiwork(caller: ActionCallContext, since: string, times: number, dayOf: (at: string) => string): Promise<ObservationHandiwork[]> { return readHandiwork({ env: this.options.env, writer: this.writer }, caller, since, times, dayOf); }
   /** What the person had before them in their project since a moment, for nobody but them. */
   objectViews(caller: ActionCallContext, since: string): Promise<ObjectView[]> { return readObjectViews({ env: this.options.env, writer: this.writer }, caller, since); }
 

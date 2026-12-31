@@ -320,8 +320,8 @@ export function saveOnDraftFlush(document: EventTarget, save: () => Promise<unkn
   document.addEventListener("molis-work:draft-flush", event => {
     const write = save();
     const detail = (event as CustomEvent<Partial<UiDraftFlushDetail> | null>).detail;
-    // Settled either way: a failed save shows as the mark taken off, not as an error of the flush.
-    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(write.then(() => {}, () => {}));
+    // Reload and account changes detect unsaved text through the field mark. Quit needs the actual failure.
+    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(detail.quitting ? write : write.then(() => {}, () => {}));
     else void write?.catch(() => {});
   }, signal ? { signal } : {});
 }

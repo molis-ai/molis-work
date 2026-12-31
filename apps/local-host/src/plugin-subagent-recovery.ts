@@ -22,9 +22,10 @@ export const conversationsChanged = (homeDirectory: string, { plugin_id, project
 
 /** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `takers`: the other plugins there that take work. `works`: what plugins have done by id, which a part may be for. */
 export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers: DispatchTakers | undefined, works: Pick<AgentWorks, "onward">): void {
+  const { outside } = host;
   const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
   if (host.dispatches(owner) || caller.signal?.aborted) return;
-  host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
+  host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}), ...(outside ? { outside } : {}),
     // What a part asks stands in the conversation that handed it out, on this plugin's page.
     tell: (of, part, news, since) => { tellPart(homeDirectory, owner, of, part, news, since); if (of.id !== part.id) conversationsChanged(homeDirectory, owner); },
     changed: () => conversationsChanged(homeDirectory, owner), passed: of => endPassed(homeDirectory, owner, of),
@@ -33,7 +34,7 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
 }
 
 /**
- * What another plugin took ends where the AI of the one that handed it out may work no more (`mayWork`), whatever took that away, or the one that has it is off,
+ * What another plugin or a tool on this computer took ends where the AI of the one that handed it out may work no more (`mayWork`), whatever took that away, or the one that has it is off,
  * and whether or not it ran then (C-09): looked at as the Host starts, each time a plugin of this Home changed, and as the person takes a permission of one
  * back. The platform's own Agents are never off.
  */
@@ -49,6 +50,7 @@ export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: Dispa
       if (!plugins || ended.aborted) return;
       ownAsksOver(home, (plugin_id, project_id) => !isPlatformAgent(plugin_id) && !plugins.isOn(plugin_id, project_id));
       await end();
+      await host.outside?.endOff(plugin => !isPlatformAgent(plugin.plugin_id) && !ended.aborted && mayWork(plugin) === false);
       dispatching.worked("turned-off");
     } catch (error) { if (!ended.aborted) dispatching.failed("turned-off", error); }
   };

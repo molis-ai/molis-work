@@ -40,7 +40,10 @@ async function opened(t: TestContext) {
     const text = key === "Enter" ? "\r" : key.length === 1 ? key : undefined, windowsVirtualKeyCode = ({ Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, Delete: 46 } as Record<string, number>)[key] ?? key.toUpperCase().charCodeAt(0);
     for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, ...(text && type === "keyDown" ? { text } : {}) });
   };
-  const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 });
+  /** What it waited for did not come: what stood beside the page then says why, on a machine where this cannot be seen. */
+  const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 }).catch(async (cause: unknown) => {
+    throw new Error(`${String(cause)}\nBeside the page: ${await page.evaluate<string>("[...document.querySelectorAll('[data-side-memory], .mw-toast')].map(node => node.innerText).join(' | ')")}`, { cause });
+  });
   const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "对话"`); };
   const row = (id: string) => `[data-memory-page] [data-memory-row="${id}"]`, beside = (act: string, arg?: string) => `[data-side-memory] [data-memory-act="${act}"]${arg === undefined ? "" : `[data-memory-arg="${arg}"]`}`;
   const show = async (id: string) => { await page.click(row(id) + " .memory-row__open"); await until(`${at('[data-side-memory] [data-memory-edit="text"]')} && ${at(beside("forget", id))}`); };
@@ -660,4 +663,15 @@ test("the settings hold the switches, who may use them, and taking them out or f
   // The same file again brings nothing in, and says so.
   await bring(count("imported-skipped", 3));
   assert.equal((await f.stored()).length, 3);
+});
+
+test("a lesson goes into a new Skill's draft on its project's page, once, with no word of it in the address", { timeout: 120_000 }, async t => {
+  const f = await opened(t), lesson = "导出的表格乱码时，换字体没有用；存成带 BOM 的 UTF-8 就好了", kept = await f.write(lesson, { kind: "experience" }), note = await f.write("通知先写时间");
+  await f.open(); await f.show(note.memory_id);
+  assert.equal(await f.page.evaluate(`!!${f.at(f.beside("to-skill"))}`), false, "only what tells how something is done");
+  await f.show(kept.memory_id);
+  await f.page.evaluate(`${f.at(f.beside("to-skill"))}.click()`);
+  // The page is left meanwhile: nothing can be asked of it for a moment.
+  await assertLater(() => f.page.evaluate(`${f.at('[data-au-field="intent"]')}?.value === ${JSON.stringify(lesson)}`).then(Boolean, () => false));
+  assert.equal(await f.page.evaluate(`location.href.includes("draft_ref") || !!document.querySelector('[data-settings-search*="draft_ref"]')`), false, "opened again, the page does not ask for it twice");
 });

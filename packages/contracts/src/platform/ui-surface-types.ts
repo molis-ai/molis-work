@@ -186,6 +186,8 @@ export interface UiPageDrafts {
  * an account switch or sign-out as a draft that could not be saved, a language switch as a language that could not change.
  */
 export interface UiDraftFlushDetail {
+  /** Desktop quit also waits for writes already sent. A rejected save cancels this quit. */
+  readonly quitting?: boolean;
   waitUntil(promise: Promise<unknown>): void;
 }
 

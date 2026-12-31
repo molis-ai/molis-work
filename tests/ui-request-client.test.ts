@@ -55,6 +55,55 @@ function harness(answer: (seen: Seen) => Response | Promise<Response> = () => js
   return { seen, ports, request: createUiRequest(ports, UI_HOST_CLIENT_CODES) };
 }
 
+test("quitting waits for the pending write, keeps a refused save visible and does not repeat it", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const read = Promise.withResolvers<Response>();
+  const { request, seen } = harness(({ init }) => init.method === "GET" ? read.promise : answer.promise);
+  const reading = request("/status");
+  const saving = request("/schedule", { body: { title: "Weekly report" } });
+  const closed = request.waitForWrites();
+  let ended = false;
+  void closed.then(() => { ended = true; }, () => { ended = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(ended, false);
+  answer.resolve(json(503, { error: "Not stored" }));
+  await Promise.all([assert.rejects(saving, { status: 503 }), assert.rejects(closed, /Write did not complete/)]);
+  await request.waitForWrites();
+  assert.deepEqual(seen.map(row => row.init.method), ["GET", "POST"]);
+  read.resolve(json(200, {}));
+  await reading;
+});
+
+test("quitting waits through a queued edit and ignores a query carried by POST", async () => {
+  const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>();
+  const { request, seen } = harness(({ input }) => input.endsWith("read") ? new Promise(() => {}) :
+    input.endsWith("one") ? first.promise : second.promise);
+  void request("/read", { body: {}, readOnly: true });
+  void request.stream("/stream/read");
+  void request("/frame/read", { body: {}, as: "response", waitOnQuit: false });
+  await request.waitForWrites();
+  const change = async (key: string) => { await request("/" + key, { body: {} }); };
+  const edits = change("one").then(() => change("two"));
+  const leaving = request.waitForWrites();
+  first.resolve(json(200, {}));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  second.resolve(json(409, {}));
+  await Promise.all([assert.rejects(edits, { status: 409 }), assert.rejects(leaving, /Write did not complete/)]);
+  assert.deepEqual(seen.map(row => new URL(row.input).pathname), ["/read", "/stream/read", "/frame/read", "/one", "/two"]);
+});
+
+test("quitting waits for an event form that reads its own conflict response", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const { request } = harness(() => answer.promise);
+  const saving = request<Response>("/events", { body: {}, as: "response" });
+  const leaving = request.waitForWrites();
+  answer.resolve(json(409, { field: "date" }));
+  await assert.rejects(leaving, /Write did not complete/);
+  const response = await saving;
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { field: "date" });
+});
+
 async function failureOf(run: Promise<unknown>): Promise<UiRequestFailure> {
   try { await run; } catch (error) { return error as UiRequestFailure; }
   throw new assert.AssertionError({ message: "the request was expected to fail" });

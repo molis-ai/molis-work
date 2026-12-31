@@ -15199,7 +15199,7 @@
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-behind.title": "See who a schedule is for",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-behind.description": "Names the other plugins behind this call. They get what is written, so that turn reads only what they may read too.",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.title": "Stop a scheduled conversation",
-    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "Stop the turn this plugin started on schedule, if it is still running. Anything you went on to say there is not affected.",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "Stop the turn this plugin started on schedule, if it is still running or waiting for you. Anything you went on to say there is not affected.",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "View related Assistant tasks",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.description": "List Assistant tasks linked to an item with status and result links, excluding conversations and materials.",
     "workbench.capability-library.system-assistant-rules--assistant-search-entries.title": "List searchable conversations",

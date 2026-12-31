@@ -340,17 +340,17 @@ test("a refresh that saw the new document pinned or removed wins over a late cre
       const reply = await send(url, init);
       if (init?.method === "POST" && String(url).endsWith("/pages")) {
         const { document: { id } } = await reply.clone().json() as { document: Doc };
-        if (id === "N1") page.store.get(id)!.fixed_ordinal = 1;
-        else page.store.delete(id);
+        if (id === "N1") page.store.delete(id);
+        else page.store.get(id)!.fixed_ordinal = 1;
         await page.refresh({ subjects: [{ kind: "pages_document", id }] });
       }
       return reply;
     };
     await page.fire(click("[data-pages-new]"));
-    assert.equal(page.context()?.object?.id, "N1");
-    assert.equal(page.justCreated(), false, "a saved version cannot be discarded as new");
+    assert.equal(page.editorOpen(), false, "the removed document does not reopen");
     await page.fire(click("[data-pages-new]"));
-    assert.equal(page.context()?.object?.id, "N1", "the removed document does not reopen");
+    assert.equal(page.context()?.object?.id, "N2");
+    assert.equal(page.justCreated(), false, "a saved version cannot be discarded as new");
   } finally { page.restore(); }
 });
 

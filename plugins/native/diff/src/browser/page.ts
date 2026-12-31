@@ -97,7 +97,18 @@ export function diffPage(host: Host): void {
     required<HTMLButtonElement>(menu, "[data-diff-materials]").disabled = required(root, "[data-companion-open]").checkVisibility();
   });
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
-  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", lastFile = 0;
+  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", drawn = "", lastFile = 0;
+  let shown: (StateAnswer & { index: number; patch: string }) | undefined;
+  // The header survives navigation. Copy feedback, including a pending clipboard reply, belongs only to the pressed button.
+  let feedback: { button: HTMLElement; idle: HTMLElement } | undefined;
+  const clearFeedback = () => {
+    if (!feedback) return;
+    const { button, idle } = feedback;
+    feedback = undefined;
+    const focused = button.matches(":focus");
+    button.replaceWith(idle);
+    if (focused) idle.focus({ preventScroll: true });
+  };
   const folds = readerFolds(body, lifetime.signal);
   const scroller = required<HTMLElement>(root, "[data-companion-list]");
   // A split pair has one screen position but may represent two distant unified lines.
@@ -178,22 +189,25 @@ export function diffPage(host: Host): void {
         state = await ask(group, at);
         if (!state) return;
       }
-      if (at !== shown?.index || comparisonKey(shown) !== comparisonKey(state)) {
+      const patch = patchOf(state.view);
+      root.dataset.diffContent = !state.view.after ? "empty" : patch ? "patch" : "read";
+      if (at !== shown?.index || patch !== shown.patch || comparisonKey(shown) !== comparisonKey(state)) {
+        clearFeedback();
         folds.clear();
         drawn = "";
         reading = undefined;
         scroller.scrollTop = 0;
       }
       if (state.view.group === "change-set") lastFile = at;
-      root.dataset.diffContent = !state.view.after ? "empty" : patchOf(state.view) ? "patch" : "read";
       index = at;
-      shown = { ...state, index: at };
+      shown = { ...state, index: at, patch };
       draw();
       note.textContent = "";
     } catch (error) {
       if (!signal.aborted && !isAbort(error) && lifetime.visible && id === read) {
         body.replaceChildren();
         shown = undefined; drawn = ""; reading = undefined; root.dataset.diffContent = "empty";
+        clearFeedback();
         molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
     } finally { clearTimeout(slow); }
@@ -241,7 +255,10 @@ export function diffPage(host: Host): void {
     }
     else if (source) selectSource(source.dataset.diffSource as DiffInputGroup);
     else if (mode) setLayout(mode.dataset.diffLayout === "split" ? "split" : "unified");
-    else if (copy && shown) void window.molisCopy?.(copy, patchOf(shown.view), { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });
+    else if (copy && shown?.patch) {
+      feedback ??= { button: copy, idle: copy.cloneNode(true) as HTMLElement };
+      void window.molisCopy?.(copy, shown.patch, { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });
+    }
     else if (at("[data-companion-refresh]") || at("[data-diff-refresh]")) void work.press(reload, () => load());
   });
   // A pane made narrower or wider takes the layout that fits it.

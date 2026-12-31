@@ -140,8 +140,13 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
       [read("diff.review.rejected"), read("diff.review.rejected"), read("diff.review.applied")]);
     await frame.click('[data-change-index="1"]');
     await frame.waitFor(selected(1, "diff.review.rejected"));
+    await page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } })");
+    await frame.click("[data-diff-copy]");
+    await frame.waitFor("document.querySelector('[data-diff-copy]').dataset.copy === 'done'");
     await frame.click('[data-diff-step="1"]');
     await frame.waitFor(selected(2, "diff.review.applied"));
+    assert.equal(await frame.evaluate("document.querySelector('[data-diff-copy]').hasAttribute('data-copy')"), false,
+      "even identical patches on the same path are different occurrences");
     assert.equal(await frame.evaluate(`document.body.innerText.includes(${JSON.stringify(read("diff.review.rejected"))})`), false);
     assert.ok(await frame.evaluate(`document.querySelector('[data-diff-step="1"]').disabled`));
     await frame.click('[data-diff-source="snapshots"]');
@@ -222,10 +227,24 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     assert.deepEqual(await words("[data-diff-collapse]"), ["Hide 16 unchanged lines"]);
     assert.equal(await evaluate("(row => row.querySelector('.mw-diff-left').textContent + '|' + row.querySelector('.mw-diff-right').textContent)([...document.querySelectorAll('.mw-diff-split > li[data-kind=change]')][0])"), "−line 20|+open until ten");
 
-    await page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.copied = value; } } })");
+    await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { value: { writeText: value => {
+      window.copied = value; return new Promise(resolve => { window.finishCopy = resolve; });
+    } } })`);
+    await evaluate(`(() => { const copy = window.molisCopy;
+      window.molisCopy = (...args) => (window.copyResult = copy(...args)); })()`);
     await click("[data-diff-copy]");
     await page.wait("typeof window.copied === 'string'");
     assert.match(await page.evaluate<string>("window.copied"), /^--- a\/hours\.txt\n\+\+\+ b\/hours\.txt\n@@ -17,7 \+17,8 @@\n line 17\n line 18\n line 19\n-line 20\n\+open until ten\n\+lamp on when it rains\n line 21\n/u);
+
+    // Deliver the file version's response only once the Git comparison is on screen.
+    await click("[data-diff-source=git-change-set]");
+    await waitFor(group("git-change-set"));
+    await page.evaluate("window.finishCopy()");
+    assert.equal(await evaluate("window.copyResult"), true);
+    assert.equal(await evaluate("document.querySelector('[data-diff-copy]').matches('[aria-busy], [data-copy]')"), false,
+      "a late clipboard result must not claim to have copied the next comparison");
+    await click("[data-diff-source=snapshots]");
+    await waitFor(group("snapshots"));
 
     // Two columns do not fit a phone: the rows go back to one, and the choice returns with the room.
     await page.viewport(390, 844);

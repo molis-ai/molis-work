@@ -9,7 +9,7 @@ import { inAiWords, type PatternBasisApi } from "./pattern-basis.js";
 import { isAlways, isPattern, MEMORY_LAYER, MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText, PATTERN } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { isErrorCode, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts } from "./support.js";
-import { looksLikeInstruction } from "./text.js";
+import { inOtherLetters, looksLikeInstruction } from "./text.js";
 
 /*
  * 夜里归纳 (decision 145, specs/memory-redesign/step-116-4.md §7): what several memories have in common is summed up as one pattern on top of its
@@ -179,6 +179,8 @@ export function createMemoryPatterns(ports: {
       if (!run.on() || !run.keeps()) break;
       const on = [...new Set(one.rests_on)].flatMap(id => shown.memory.get(id) ?? []), was = one.of === undefined ? undefined : shown.pattern.get(one.of), itself = was?.entry.memory_id;
       if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, itself)) continue;
+      // Asked for the language of the memories, a model now and then answers in that of its instructions.
+      if (inOtherLetters(one.text, on.map(item => item.entry.text))) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
       if (was && (was.meta.source !== "auto" || isAlways(was.entry.meta))) continue;
       if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry)); anew.add(was.entry.memory_id); continue; }

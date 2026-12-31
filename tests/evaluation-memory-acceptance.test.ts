@@ -36,13 +36,13 @@ test("116-5: the public questions give the Assistant the person's words alone, t
 interface Shown { sources?: { id: string; text: string }[]; existing?: { id: string; text: string }[]; destinations?: { replacement?: string; slots: Record<string, string> }[] }
 
 test("116-5: with a model that draws out what was said, the rule put right in a later conversation is the only one left when the nights are over", { timeout: 180_000 }, async t => {
-  const FIRST = "给住户的通知先写时段，再写什么事。", RIGHTED = "给住户的通知先写什么事，时段放后面。", NOW = new Date().toISOString();
+  const FIRST = "给住户的通知最后写值班电话 5566。", RIGHTED = "给住户的通知最后写前台电话 8080。", NOW = new Date().toISOString();
   const { base } = await scriptedModelServer(t, body => {
     const last = (body.messages as { content: unknown }[]).at(-1)!.content, shown = extractFencedMaterials(typeof last === "string" ? last : (last as { text?: string }[]).map(block => block.text ?? "").join("\n"))?.data as Shown | undefined;
     if (!shown) return "好的。";
     if (!shown.sources) return JSON.stringify("accounts" in shown || "rounds" in shown ? { accounts: [] } : { duplicates: [], conflicts: [], patterns: [], file: [], new_cards: [], accounts: [] });
     return JSON.stringify({ drafts: shown.sources.flatMap(({ id, text }) => {
-      const said = text.startsWith("以后给住户的通知") ? FIRST : text.startsWith("先写时段看着别扭") ? RIGHTED : undefined, old = said === RIGHTED ? shown.existing?.find(one => one.text === FIRST)?.id : undefined;
+      const said = text.startsWith("以后给住户的通知") ? FIRST : text.startsWith("值班室撤了") ? RIGHTED : undefined, old = said === RIGHTED ? shown.existing?.find(one => one.text === FIRST)?.id : undefined;
       const place = shown.destinations!.find(one => one.replacement === old);
       return said && place?.slots.preference ? [{ slot_id: place.slots.preference, text: said, suggested_basis: "explicit", evidence: [{ source_id: id, quote: text.split("。")[0] }] }] : [];
     }) });

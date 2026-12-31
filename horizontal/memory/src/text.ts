@@ -46,6 +46,13 @@ export function sameWords(left: string, right: string): boolean {
   return folded !== "" && folded === fold(right);
 }
 
+/** Letters that are read together: Japanese writes with three of them. */
+const LETTERS: readonly RegExp[] = [/\p{Script=Latin}/gu, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, /\p{Script=Hangul}/gu, /\p{Script=Cyrillic}/gu, /\p{Script=Greek}/gu,
+  /\p{Script=Arabic}/gu, /\p{Script=Hebrew}/gu, /\p{Script=Devanagari}/gu, /\p{Script=Thai}/gu];
+const lettersOf = (text: string): RegExp | undefined => LETTERS.map(one => ({ one, count: text.match(one)?.length ?? 0 })).reduce((most, next) => next.count > most.count ? next : most, { one: undefined as RegExp | undefined, count: 0 }).one;
+/** Whether it is written mostly in letters that none of those it was made from is written in: a sentence of an AI's in a language the person did not use there. A veto only. */
+export const inOtherLetters = (text: string, from: readonly string[]): boolean => { const own = lettersOf(text); return own !== undefined && !from.some(one => lettersOf(one) === own); };
+
 /** Decision 91: compare spelling for a version match while retaining the person's exact text. */
 export function sameRestatement(left: string, right: string): boolean {
   const comparable = (text: string) => text.replace(/\p{Lu}/gu, lowered)

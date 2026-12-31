@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setImmediate as tick } from "node:timers/promises";
+import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { assistantViewFixtures } from "./fixtures/assistant-browser-contract.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+
+const readText = pageTextForPacks("zh", chinesePagePacks());
+
+for (const after of ["stay", "switch", "another project", "new round", "busy"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+  const original = assistantViewFixtures.running;
+  const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
+    rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
+  const a = view("a", "first"), b = view("b", "second"), session = { project: { id: a.work.scope.project_id }, curId: "a", view: a };
+  const away = after === "switch" || after === "another project" || after === "busy";
+  if (after === "another project") b.work.scope = { ...b.work.scope, project_id: "other" };
+  const apply = Promise.withResolvers<void>(), undo = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+  const effects: string[] = [], sent: unknown[] = [], reverted: string[] = [], opened: string[] = [], window = new EventTarget();
+  for (const name of ["molis:assistant-effect", ASSISTANT_WENT_ON_EVENT]) window.addEventListener(name, event => {
+    const { work_id, capability_id } = (event as CustomEvent).detail;
+    effects.push(work_id, capability_id ?? name);
+  });
+  const card = Object.assign(new EventTarget(), { dataset: { setupAct: "" }, hidden: true, innerHTML: "", isConnected: false,
+    closest() { return this; }, remove() { this.isConnected = false; } });
+  const thread = { append() { card.isConnected = true; } }, document = { createElement: () => card };
+  const open = { id: "plan", proposal: { title: "河岸放映会", understanding: "筹备放映", source: { kind: "package", plugin_id: "film" }, gaps: [] } };
+  let taken = false;
+  const molisWorkRequest = async (path: string, { body }: { body: { adoption_id: string } }) => {
+    if (path.includes("?proposal=")) return { open: taken ? null : open };
+    if (path.endsWith("/preview")) return { preview_id: "one", parts: [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } }] };
+    if (path.endsWith("/apply")) { await apply.promise; return { adoption_id: "reserved" }; }
+    if (path.endsWith("/adopt")) { taken = true; return {}; }
+    if (path.endsWith("/revert")) { reverted.push(body.adoption_id); await undo.promise; return {}; }
+    throw new Error(path);
+  };
+  const api = async (path: string, method: string, body: Record<string, unknown>, route = session.project.id + "/api/assistant" + path) => {
+    if (path === "/works/a") { opened.push(route); return after === "busy" ? { ...a, work: { ...a.work, state: "running" } } : a; }
+    sent.push([path, method, route, body.work_id, body.goes_on_run, body.written_by, body.text]);
+    await reply.promise;
+  };
+  const ui = assistantModule("setup-card", { crypto, document, window, CustomEvent, molisWorkRequest }).createSetupCard({
+    session, thread, signal: new AbortController().signal, readText, api, inPartition: (id: string, path: string) => id + path,
+  });
+  const show = async (next: typeof a) => {
+    session.curId = next.work.work_id; session.project.id = next.work.scope.project_id; session.view = next; ui.sync(); await tick();
+  };
+  const click = (act: string) => { assert.ok(card.isConnected && card.innerHTML.includes(`data-setup-act="${act}"`)); card.dataset.setupAct = act; card.dispatchEvent(new Event("click")); };
+  await show(a); click("adopt");
+  if (away) {
+    await show(b);
+    assert.ok(!card.isConnected, "the same project proposal cannot be taken again from an older conversation");
+  }
+  if (after === "new round") await show(view("a", "later"));
+  apply.resolve(); await tick();
+  assert.deepEqual(effects, ["a", "blueprints.adoption.apply"]);
+  assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
+  if (after === "new round" || after === "busy") return assert.deepEqual(sent, []);
+  assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", "page", readText("workbench.assistant-setup.go-on")]]);
+  if (!away) await show(b);
+  reply.resolve(); await tick();
+  assert.deepEqual(effects.slice(2), ["a", ASSISTANT_WENT_ON_EVENT]);
+  assert.ok(!card.isConnected);
+  await show(a); click("undo"); await show(b); undo.resolve(); await tick();
+  assert.deepEqual([reverted, effects.slice(4), card.isConnected], [["reserved"], ["a", "blueprints.adoption.revert"], false]);
+});

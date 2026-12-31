@@ -135,9 +135,7 @@ function createFlowConversation(
   }
   async function afterReading() {
     if (heldOf({ ...host, packs: () => state.packs, space: () => state.space, words: () => "", planAhead }).length) { page.at = "materials"; return; }
-    if (planAhead()) return adoption.openPlan();
-    page.at = "talk";
-    await tell(journeyOf().wish?.trim() && !saidWish() ? journeyOf().wish! : say("workbench.arrange.from-materials"));
+    return openPlanOrTalk();
   }
   async function read() {
     page.at = "talk"; state.retrySend = undefined; render();
@@ -157,9 +155,13 @@ function createFlowConversation(
     page.error = ""; page.unticked.clear();
     if (!planAhead() && !selection.config.ai_available) { page.at = "model"; return; }
     if (journey.phase === "selecting" && selection.picked().length) return read();
+    return openPlanOrTalk();
+  }
+  function openPlanOrTalk() {
     if (planAhead()) return adoption.openPlan();
     page.at = "talk";
-    await tell(journey.wish?.trim() && !saidWish() ? journey.wish : say("workbench.arrange.from-materials"));
+    const { wish } = journeyOf();
+    return tell(wish?.trim() && !saidWish() ? wish : say("workbench.arrange.from-materials"));
   }
   async function answer() {
     const { pick } = journeyOf(), picked = pack();

@@ -26,8 +26,8 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
   let space: (() => Promise<Space>) | undefined;
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
     if (path === missed) throw new Error("Could not read the result");
-    if (path.split("?")[0] === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
-    if (path.endsWith("/space?project=project")) return space!();
+    if (path === (host.existing ? "/api/onboarding/context?project=project" : "/api/onboarding/context")) return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
+    if (path === "/api/onboarding/context/round/space?project=project" && space) return space();
     if (path.endsWith("/library")) return { packs: PACKS };
     if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
@@ -68,11 +68,16 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
     const flow = createFlow({ selection, page, progress: new Progress(), choices, sources: createSelection(selection, false), saves, requests: journeyRequests(selection), render: () => {}, firstRun: false, installWords: async () => false,
     sessions: { refresh: nothing, allow: nothing }, directories: { refreshGrants: nothing } as unknown as Parameters<typeof createFlow>[0]["directories"],
     store: { restoreUploadFiles: nothing, clearJourneyUploads: nothing } as unknown as Parameters<typeof createFlow>[0]["store"] });
-    return { flow, page, selection, choices };
+    async function start(wish: string) {
+      await flow.load();
+      selection.journey!.wish = wish;
+      await flow.begin();
+    }
+    return { flow, page, selection, choices, start };
   };
-  const { flow, page, selection, choices } = open();
+  const opened = open(), { flow, selection, page } = opened;
   return {
-    flow, page, selection, choices, previews, said, open,
+    ...opened, previews, said, open,
     tidy(read: () => Promise<Space>) {
       host = { ...host, existing: true, project_id: "project" };
       globals.location.search += "&project=project&tidy";
@@ -108,32 +113,43 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
 
-test("Retry recovers a lost first reply, while sending the same words again starts another turn", async t => {
+test("Retry keeps the message, while deliberately repeating the same words starts a new turn", async t => {
   const sent: Message[] = [], text = "先看  入场安排\n别发公告";
+  let refuse = false;
   const round = openRound(t, "", (message, accept) => {
     sent.push(structuredClone(message));
     if (sent.length === 1) { accept(); throw new Error("Reply lost"); }
+    if (refuse) { refuse = false; throw new Error("Not sent"); }
     return message.request_id === sent[0]!.request_id ? round.kept() : accept();
   });
   const { flow, selection, page, said } = round;
-  await flow.load();
-  selection.journey!.wish = text;
-  await flow.begin();
+  await round.start(text);
   assert.ok(page.error);
   await flow.again(); await round.read();
   assert.ok(sent[0]?.request_id);
   assert.deepEqual(sent[1], sent[0]);
   assert.deepEqual([page.error, flow.waiting(), flow.talk()?.rounds.length], ["", false, 1]);
-  await flow.tell(text);
+  await flow.tell(text); await round.read();
   assert.notEqual(sent[2]?.request_id, sent[0]!.request_id);
   assert.deepEqual(said, [text, text]);
+
+  refuse = true;
+  await flow.tell("换地点");
+  assert.ok(page.error);
+  await flow.again(); await round.read();
+  assert.deepEqual(sent[4], sent[3]);
+  assert.deepEqual([page.error, said], ["", [text, text, "换地点"]]);
+  refuse = true;
+  await flow.tell("暂缓");
+  selection.journey!.arrangement!.work_id = "another";
+  await flow.again();
+  assert.equal(sent.length, 6, "a retry cannot go to another conversation");
+  assert.deepEqual(said, [text, text, "换地点"]);
 });
 
 for (const first of [true, false]) test("Retry only reads an accepted " + (first ? "first message" : "follow-up"), async t => {
-  const round = openRound(t), { flow, page, selection } = round;
-  await flow.load();
-  selection.journey!.wish = "筹备放映会";
-  await flow.begin();
+  const round = openRound(t), { flow, page } = round;
+  await round.start("筹备放映会");
   if (!first) { await round.read(); await flow.tell("换地点"); }
   await round.read(first ? "/api/onboarding/context/round" : "/api/assistant/works/work");
   assert.ok(page.error);
@@ -149,10 +165,8 @@ test("a late project read can be retried without failing the conversation", asyn
   const round = openRound(t), pending = Promise.withResolvers<Space>();
   const space = { title: "放映会", plugins: [], roles: ["编辑"] };
   let reads = 0;
-  const { flow, page, selection } = round.tidy(async () => ++reads === 1 ? pending.promise : space);
-  await flow.load();
-  selection.journey!.wish = "整理项目";
-  await flow.begin();
+  const { flow, page, start } = round.tidy(async () => ++reads === 1 ? pending.promise : space);
+  await start("整理项目");
   pending.reject(new Error("Project unavailable"));
   await round.read();
   assert.equal(page.error, "");
@@ -160,28 +174,6 @@ test("a late project read can be retried without failing the conversation", asyn
   await flow.back();
   await flow.readSpace();
   assert.deepEqual([flow.space(), page.spaceError, round.said], [space, "", ["整理项目"]]);
-});
-
-test("a refused follow-up can be retried but cannot go into a different conversation", async t => {
-  let refuse = false;
-  const round = openRound(t, "", (_message, accept) => {
-    if (refuse) { refuse = false; throw new Error("Not sent"); }
-    return accept();
-  });
-  const { flow, selection } = round;
-  await flow.load();
-  selection.journey!.wish = "筹备放映会";
-  await flow.begin();
-  refuse = true;
-  await flow.tell("换地点");
-  assert.ok(round.page.error);
-  await flow.again();
-  assert.deepEqual([round.page.error, round.said], ["", ["筹备放映会", "换地点"]]);
-  refuse = true;
-  await flow.tell("暂缓");
-  selection.journey!.arrangement!.work_id = "another";
-  await flow.again();
-  assert.deepEqual(round.said, ["筹备放映会", "换地点"]);
 });
 
 for (const target of ["id", "project_id"] as const) test("a late reply cannot replace a new selection after changing " + target, async t => {
@@ -198,8 +190,7 @@ for (const target of ["id", "project_id"] as const) test("a late reply cannot re
 
 test("118-3 where a scene goes is its own say: the Assistant's next plan does not inherit it, and what the person pressed stays", async t => {
   const round = openRound(t), { flow, selection, previews } = round;
-  await flow.load();
-  selection.journey!.wish = "跟一个行业"; await flow.begin();
+  await round.start("跟一个行业");
   await round.proposes({ plugin_id: ASKS });
   assert.deepEqual([flow.personal(), previews.at(-1)], [true, { path: "/projects/personal/api/blueprints/preview", target: { kind: "current_project" } }]);
   await flow.back(); selection.journey!.wish = "其实是办放映会"; await flow.begin();
@@ -213,8 +204,7 @@ test("118-3 where a scene goes is its own say: the Assistant's next plan does no
 
 test("118-3 the same scene proposed again opens again, with what the person changed in the last one gone", async t => {
   const round = openRound(t), { flow, page, selection, choices } = round;
-  await flow.load();
-  selection.journey!.wish = "写代码"; await flow.begin();
+  await round.start("写代码");
   await round.proposes({ plugin_id: ASKS });
   assert.equal(page.at, "plan");
   choices.title = "改过的名字";
@@ -260,9 +250,8 @@ const codeGoes = ({ flow, selection, page, choices }: Pick<ReturnType<typeof ope
 const USUAL = { usual: true, named: false, taker: "" }, HANDED = { usual: false, named: true, taker: CODING };
 
 test("118-3 the code of a scene goes in the default folder unless the person chooses one, picked or proposed, with its first task either way", async t => {
-  const round = openRound(t), { flow, page, selection, choices } = round;
-  await flow.load();
-  selection.journey!.wish = "写代码"; await flow.begin();
+  const round = openRound(t), { flow, page, choices } = round;
+  await round.start("写代码");
   await round.proposes({ plugin_id: CODE });
   choices.title = "我的站点";
   assert.deepEqual([page.at, codeGoes(round), flow.firstTask()], ["plan", USUAL, "它说的第一件事"]);
@@ -286,9 +275,8 @@ test("118-3 a folder brought as material is not where the code goes, and the pla
 });
 
 test("118-3 a plugin taken out of the plan takes no folder, and the plan has no word of one", async t => {
-  const round = openRound(t), { flow, page, selection, choices } = round, TODO = "55555555-5555-4555-8555-555555555555";
-  await flow.load();
-  selection.journey!.wish = "写个小工具，别放 Git"; await flow.begin();
+  const round = openRound(t), { flow, page, choices } = round, TODO = "55555555-5555-4555-8555-555555555555";
+  await round.start("写个小工具，别放 Git");
   await round.proposes(draft("tool"), { opens: [TODO] });
   assert.deepEqual([page.at, codeGoes(round).usual, flow.firstTask()], ["plan", false, "它说的第一件事"], "nothing in it works in a folder");
   await round.proposes(draft("tool"), { opens: [CODING, TODO] }); await flow.openPlan();
@@ -313,8 +301,7 @@ test("118-3 a plugin taken out of the plan takes no folder, and the plan has no 
 
 test("118-3 a scene the person picked speaks for itself: what the Assistant said of its own plan is not in it", async t => {
   const round = openRound(t), { flow, page, selection, choices } = round, gaps = () => planView({ ...flow, selection, page, choices } as unknown as PlanHost).left.includes("自动售票做不了");
-  await flow.load();
-  selection.journey!.wish = "办放映会"; await flow.begin();
+  await round.start("办放映会");
   await round.proposes(draft("screening"), { gaps: ["自动售票做不了"] });
   assert.equal(gaps(), true);
   await flow.back(); await flow.choosePack(CODE);
@@ -341,8 +328,7 @@ test("118-3 a folder that gives nothing is left behind and the scene goes on, wi
 
 test("118-3 a plan that could not be carried out leaves where the next one goes to the next one", async t => {
   const round = openRound(t), { flow, selection } = round;
-  await flow.load();
-  selection.journey!.wish = "跟一个行业"; await flow.begin();
+  await round.start("跟一个行业");
   await round.proposes({ plugin_id: ASKS });
   await assert.rejects(flow.adopt(), /not now/);
   await flow.back(); selection.journey!.wish = "其实是办放映会"; await flow.begin();
@@ -351,9 +337,8 @@ test("118-3 a plan that could not be carried out leaves where the next one goes 
 });
 
 test("118-3 gone back and started again with the same words, it is the same plan again, a reload included; back among the first choices a reload stays there", async t => {
-  const round = openRound(t), { flow, page, selection } = round;
-  await flow.load();
-  selection.journey!.wish = "写代码"; await flow.begin();
+  const round = openRound(t), { flow, page } = round;
+  await round.start("写代码");
   await round.proposes({ plugin_id: CODE });
   await flow.back(); await flow.begin();
   assert.deepEqual([page.at, round.said], ["plan", ["写代码"]]);

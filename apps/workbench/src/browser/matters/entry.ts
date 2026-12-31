@@ -86,7 +86,6 @@ interface MattersState {
   beside: Beside | null;
   rail: HTMLElement | null;
   strip: HTMLElement | null;
-  forgetting: string;
   /** The relation the person asked for, and whether its two matters are to come to the front once the page shows them; the one just put away, until they go on. */
   wanted: string;
   opens: boolean;
@@ -620,7 +619,7 @@ export function createMatters(host: MattersHost) {
     things: new Map(), begun: new Set(), said: new Map(), settled: [],
     face: "line", open: "", starting: "", later: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false, restingOpen: false,
     page: null, menu: null, menuDrawn: "", menuOrder: new Map(), preview: undefined, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
-    shown: false, beside: null, rail: null, strip: null, forgetting: "", wanted: "", opens: false, passed: undefined,
+    shown: false, beside: null, rail: null, strip: null, wanted: "", opens: false, passed: undefined,
   };
   let projects: AwayScene | undefined;
   /** Whoever draws a relation outside of the page: they hear of every change, too. */
@@ -653,7 +652,10 @@ export function createMatters(host: MattersHost) {
    * read first does not tell which goes first. What they chose themselves stands at once.
    */
   let leads: WorkPathNow | undefined;
-  const look = () => { leads = path().now[0]; if (state.stood || state.beside || host.line.read().state === "ready" && away.ready()) state.stood = leads; };
+  const look = (now = path().now) => {
+    leads = now[0];
+    if (view().mainline.revision && host.line.read().state === "ready" && (state.stood || state.beside || away.ready())) state.stood = leads;
+  };
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   // Only a current step can be acted on in the rail beside a page. An upcoming or idle preview belongs to the menu and its expanded page.
   const pathView = (read: WorkPath, beside = false) => buildPathView({ view: view(), path: read, just: state.just, starting: beside ? "" : state.starting, later: beside ? "" : state.later, detail: (id, step, foldable) => detailFor(host, state, id, step, foldable, kinOf(relations, id)), earlierOpen: state.earlierOpen, restingOpen: state.restingOpen, open: state.open, settled: state.settled, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks),
@@ -703,12 +705,6 @@ export function createMatters(host: MattersHost) {
     if (!state.menu && state.beside && state.stood && !isHere(state.stood)) goTo(state.stood, here);
   };
   const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(state.beat); state.just = { step, title, ...(undo ? { undo } : {}) }; state.starting = ""; draw(); state.beat = window.setTimeout(() => unpressed(settle), still() ? 900 : SETTLES_MS); };
-  const forgetFirst = (now: readonly WorkPathNow[]) => {
-    const { first, revision } = view().mainline;
-    if (!first || !state.shown || host.line.read().state !== "ready" || state.forgetting === revision || now.some(step => step.subject.kind === first.kind && step.subject.id === first.id)) return;
-    state.forgetting = revision;
-    void host.call("/api/mainline/first", { subject: null }).then(() => host.view.refresh(), () => { /* it is tried again after the next change */ });
-  };
   const changed = () => { if (viewing() || cards.any()) relations.later(); stand(); };
   const stand = () => {
     if (!viewing()) return;
@@ -726,7 +722,7 @@ export function createMatters(host: MattersHost) {
     if (!state.just) {
       // Something else came up in its place, or it asks something else now: a press on its way was not meant for that.
       if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) holdCalm(CALM_MS);
-      look(); forgetFirst(now);
+      look(now);
     }
     // A matter that came up by itself shows what is in it.
     const { stood } = state; if (stood && isMatter(stood) && !state.things.has(stood.subject.id) && !state.failed.has(stood.subject.id)) void load(stood.subject.id);
@@ -751,12 +747,11 @@ export function createMatters(host: MattersHost) {
     const place = placeOf(step), from: Marks = marksOf(state.menu ?? state.rail ?? state.page);
     // A conversation or a message opens beside the page and covers none of it: the line stays where it is.
     if (place && STANDS_BESIDE.has(place.surface)) { host.openPlace(place); return; }
-    if (state.preview?.key === step.key) state.stood = step;
+    state.stood = step;
     // A matter that came up by itself has no page but this one.
     if (!place && isMatter(step)) { if (state.beside) wide(); return; }
     if (!state.beside) { state.beside = { side: "line" }; keep(); host.line.whole(true); host.column.lend(true); }
     if (place) host.openPlace(place); else void host.openObject(step.subject);
-    if (path().now[0]?.key !== step.key) { state.stood = step; void change("/api/mainline/first", { subject: step.subject }); }
     requestAnimationFrame(() => { drawBeside(); if (move) (state.rail ?? state.strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (state.rail) fly(from, state.rail, 720); });
   };
   const leave = () => { if (!state.beside) return; state.beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(viewing()); };

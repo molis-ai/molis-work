@@ -321,6 +321,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   await browser.setViewport(1280, 860);
   const shot = takeShot(browser);
   const title = (stop: string) => `document.querySelector('.mt-face [data-stop="${stop}"] .mt-title')?.textContent`, rail = (stop: string) => `document.querySelector('[data-matters-rail] [data-stop="${stop}"] .mt-title')?.textContent`;
+  const priority = async () => (await web.post<{ mainline: Mainline }>(api("items/view"), {})).mainline.first;
   const menuTitle = "document.querySelector('[data-ml-path] [data-stop=now] .mt-title')?.textContent";
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent)`);
   const type = (selector: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); }`);
@@ -355,7 +356,6 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await shot("0-project-line");
     assert.ok(await evaluate("document.querySelector('[data-ml-path] [data-stop=far] [data-mt-text]').getBoundingClientRect().bottom <= document.querySelector('.ml-foot').getBoundingClientRect().top"), "a decision with a change preview still leaves both following questions in view");
     assert.deepEqual(await said("[data-ml-index-open] span"), [en("workbench.project-menu.pending", { n: 3 })]);
-    const priority = async () => (await web.post<{ mainline: Mainline }>(api("items/view"), {})).mainline.first;
     const before = await priority();
     assert.ok(await evaluate("document.querySelector('[data-ml-path] [data-mt-preview] time')?.textContent.trim()"));
     await click("[data-ml-path] [data-stop=next] [data-mt-preview]");
@@ -644,10 +644,26 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await atRest();
     await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.closest('[data-stop]').textContent.includes('Finish the reminder')).click()");
     await waitFor(`${title("now")} === 'Finish the reminder' && ${next} === 'Print forty posters?'`);
+    await atRest();
+    await click(".mt-face [data-stop=next] [data-mt-first]");
+    await waitFor(`${title("now")} === 'Print forty posters?'`);
+    const poster = { kind: "homebg_task", id: "poster" };
+    assert.deepEqual(await priority(), poster);
+    await atRest();
+    await click("[data-mt-face=all]");
+    await click(`[data-mt-open="${reminder.item_id}"]`);
+    const content = `[data-mt-item="${reminder.item_id}"] [data-mt-thing]`;
+    await waitFor(`document.querySelector('${content}')?.checkVisibility()`);
+    await click(content);
+    await waitFor(`${rail("now")} === 'Finish the reminder'`);
+    await click("[data-matters-rail] [data-mt-wide]");
+    await waitFor(`${title("now")} === 'Finish the reminder' && ${next} === 'Print forty posters?'`);
+    assert.deepEqual(await priority(), poster, "opening another item only changes what I see here");
     later.length = 0;
     await again();
     await waitFor(`${title("now")} === 'Finish the reminder' && ${next} === ''`);
     await atRest();
+    assert.deepEqual(await priority(), poster, "the source no longer lists the question, but I didn't withdraw my choice");
   });
 
   await t.test("with a matter in hand the page still shows all of them, after a reload too; a matter that is a to-do opens that to-do", async () => {

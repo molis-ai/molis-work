@@ -285,7 +285,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input),
     cards: store,
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
-    related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })),
+    related: (projectId, query, limit, { only, snippets }) => ports.index.related(projectId, query, limit, { only: ({ kind, object_id }) => only({ kind, id: object_id }), snippets }).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })),
   });
   const cards = new KnowledgeCards(store, organizer);
   const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly done: { readonly promise: Promise<void>; resolve(): void } }>();

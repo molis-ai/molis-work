@@ -279,11 +279,11 @@ export interface SearchIndexPort {
   /**
    * One project's documents that hold some of the words of a question (CJK adjacent pairs and words), best first: the loose
    * ranking project knowledge fills a search and orders its catalog with (specs/project-knowledge §6.4). Not the system search,
-   * and not filtered by caller: the knowledge service applies its own visibility rule before anything is shown. With `snippets`,
-   * the best ones carry the indexed text around where most of the terms meet (empty for a summary-only document, and past the
-   * first few); without, `snippet` is empty.
+   * and it knows no caller: the knowledge service hands in its own visibility rule as `only`, and a document it refuses is passed
+   * over as the answer is filled, so that it takes nobody's place in `limit`. With `snippets`, the best ones carry the indexed text
+   * around where most of the terms meet (empty for a summary-only document, and past the first few); without, `snippet` is empty.
    */
-  related(projectId: string, query: string, limit: number, snippets?: boolean): Array<{ kind: string; object_id: string; snippet: string }>;
+  related(projectId: string, query: string, limit: number, options?: { only?(document: { readonly kind: string; readonly object_id: string }): boolean; snippets?: boolean }): Array<{ kind: string; object_id: string; snippet: string }>;
   clear(): number;
   close(): void;
 }

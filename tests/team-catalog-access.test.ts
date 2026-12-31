@@ -573,3 +573,174 @@ test("P2-2③: local partition/project list ports exclude pending-cleanup revoke
   await catalogAccess.warm();
   assert.equal(catalogAccess.projectCount, 1);
 });
+
+test("P1-A: controlPackageInProject rejects mid-flight viewer demotion and readOnly changes across async and sync boundaries without mutating state", async t => {
+  const { home, status } = teamFixture(t);
+  const projectAccess: TeamProjectAccess[] = [];
+  let syncRole: TeamProjectAccess["role"] = "manager";
+  let syncReadOnly = false;
+  let asyncRead = 0;
+  let demoteReadOn = 0;
+  let readOnlyOn = 0;
+  const makeStatus = (role: TeamProjectAccess["role"], readOnly: boolean): TeamSpaceStatus => ({
+    ...status,
+    role: "ADMIN",
+    readOnly,
+    projectAccess: projectAccess.map(entry => ({ ...entry, role })),
+    abilities: { ...status.abilities, manageProjectPlugins: true },
+  });
+  t.after(bindTeamCatalogAuthority(home, {
+    assertCurrent() {},
+    currentStatus: () => makeStatus(syncRole, syncReadOnly),
+    readStatus: async () => {
+      asyncRead++;
+      const role = demoteReadOn > 0 && asyncRead >= demoteReadOn ? "viewer" : "manager";
+      const readOnly = readOnlyOn > 0 && asyncRead >= readOnlyOn;
+      return makeStatus(role, readOnly);
+    },
+  }));
+
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(() => host.close());
+  const catalogAccess = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
+  host.configurePersonalPlanning(home, catalogAccess.withCatalog);
+  await catalogAccess.warm();
+
+  const managed = await catalogAccess.withCatalog({ homeDirectory: home }, catalog =>
+    catalog.createProject({ display_name: "Managed TOCTOU", actor_id: LOCAL_PERSON_ACTOR_ID }),
+  );
+  projectAccess.push({
+    projectId: managed.project_id, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 0, revision: 1,
+  });
+
+  const skillId = "79f1d0b5-7fd2-46c2-90c8-5bf94309d36c";
+  const skillMd = ["---", "name: guard", "description: Checks live team policy.", "applies_to: both", "---", "", "Body.\n"].join("\n");
+  const bundle = {
+    payload: completeContentPackagePayload(contentPackageDraft({
+      plugin_uuid: skillId, name: "TOCTOU Skill Pack", scope: "project",
+      skills: [skillFromFolder(new Map([["SKILL.md", Buffer.from(skillMd)]]))],
+    }), { publisher_id: "Example" }),
+  };
+  const ref = molisWorkHostProjectReference({ projectId: managed.project_id, databasePath: managed.database_path });
+  const person = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    project_id: managed.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: "management" as const, conversation_ref: "p1-a", message_ref: "confirm" },
+  };
+  const disabledIds = () => catalogAccess.withCatalog({ homeDirectory: home }, c => c.disabledPartitionPlugins(managed.project_id));
+  const rowOf = async (client: ReturnType<MolisWorkLocalHost["actionClient"]>) => {
+    const { plugins } = await client.invoke(person, pluginInstallActions.installed, {}) as {
+      plugins: Array<{ plugin_id: string; state: string; install_id: string; installation_generation: string; manifest_digest: string }>;
+    };
+    return plugins.find(item => item.plugin_id === skillId);
+  };
+
+  await host.withProject(ref, async () => {
+    const client = host.actionClient(ref);
+    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
+    await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
+    assert.equal((await rowOf(client))?.state, "running");
+    assert.deepEqual(await disabledIds(), []);
+
+    // 1. Mid-flight async readStatus() demotion to viewer during disable (same account lease & stale syncStatus).
+    asyncRead = 0; demoteReadOn = 2; readOnlyOn = 0;
+    await assert.rejects(client.invoke(person, pluginControlActions.disable, { plugin_id: skillId }), policyDenied);
+    assert.ok(asyncRead >= 2, "disable must re-read team status across async boundaries");
+    assert.equal((await rowOf(client))?.state, "running", "refused disable must leave plugin running");
+    assert.deepEqual(await disabledIds(), [], "refused disable must not persist catalog disabled switch");
+
+    // Disable cleanly as manager so we can test enable and uninstall TOCTOU windows.
+    asyncRead = 0; demoteReadOn = 0; readOnlyOn = 0;
+    await client.invoke(person, pluginControlActions.disable, { plugin_id: skillId });
+    const disabledRow = await rowOf(client);
+    assert.equal(disabledRow?.state, "disabled");
+    assert.deepEqual(await disabledIds(), [skillId]);
+    const expected = {
+      scope: "project" as const,
+      install_id: disabledRow!.install_id,
+      installation_generation: disabledRow!.installation_generation,
+      manifest_digest: disabledRow!.manifest_digest,
+    };
+
+    // 2. Mid-flight async readStatus() flip to readOnly inside enable lifecycle (after initial entry & runtime open).
+    asyncRead = 0; demoteReadOn = 0; readOnlyOn = 4;
+    await assert.rejects(
+      client.invoke(person, pluginControlActions.enable, { plugin_id: skillId, expected_installation: expected }),
+      policyDenied,
+    );
+    assert.ok(asyncRead >= 4, "enable must re-read team status inside lifecycle before commit");
+    assert.equal((await rowOf(client))?.state, "disabled", "refused enable must roll back to disabled");
+    assert.deepEqual(await disabledIds(), [skillId], "refused enable must keep catalog disabled switch");
+
+    // 3. Mid-flight async readStatus() demotion to viewer during uninstall (same account lease & stale syncStatus).
+    asyncRead = 0; demoteReadOn = 2; readOnlyOn = 0;
+    await assert.rejects(
+      pluginPermissionSettingsDoor.enter(person, null, entry =>
+        client.invoke(entry, pluginControlActions.uninstall, {
+          plugin_id: skillId,
+          keep_data: false,
+          target: {
+            install_id: disabledRow!.install_id,
+            installation_generation: disabledRow!.installation_generation,
+            manifest_digest: disabledRow!.manifest_digest,
+          },
+        })),
+      policyDenied,
+    );
+    assert.ok(asyncRead >= 2, "uninstall must re-read team status across async boundaries");
+    assert.equal((await rowOf(client))?.state, "disabled", "refused uninstall must leave installation intact");
+    assert.deepEqual(await disabledIds(), [skillId]);
+
+    // 4. Synchronous currentStatus() demotion & readOnly checks (same account lease, readStatus() still allows).
+    asyncRead = 0; demoteReadOn = 0; readOnlyOn = 0;
+    const snapshot = await readCatalogAccess(home);
+    snapshot.require("manageProjectPlugins", { projectId: managed.project_id });
+    syncRole = "viewer";
+    assert.throws(() => snapshot.require("manageProjectPlugins", { projectId: managed.project_id }), policyDenied);
+    syncRole = "manager"; syncReadOnly = true;
+    assert.throws(() => snapshot.require("manageProjectPlugins", { projectId: managed.project_id }), policyDenied);
+    syncReadOnly = false;
+
+    // 5. Synchronous currentStatus() flip to viewer mid-flight during enable (while readStatus() still returns manager).
+    let checks = 0;
+    await assert.rejects(
+      client.invoke({
+        ...person,
+        validate_authority: async () => {
+          checks++;
+          if (checks >= 2) syncRole = "viewer";
+        },
+      }, pluginControlActions.enable, { plugin_id: skillId, expected_installation: expected }),
+      policyDenied,
+    );
+    syncRole = "manager";
+    assert.equal((await rowOf(client))?.state, "disabled", "sync demotion during enable must leave plugin disabled");
+    assert.deepEqual(await disabledIds(), [skillId]);
+
+    // 6. Synchronous currentStatus() flip to readOnly mid-flight during uninstall (while readStatus() still returns writable).
+    let syncChecks = 0;
+    await assert.rejects(
+      pluginPermissionSettingsDoor.enter(person, null, entry =>
+        client.invoke({
+          ...entry,
+          assert_authority_current: () => {
+            syncChecks++;
+            if (syncChecks >= 3) syncReadOnly = true;
+          },
+        }, pluginControlActions.uninstall, {
+          plugin_id: skillId,
+          keep_data: false,
+          target: {
+            install_id: disabledRow!.install_id,
+            installation_generation: disabledRow!.installation_generation,
+            manifest_digest: disabledRow!.manifest_digest,
+          },
+        })),
+      policyDenied,
+    );
+    syncReadOnly = false;
+    assert.equal((await rowOf(client))?.state, "disabled", "sync readOnly during uninstall must leave installation intact");
+    assert.deepEqual(await disabledIds(), [skillId]);
+  });
+});

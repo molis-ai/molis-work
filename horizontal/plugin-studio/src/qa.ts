@@ -1,6 +1,5 @@
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+import { withStudioDatabase } from "./drafts.js";
 
 // What a draft is to do and what QA found (114-1). They stand beside the draft and are deleted with it: the platform's own acceptance record
 // is append-only and synced, so it could not go with a draft the person deletes. Whether the work is done is read from these rows alone,
@@ -64,12 +63,8 @@ type RecordRow = { requirement_id: string; result: StudioQaResult; evidence: str
 export class StudioQa {
   constructor(private readonly home: string, private readonly now: () => Date = () => new Date()) {}
 
-  private db<T>(fn: Parameters<typeof withHomeDatabase<T>>[2]): T {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, fn);
-  }
-
   requirements(buildUuid: string): StudioRequirement[] {
-    return this.db(({ reader }) => reader.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
+    return withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
       .map(({ requirement_id, statement, expected }) => ({ requirement_id, statement, expected }));
   }
 
@@ -78,7 +73,7 @@ export class StudioQa {
    * with an id nothing had before, so no earlier pass counts for it. `look` is what the person asked of its looks; left out, that stays as it was.
    */
   save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}, look?: string | null): StudioRequirement[] {
-    this.db(({ writer }) => {
+    withStudioDatabase(this.home, ({ writer }) => {
       assertCurrent();
       if (!writer.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) return;
       if (look === null) writer.prepare("DELETE FROM plugin_studio_looks WHERE build_uuid = ?").run(buildUuid);
@@ -100,14 +95,14 @@ export class StudioQa {
 
   /** Whether QA itself saw this requirement pass on that build. A pass that was carried over is no ground to carry on from. */
   passedOn(buildUuid: string, requirementId: string, version: string): boolean {
-    const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
+    const last = withStudioDatabase(this.home, ({ reader }) => reader.prepare(`SELECT result, carried_from FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
       ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "carried_from"> | undefined;
     return last?.result === "passed" && last.carried_from === null;
   }
 
   /** Adds QA's findings on one build. What was recorded before stays: the last word on a build is the one that counts. */
   record(buildUuid: string, version: string, sessionId: string, findings: readonly StudioQaFinding[], assertCurrent: () => void = () => {}): void {
-    this.db(({ writer }) => {
+    withStudioDatabase(this.home, ({ writer }) => {
       assertCurrent();
       const insert = writer.prepare(`INSERT INTO plugin_studio_qa_records (build_uuid, requirement_id, version, result, evidence, carried_from, session_id, created_at)
         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM plugin_studio_requirements WHERE build_uuid = ?1 AND requirement_id = ?2)`);
@@ -119,7 +114,7 @@ export class StudioQa {
 
   /** Records what the person found on one build, beside what QA recorded. */
   said(buildUuid: string, version: string, { requirement_id, result, note }: StudioPersonFinding, assertCurrent: () => void = () => {}): void {
-    this.db(({ writer }) => {
+    withStudioDatabase(this.home, ({ writer }) => {
       assertCurrent();
       writer.prepare(`INSERT INTO plugin_studio_person_records (build_uuid, requirement_id, version, result, note, created_at)
         SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM plugin_studio_requirements WHERE build_uuid = ?1 AND requirement_id = ?2)
@@ -130,11 +125,11 @@ export class StudioQa {
 
   /** `drawn`: what the latest build's pages draw themselves; it counts only while the person asked for no look. */
   state(buildUuid: string, version: string | null, drawn: readonly string[] = []): StudioQaState {
-    const look = (this.db(({ reader }) => reader.prepare("SELECT asked FROM plugin_studio_looks WHERE build_uuid = ?").get(buildUuid)) as { asked: string } | undefined)?.asked ?? null;
-    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from FROM plugin_studio_qa_records
+    const look = (withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT asked FROM plugin_studio_looks WHERE build_uuid = ?").get(buildUuid)) as { asked: string } | undefined)?.asked ?? null;
+    const found = version === null ? [] : withStudioDatabase(this.home, ({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from FROM plugin_studio_qa_records
       WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
     const last = new Map(found.map(row => [row.requirement_id, row]));
-    const said = new Map((this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
+    const said = new Map((withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
       { requirement_id: string; version: string; result: StudioPersonFinding["result"]; note: string | null }[]).map(row => [row.requirement_id, row]));
     return { version, look, drawn: look === null ? drawn : [], requirements: this.requirements(buildUuid).map(requirement => {
       const row = last.get(requirement.requirement_id), person = said.get(requirement.requirement_id);

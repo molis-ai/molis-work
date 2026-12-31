@@ -5,7 +5,7 @@ import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/bro
 import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import type { ComposerHandle, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { agentConversationWords } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan, StudioPlanState } from "../plan.js";
@@ -92,13 +92,13 @@ function studioPage(host: StudioHost): void {
   // ── what is on record ──
   async function read(one: Open): Promise<void> {
     const build_uuid = one.id;
-    const [{ draft, installed }, { session, waits, resting }, plan, qa, { builds }] = await Promise.all([
-      call<{ draft: StudioDraft; installed: StudioFacts["installed"] }>("drafts.get", { build_uuid }), call<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null; resting: boolean }>("session.get", { build_uuid }),
+    const [{ draft, installed }, { session, waits, resting, stopped }, plan, qa, { builds }] = await Promise.all([
+      call<{ draft: StudioDraft; installed: StudioFacts["installed"] }>("drafts.get", { build_uuid }), call<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null; resting: boolean; stopped: boolean }>("session.get", { build_uuid }),
       call<StudioPlanState>("plan.get", { build_uuid }), call<StudioQaState>("requirements.get", { build_uuid }), call<{ builds: readonly StudioKeptBuild[] }>("builds.list", { build_uuid }),
     ]);
     await one.following.read(session);
     if (!isOpen(one)) return;
-    one.facts = { draft, installed, session, waits, resting, plan, qa, builds, uses: one.facts?.uses ?? null };
+    one.facts = { draft, installed, session, waits, resting, stopped, plan, qa, builds, uses: one.facts?.uses ?? null };
     const usesFor = JSON.stringify([builds[0]?.version, plan.plan?.uses, installed]);
     // What was missing may have been connected in the settings meanwhile.
     if (one.usesFor !== usesFor || !working(one.facts, one.following.live) && one.facts.uses?.uses.some(missing)) {
@@ -145,6 +145,7 @@ function studioPage(host: StudioHost): void {
     const latest = latestRound(one.facts!, one.following.live);
     if (asked(one.facts!, one.following.live).length) return null;
     if (one.facts!.session?.recovery || one.facts!.resting) return t("plugin-builder.page.stopped.cut-off");
+    if (one.facts!.stopped && !working(one.facts!, one.following.live)) return t("plugin-builder.page.stopped.by-you");
     if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
     // Why it ended is told by its kind: `stop_reason` is written for developers.
     if (latest.phase !== "failed") return t("plugin-builder.page.stopped.by-you");
@@ -174,7 +175,8 @@ function studioPage(host: StudioHost): void {
     if (turned) { parts.talk.scrollTop = 0; comeUp([parts.head, parts.thread, parts.panel]); } else if (following && busy && stage === "talk") parts.talk.scrollTop = parts.talk.scrollHeight;
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
     else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
-    composer?.setRunning(live !== null && !agentRoundOver(live) && !facts.session?.recovery);
+    // As long as anything of the team's is at work, whether or not the assistant's own turn is over: what is stopped then is the rest of it (`stop`).
+    composer?.setRunning(busy);
   }
 
   // ── saying something ──
@@ -241,6 +243,7 @@ function studioPage(host: StudioHost): void {
       ...(one ? { stop: () => stop(one) } : {}),
       submit,
     });
+    if (one?.facts) composer?.setRunning(working(one.facts, one.following.live));
     const files = aside.get(id), box = composer;
     aside.delete(id);
     if (files) void box?.ready().then(() => { box.attach(files); }, () => { if (!aside.has(id)) aside.set(id, files); });
@@ -416,6 +419,10 @@ function studioPage(host: StudioHost): void {
       if (isOpen(one) && !working(one.facts!, one.following.live)) await say(one.id, t("plugin-builder.page.go-on.said"), [], crypto.randomUUID());
     }),
     "put-in": (_value, one) => doing(one, "put-in", async () => { await call("tables.move", { build_uuid: one.id }); }),
+    "swap-tables": (_value, one) => doing(one, "swap-tables", async () => {
+      const { left_in } = await call<{ left_in?: string[] }>("tables.move", { build_uuid: one.id, replace: one.facts!.installed!.tables_replacing });
+      if (left_in && isOpen(one)) failed(undefined, t("plugin-builder.page.tables.left-in", { names: listArg(left_in) }));
+    }),
     try: (_value, one) => install(one, "try", true),
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),

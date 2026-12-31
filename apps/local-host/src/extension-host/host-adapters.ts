@@ -229,11 +229,15 @@ export const hostUiTextBridge = {
 // ---------------------------------------------------------------------------
 
 const calling = new AsyncLocalStorage<HostCall>();
+const looking = new AsyncLocalStorage<true>();
+/** Runs a read the Host makes for itself, to see what a plugin shows: whoever asks whether somebody is in the middle of something does not find this one, still going on or given up. */
+export const asHostLook = <T>(read: () => Promise<T>): Promise<T> => looking.run(true, read);
 
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
 export class HostCall {
   readonly token = randomBytes(16).toString("base64url");
   readonly invocation: { readonly signal?: AbortSignal } | undefined = currentPluginInvocation();
+  readonly looks = looking.getStore() === true;
   readonly channel: string;
   readonly #parent = calling.getStore();
   #context = AsyncLocalStorage.snapshot();
@@ -330,8 +334,8 @@ export class PluginChannel {
     };
   }
 
-  /** Whether something of it is being waited for; what it keeps running in the background is not. */
-  calling(): boolean { return this.calls.size > 1; }
+  /** Whether something of it is being waited for; what it keeps running in the background is not, nor is what the Host reads for itself. */
+  calling(): boolean { return [...this.calls.values()].some(call => call !== this.activation && !call.looks); }
 
   tellCallEnded(): void { const told = [...this.callEnded]; this.callEnded.clear(); for (const tell of told) tell(); }
 

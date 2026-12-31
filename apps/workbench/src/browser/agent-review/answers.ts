@@ -1,5 +1,5 @@
 import { agentReviewDeckDecisions, type DeckChoice, type ReviewDecision } from "./decisions.js";
-import { all, cardId, choiceWord, deckCards, deckRun, focusOn, keyboardIn, labelOf, membersOf, noteOf, versionOf, type ReviewDecks } from "./deck.js";
+import { all, cardId, choiceWord, deckCards, deckRun, defaultOption, focusOn, keyboardIn, labelOf, membersOf, noteOf, versionOf, type ReviewDecks } from "./deck.js";
 import type { ReviewMemory } from "./memory.js";
 import { isAbort, type ReviewRequests, type ReviewResult } from "./requests.js";
 import type { AgentReviewHost, ReviewList } from "./entry.js";
@@ -96,7 +96,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
   const landing = (run: string, back: string | undefined, failed: boolean, first: string): HTMLElement | null | undefined => {
     if (back) {
       const card = all(container, "[data-deck-card]").find(item => membersOf(item).some(({ review_id }) => review_id === back));
-      return card && !card.hidden ? card.querySelector<HTMLElement>(".agent-review-op.is-default:not([disabled])") ?? card : null;
+      return card && !card.hidden ? defaultOption(card) ?? card : null;
     }
     if (failed) return deckOf(run)?.querySelector<HTMLElement>("[data-deck-submit]:not([disabled]),[data-deck-card]:not([hidden])");
     const row = all(container, "[data-agent-review-item]").find(item => cardId(item) === first && !item.hasAttribute("data-deck-card"));
@@ -164,9 +164,9 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
         const option = all<HTMLButtonElement>(here, ".agent-review-op")[Number(event.key) - 1];
         if (option && !option.disabled) { event.preventDefault(); void choose(deck, here, option.dataset.deckChoice as DeckChoice); }
       } else if (event.key === "Enter" && target === here) {
-        const choice = decks.chosen(here), fallback = here.dataset.deckDefault;
-        if (!choice && fallback) { event.preventDefault(); void choose(deck, here, fallback as DeckChoice); }
-        else if (choice && cards.length > 1) { event.preventDefault(); decks.advance(deck, here); }
+        const option = defaultOption(here);
+        if (option) { event.preventDefault(); void choose(deck, here, option.dataset.deckChoice as DeckChoice); }
+        else if (decks.chosen(here) && cards.length > 1) { event.preventDefault(); decks.advance(deck, here); }
       }
     },
   };

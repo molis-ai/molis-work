@@ -302,6 +302,12 @@ test("decision 143: a card that lists later steps is answered once for them all,
   assert.deepEqual(await picks(), [["true", true, false, true], ["true", true, false]]);
   await page.evaluate(`again(${JSON.stringify(pair("己", "v6"))})`);
   assert.deepEqual(await picks(), [["true", true, false, true], ["false", true, true]]);
+  for (const id of ["next", "last"]) await page.click(`[data-deck-member="${id}"]`);
+  await page.evaluate("again()");
+  await page.evaluate("document.querySelector('[data-agent-review-item=next]').focus()");
+  assert.equal(await page.evaluate("document.activeElement.querySelector('[data-deck-choice=approve]')?.disabled"), true);
+  for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter" });
+  assert.deepEqual(await picks(), [["true", true, false, true], ["false", false, false]]);
   await page.click("[data-agent-review-item=next] [data-deck-choice=skip]");
   const words = pageText("zh");
   assert.equal(await page.evaluate("document.querySelector('[data-deck-line]').textContent"),

@@ -17,6 +17,7 @@ export const focusOn = (target: HTMLElement) => {
 export const cardId = (card: HTMLElement) => card.dataset.agentReviewItem!;
 export const deckRun = (deck: HTMLElement) => deck.dataset.agentReviewDeck!;
 export const deckCards = (deck: HTMLElement) => all(deck, "[data-deck-card]");
+export const defaultOption = (card: HTMLElement) => one<HTMLButtonElement>(card, ".agent-review-op.is-default:not([disabled])");
 export const noteOf = (card: HTMLElement) => one<HTMLTextAreaElement>(card, "[data-deck-other]")?.value ?? "";
 /** The version an answer is given to: of a card for several things, all of theirs, so that one that joined them is asked about anew. */
 export const versionOf = (card: HTMLElement) => card.dataset.deckTogether ?? card.dataset.agentReviewVersion!;
@@ -250,7 +251,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
     advance(deck: HTMLElement, card: HTMLElement) {
       const cards = deckCards(deck), at = cards.indexOf(card), next = [...cards.slice(at + 1), ...cards.slice(0, at + 1)].find(other => !chosen(other));
       const page = next ? cardId(next) : "summary", step = indexOf(deck, page) - indexOf(deck, pageOf(deck));
-      showPage(deck, page, step, keyboardIn(deck) ? shown => page === "summary" ? submitOf(shown) : one(shown, ".agent-review-op.is-default:not([disabled])") ?? shown : null);
+      showPage(deck, page, step, keyboardIn(deck) ? shown => page === "summary" ? submitOf(shown) : defaultOption(shown) ?? shown : null);
     },
     turn(deck: HTMLElement, delta: 1 | -1) {
       const cards = deckCards(deck), to = indexOf(deck, pageOf(deck)) + delta;

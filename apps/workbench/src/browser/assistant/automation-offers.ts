@@ -1,7 +1,7 @@
 import { AUTOMATION_OFFER_INTERVAL_MS } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { Host } from "./types.js";
 
-/** The Assistant's own look for what a project could automate: soon after the page opens, then when the person comes back or the board moved, at most once an interval. */
+/** The Assistant's own look for what a project could automate, whose card stands under 「建议」 (`suggestions/loader.ts`): soon after the page opens, then when the person comes back or the board moved, at most once an interval. */
 export function watchAutomationOffers(host: Host, island: HTMLElement, signal: AbortSignal) {
   let looking = false, lastLookAt = 0, lastOfferCursor: string | undefined;
   const look = async (force = false) => {

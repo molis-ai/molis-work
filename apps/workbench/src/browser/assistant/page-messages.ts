@@ -115,8 +115,9 @@ export function createPageMessages(options: Options) {
     if (editorState.sending) { showOffer(message, false); return; }
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
     if (message.work_id) composer.askAssistant();
-    const current = samePlace(); await (message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object));
-    if (!current()) return;
+    // Opening binds the destination draft synchronously. Watch for later switches while it loads.
+    const opened = message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object), current = samePlace();
+    await opened; if (!current()) return;
     const named = message.text ? await pageRequestKey(message.message_id) : undefined; if (!current()) return;
     if (!message.text) { bring(message); setPanel(true); input.focus(); return; }
     if (editorState.sending || composer.checkingReceipt()) { showOffer(message, false); return; }

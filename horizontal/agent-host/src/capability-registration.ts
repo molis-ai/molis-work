@@ -489,7 +489,7 @@ export function registerAgentHostCapabilities<Context>(
       const { owner } = ownerOf(context), authority = await ports.authority(context);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       // Only what the contract names reaches the Runtime: a session takes no folder or anything else a caller adds (SSC-15).
-      return ports.agentHost(context).createSession(runtimeId, { title: input.title, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...owner }, authority);
+      return ports.agentHost(context).createSession(runtimeId, { title: input.title, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...(input.session_item === undefined ? {} : { session_item: input.session_item }), ...owner }, authority);
     }),
 
     ...registerLifecycleActions(register, {

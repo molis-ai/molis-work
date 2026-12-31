@@ -152,8 +152,7 @@
     .im-paper [contenteditable]:focus{outline-offset:6px}
     .im-excerpt{padding:2px 0 2px 16px;border-inline-start:2px solid var(--edge);color:var(--soft)}
     .im-pane{min-height:0;display:flex;flex-flow:column;flex:1;overflow-wrap:anywhere}
-    .im-pane button,.im-paper button,.im-editor button{overflow-wrap:anywhere;white-space:normal;min-height:30px;height:auto}
-    .im-pane .bt,.im-paper .bt{padding-block:5px}
+    .im-pane button,.im-paper button,.im-editor button{overflow-wrap:anywhere;white-space:normal;height:auto}
     .side:not(.ms) .fc:has(.im-pane):not(.fold){flex:1 1 auto}
     .phone .side:has(.im-pane){height:min(calc(100% - 155px),calc(var(--ftb) + 430px))!important}
     .phone .side:has(.fold .im-pane){height:calc(var(--ftb) + 46px)!important}

@@ -23,7 +23,7 @@ const films: BroughtCategories = { provider_id: FILMS, name: "放映", categorie
 
 async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   const brought: BroughtCategories[] = [films], opens = new Map<string, MemoryCardAccess>(), linked = new Set<string>(), originals = originalMemorySources(["project-a", "project-b"]), extraction = scriptedMemoryExtraction();
-  const cards: MemoryCardsPort = { brought: () => brought, opens: (at, reader) => opens.get(`${at.card_id} ${reader.plugin_id ?? reader.consumer}`) ?? "usual" };
+  const cards: MemoryCardsPort = { brought: () => brought, opens: (at, reader) => opens.get(`${at.card_id} ${reader.plugin_id ?? reader.consumer}`) ?? "usual", closed: at => [...opens].some(([key, open]) => key.startsWith(`${at.card_id} `) && open === "none") };
   const f = await memoryServiceHome(t, { projects: ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID], cards, sources: originals.port, generate: extraction.generate, access: { crosses: project => linked.has(project), projects: () => ["project-a", "project-b"] } });
   const service = await f.open();
   const change = (request: MemoryCardChange, who = person()) => service.changeCards(who, request);

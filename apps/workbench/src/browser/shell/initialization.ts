@@ -46,6 +46,7 @@ import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
 import { restoreShellSession } from "./system-tabs.js";
 import { createTabWorkspace } from "./tab-workspace.js";
+import { createSuggestions } from "../suggestions/loader.js";
 import { bindSetupSave } from "./setup-save.js";
 
 export interface Shell {
@@ -139,6 +140,13 @@ function mountWorkLineAndSearch(
   };
   const workLine = globalThis.molisWorkHomeView?.installWorkBar({
     route,
+    suggestions: createSuggestions({
+      route,
+      surface: () => { const at = front(); return at && "surface" in at ? at.surface ?? null : null; },
+      openObject,
+      openWork: (id) => ai()?.openWork(id),
+      toast: showToast,
+    }),
     openObject,
     openEvent: (event, quiet) => ai()?.openEvent(event, quiet),
     toNow: (quiet) => ai()?.toNow(quiet),

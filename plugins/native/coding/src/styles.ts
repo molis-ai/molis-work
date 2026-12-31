@@ -34,7 +34,7 @@ export const CODING_STYLES = `
 /* A plan's steps: the Goal list's row grammar — 28px rows, indented by depth, with state, prerequisites and who holds each. */
 .coding-board-entry { display:grid; column-gap:12px; align-items:center; }
 .coding-board-tree { margin:0; padding:0; list-style:none; }
-.coding-board-entry { position:relative; height:28px; padding:0 8px; border-radius:6px; }
+.coding-board-entry { position:relative; min-height:var(--compact-h); padding:0 8px; border-radius:6px; }
 .coding-board-entry:hover, .coding-board-entry:focus-within { background:var(--nav-hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
 .coding-board-lead { display:flex; align-items:center; gap:4px; min-width:0; padding-left:calc(var(--board-depth, 0) * 16px); }
 .coding-board-guide { flex:none; display:grid; place-items:center; width:16px; height:28px; padding:0; border:0; background:transparent; color:var(--muted); }
@@ -67,12 +67,11 @@ export const CODING_STYLES = `
 .coding-overlap-body h2 { margin:0; font-size:15px; }
 .coding-overlap-body ul { margin:0; padding-left:16px; display:grid; gap:8px; font-size:13px; }
 .coding-overlap-body p { margin:0; font-size:12px; color:var(--muted); }
-.coding-board-tools { position:absolute; right:8px; top:2px; display:none; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
-.coding-board-tools .mw-btn { width:24px; height:24px; min-height:24px; padding:0; }
+.coding-board-tools { position:absolute; right:8px; inset-block:0; display:none; align-items:center; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
 .coding-board-tools svg { width:12px; height:12px; }
 .coding-board-entry:hover .coding-board-tools, .coding-board-entry:focus-within .coding-board-tools { display:inline-flex; }
 @container molis-coding (max-width:760px) {
-  .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; height:auto; min-height:32px; row-gap:0; }
+  .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; min-height:max(32px,var(--compact-h)); row-gap:0; }
   .coding-board-deps, .coding-board-time { display:none; }
 }
 /* A record takes the place of the conversation: a subtask's own conversation, a round alone, the plan a round carries out, or the task
@@ -175,7 +174,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-mail h3 { margin:0; }
 .coding-mail-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .coding-mail-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0; min-width:0; overflow-wrap:anywhere; }
-.coding-mail-line .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
+.coding-mail-line .mw-btn { padding:0 4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
 .coding-mail-note { margin:0; font-size:12px; color:var(--muted); }
 .coding-mail-body > summary { cursor:pointer; font-size:12px; color:var(--muted); }
 .coding-mail-body p { margin:8px 0 0; white-space:pre-wrap; }
@@ -208,7 +207,14 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-report h1,.coding-report h2,.coding-report h3 { margin:1.4em 0 .5em; font-weight:600; line-height:1.4; }.coding-report > :first-child { margin-top:0; }
 .coding-report h1 { font-size:20px; }.coding-report h2 { font-size:15px; }.coding-report h3 { font-size:15px; }.coding-report :not(pre) > code { padding:.12em .38em; border-radius:5px; background:color-mix(in srgb,var(--ink) 6%,transparent); font-size:.88em; }
 .coding-report pre { position:relative; overflow:auto; padding:12px 16px; background:var(--rail); border:1px solid var(--line); border-radius:var(--radius-control); }
-.coding-report .coding-code-copy { position:absolute; top:6px; right:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }.coding-report pre:hover .coding-code-copy,.coding-report pre:focus-within .coding-code-copy,.coding-report .coding-code-copy:focus-visible { opacity:1; }.coding-report pre:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }@media (hover:none) { .coding-report .coding-code-copy { opacity:1; } }
+/* A single line of code must still have room for the copy target inside its scroll area. */
+:is(.coding-report,.coding-turn) pre[data-enriched] {
+  min-height:calc(var(--compact-h) + 2px);
+  .coding-code-copy { position:absolute; right:6px; top:clamp(0px,(100% - var(--compact-h)) / 2,6px); padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }
+  &:is(:hover,:focus-within) .coding-code-copy { opacity:1; }
+  &:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }
+  @media (hover:none) { .coding-code-copy { opacity:1; } }
+}
 .coding-report-source,[data-coding-report-status] { font-size:12px; color:var(--muted); }
 .coding-turn,[data-run] > .mw-tray { max-width:var(--coding-reading); margin:0 auto 24px; font-size:13px; }.coding-turn { line-height:1.7; overflow-wrap:anywhere; }
 /* The person's own words sit as a bubble on the column's right edge; the Agent's reply reads as the page. */
@@ -222,7 +228,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-turn pre { position:relative; max-width:100%; margin:.4em 0 1em; overflow:auto; background:var(--rail); padding:12px 16px; border:1px solid var(--line); border-radius:10px; line-height:1.6; tab-size:var(--code-tab,4); }
 .coding-turn pre code { font-size:12px; }.coding-turn table { display:block; overflow:auto; border-collapse:collapse; }.coding-turn td,.coding-turn th { padding:4px 8px; border:1px solid var(--line); font-weight:400; }
 .coding-turn h1,.coding-turn h2,.coding-turn h3,.coding-turn h4 { margin:1.3em 0 .5em; font-weight:600; line-height:1.4; }.coding-turn > :first-child { margin-top:0; }.coding-turn h1 {font-size:17px}.coding-turn h2,.coding-turn h3,.coding-turn h4 {font-size:15px}
-.coding-turn .coding-code-copy { position:absolute; right:6px; top:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }.coding-turn pre:hover .coding-code-copy,.coding-turn pre:focus-within .coding-code-copy,.coding-turn .coding-code-copy:focus-visible { opacity:1; }.coding-turn pre:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }@media (hover:none) { .coding-turn .coding-code-copy { opacity:1; } }
 .coding-status { flex:none; min-height:18px; margin:0; padding:4px 16px; font-size:12px; color:var(--muted); }
 .coding-status[data-error=true] { color:var(--tone-blocked,var(--ink)); }
 /* A run's waiting question is the shared question card (A2); in the thread it keeps the reading width. */
@@ -290,7 +295,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-command > div p.coding-command-recorded { margin-top:0; font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); overflow-wrap:anywhere; }
 .coding-command pre { max-height:320px; margin:0; overflow:auto; white-space:pre-wrap; font-size:12px; background:var(--rail); padding:12px; border-radius:8px; }
 /* Floats over the transcript's last lines, centred above the composer; its box nets to zero height in flow. */
-.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; height:30px; min-height:30px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
+.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
 .coding-dialogue .coding-jump svg { width:14px; height:14px; }
 @media (prefers-reduced-motion:no-preference) { .coding-dialogue .coding-jump:not([hidden]) { animation:craft-rise var(--dur-move) var(--ease-quint) both; } }
 [data-companion-open=true] .coding-stage { grid-template-columns:minmax(0,1fr); }
@@ -597,14 +602,14 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-outcome-given { flex:1 0 100%; min-width:0; overflow:hidden; color:var(--muted); font-size:12px; line-height:18px; text-overflow:ellipsis; white-space:nowrap; }
 .coding-outcome-phase { flex:1 1 auto; display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); }
 .coding-outcome-phase[data-tone=done] { color:var(--green); }.coding-outcome-phase[data-tone=failed] { color:var(--red); }
-.coding-outcome .mw-btn { height:26px; min-height:26px; padding:0 8px; gap:4px; font-size:12px; color:var(--muted); }
+.coding-outcome .mw-btn { padding:0 8px; gap:4px; font-size:12px; color:var(--muted); }
 .coding-outcome .mw-btn:hover { color:var(--ink); }
 .coding-outcome .mw-btn svg { width:14px; height:14px; }
 .coding-checkpoints > summary { cursor:pointer; color:var(--ink); font-size:13px; font-weight:500; }
 .coding-checkpoints > p { margin:8px 0; }
 @container molis-coding (max-width:760px) {
   .coding-tool-tabs .coding-results-close { width:var(--compact-h); height:var(--compact-h); }
-  .coding-outcome .mw-btn,.coding-outcome-name,.coding-command > summary { min-height:var(--compact-h); }
+  .coding-outcome-name,.coding-command > summary { min-height:var(--compact-h); }
 }
 
 /* Streaming caret: sits after the last line the model has written so far. */
@@ -644,7 +649,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-form { display:grid; gap:8px; margin:4px 0 8px 32px; padding:8px; border:1px solid var(--line); border-radius:8px; }
 .coding-plan-form .mw-input { height:30px; font-size:13px; }
 .coding-plan-form-actions { display:flex; justify-content:flex-end; gap:8px; }
-.coding-plan-form-actions .mw-btn { height:26px; min-height:26px; font-size:12px; }
+.coding-plan-form-actions .mw-btn { font-size:12px; }
 .coding-plan-foot { margin:8px 0 0; font-size:12px; color:var(--faint); }
 @media (hover:none) { .coding-board-tools { display:inline-flex; } }
 @container molis-coding (max-width:760px) { .coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) auto; } .coding-board--compact :is(.coding-board-deps,.coding-board-meta) { display:none; } .coding-board-tools { display:inline-flex; position:static; box-shadow:none; } }

@@ -5,27 +5,29 @@ import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import { beforeSendFailure, type createDrafts, type Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
-import type { createMaterials } from "./materials.js";
+import type { createMaterials, TakenMaterials } from "./materials.js";
 import { inputRound, needsReceiptCheck, requireSendReceipt } from "./receipts.js";
 import { linkedRecovery, problemOf, type createRender } from "./render.js";
-import type { Api, Editor, Host, Problem, Question, ReadText, Round, SelectedText, Selection, Session, Store, Tray, WorkItem } from "./types.js";
+import type { Api, Editor, Host, Problem, Question, ReadText, Round, Selection, Session, Store, Tray, WorkItem } from "./types.js";
 
 type Body = AssistantSendInput & { submission_id: string; materials: AssistantMaterial[] };
 type Stored = { partition: string; edit?: string; page?: string; id: string; submission_id: string; target: string; route: string; work: string | null };
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
   workspace_id?: string; hand_to?: AssistantSendInput["hand_to"]; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
+  initialMethod?: () => Promise<AssistantMaterial | null>;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
   context?: AssistantSendInput["context"];
   /** The matter this new conversation belongs to, when it is not the one in hand. */
   work_item_id?: string;
 }
-export interface Intent {
+export interface Intent extends TakenMaterials {
   body: Body; fromMatter?: boolean; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
-  partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
-  files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
+  partition: string; target: string; route: string; character?: AssistantCharacter | null;
   /** What counts as done in the conversation it begins, as it stands now: the person may go on typing while it is on its way. */
   doneWhen?: ReturnType<Selection["nextDoneWhen"]["leave"]>;
+  /** Keep the automatic method separate from the person's picks. A retry no longer stands on the empty home. */
+  initialMethod?: AssistantMaterial | null;
 }
 export interface SendError extends Problem { feedback?: "page"; checkSend?(cleared?: (revision: number) => void): Promise<"sent" | "not-sent" | "unknown"> }
 type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult };
@@ -241,7 +243,11 @@ export function createSend(options: Options) {
     const rejected = recovering && kept.page === page && kept.id ? receipts.retryable.get(kept.id)?.intent : undefined;
     const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
-    const intent: Intent = again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+    // An unchanged retry keeps the request, but consumes the picks present at this click.
+    const intent: Intent = {
+      ...(again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character }),
+      tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined],
+    };
     if (recovering && !again) {
       const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
       unknown.delete(kept.id!);
@@ -255,16 +261,19 @@ export function createSend(options: Options) {
     const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     session.problem = null; setPanel(true);
     if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
-    if (extra.before) {
-      try { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
-      catch (error) { conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText); }
+    try {
+      if (!again && extra.initialMethod) intent.initialMethod = await extra.initialMethod();
+      if (extra.before) { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
+    } catch (error) {
+      conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText);
     }
     session.signal.throwIfAborted();
     if (detached(intent)) return { consumed: false };
     receipts.retryable.delete(intent.body.request_id);
     store.set(intent.unsentKey, JSON.stringify({ page: drafted ? page : undefined, edit: extra.edit, work: intent.work, id: intent.body.request_id, submission_id: intent.body.submission_id, target: intent.target, route: intent.route, partition: intent.partition } satisfies Stored));
     try {
-      const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.body.work_id ? inPartition(intent.partition, "/api/assistant/send") : intent.route);
+      const request = intent.initialMethod ? { ...intent.body, materials: [...intent.body.materials, intent.initialMethod] } : intent.body;
+      const res = await api<AssistantSendResult>("/send", "POST", request, request.work_id ? inPartition(intent.partition, "/api/assistant/send") : intent.route);
       session.signal.throwIfAborted();
       if (detached(intent)) { receipts.forgetIntent(intent); return { consumed: false }; }
       if (!ownsReceipt(res, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.doneWhen?.back(); recoveredWork(res.work); return { consumed: false }; }

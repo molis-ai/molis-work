@@ -106,7 +106,7 @@ test("118 the first words in a project with nothing in it become a proposal its 
   assert.ok(open, "the proposal the conversation saved is the space's one open proposal");
   assert.deepEqual([open.proposal.title, open.proposal.plugins], ["河岸放映会", [pages, todo]]);
   // Few conversations set a space up or write a Skill, so none opens with those methods: they are found in the Methods directory and read when wanted.
-  assert.deepEqual(["space-setup", "skill-authoring", "connecting-services"].map(id => h.model.bodies[0]!.includes(id)), [false, false, true], "a round opens with its role's methods only");
+  assert.deepEqual(["space-setup", "skill-authoring", "noticing", "connecting-services"].map(id => h.model.bodies[0]!.includes(id)), [false, false, false, true], "a round opens with its role's methods only");
   assert.ok(answered(2).includes("## Which space"), "a conversation nobody named it in may still take it up");
 
   // The person's own press, through the scene's preview and adoption and the round's own end, as the page that makes a project uses them.

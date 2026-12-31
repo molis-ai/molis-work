@@ -85,7 +85,7 @@ test("a page that draws its own controls is not done until the person asked for 
   const written = (body: string) => writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), `import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = ${body}; };\n`);
   const state = () => qa.state(build_uuid, drafts.version(build_uuid), drafts.drawn(build_uuid));
   const passed = () => { const { version, requirements } = state(); qa.record(build_uuid, version!, "qa", requirements.map(({ requirement_id }) => ({ requirement_id, result: "passed", evidence: "seen" }))); return studioQaVerdict(state()); };
-  qa.save(build_uuid, [{ statement: "Add an entry", expected: "It is listed" }]);
+  qa.save(build_uuid, [{ via: "page", statement: "Add an entry", expected: "It is listed" }]);
 
   written('"<button>Add</button>"');
   assert.equal((await drafts.build(build_uuid)).ok, true, "it can still be built and tried");

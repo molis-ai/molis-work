@@ -14,10 +14,10 @@ import {
 import {
   memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   prepareMatterAccounts, projectMatterAccounts, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
-  switchesOf, type MatterModelAccount, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
+  switchesOf, type MatterModelAccount, type PatternsTold, type RenamesTold, type AssistantMemorySourcePort, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
 } from "@molis-ai/molis-work-service-memory";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
+import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_PATTERNS, MEMORY_RENAMES, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { localOwnerContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
@@ -147,20 +147,51 @@ const PAIRS_SCHEMA = {
   required: ["duplicates", "conflicts"],
 } satisfies PrologueStructuredRequest["schema"];
 
+/** What summing up is asked for, and one of each as it must be: what is not is left out alone. */
+const PATTERNS_SCHEMA = { type: "object", required: ["patterns", "file", "new_cards"], properties: {
+  patterns: { type: "array", items: { type: "object", properties: { of: { type: "string", description: "id from patterns it takes the place of, or omitted" }, kind: { type: "string", description: "preference, convention, fact or experience" }, text: { type: "string" },
+    rests_on: { type: "array", items: { type: "string" } }, card: { type: "string", description: "id from cards or new_cards, or omitted" }, check_first: { type: "boolean" } } } },
+  file: { type: "array", items: { type: "object", properties: { memory: { type: "string" }, card: { type: "string", description: "id from cards or new_cards" } } } },
+  new_cards: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "n0, n1, …" }, category: { type: "string", description: "id from categories" }, name: { type: "string" }, keeps: { type: "string" }, open_when: { type: "string" } } } },
+} } satisfies PrologueStructuredRequest["schema"];
+const word = { type: "string", minLength: 1 } as const;
+const patternFormed = compileActionSchema({ type: "object", required: ["kind", "text", "rests_on"], properties: { of: word, kind: { type: "string", enum: ["preference", "convention", "fact", "experience"] }, text: word, rests_on: { type: "array", minItems: 1, items: word }, card: word, check_first: { type: "boolean" } } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
+const filingFormed = compileActionSchema({ type: "object", required: ["memory", "card"], properties: { memory: word, card: word } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
+const newCardFormed = compileActionSchema({ type: "object", required: ["id", "category", "name", "keeps", "open_when"], properties: { id: word, category: word, name: word, keeps: word, open_when: word } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
+function patternsTold(structured: unknown): PatternsTold | null {
+  const { patterns, file, new_cards } = (structured ?? {}) as Record<string, unknown>, rows = (value: unknown) => Array.isArray(value) ? value.map(saidOf) : [];
+  if (!Array.isArray(patterns) && !Array.isArray(file)) return null;
+  return { patterns: rows(patterns).filter((one): one is PatternsTold["patterns"][number] => patternFormed(one)), file: rows(file).filter((one): one is PatternsTold["file"][number] => filingFormed(one)),
+    new_cards: rows(new_cards).filter((one): one is PatternsTold["new_cards"][number] => newCardFormed(one)) };
+}
+
+/** Whether the names were changed in one way, and which show it. */
+const RENAMES_SCHEMA = { type: "object", properties: { habit: { type: "object", properties: { text: { type: "string" }, shown_by: { type: "array", items: { type: "string" }, description: "ids from renames" } } } } } satisfies PrologueStructuredRequest["schema"];
+const habitFormed = compileActionSchema({ type: "object", required: ["text", "shown_by"], properties: { text: word, shown_by: { type: "array", minItems: 1, items: word } } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
+function renamesTold(structured: unknown): RenamesTold | null {
+  if (!structured || typeof structured !== "object") return null;
+  const habit = saidOf((structured as { habit?: unknown }).habit);
+  return habitFormed(habit) ? { habit: habit as NonNullable<RenamesTold["habit"]> } : {};
+}
+
 /**
  * One upkeep pass (specs/archive/memory-system §6.4): the memory service's deterministic rules, with the model only asked for
  * possible duplicates and contradictions (they go to the person), and each memory's object checked through its own
  * plugin's reader — never a plugin's store.
  */
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: HostPersonEntry; caller: MemoryCaller;
+  /** The person pressed for it. */
+  asked?: true;
+  assistantSources?: Pick<AssistantMemorySourcePort, "choiceOf">;
   generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
   const signal = input.signal ?? input.caller.signal;
   const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
-  const generate = "generate" in input ? input.generate : hostTextGeneration({ homeDirectory: input.homeDirectory });
+  const generate = "generate" in input ? input.generate : learningModel.get(input.homeDirectory) ?? hostTextGeneration({ homeDirectory: input.homeDirectory });
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
   return service.upkeep(caller, {
+    ...(input.asked ? { asked: true as const } : {}),
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
     onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
     ...(generate ? { tidy: async (entries, spaces) => {
@@ -186,7 +217,38 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
         return null;
       }
       return parsed;
-    } } : {}),
+    }, patterns: async (asked, spaces) => {
+      const project_id = spaces.length === 1 ? switchesOf(spaces[0]!).project_id : null;
+      signal?.throwIfAborted();
+      const prompt = materialPrompt(input.homeDirectory, MEMORY_PATTERNS, fencedMaterials(asked, randomBytes(8).toString("hex")));
+      const result = await generate(prompt.user, promptRequest(prompt, {
+        structured: { name: "memory_patterns", schema: PATTERNS_SCHEMA }, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
+        ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}), origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }),
+      }));
+      signal?.throwIfAborted();
+      result.validateResult();
+      const told = patternsTold(result.structured);
+      if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_PATTERNS.prompt_id, result);
+      return told;
+    }, renames: { workName: id => {
+      // Nothing is learned from one that was ever in 无痕: the work says so until it has a conversation, and that from then on.
+      try {
+        const choice = input.assistantSources?.choiceOf(caller.actor_id, id);
+        return choice?.renamed && !choice.remembering?.incognito && !choice.remembering?.ended_at && (!choice.session_id || service.keeps({ ...caller, person: undefined, consumer: "assistant", session_id: choice.session_id })) ? choice.title : undefined;
+      } catch { return undefined; }
+    }, ask: async (asked, project_id) => {
+      signal?.throwIfAborted();
+      const prompt = materialPrompt(input.homeDirectory, MEMORY_RENAMES, fencedMaterials(asked, randomBytes(8).toString("hex")));
+      const result = await generate(prompt.user, promptRequest(prompt, {
+        structured: { name: "memory_renames", schema: RENAMES_SCHEMA }, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
+        ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}), origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }),
+      }));
+      signal?.throwIfAborted();
+      result.validateResult();
+      const told = renamesTold(result.structured);
+      if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_RENAMES.prompt_id, result);
+      return told;
+    } } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor, signal),
   });
 }

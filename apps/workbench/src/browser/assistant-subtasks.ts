@@ -11,8 +11,8 @@ import { accountTransition } from "./account-transition.js";
 import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
-import type { FrameScope } from "./plugin-frame/types.js";
 import { questionReferences } from "./reference-search.js";
+import type { FrameScope } from "./plugin-frame/types.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
 export type AssistantSubtaskRequest = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;

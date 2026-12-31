@@ -1,6 +1,5 @@
 import type { AgentReasoningEffort } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+import { withStudioDatabase } from "./drafts.js";
 
 // Pillar two (spec §5.5): the development standards the Studio's Coding Agent works by. Every standard can be turned off, set to another
 // level or rewritten, and the person can add rules of their own. They are guidance for the model and nothing more: the Host never refuses
@@ -196,7 +195,7 @@ export function studioStandardsText(effective: EffectiveStudioSettings): string 
  * what was saved is read back as it was, unknown standard ids and levels included, so a setting a later Studio adds is not lost.
  */
 export function readStudioSettings(home: string): { settings: PluginStudioAdvancedSettings; updated_at: string | null } {
-  const found = withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
+  const found = withStudioDatabase(home, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
     { value: string; updated_at: string } | undefined;
   if (!found) return { settings: {}, updated_at: null };
   try {
@@ -207,7 +206,7 @@ export function readStudioSettings(home: string): { settings: PluginStudioAdvanc
 
 export function saveStudioSettings(home: string, settings: PluginStudioAdvancedSettings, now: () => Date = () => new Date()): { settings: PluginStudioAdvancedSettings; updated_at: string } {
   const updated_at = now().toISOString();
-  withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+  withStudioDatabase(home, db => db.writer.prepare(
     "INSERT INTO plugin_studio_settings (id, value, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
   ).run(JSON.stringify(settings), updated_at));
   return { settings, updated_at };
@@ -215,5 +214,5 @@ export function saveStudioSettings(home: string, settings: PluginStudioAdvancedS
 
 /** Back to the built-in standards. */
 export function resetStudioSettings(home: string): void {
-  withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
+  withStudioDatabase(home, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
 }

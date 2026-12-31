@@ -113,6 +113,14 @@ test("what taking an entry out cannot tell for sure is named and stops nothing",
     const by = new Map(db.all("SELECT id FROM entries_2").map((row: any) => [row.id, [] as any[]])); for (const line of db.all("SELECT * FROM lines_2")) by.get(line.entry)!.push(line);` }), [true, false, [{ code: "deletion-untold" }]]);
 });
 
+test("a column that an old table never gets is named, and what else is found is told beside it, also where it refers to a new table", { timeout: 120_000 }, async t => {
+  const notes = (more = "") => `CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body TEXT${more})`, h = await using(t, { schema: `${V1}; ${notes()}` }), db = openSqliteConnection(library(h.f.home, h.draft.plugin_uuid));
+  db.exec("INSERT INTO notes (id, body) VALUES ('n1', 'one'), ('n2', 'two')");
+  db.close();
+  const tried = await h.next({ schema: `${V2}; ${notes(", entry TEXT REFERENCES entries_2(id)")}`, table: "entries_2", partition: { moved: [ONCE] }, start: moves(undefined, every) });
+  assert.deepEqual([tried.ok, found(tried)], [false, [{ code: "columns-undone", table: "notes", fields: ["entry"] }, { code: "row-came-back", table: "entries_2" }]]);
+});
+
 test("a version that writes at each start what the one in use writes too is no worse than that one", { timeout: 120_000 }, async t => {
   const opens = { start: `await db.transaction((tx: any) => tx.run("INSERT INTO entries (id, title, amount) VALUES ('s' || (SELECT count(*) FROM entries), 'Opened', 0)"));` }, h = await using(t, opens);
   assert.partialDeepStrictEqual(await h.next({ ...opens, shown: "id, title, amount, note, 1 AS more" }), { ok: true, alike: true });

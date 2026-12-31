@@ -311,6 +311,8 @@ function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSch
 function takeOneOut(library: Library, before: Library, hops: readonly RowMove[], { databases }: PluginManifest): { readonly out: readonly TakenOut[]; readonly stuck: readonly string[] } {
   const had = rowsOf(before), old = new Set([...had.tables, ...hops.map(({ from }) => from)].map(fold)), declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {}, stuck: string[] = [], used = new Set<string | number>();
   return { stuck, out: onLibrary(library.file, db => {
+    // What refers to what is read from the library: a table that was there keeps the columns it had, whatever the version declares for it.
+    const { tables: here } = describeSqliteSchema(db);
     const made = Object.entries(declared).flatMap(([table, { columns }]) => {
       const key = onlyKey(columns);
       if (!key || old.has(fold(table)) || !hasTable(db, table)) return [];
@@ -319,12 +321,12 @@ function takeOneOut(library: Library, before: Library, hops: readonly RowMove[],
     });
     // The one with the fewest to choose from chooses first, and each takes one that nothing refers to where there is one.
     return made.sort((one, other) => one.ids.length - other.ids.length).flatMap(({ table, key, ids }) => {
-      const held = new Set(Object.entries(declared).flatMap(([child, { foreign_keys }]) => foreign_keys.filter(({ table: to }) => fold(to) === fold(table) && hasTable(db, child))
+      const held = new Set(Object.entries(here).flatMap(([child, { foreign_keys }]) => foreign_keys.filter(({ table: to }) => fold(to) === fold(table))
         .flatMap(({ from }) => db.prepare(`SELECT DISTINCT ${quoted(from)} AS id FROM ${quoted(child)}`).all().map(row => (row as { id: string | number }).id))));
       const free = ids.filter(one => !used.has(one)), id = free.find(one => !held.has(one)) ?? free[0];
       if (id === undefined) { stuck.push(table); return []; }
       used.add(id);
-      try { db.transaction(() => takeOut(db, declared, { table, key, id })).immediate(); return [{ table, key, id }]; } catch { stuck.push(table); return []; }
+      try { db.transaction(() => takeOut(db, here, { table, key, id })).immediate(); return [{ table, key, id }]; } catch { stuck.push(table); return []; }
     });
   }) };
 }

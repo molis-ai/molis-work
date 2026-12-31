@@ -229,6 +229,8 @@ export interface MemoryCandidate {
   hold_reason: string | null;
   /** An existing memory it would replace or merge into. */
   supersedes: string | null;
+  /** A formed correction may only apply to this original version. Shown to the person for review. */
+  fixed_target_version?: number;
   /** The card it goes on once accepted; null: unfiled, or on `new_card`. */
   card_id: string | null;
   /** The card the AI suggests with it, for none there fits: accepting the suggestion makes it. */
@@ -446,7 +448,11 @@ export interface MemoryForgetting { forget_id: string; memory_ids: string[]; unt
 
 export interface MemoryHistoryResponse { memory_id: string; pruned_through_version?: number; revisions: MemoryRevisionView[] }
 
-export interface MemoryCandidateDecision { candidate_id: string; expected_version?: number; text?: string }
+export interface MemoryCandidateDecision {
+  candidate_id: string; expected_version?: number; text?: string;
+  /** For a correction the person confirms both the suggestion and the original they saw. */
+  expected_target_version?: number;
+}
 
 /* ---- upkeep: pairs for the person, and the report of one pass (spec §6.4) ---- */
 
@@ -571,7 +577,7 @@ const itemSchema = { type: "object", properties: {
 const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text, title: text }, required: ["work_id", "title"] }] };
 const candidateSchema = { type: "object", properties: {
   candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
-  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, card_id: nullableText,
+  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, fixed_target_version: { type: "integer", minimum: 1 }, card_id: nullableText,
   new_card: { anyOf: [{ type: "null" }, { type: "object", properties: { category_id: text, name: text, keeps: text, open_when: text }, required: ["category_id", "name", "keeps", "open_when"] }] },
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },
   required: ["candidate_id", "version", "spaces", "character_id", "kind", "text", "applies", "basis", "why", "from", "work", "hold_reason", "supersedes", "card_id", "new_card", "state", "created_at", "memory_id"],
@@ -691,7 +697,7 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { candidates: { type: "array", items: candidateSchema } }, required: ["candidates"] } } } as ActionDefinition<{ spaces?: MemorySpaces; work_id?: string }, { candidates: MemoryCandidate[] }>,
   accept: { capability_id: "memory.candidates.accept", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Accept a memory suggestion", description: "Approve a pending suggestion, optionally after editing it. It takes effect immediately.",
-    input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
+    input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 }, expected_target_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
     output_schema: { type: "object", properties: { candidate: candidateSchema, memory: { anyOf: [{ type: "null" }, itemSchema] } }, required: ["candidate", "memory"] } } } as ActionDefinition<MemoryCandidateDecision, { candidate: MemoryCandidate; memory: MemoryItem | null }>,
   discard: { capability_id: "memory.candidates.discard", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Decline a memory suggestion", description: "Decline a pending suggestion and suppress future suggestions with the same content.",

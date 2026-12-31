@@ -356,7 +356,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
     const candidate = (await manager.invoke(memoryActions.candidates, {})).candidates.find(item => item.candidate_id === held.candidate_id); assert.ok(candidate);
     assert.equal(candidate.text, CORRECTION, "the replacement waits as the person's whole message"); assert.equal(candidate.state, "pending");
     assertRevokedWindow();
-    const correction = await manager.invoke(memoryActions.accept, { candidate_id: candidate.candidate_id, expected_version: candidate.version });
+    const correction = await manager.invoke(memoryActions.accept, { candidate_id: candidate.candidate_id, expected_version: candidate.version, expected_target_version: unchangedBackground.version });
     assert.equal(correction.memory?.text, CORRECTION);
     assertRevokedWindow();
     await manager.invoke(memoryActions.saveReader, { scope: "project", reader: "assistant", allowed: true });

@@ -274,7 +274,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
         window.molisToast?.(say(also ? "workbench.memory-page.erased-account-too" : "workbench.memory-page.erased"), also ? { undo: async () => { for (const id of also.memory_ids) await takeBack(id); } } : {});
         if (result.memory) openSide({ view: "one", id: result.memory.memory_id }); else paint(); }); },
     "new-where": mode => { const guide = guideInFront(); if (guide && guide.everywhere !== (mode === "everywhere")) editCard({ everywhere: mode === "everywhere" }, { everywhere: guide.everywhere }); },
-    keep: id => void settle(id, true), decline: id => void settle(id, false),
+    keep: (id, button) => void settle(id, true, button.dataset), decline: (id, button) => void settle(id, false, button.dataset),
     pair: arg => { const [id, keep] = arg.split(" "); void after(send(`/pairs/${encodeURIComponent(id)}/resolve`, { keep })); },
     "undo-did": id => void undoChange(id).then(done => { if (done) void load(); }),
     tidy: () => void after(send("/upkeep", {}), say("workbench.memory-page.tidied-now")),

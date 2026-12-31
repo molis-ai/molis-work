@@ -562,17 +562,38 @@ test("what an AI noted and nobody looked at for two weeks folds into one line, n
 
 test("what waits is asked one at a time, on a new card when none fits; what was tidied is listed with its way back", { timeout: 120_000 }, async t => {
   const f = await opened(t), service = memoryHostFor(f.env.host)!.service, assistant = (operation_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "assistant" as const, current_scene: "assistant" as const, operation_id });
-  const short = await f.write("用短句");
-  await service.propose(assistant("one"), { text: "通知用短句，活动名写全称", kind: "convention", basis: "inferred", why: "改过三次", from: "work", supersedes: short.memory_id, card_id: NOTICES });
+  const short = await f.write("用短句"), meeting = await f.write("周一开会");
+  const notice = "通知用短句，活动名写全称", move = "改为周二开会";
+  const propose = (id: string, text: string, supersedes: string) => service.propose(assistant(id),
+    { text, kind: "convention", basis: "inferred", why: "改过三次", from: "work", supersedes, card_id: NOTICES });
+  await propose("one", notice, short.memory_id);
+  await propose("move", move, meeting.memory_id);
   await service.propose(assistant("two"), { text: "志愿者先排入口", kind: "convention", basis: "inferred", why: "说过两次", from: "work", new_card: { beside: NOTICES, name: "排班", keeps: "怎么排志愿者。", open_when: "排志愿者时。" } });
   await f.open();
-  const ask = "[data-memory-page] .memory-ask", words = `${f.at(ask)}?.textContent`;
-  await f.until(`${words}?.includes(${JSON.stringify(say("ask-replace", { old: "用短句", text: "通知用短句，活动名写全称" }))})`);
+  const ask = "[data-memory-page] .memory-ask", side = "[data-side-memory] .memory-ask";
+  const compare = (place: string, old: string, text: string) => f.until(`${f.at(place)}?.textContent.includes(${JSON.stringify(say("ask-replace", { old, text }))})`);
+  const edit = (memory_id: string, text: string) => f.own.invoke(memoryActions.change, { action: "update", memory_id, text });
+  await compare(ask, short.text, notice);
   assert.equal(await f.page.evaluate(`document.querySelectorAll(${JSON.stringify(ask)}).length`), 1);
-  await f.page.click(ask + ' [data-memory-act="keep"]'); await f.until(`${words}?.includes("志愿者先排入口") && ${words}.includes("排班")`);
-  await f.page.click('[data-memory-act="tidied"]'); await f.until(`${f.at("[data-side-memory] .memory-ask")} && !${f.at(ask)}`);
+  const keep = ask + ' [data-memory-act="keep"]', other = f.row(meeting.memory_id) + " .memory-row__check";
+  await f.page.click(other);
+  await edit(short.memory_id, "记得附地址");
+  await f.page.click(keep);
+  await compare(ask, "记得附地址", notice);
+  assert.equal(await f.page.evaluate(`${f.at(other)}.getAttribute("aria-checked")`), "true");
+  await f.page.click(keep);
+  await compare(ask, meeting.text, move);
+  await f.page.click('[data-memory-act="tidied"]');
+  await compare(side, meeting.text, move);
+  await f.until(`!${f.at(ask)}`);
+  await edit(meeting.memory_id, "周三开会");
+  await f.page.click(f.beside("keep"));
+  await compare(side, "周三开会", move);
+  assert.equal((await f.stored()).find(row => row.memory_id === meeting.memory_id)!.text, "周三开会");
+  await f.page.click(f.beside("keep"));
+  await f.until(`${f.at(side)}?.textContent.includes("志愿者先排入口") && ${f.at(side)}.textContent.includes("排班")`);
   await f.page.click(f.beside("keep")); await f.until(`[...document.querySelectorAll('[data-memory-page] .memory-card h2')].some(node => node.textContent === "排班")`);
-  assert.deepEqual((await f.stored()).map(one => one.text).sort(), ["通知用短句，活动名写全称", "志愿者先排入口"].sort());
+  assert.deepEqual((await f.stored()).map(one => one.text).sort(), [notice, move, "志愿者先排入口"].sort());
   // Put away by upkeep, one past its day is opened rather than reversed.
   const at = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });

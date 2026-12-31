@@ -172,13 +172,13 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     const back = () => { leavePast?.(); leavePast = undefined; paint(); root.querySelector<HTMLElement>(`[data-memory-act="past"], [data-memory-find]`)?.focus(); };
     leavePast = mountPast(root, { query, back, openItem, ...(signal ? { signal } : {}) });
   };
-  const actions: Record<string, (arg: string) => void> = {
+  const actions: Record<string, (arg: string, button: HTMLElement) => void> = {
     "restore-batch": id => void restoreBatch(id),
     open: show, select, "take-back": id => void takeBack(id), reload: () => void store.load(), find, "find-done": findDone,
     "open-away": id => { state.opened.add(id); paint(); },
     "move-back": id => void moveBack(id),
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
-    keep: id => void settle(id, true), decline: id => void settle(id, false), tidied: () => openSide({ view: "tidied" }),
+    keep: (id, button) => void settle(id, true, button.dataset), decline: (id, button) => void settle(id, false, button.dataset), tidied: () => openSide({ view: "tidied" }),
     "card-settings": id => openSide({ view: "card", id }), "category-settings": id => openSide({ view: "category", id }),
     "add-card": () => {
       const here = store.board && category(store.board);
@@ -199,7 +199,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   root.addEventListener("click", event => {
     const target = event.target as Element, button = target.closest<HTMLElement>("[data-memory-act]");
     if (target.closest("[data-selection-clear]")) { state.selected.clear(); paint(); return; }
-    if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "");
+    if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "", button);
   }, { signal });
   const cardWords = (form: HTMLFormElement) => {
     const data = new FormData(form);

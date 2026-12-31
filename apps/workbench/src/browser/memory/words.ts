@@ -1,5 +1,5 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
 import { escapeHtml, icon, renderButton, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { say } from "./store.js";
 
@@ -53,3 +53,18 @@ export const isOver = (row: Pick<MemoryBoardRow, "expires_at">) => !!row.expires
 /** Active, non-expired, non-leaving memories marked "use every time" across the board. */
 export const activeAlwaysCount = (rows: readonly MemoryBoardRow[], leaving: (id: string) => unknown): number =>
   rows.filter(row => row.state === "active" && row.always && !leaving(row.memory_id) && !isOver(row)).length;
+
+type Original = Pick<MemoryBoardRow, "text" | "version" | "state" | "expires_at">;
+
+/** Only a comparison the person can see offers an update. A formed suggestion cannot move to another version. */
+export function correctionWords(read: typeof globalThis.t.text, suggestion: Pick<MemoryCandidate, "text" | "fixed_target_version">, old: Original) {
+  const expired = suggestion.fixed_target_version !== undefined && suggestion.fixed_target_version !== old.version;
+  const past = isOver(old);
+  const canUpdate = !expired && !past;
+  return {
+    title: read(canUpdate ? "workbench.memory-page.ask-replace" : "workbench.memory-page.compare-original", { old: old.text, text: suggestion.text }),
+    note: expired ? read("workbench.memory.error.correction-expired") : past ? read("workbench.memory-page.away-expired")
+      : old.state === "disabled" ? read("workbench.memory-page.correction-away") : "",
+    canUpdate,
+  };
+}

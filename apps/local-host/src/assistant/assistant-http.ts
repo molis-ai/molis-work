@@ -773,7 +773,8 @@ async function settleMemoryCandidate(ports: AssistantHttpPorts, candidate_id: st
   const person = bindLocalWebActions(ports.localHost, undefined, [MEMORY_WRITE_PERMISSION], { signal, ...(assertCurrent ? { assertCurrent } : {}) });
   const expected_version = Number(body.expected_version);
   const settled = decision === "accept"
-    ? await person.invoke(memoryActions.accept, { candidate_id, expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) })
+    ? await person.invoke(memoryActions.accept, { candidate_id, expected_version,
+      ...(body.expected_target_version === undefined ? {} : { expected_target_version: Number(body.expected_target_version) }), ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) })
     : await person.invoke(memoryActions.discard, { candidate_id, expected_version });
   return { candidate: assistantCandidate(settled.candidate) };
 }

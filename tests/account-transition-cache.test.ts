@@ -3,32 +3,24 @@
 // deadline timeouts (`'late'`), typed inputs, declared unsaved state, and browser-only drafts are never silently dropped.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { buildSync } from "esbuild";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench/testing";
 
 function loadUnsavedLeaveModule() {
-  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/page-dialog.ts", import.meta.url));
-  const code = buildSync({
-    entryPoints: [entry],
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "UnsavedLeave",
-  }).outputFiles[0]!.text;
   const ctx = {
     HTMLInputElement: class FakeInput {},
     HTMLTextAreaElement: class FakeTextArea {},
     Element: class FakeElement {},
     HTMLElement: class FakeHtmlElement {},
-    document: { addEventListener() {}, querySelectorAll: () => [] },
+    document: { documentElement: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] },
     window: {} as Record<string, unknown>,
   };
   ctx.window.parent = ctx.window;
   return {
-    mod: runInNewContext(code + "; UnsavedLeave;", ctx) as {
+    mod: browserModule("page-dialog", ctx) as {
+      desktopQuit: typeof import("../apps/workbench/src/browser/page-dialog.js").desktopQuit;
       prepareOutcome(value: boolean | "late"): { late: boolean; unkept: boolean };
       confirmUnsavedLeave(options: Record<string, unknown>): Promise<boolean>;
     },
@@ -167,4 +159,135 @@ test("ui-01 confirmUnsavedLeave prompts on unkept view text (edited:true), late 
   });
   assert.equal(clean, true);
   assert.equal(prompts, 0);
+});
+
+test("quit keeps waiting on one save, dismisses the question when it finishes, and ignores an abandoned attempt", async () => {
+  const { mod, ctx } = loadUnsavedLeaveModule();
+  runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()), ctx);
+  let deadline!: () => void, attempts = 0, resumed = 0;
+  let save = Promise.withResolvers<boolean>(), choice = Promise.withResolvers<boolean | null>();
+  const transition = {
+    quitting: false,
+    prepare(purpose: string) {
+      assert.equal(purpose, "quit");
+      attempts++;
+      this.quitting = true;
+      return save.promise;
+    },
+    resume() { this.quitting = false; resumed++; },
+  };
+  Object.assign(ctx, {
+    AbortController, molisWorkAccountTransition: transition,
+    setTimeout(fn: () => void) { deadline = fn; }, clearTimeout() {},
+  });
+  let question: AbortSignal | undefined;
+  const quit = mod.desktopQuit(async (options, hooks) => {
+    assert.ok(options.body && options.cancelLabel && options.confirmLabel);
+    assert.ok(hooks?.waitLabel);
+    question = hooks.signal;
+    return choice.promise;
+  });
+  const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(quit("start", true), "waiting");
+  assert.equal(quit("start", true), "waiting");
+  deadline(); await tick();
+  assert.equal(quit("status", true), "ask");
+  choice.resolve(false); await tick();
+  assert.equal(quit("status", true), "waiting");
+  choice = Promise.withResolvers();
+  deadline(); await tick();
+  assert.equal(question?.aborted, false);
+  save.resolve(false); await tick();
+  assert.equal(quit("status", true), "ready");
+  assert.equal(question?.aborted, true);
+  assert.equal(attempts, 1);
+  quit("resume", true); // The person cancelled the native prompt about active tasks.
+  assert.equal(resumed, 1);
+  // A save can be waiting for the person to answer in the locked page.
+  const pending = save = Promise.withResolvers<boolean>();
+  quit("start", true);
+  deadline(); await tick();
+  choice.resolve(null); await tick();
+  assert.equal(quit("status", true), "stay");
+  quit("resume", true);
+  assert.equal(transition.quitting, false);
+  pending.resolve(false);
+  choice = Promise.withResolvers();
+  const slow = save = Promise.withResolvers<boolean>();
+  quit("start", true);
+  deadline(); await tick();
+  choice.resolve(true); await tick();
+  assert.equal(quit("status", true), "confirmed");
+  quit("resume", true);
+  save = Promise.withResolvers();
+  quit("start", true);
+  slow.resolve(false); await tick();
+  assert.equal(quit("status", true), "waiting");
+  save.reject(new Error("offline")); await tick();
+  assert.equal(quit("status", true), "stay");
+  quit("resume", true);
+  assert.equal(transition.quitting, false);
+});
+
+for (const phase of ["request", "draft"]) test(`cancelled during a ${phase}, the frame leaves new edits alone and can quit again`, async () => {
+  const save = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const document = Object.assign(new EventTarget(), { body: { inert: false }, querySelectorAll: () => [] });
+  const locked: boolean[] = [];
+  document.addEventListener("molis-work:draft-flush", event => {
+    locked.push(document.body.inert);
+    (event as CustomEvent).detail.waitUntil(save.promise);
+    entered.resolve();
+  });
+  const molisWorkRequest = phase === "request" ? { waitForWrites() { entered.resolve(); return save.promise; } } : undefined;
+  const { childDrafts } = browserModule("plugin-frame/frame-io", { document, CustomEvent, MessageChannel, molisWorkRequest });
+  const { port1, port2 } = new MessageChannel();
+  try {
+    childDrafts(port1, { alive: true, own() {} });
+    port1.start();
+    const reply = new Promise(resolve => { port2.onmessage = event => resolve(event.data); });
+    const flush = (id: number) => port2.postMessage({ type: "draft-flush", id, quitting: true });
+    flush(1);
+    await entered.promise;
+    assert.equal(document.body.inert, true);
+    const resumed = new Promise<void>(resolve => port1.addEventListener("message", () => resolve(), { once: true }));
+    port2.postMessage({ type: "draft-resume" });
+    await resumed;
+    assert.equal(document.body.inert, false);
+    save.resolve();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    flush(2);
+    assert.deepEqual(await reply, { type: "draft-flushed", id: 2 });
+    assert.deepEqual(locked, phase === "request" ? [true] : [true, true]);
+  } finally { port1.close(); port2.close(); }
+});
+
+test("moving a view and changing accounts cannot reuse or replace an exit save", async () => {
+  const document = Object.assign(new EventTarget(), {
+    body: { hasAttribute: () => false, children: [] }, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const { accountTransition } = browserModule("account-transition", {
+    document, window: {}, CustomEvent, MutationObserver: class { takeRecords() { return []; } disconnect() {} },
+  }) as typeof import("../apps/workbench/src/browser/account-transition.js");
+  const transition = accountTransition({ scope: null });
+  const root = { contains: () => true, parentElement: document } as unknown as HTMLElement;
+  const purposes: string[] = [], move = Promise.withResolvers<void>(), save = Promise.withResolvers<void>();
+  let resumed = 0;
+  transition.page(root, purpose => {
+    purposes.push(purpose);
+    return purpose === "reload" ? move.promise : save.promise;
+  }, () => {}, () => { resumed++; });
+  const moving = transition.saveBeforeMove(root);
+  await assert.rejects(transition.prepare("quit"), /Page already leaving/);
+  move.resolve();
+  assert.equal(await moving, true);
+  const quitting = transition.prepare("quit");
+  await assert.rejects(transition.prepare("switch"), /Page already leaving/);
+  assert.equal(transition.quitting, true);
+  assert.equal(resumed, 1);
+  save.resolve();
+  assert.equal(await quitting, false);
+  transition.resume();
+  assert.equal(resumed, 2);
+  assert.deepEqual(purposes, ["reload", "quit"]);
 });

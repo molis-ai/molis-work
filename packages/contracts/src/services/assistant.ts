@@ -963,7 +963,7 @@ export interface AssistantReplyDelivery {
 }
 
 /** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
-export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring" | "space-setup"): SkillRef =>
+export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring" | "space-setup" | "noticing"): SkillRef =>
   ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });
 
 /** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */

@@ -145,7 +145,8 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
       return () => own.sizes?.disconnect();
     } });
     if (own.box) own.area.layout(own.box);
-    send("shown", id);
+    // The place's name for a screen reader: the page has none of the workbench's words.
+    send("shown", id, { label: uiText.text("workbench.checks.place") });
     // What came of it stands in the round's own record, whether or not this wait came back.
     if (own.catching) await catchUp(own, []).catch(error => { if (entry === own && !isAbortError(error)) { own.catching = undefined; if (!showRemaining(own)) settle(own, "on"); } });
   };
@@ -165,7 +166,7 @@ export function childChecksCard(port: MessagePort, scope: FrameScope) {
     makeOpen: (id, { session_id, run_id }) => ({ type: "checks-card-open", id, target: { session_id, run_id } }),
     makeLayout: (id, box) => ({ type: "checks-card-layout", id, box }),
     makeClose: id => ({ type: "checks-card-close", id }),
-    onShown: element => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text("workbench.checks.place")); },
+    onShown: (element, { label }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", String(label)); },
     normalizeOutcome: ({ status }) => ({ status }),
   });
 }

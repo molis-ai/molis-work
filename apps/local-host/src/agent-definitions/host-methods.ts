@@ -34,6 +34,12 @@ const ASSISTANT_METHODS: readonly PluginMethodDefinition[] = [
     when_to_use: "Someone wants to write a new Skill, improve one, or understand why a Skill is not picked or not followed.",
     when_not_to_use: "Carrying out the work a Skill describes.",
     applies_to: "assistant", tools: [], body: methodBody("skill-authoring") },
+  { skill_id: "noticing", name: "Notice what matters",
+    summary: "Look over current work from several sides and pick the few things worth telling the person, each with its source.",
+    description: "How to look over someone's work with nobody asking: find what changed and what hangs together, test each finding against its source, and say at most a few things that would change what the person does.",
+    when_to_use: "A look the Host started over a project or the personal space, or the person asks what they may be missing or what needs attention.",
+    when_not_to_use: "A question about one known item, a report on a period, or work the person already asked for.",
+    applies_to: "assistant", tools: [], body: methodBody("noticing") },
   // How a place to work is set up, in whichever conversation it comes up: the arranging tools are every conversation's (`system.arrangement`).
   { skill_id: "space-setup", name: "Setting up a space",
     summary: "Work out what a project or the personal space is for, and propose its plugins, roles and first task.",
@@ -52,6 +58,8 @@ const assistantMethodWords = (skillId: string, locale: string | null): SkillDisp
     when_to_use: t("workbench.skill.connecting-services.when-to-use"), when_not_to_use: t("workbench.skill.connecting-services.when-not-to-use") };
   if (skillId === "skill-authoring") return { name: t("workbench.skill.skill-authoring.name"), description: t("workbench.skill.skill-authoring.description"),
     when_to_use: t("workbench.skill.skill-authoring.when-to-use"), when_not_to_use: t("workbench.skill.skill-authoring.when-not-to-use") };
+  if (skillId === "noticing") return { name: t("workbench.skill.noticing.name"), description: t("workbench.skill.noticing.description"),
+    when_to_use: t("workbench.skill.noticing.when-to-use"), when_not_to_use: t("workbench.skill.noticing.when-not-to-use") };
   if (skillId === "space-setup") return { name: t("workbench.skill.space-setup.name"), description: t("workbench.skill.space-setup.description"),
     when_to_use: t("workbench.skill.space-setup.when-to-use"), when_not_to_use: t("workbench.skill.space-setup.when-not-to-use") };
   return undefined;
@@ -73,7 +81,7 @@ export interface HostMethodOwner {
 
 export const HOST_METHOD_OWNERS: readonly HostMethodOwner[] = [
   { owner_id: ASSISTANT_PLUGIN_ID, title: locale => readWorkbenchText("workbench.agent-assistant-role.assistant.name", locale), methods: ASSISTANT_METHODS,
-    skill_default_states: { "skill-authoring": "auto", "space-setup": "auto" },
+    skill_default_states: { "skill-authoring": "auto", "space-setup": "auto", "noticing": "auto" },
     display: (method, locale) => ({ ...method, ...assistantMethodWords(method.skill_id, locale) }) },
   { owner_id: SHELF_PLUGIN_ID, title: locale => skillOwnerName(locale), methods: shelfMethods,
     display: (method, locale) => skillDisplayWords(method, platformSurfaceText(shelfManifest), locale) },

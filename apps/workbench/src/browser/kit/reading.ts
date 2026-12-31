@@ -1,9 +1,14 @@
-import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setLetters } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SKILL_CARD_STYLES } from "../../styles/skill-cards.js";
 import { SKILL_READING_STYLES } from "../../styles/skill-reading.js";
 
 export const pageSize = 8;
+
+export function overviewButton(label: string) {
+  return renderButton({ icon: "grid", iconOnly: true, variant: "ghost", size: "icon", label,
+    className: "kit-overview", attrs: { title: label, "data-craft-tip": "", "data-kit-act": "overview" } });
+}
 
 export function pager(page: number, total: number, count: number) {
   const readText = globalThis.t.text;
@@ -70,25 +75,32 @@ function letterName(row: HTMLElement) {
   if (setLetters(name, text, { word: "kit-word", letter: "kit-letter" })) name.setAttribute("aria-label", text);
 }
 
-// In compact standalone settings, the reader's own Back button and the window controls
-// share a single toolbar. Keep the original button (including its activation and focus logic).
+// A single column needs the name of the directory even when the workbench has no window toolbar.
 function prepareReadingBar(body: HTMLElement) {
   const trail = body.querySelector<HTMLElement>(".kit-detail > .mw-list-detail__trail");
   if (!trail || trail.classList.contains("kit-reading-bar")) return;
-  const chrome = document.querySelector("body.project-preferences-page > .project-preferences-chrome");
   const back = trail.querySelector<HTMLElement>("[data-list-up]");
-  if (!chrome || !back) return;
-  const destination = back.dataset.upEntry ?? document.querySelector('#settings-sections [aria-current="page"]')?.textContent;
-  if (destination) {
-    const action = back.querySelector('[data-slot="button-label"]')?.textContent;
-    if (action) back.setAttribute("aria-label", action);
-    const label = document.createElement("span");
-    label.className = "kit-return";
-    label.textContent = destination;
-    back.append(label);
+  if (!back) return;
+  const label = back.querySelector('[data-slot="button-label"]');
+  const previous = back.dataset.upEntry;
+  if (previous) {
+    // Keep the full action in a split view and the short destination in the compact toolbar.
+    if (label?.textContent) back.setAttribute("aria-label", label.textContent);
+    const name = document.createElement("span");
+    name.className = "kit-return";
+    name.textContent = previous;
+    back.append(name);
+  } else {
+    const title = body.closest(".settings-document")?.querySelector(".kit-toolbar h1")?.textContent;
+    if (title && label) {
+      label.textContent = title;
+      back.setAttribute("aria-label", globalThis.t.text("workbench.kit.back-to-entry", { name: title }));
+      trail.querySelector(".mw-list-detail__path")?.remove();
+    }
   }
+  const chrome = document.querySelector("body.project-preferences-page > .project-preferences-chrome");
   trail.classList.add("kit-reading-bar");
-  trail.append(chrome.cloneNode(true));
+  if (chrome) trail.append(chrome.cloneNode(true));
 }
 
 /** Only split the names on the visible page and those the person has actually reached in the directory. */

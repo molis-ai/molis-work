@@ -7,6 +7,7 @@ import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/char
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { typedActionClient } from './fixtures/typed-actions.js';
+import { markNativeWindow } from './fixtures/native-window.js';
 import { scheduleActions } from '@molis-ai/molis-work-plugin-schedule';
 import { molisWorkHostProjectReference, openHomePluginStore } from '@molis-ai/molis-work-app-local-host/testing';
 import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
@@ -109,6 +110,7 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   assert.ok(b.localHost && b.projectId);
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b, SCHEDULE = builtinPluginUuid("schedule");
   const child = await pluginFrameBrowser(t, b, SCHEDULE);
+  await markNativeWindow(command, sessionId);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{
     const original = window.fetch; window.scheduleRequests = window.scheduleUpdates = 0;
@@ -118,6 +120,9 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
         const response = await original(url, options);
         if (response.ok) throw new TypeError("Lost the reply after changing the time");
         return response;
+      }
+      if (window.scheduleRequests === 3 && String(options?.body).includes('"schedule.tasks.created"')) {
+        await new Promise(resolve => { window.releaseLookup = resolve; });
       }
       if (String(options?.body).includes('"schedule.tasks.create"')) {
         window.scheduleRequests++;
@@ -166,6 +171,14 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.waitFor(failed);
   await child.evaluate(`${form}.elements.time.value = '11:15'`);
   await child.click(save);
+  // Quitting during the receipt lookup must leave the changed time for the person to confirm.
+  await waitFor("Boolean(window.releaseLookup)");
+  assert.equal(await evaluate('globalThis.molisWorkQuit("start", true)'), "waiting");
+  await child.waitFor("document.body.inert");
+  await evaluate('window.releaseLookup()');
+  await waitFor('globalThis.molisWorkQuit("status", true) === "stay"');
+  await evaluate('globalThis.molisWorkQuit("resume", true)');
+  await child.waitFor("!document.body.inert");
   const current = '.sch-row[aria-current=true]';
   await child.waitFor(`document.querySelector('${current} .sch-title')?.textContent === '核对发货' && ${form}?.elements.time?.value === '11:15'`);
   const writes = () => evaluate('[window.scheduleRequests, window.scheduleUpdates]');

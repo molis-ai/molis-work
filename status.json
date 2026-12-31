@@ -1,6 +1,6 @@
 {
-  "revision": "138cba76b219dcd1f7bba1a1bba5834df3686a93",
-  "generatedAt": "2026-12-31T07:42:42Z",
+  "revision": "c626b0486bc2cdbb5ddea69b7cdebfc5ba53c476",
+  "generatedAt": "2026-12-31T07:54:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -9137,7 +9137,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/138cba76b219dcd1f7bba1a1bba5834df3686a93/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c626b0486bc2cdbb5ddea69b7cdebfc5ba53c476/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10155,10 +10155,6 @@
       "title": "定时任务断线后找回原任务，保留改期内容，未设完时先暂停"
     },
     {
-      "number": 4713,
-      "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
-    },
-    {
       "number": 4734,
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
     },
@@ -10225,6 +10221,18 @@
     {
       "number": 4796,
       "title": "修好 main 上必红的流式回复用例：空项目第一句带「配置空间」，过程里正好记这一步"
+    },
+    {
+      "number": 4799,
+      "title": "修复灵光刷新时刚保存的文字或新回复被换回旧内容"
+    },
+    {
+      "number": 4800,
+      "title": "测试修复 · 直接验证助理记忆等待由存储通知唤醒"
+    },
+    {
+      "number": 4801,
+      "title": "首次编写代码先了解项目，按需再请助理推荐任务"
     }
   ]
 }

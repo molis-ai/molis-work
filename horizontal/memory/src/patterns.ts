@@ -29,9 +29,7 @@ function worksOf({ entry, meta }: LocatedMemory, sources: readonly { event_id: s
   const sessions = sources.flatMap(source => readMemoryInputSource(source)?.session_id ?? []);
   return works.length ? works : sessions.length ? sessions : [entry.memory_id];
 }
-/** The person's words behind it as it is now: those at the head. Further down, past the work they were said in, may be what it said before it was put right. */
-const saidNow = ({ meta: { evidence } }: LocatedMemory): MemoryEvidence[] => { const end = evidence.findIndex(one => one.kind !== "said"); return evidence.slice(0, end < 0 ? evidence.length : end).filter(one => one.text); };
-const inTheirWords = (one: LocatedMemory): string[] => saidNow(one).map(item => item.text!);
+const inTheirWords = ({ meta }: LocatedMemory): string[] => meta.evidence.flatMap(one => one.kind === "said" && one.text ? [one.text] : []);
 
 /** It holds for a time or for some things only, which a pattern resting on it has to say. */
 const holdsPartly = ({ meta: { applies, expires_at } }: LocatedMemory): boolean => !!(expires_at || applies.from || applies.until) || limited(applies);
@@ -98,7 +96,7 @@ export function createMemoryPatterns(ports: {
     return new Set(ids).size >= PATTERN_RESTS_ON && on.every(one => !one.entry.meta.session_ref && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0)) && !basis.known(actorId, ids, itself);
   };
   const metaOf = (run: PatternsRun, on: readonly LocatedMemory[], kind: MemoryFormalKind, check_first: boolean, was?: AgentMemoryMeta): AgentMemoryMeta => {
-    const evidence: MemoryEvidence[] = on.flatMap(one => saidNow(one).slice(0, 1)).slice(0, 6);
+    const evidence: MemoryEvidence[] = on.flatMap(one => one.meta.evidence.filter(item => item.kind === "said" && item.text).slice(0, 1)).slice(0, 6);
     const scenes = [...new Set(on.flatMap(one => one.entry.meta.classification?.scenes ?? []))], extra = { ...was?.classification?.extra, [MEMORY_LAYER.id]: [PATTERN], ...(check_first ? { check: ["first"] } : {}) };
     return toEntryMeta({ kind, source: "auto", basis: "inferred", evidence, applies: {}, expires_at: null, approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
       plugin_id: null, spaces: run.place.spaces, character_id: run.place.character_id }, { classification: { scenes: scenes.length === 1 ? scenes : ["common"], lifecycle: "long-term", extra } });

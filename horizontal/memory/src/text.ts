@@ -47,8 +47,8 @@ export function sameWords(left: string, right: string): boolean {
 }
 
 /** Letters that are read together, Japanese with three of them. Those that spell words are counted by the word: a command or a name in a Chinese sentence does not make it English. */
-const LETTERS: readonly RegExp[] = [/\p{Script=Latin}+/gu, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, /\p{Script=Hangul}/gu, /\p{Script=Cyrillic}+/gu, /\p{Script=Greek}+/gu,
-  /\p{Script=Arabic}+/gu, /\p{Script=Hebrew}+/gu, /[\p{Script=Devanagari}\p{M}]+/gu, /\p{Script=Thai}/gu];
+const LETTERS: readonly RegExp[] = [/(?:\p{Script=Latin}\p{M}*)+/gu, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, /\p{Script=Hangul}/gu, /(?:\p{Script=Cyrillic}\p{M}*)+/gu, /(?:\p{Script=Greek}\p{M}*)+/gu,
+  /(?:\p{Script=Arabic}\p{M}*)+/gu, /(?:\p{Script=Hebrew}\p{M}*)+/gu, /(?:\p{Script=Devanagari}\p{M}*)+/gu, /\p{Script=Thai}/gu];
 const lettersOf = (text: string): RegExp | undefined => LETTERS.map(one => ({ one, count: text.match(one)?.length ?? 0 })).reduce((most, next) => next.count > most.count ? next : most, { one: undefined as RegExp | undefined, count: 0 }).one;
 /** Whether it is written mostly in letters that none of those it was made from is written in: a sentence of an AI's in a language the person did not use there. A veto only. */
 export const inOtherLetters = (text: string, from: readonly string[]): boolean => { const own = lettersOf(text); return own !== undefined && !from.some(one => lettersOf(one) === own); };

@@ -27,7 +27,7 @@ async function renames(t: TestContext) {
 const FOUR = [["i1", "登录页在手机上点不动按钮的问题", "登录按钮｜点不动"], ["i2", "关于导出文件名乱码的问题", "导出文件名｜乱码"], ["i3", "周报邮件没有发出去的问题", "周报邮件｜没发出"], ["i4", "搜索结果重复出现的问题", "搜索结果｜重复"]] as const;
 
 test("116-4: names of one kind changed the same way bring one memory at once, as the AI's guess with what was changed; taken back, the same ones do not bring it again", { timeout: 60_000 }, async t => {
-  const { service, asked, rename, night, waiting } = await renames(t), [first, second, third, fourth] = FOUR as [string, string, string][];
+  const { service, asked, rename, night, waiting } = await renames(t), [first, second, third, fourth] = FOUR;
   rename(...first!); rename(first![0], first![1], "登录｜点不动"); rename(...first!);
   await night();
   assert.equal(asked.length, 0, "one thing, however often it was changed");
@@ -78,7 +78,7 @@ test("116-4: a project that is gone teaches nothing and keeps no other from it, 
 });
 
 test("116-4: a name put back, one an AI gave anew, and one of a thing that is gone teach nothing; nor does anything where the person has it off", { timeout: 60_000 }, async t => {
-  const { service, asked, thing, rename, night } = await renames(t), [first, second] = FOUR as [string, string, string][];
+  const { service, asked, thing, rename, night } = await renames(t), [first, second] = FOUR;
   rename(...first!); rename(...second!);
   service.renamed(LOCAL_PERSON_ACTOR_ID, thing("i1"), first![1]);
   await night();
@@ -116,7 +116,7 @@ test("116-4: nothing is kept that only one of them shows, for an instruction to 
     assert.deepEqual([asked.length, (await service.list(person)).items], [1, []]);
   }
   const work = (id: string, name: string) => { service.noteName({ ...naming, consumer: "assistant", plugin_id: undefined, current_scene: "assistant" }, { by: null, project_id: PROJECT, kind: "assistant_work", id, name }, []); };
-  const [first, second] = FOUR as [string, string, string][];
+  const [first, second] = FOUR;
   work(first![0], first![1]); work(second![0], second![1]); works.set(first![0], first![2]);
   await night();
   assert.equal(asked.length, 0, "one of them still has the name it was given");

@@ -75,7 +75,7 @@ Keep, because it is not compatibility:
 - product history: goal events and timelines, artifact versions (fixed versions people keep and reference), undo, run records, notification records;
 - the minimal `C-12` floor: the single-Home exclusive write lock, idempotent `CREATE TABLE IF NOT EXISTS`, and the conflict exit for real multi-device sync;
 - sync protocol compatibility between devices;
-- the optional, plugin-declared `supersedes` migration helper (an upgrade is a new plugin).
+- the optional, plugin-declared `supersedes` migration helper (an upgrade that comes from elsewhere may be a new plugin; one the person makes in Studio stays the same plugin, decision 150).
 
 Afterwards, a store opened by the current code either works or refuses clearly; it never migrates silently. Rules and docs that required keeping history are changed in the same pass.
 

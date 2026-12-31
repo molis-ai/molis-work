@@ -1,7 +1,7 @@
 import type { FormRecord } from "../contract.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formPath, formTitle, make, type FormPage } from "./status.js";
-import { buildFields, collectAnswers, loadResults, missingRequired, type Results } from "./results.js";
+import { answerSheet, collectAnswers, loadResults, missingRequired, type Results } from "./results.js";
 
 const uiText = globalThis.t;
 
@@ -41,26 +41,22 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     stage.showModal();
     void leave();
   });
-  const renderThanks = (countValue?: number) => {
-    sheet.replaceChildren();
+  const thanks = async () => {
     fields = null;
-    const children: HTMLElement[] = [make("h1", "", uiText.text("form.fill.done-title"))];
-    if (typeof countValue === "number") children.push(make("p", "form-fill-lede", uiText.text("form.fill.done-count", { count: countValue })));
+    sheet.onsubmit = null;
+    const total = make("p", "form-fill-lede");
+    total.hidden = true;
     const next = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.next")); next.type = "button"; next.onclick = draw;
     const quit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); quit.type = "button"; quit.onclick = close;
     const row = make("div", "form-fill-actions"); row.append(quit, next);
-    children.push(row);
-    sheet.append(...children);
+    sheet.replaceChildren(make("h1", "", uiText.text("form.fill.done-title")), total, row);
     next.focus();
-  };
-  const thanks = async () => {
-    try {
-      const results = await request<Results>("GET", formPath(record.id, "/results"));
-      if (!page.host.scope.alive || closed) return;
-      renderThanks(results.analysis?.submission_count);
-    } catch {
-      if (!page.host.scope.alive || closed) return;
-      renderThanks();
+    // The optional count only updates this receipt, even if the next person has already started.
+    const results = await request<Results>("GET", formPath(record.id, "/results"), undefined, page.host.scope.signal).catch(() => null);
+    const count = results?.analysis?.submission_count;
+    if (typeof count === "number") {
+      total.textContent = uiText.text("form.fill.done-count", { count });
+      total.hidden = false;
     }
   };
   const draw = () => {
@@ -68,32 +64,35 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     sheet.append(make("p", "form-fill-kicker", uiText.text("form.fill.kicker")), make("h1", "", displayTitle));
     if (record.description) sheet.append(make("p", "form-fill-lede", record.description));
     const asked = fields = make("div", "form-fill-fields");
-    buildFields(asked, record.questions || []);
+    const response = answerSheet(page, record, asked, "fill");
+    const status = make("p", "form-fill-lede"); status.setAttribute("role", "status"); status.hidden = true;
     const error = make("p", "form-fill-error"); error.setAttribute("role", "alert");
     const actions = make("div", "form-fill-actions");
     const exit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); exit.type = "button"; exit.onclick = () => void leave();
     const submit = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.submit")); submit.type = "submit";
     actions.append(exit, submit);
-    sheet.append(asked, error, actions);
-    let attempt: { fingerprint: string; key: string } | null = null;
+    sheet.append(asked, status, error, actions);
     sheet.onsubmit = async (event) => {
       event.preventDefault();
+      if (closed || submit.disabled || !page.host.scope.alive) return;
+      status.hidden = true;
       const answers = collectAnswers(asked);
-      const missing = missingRequired(record.questions || [], answers);
+      const missing = missingRequired(response.questions, answers);
       if (missing) { error.textContent = uiText.text("form.fill.missing-required-title", { title: missing.title }); return; }
-      const fingerprint = JSON.stringify(answers);
-      if (!attempt || attempt.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
       submit.disabled = true; error.textContent = "";
+      let edited: boolean;
       try {
-        await request("POST", formPath(record.id, "/submit"), { answers, request_id: attempt.key, source: "fill" });
-        attempt = null;
+        edited = await response.submit(answers);
       } catch (failure) {
-        if (!page.host.scope.alive || isAbort(failure)) return;
-        molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
-        submit.disabled = false;
+        if (!closed && page.host.scope.alive && !isAbort(failure)) molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
         return;
+      } finally {
+        submit.disabled = false;
       }
-      await thanks();
+      if (closed || !page.host.scope.alive) return;
+      if (!edited) return thanks();
+      status.textContent = uiText.text("form.fill.edits-unsubmitted");
+      status.hidden = false;
     };
     requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus());
   };

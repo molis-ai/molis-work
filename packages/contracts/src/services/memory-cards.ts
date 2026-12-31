@@ -26,6 +26,8 @@ export interface MemoryCard extends MemoryCardGuide {
   category_id: string;
   /** Its plugin suggests that what is filed here be used everywhere. Only a suggestion: it switches nothing on. */
   suggests_everywhere: boolean;
+  /** What is on it is given to every round from its start, not left for the AI to look up (decision 152). The person's switch on any card. */
+  always: boolean;
 }
 export interface MemoryCategory extends MemoryCardGuide {
   category_id: string;
@@ -61,6 +63,8 @@ export interface MemoryCardChange {
   open_when?: string;
   everywhere?: boolean;
   ai_adds?: boolean;
+  /** `edit` of a card. */
+  always?: boolean;
   memory_ids?: string[];
 }
 export interface MemoryCardChangeResult { id: string | null; categories: MemoryCategory[] }
@@ -90,7 +94,7 @@ export interface MemoryCardRow {
   parent: string | null;
   at: string;
   /** The person's own words and choices; what is absent is still its plugin's. */
-  set: Partial<MemoryCardGuide>;
+  set: Partial<MemoryCardGuide & Pick<MemoryCard, "always">>;
   removed?: true;
   /** What its plugin said when something was last put there: what stays once the plugin is gone. Absent on the person's own. */
   brought?: { provider_id: string; provider: string; name: string; keeps: string; open_when: string; suggests_everywhere: boolean };

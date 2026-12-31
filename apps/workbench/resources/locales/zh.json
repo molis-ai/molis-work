@@ -1934,6 +1934,8 @@
     "workbench.memory-page.ack-projects": "适用于 {count} 个项目。",
     "workbench.memory-page.reword": "修改",
     "workbench.memory-page.every-time": "每次都参考",
+    "workbench.memory-page.card-every-time-hint": "每轮对话一开始就带上这张卡里的记忆，不用 AI 自己翻；划词推荐和外部工具也会参考。会多用一些模型用量。",
+    "workbench.memory-page.every-time-by-card": "它所在的卡片已设为每次都参考。",
     "workbench.memory-page.skip": "本次对话不用",
     "workbench.memory-page.changed-since": "这次回答之后，这条记忆有过改动。这里显示的是现在的样子。",
     "workbench.memory-page.skip-on": "从下一条消息起，本次对话不再参考这条记忆。",

@@ -2102,6 +2102,8 @@
     },
     "workbench.memory-page.reword": "Edit",
     "workbench.memory-page.every-time": "Use every time",
+    "workbench.memory-page.card-every-time-hint": "What is on this card goes along with every message from the start, so AI does not have to look it up; suggestions on selected text and outside tools use it too. This uses a little more of the model.",
+    "workbench.memory-page.every-time-by-card": "A card it is on is already used every time.",
     "workbench.memory-page.skip": "Not in this conversation",
     "workbench.memory-page.changed-since": "This memory has changed since this answer. You see it as it is now.",
     "workbench.memory-page.skip-on": "From your next message, this conversation no longer refers to this memory.",

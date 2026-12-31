@@ -1,6 +1,6 @@
 {
   "revision": "138cba76b219dcd1f7bba1a1bba5834df3686a93",
-  "generatedAt": "2026-12-31T07:17:30Z",
+  "generatedAt": "2026-12-31T07:42:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6555,12 +6555,15 @@
       "group": "merged",
       "prs": [
         "4153",
-        "4749"
+        "4749",
+        "4798"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4798"
+      ],
       "parts": [],
       "who": "",
-      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动",
+      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6601,15 +6604,17 @@
       "group": "active",
       "prs": [
         "4781",
-        "4786"
+        "4786",
+        "4797"
       ],
       "openPrs": [
         "4781",
-        "4786"
+        "4786",
+        "4797"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4781 lane/114-4-move-rows、#4786 lane/114-4-revise",
+      "note": "开放 PR：#4781 lane/114-4-move-rows、#4786 lane/114-4-revise、#4797 lane/114-4-who-uses",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6827,8 +6832,8 @@
       "batch": "115",
       "title": "外部会话进度进简报，核对厂商差异",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10204,6 +10209,22 @@
     {
       "number": 4792,
       "title": "docs: 清理全仓历史媒体、过期记录与已完成 spec，并同步现行文档与路线图基线"
+    },
+    {
+      "number": 4793,
+      "title": "采用配置后只接着做原对话的事，保留后来发送和等待处理的消息"
+    },
+    {
+      "number": 4794,
+      "title": "确认记忆更正时只重问变动的原句，保留其他选择"
+    },
+    {
+      "number": 4795,
+      "title": "从菜单、快捷键或托盘正常退出前，先等当前保存完成"
+    },
+    {
+      "number": 4796,
+      "title": "修好 main 上必红的流式回复用例：空项目第一句带「配置空间」，过程里正好记这一步"
     }
   ]
 }

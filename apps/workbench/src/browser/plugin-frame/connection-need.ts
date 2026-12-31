@@ -241,10 +241,10 @@ function createConnectionCard(
     reopen: entry => {
       const target = entry.auth?.url;
       if (!target || !isConnectionLoginUrl(target)) return;
-      const auth = entry.auth, external = globalThis.molisWorkOpenExternalUrl;
+      const auth = entry.auth, openExternal = globalThis.molisWorkOpenExternalUrl;
       void (async () => {
         try {
-          if (external) await external(target);
+          if (typeof openExternal === "function") await openExternal(target);
           else window.open(target, "_blank", "noopener,noreferrer");
           if (!live(entry) || entry.auth !== auth || auth?.unavailable) return;
           entry.note = ""; entry.danger = false;

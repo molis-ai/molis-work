@@ -27,6 +27,7 @@ import {
   type McpToolAnnotations,
   mcpToolEffect,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -153,7 +154,7 @@ export function registerMcpTool(options: {
   description: string;
   permissions: readonly string[];
   trust?: string;
-  availability(): ActionAvailability;
+  availability(caller: ActionCallContext): ActionAvailability;
   libraryId?: number;
   enabled?: boolean;
   call(input: Record<string, unknown>, caller: ActionExecutionContext, readOnly: boolean): Promise<unknown>;
@@ -169,7 +170,8 @@ export function registerMcpTool(options: {
       description: mcpModelToolDescription(provider.title, description),
       kind, effect,
       scope: project ? "project" : "home", audiences: ["user", "workflow", "agent", "mcp", "plugin"],
-      permissions: options.permissions, scheduling: "concurrent", execution: { cost: "unknown" }, subject_kinds: [],
+      // Whatever it answers comes from what the person connected.
+      permissions: options.permissions, tells_of: [PLUGIN_CONNECTIONS_PERMISSION], scheduling: "concurrent", execution: { cost: "unknown" }, subject_kinds: [],
       input_schema: contract.schema, output_schema: project ? EXTERNAL_MCP_OUTPUT : { type: "object" },
       ...(project ? { result_view: { summary: readWorkbenchText("common.presentation.done", "en"), summary_text: { owner: "workbench", key: "common.presentation.done" }, text_pointer: "/text" } } : {}),
     },

@@ -3,7 +3,7 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { createComposer } from "./composer.js";
 import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
-import { attr, el, moveFocusByArrow, typeableOrCap } from "./stage.js";
+import { attr, el, listedWorks, moveFocusByArrow, typeableOrCap } from "./stage.js";
 import type { Editor, Host, ReadText, Session } from "./types.js";
 
 interface Options {
@@ -90,7 +90,7 @@ export function createRecipients(options: Options) {
         ...othersGroup);
       return true;
     }
-    const recent = session.works.filter((work) => !work.reply_target).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
+    const recent = listedWorks(session.works).filter((work) => !work.reply_target).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
     const assistant = (id: string | null) => () => { editorState.declined = page; if (id && id === session.curId) composer.openConversation(); else { void switchTo(id); if (id) setPanel(true); } composer.syncComposer(); };
     sendTo.replaceChildren(...pageGroup, sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !session.curId, assistant(null)), ...recent.map((work) => sendToItem(spark, work.title, formatAgo(work.updated_at), !onPage && session.curId === work.work_id, assistant(work.work_id)))]), ...othersGroup, ...spaceGroup);
     return true;

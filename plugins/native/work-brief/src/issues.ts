@@ -99,10 +99,10 @@ export class IssueWriter {
   // ---- Times -----------------------------------------------------------------------------------------------------------------
 
   next(rhythm: Rhythm): string | null { return rhythm.enabled ? nextRecurrenceTimes(rhythm.timing, this.clock())[0]?.at ?? null : null; }
-  /** When the next one comes, as the platform will wake for it: later than the rule says while the person holds back all that runs by itself here. */
+  /** When the next one comes, as the platform will wake for it: later than the rule says while the person holds back all that runs by itself here, or not at all when that takes in its last time. */
   comes(rhythm: Rhythm, waiting = this.waiting()): string | null {
     const own = this.next(rhythm), waits = waiting.get(rhythmKey(rhythm.rhythm_id));
-    return own && waits && waits > own ? waits : own;
+    return own && waits ? waits > own ? waits : own : null;
   }
   /** What the registry waits for, by its key. */
   waiting(): ReadonlyMap<string, string> { return new Map(collectPagesSync(cursor => this.ports.due.list({ cursor })).map(({ entry_key, due_at, held_until }) => [entry_key, held_until ?? due_at])); }
@@ -143,19 +143,21 @@ export class IssueWriter {
   }
 
   /**
-   * A time does not wait for an issue that stands still: one whose conversation the person paused, or that was cut off before its conversation was known.
+   * A time does not wait for an issue that stands still: one whose conversation the person paused, or is over without having said so (what it read by
+   * was taken back while it was paused, or no Agent may be run any more), or that was cut off before its conversation was known.
    * What it was to tell is told by the one that is written now, which goes back to the last that was.
    */
   async #makeWay(rhythm_id: string, due_at: string, authority: IssueAuthority): Promise<void> {
     for (const run of this.ports.read(store => store.issues.writing(rhythm_id))) {
       if (this.#opening.has(run.run_id)) continue;
-      const [work] = run.work_id ? await this.works([run.work_id], authority).catch(() => []) : [];
+      if (!run.work_id) { if (run.due_at !== due_at && !this.#cutOff.has(run.run_id)) await this.#fail(run, cutShort(run), authority); continue; }
+      const [work] = await this.works([run.work_id], authority).catch(() => []);
       if (work?.state === "waiting") {
         await this.#fail(run, { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.paused" } }, authority);
         // Gone on with later, it would write what is not taken any more, and say that it was done.
         await this.#letGo(work.work_id, authority);
       }
-      else if (!run.work_id && run.due_at !== due_at && !this.#cutOff.has(run.run_id)) await this.#fail(run, cutShort(run), authority);
+      else await this.#lookOnce(run, authority);
     }
   }
 
@@ -266,7 +268,7 @@ export class IssueWriter {
     this.ports.changed(["self", "overview"]);
     try {
       const { last, without } = this.ports.read(store => ({ last: store.lastIssue(rhythm.rhythm_id, run.facts.for ?? []), without: store.issues.readsOff() }));
-      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal ? await this.joined(authority) ?? [] : [], without), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
+      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal && !run.facts.for ? await this.joined(authority) ?? [] : [], without), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
         ...(without.length ? { without } : {}), ...(run.facts.for ? { for_plugins: [...run.facts.for] } : {}),
         tell: { done: "ready", failed: "failed", open: { id: run.run_id, title: run.title } },
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };
@@ -459,6 +461,8 @@ export class IssueWriter {
   /** What a stop left behind, or nobody was there for: issues cut off, conversations that ended meanwhile, and times that were missed. */
   async reconcile(authority: IssueAuthority): Promise<void> {
     const { writing, rhythms, failed } = this.ports.read(store => ({ writing: store.issues.writing(), rhythms: store.issues.rhythms(), failed: store.issues.failed(20) }));
+    // First of all: until its time is there again, a rhythm is said to have none to come.
+    this.#keepTimes(rhythms.map(one => one.rhythm_id));
     for (const run of writing) {
       if (this.#opening.has(run.run_id)) continue;
       try { await this.#putRight(run, rhythms.find(one => one.rhythm_id === run.rhythm_id), authority); }
@@ -472,7 +476,6 @@ export class IssueWriter {
     // The same key again says nothing twice, so a stop right after one failed costs nothing.
     for (const run of failed) if (!run.work_id && run.asked === "due" && run.problem) await this.#tell({ run_id: run.run_id }, authority);
     for (const rhythm of rhythms) if (rhythm.enabled && this.#untold(rhythm).length) await this.#tell({ rhythm_id: rhythm.rhythm_id }, authority);
-    this.#keepTimes(rhythms.map(one => one.rhythm_id));
   }
   /** Woken for one under way. Where its conversation is not known, whoever asked for it was gone before that. */
   async #look(run: IssueRun, authority: IssueAuthority): Promise<void> {

@@ -41,6 +41,7 @@ interface SearchHostPorts {
   openPersonalSpace?(): Promise<LocalHostProjectReference | undefined>;
   /** Which pieces of an open project are the same content as this one; nothing is while it is closed. */
   sameContent?: KnowledgeHostPorts["sameContent"];
+  goesWithout?: KnowledgeHostPorts["goesWithout"];
   onError?(error: unknown, where: string): void;
 }
 
@@ -53,7 +54,7 @@ export interface SearchHost {
   projectDeleted(projectId: string): void;
   confirmReferences(projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]): Promise<boolean[]>;
   readReferences(projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]): Promise<({ label: string; revision: string } | null)[]>;
-  knowledgeTally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
+  knowledgeTally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
   knowledgeSettled(projectId: string): Promise<void>;
   aiReading: KnowledgeHost["aiReading"];
@@ -91,6 +92,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knownProjects: () => ports.knownProjects(),
     personalSpace: PERSONAL_SPACE_PROJECT_ID,
     projects: async () => (await ports.catalogProjects?.() ?? []).map(project => ({ ...project, open: Boolean(backgroundProject(project.project_id)) })),
+    ...(ports.goesWithout ? { goesWithout: ports.goesWithout } : {}),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const access = (caller: ActionCallContext): SearchAccess => ({ client: searchClient(clientFor(caller)), caller });
@@ -113,7 +115,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     sessionLifecycle: ports.sessionLifecycle,
     search: { query: (queryAccess, input) => service.query({ ...queryAccess, client: searchClient(queryAccess.client) }, input),
       refresh: (refreshAccess, input) => service.refresh({ ...refreshAccess, client: searchClient(refreshAccess.client) }, input), indexedCatalog: queryAccess => service.indexedCatalog(queryAccess) },
-    ...(ports.sameContent ? { sameContent: ports.sameContent } : {}), ...(ports.onError ? { onError: ports.onError } : {}),
+    ...(ports.sameContent ? { sameContent: ports.sameContent } : {}), ...(ports.goesWithout ? { goesWithout: ports.goesWithout } : {}), ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
@@ -142,7 +144,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     projectDeleted,
     confirmReferences: async (projectId, picked, kinds) => (await read(projectId, picked, kinds)).map(found => found !== null),
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
-    knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
+    knowledgeTally: (projectId, views, reader) => knowledge.tally(projectId, views, reader),
     knowledgeCatalog: (projectId, views, words, catalogAccess) => knowledge.catalog(projectId, views, words, catalogAccess),
     knowledgeSettled: projectId => knowledge.settled(projectId),
     aiReading: (caller, definition, input) => knowledge.aiReading(caller, definition, input),

@@ -639,17 +639,17 @@ function createViewAndRecordActions(workspace: OpeningsWorkspace) {
       if (tab?.plugin !== plugin || tab.kind !== "item") return;
       workspace.panes.writeView(pane!.id, view, tab.id);
     },
-    closeItem(plugin: string, itemId?: string) {
+    closeItem(plugin: string, itemId?: string, show?: { itemId: string; title: string }) {
       let closed = false;
-      workspace.state.panes.forEach((pane) =>
-        pane.tabs
-          .filter((tab) => tab.plugin === plugin && tab.kind === "item" && tab.itemId === itemId)
-          .map((tab) => tab.id)
-          .forEach((id) => {
-            workspace.ops.closeTab(workspace.state, pane.id, id);
-            closed = true;
-          }),
-      );
+      for (const pane of [...workspace.state.panes]) {
+        const ids = pane.tabs.filter((tab) => tab.plugin === plugin && tab.kind === "item" && tab.itemId === itemId).map((tab) => tab.id);
+        // As the person's own close: what was in front before it comes back, not whatever stands next to it.
+        for (const id of ids) workspace.places.closeTabBack(pane.id, id);
+        closed ||= ids.length > 0;
+        // Half a window that held it and nothing else goes with it: the plugin's own page was only ever behind it there.
+        if (ids.length && workspace.state.panes.length > 1 && workspace.state.panes.includes(pane) && pane.tabs.every((tab) => tab.kind === "plugin" && tab.plugin === plugin))
+          workspace.ops.closePane(workspace.state, pane.id);
+      }
       const moved = workspace.state.side.blocks.find(
         (tab) => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId,
       );
@@ -663,6 +663,14 @@ function createViewAndRecordActions(workspace: OpeningsWorkspace) {
         workspace.panes.apply();
         workspace.panes.persist();
       }
+      if (!show) return;
+      // It comes in place of what closed, so going to the half it stands in is no surprise to announce.
+      const at = workspace.ops.locate(workspace.state, plugin, show.itemId);
+      if (at && !at.side) {
+        workspace.state.focusedPaneId = at.paneId;
+        workspace.column = "main";
+      }
+      openItemInWorkspace(workspace, plugin, show.itemId, show.title);
     },
   };
 }

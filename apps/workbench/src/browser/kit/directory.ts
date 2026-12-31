@@ -140,6 +140,14 @@ function rail(rows: (KitEntry | LibraryAction)[], view: View) {
   }).join("")}</nav>`;
 }
 
+const OVERVIEW_LABELS: Record<KitKind, string> = {
+  skill: "workbench.kit.overview-skills",
+  role: "workbench.kit.overview-roles",
+  prompt: "workbench.kit.overview-prompts",
+  tool: "workbench.kit.overview-tools",
+  mcp: "workbench.kit.overview-mcp",
+};
+
 export function directoryMarkup(kit: Kit, view: View, library: boolean, detail = "") {
   const rows = directoryEntries(kit, view);
   if (view.assignment) {
@@ -151,9 +159,8 @@ export function directoryMarkup(kit: Kit, view: View, library: boolean, detail =
   const total = Math.ceil(rows.length / pageSize);
   const page = view.page = index >= 0 ? Math.floor(index / pageSize) : Math.max(0, Math.min(total - 1, view.page ?? 0));
   if (view.item && detail) {
-    const label = library ? readText("workbench.kit.overview-library")
-      : view.kind === "tool" ? readText("workbench.kit.overview-tools")
-      : view.kind === "mcp" ? readText("workbench.kit.overview-mcp") : readText("workbench.kit.overview-skills");
+    const label = library || view.kind === "all" || view.kind === "action"
+      ? readText("workbench.kit.overview-library") : readText(OVERVIEW_LABELS[view.kind]);
     return `${issues}<div class="kit-reader"><div class="kit-index">${overviewButton(label)}${rail(rows, view)}</div>${detail}</div>`;
   }
   const shown = rows.slice(page * pageSize, page * pageSize + pageSize);

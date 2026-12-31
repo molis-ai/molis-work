@@ -6,7 +6,7 @@ import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { createDoneWhen } from "./done-when.js";
 import type { createSideKit } from "./side-kit.js";
-import { el, keyed, moveFocusByArrow, placer, setText, subjectKey, typeableOrCap } from "./stage.js";
+import { el, keyed, listedWorks, moveFocusByArrow, placer, setText, subjectKey, typeableOrCap } from "./stage.js";
 import type { createLayout, createStrip } from "./strip.js";
 import type {
   Display, Host, LineEvent, Put, ReadText, Round, Selection, Session, Starter, Store, Subject, View, WaitingRow,
@@ -194,7 +194,7 @@ export function createWorkList({
   function paintList() {
     if (nav.hidden) return;
     const labels = [readText("workbench.assistant-island.group-waiting"), readText("workbench.assistant-island.group-in-progress"), readText("workbench.assistant-island.group-recent")];
-    const rows = session.works.map(work => {
+    const rows = listedWorks(session.works).map(work => {
       const mark = heading.markOf(work);
       return { work, group: mark === "waiting" ? 0 : work.state === "running" || work.state === "waiting" || work.state === "paused" ? 1 : 2, mark, meta: workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title) };
     });
@@ -359,7 +359,7 @@ export function createHead(options: Options) {
     if (!emptyList) return;
     if (session.curId || session.curEvent) { if (emptyList.dataset.signature !== undefined) { delete emptyList.dataset.signature; emptyList.replaceChildren(); } return; }
     const starters = startersFor();
-    const recent = session.works.filter((work) => !work.archived && !work.delegated_by).slice().sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
+    const recent = listedWorks(session.works).filter((work) => !work.archived && !work.delegated_by).slice().sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
     const signature = JSON.stringify([session.project?.id || "", starters.map((one) => [one.label, one.key || "", one.kind || ""]), recent.map((work) => [work.work_id, work.title, work.state, work.pending_control, markOf(work)])]);
     if (emptyList.dataset.signature === signature) return;
     emptyList.dataset.signature = signature;

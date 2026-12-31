@@ -91,7 +91,7 @@ interface Blueprint {
   parts: BlueprintPart[];        // 至少一项；part_id 在场景包内唯一、跨版本稳定（升级差异按它对）
   purpose: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
-  example_task: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  example_task: { title: TextRef; input: TextRef; prefill?: boolean; step_ids: string[]; result: { part_id: string; location: TextRef } };
   place?: "personal";            // 默认放个人空间；不写就是新建一个项目（118-3）
   ask?: BlueprintAsk;            // 看摆法之前问的一句，可以不答（118-3）
 }
@@ -152,7 +152,7 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 | 首页与起步内容 | `content` 的首页类型、主人的内容类型；现有页面合同表达内容和动作绑定 | 首页服务、各内容主人；生成页面不变成插件；没有依赖不显示可用假按钮 |
 | 示范任务 | `example_task` 的标题、真实输入说明、`step_ids` 和结果 `part_id/location` | 结果部分须指向 `plugin` 或 `content` 的实际主人；location 是对结果位置的说明，不是假造的对象 ID。完成后对象由主人返回 |
 
-**问一句和默认放哪（118-3）。** `ask` 只决定这个空间叫什么、第一件事怎么写，不改零件；没答时用场景包自己的 `title` 和 `example_task.input`。代码放哪个文件夹不写进场景包，引导也不问：它打开的插件里有声明接收 `code_root` 的，方案就写明代码放在默认文件夹，人可以当场用系统窗口换成自己的；换了以后它成为这个空间的默认文件夹，并交给那个插件。选不选都有第一件事，助理推荐的也一样（用户 2026-12-23）。助理推荐一套现成的时直接指向那个包，不抄成草稿；这个空间采用过某套又没撤销时，不再列出这一套。
+**问一句和默认放哪（118-3）。** `ask` 只决定这个空间叫什么、第一件事怎么写，不改零件；没答时保留场景名，默认用示范任务的输入。行业观察与写作等需要本人选题的场景可声明 `example_task.prefill: false`，仅把示例用于展示。跳过后方案和聊天输入框留空，不让助理代选，不发送消息。回答后按原话准备第一件事，保留本人后续修改。用 `tests/blueprint-adoption-owners.test.ts` 和 `tests/onboarding-journey.e2e.test.ts` 验证。代码放哪个文件夹不写进场景包，引导也不问：它打开的插件里有声明接收 `code_root` 的，方案就写明代码放在默认文件夹，人可以当场用系统窗口换成自己的；换了以后它成为这个空间的默认文件夹，并交给那个插件。选不选都有第一件事，助理推荐的也一样（用户 2026-12-23）。助理推荐一套现成的时直接指向那个包，不抄成草稿；这个空间采用过某套又没撤销时，不再列出这一套。
 
 所有场景共用这些字段，不设 `official` 或三个内置场景的分支。声明不能用文本冒充能力：缺少 owner schema、公开动作、目录绑定时只保留建议并说明未就绪。长正文仍在 `content.body`／`RoleTemplate.instructions`，不拆入界面词表；示范任务使用用户自己的输入，需要展示样例的正文须明确说明是示例。
 

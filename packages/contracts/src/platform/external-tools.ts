@@ -29,7 +29,8 @@ export interface ExternalToolPath {
  * `terminal.command`, else the first of `detect.commands`; `{session_id}` and `{query}` are the only placeholders, each a whole element.
  */
 export type ExternalToolAccess =
-  | { via: "command"; argv: readonly string[]; output: "json" | "jsonl" | "text" | "interactive"; trust: ExternalToolReachedTrust }
+  | { via: "command"; argv: readonly string[]; output: "json" | "jsonl" | "text" | "interactive"; trust: ExternalToolReachedTrust;
+      /** How a version before `before` is asked, where the tool changed its commands and both are still in use. */ older?: { before: string; argv: readonly string[] } }
   | { via: "protocol"; protocol: string; method: string; trust: ExternalToolReachedTrust }
   | { via: "service"; service_id: string; trust: ExternalToolReachedTrust }
   | { via: "local_record"; root: ExternalToolPath; format: "documented" | "internal"; trust: ExternalToolReachedTrust }
@@ -81,6 +82,8 @@ export interface ExternalToolEntry {
   sessions: Readonly<Record<ExternalSessionCapability, ExternalToolAccess>>;
   /** When this row was last checked, and against which version. */
   checked: { on: string; version?: string };
+  /** A real install whose sessions an adapter read on a computer, and when. Without it the row goes by what is written about the tool. */
+  tried?: { on: string; versions: readonly string[] };
 }
 
 /**
@@ -112,10 +115,22 @@ const CHECKED = { on: "2026-11-05" } as const;
 const CODEX_HOME = { base: "home", segments: [".codex"], env: "CODEX_HOME" } as const;
 const CLAUDE_PROJECTS = { base: "home", segments: [".claude", "projects"] } as const;
 const PI_SESSIONS = { base: "home", segments: [".pi", "agent", "sessions"] } as const;
+const QODER_PROJECTS = { base: "home", segments: [".qoder", "projects"] } as const;
+const QWEN_PROJECTS = { base: "home", segments: [".qwen", "projects"] } as const;
+const CODEBUDDY_PROJECTS = { base: "home", segments: [".codebuddy", "projects"] } as const;
+const COPILOT_SESSIONS = { base: "home", segments: [".copilot", "session-state"] } as const;
 const QODER_CN_PROJECTS = { base: "home", segments: [".qoder-cn", "projects"] } as const;
 const KIMI_SESSIONS = { base: "home", segments: [".kimi-code", "sessions"] } as const;
 const MINIMAX_HOME = { base: "home", segments: [".minimax"] } as const;
 const GEMINI_CHATS = { base: "home", segments: [".gemini", "tmp"] } as const;
+
+/**
+ * Fixed in full: nothing of the person's is put in. Neither goes on with a session that was under way. 2.x gives 50 when it is not told how many;
+ * the number is only there to ask for all, and what bounds the answer is the size a command's output may have.
+ */
+const OPENCODE_LIST = { via: "command", argv: ["--standalone", "api", "session.list", "--param", "limit=100000", "--param", "archived=false"], output: "json", trust: "help", older: { before: "2.0",
+  argv: ["db", "--format", "json", "select id, title, directory, parent_id, time_updated from session where time_archived is null order by time_updated desc"] } } as const;
+const OPENCODE_EXPORT = { via: "command", argv: ["--standalone", "session", "export", "{session_id}"], output: "json", trust: "help", older: { before: "2.0", argv: ["export", "{session_id}"] } } as const;
 
 /**
  * The register's rows with their literal values, kept inside this module: the public API is the entry shape and the types
@@ -136,7 +151,7 @@ const REGISTER = [
       resume: { via: "command", argv: ["resume", "{session_id}"], output: "interactive", trust: "help" },
       send: { via: "protocol", protocol: "codex app-server", method: "turn/start", trust: "official" },
       stop: { via: "protocol", protocol: "codex app-server", method: "turn/interrupt", trust: "official" } },
-    checked: { on: "2026-12-21", version: "0.177.3" } },
+    checked: { on: "2026-12-21", version: "0.177.3" }, tried: { on: "2026-12-30", versions: ["0.177.3"] } },
   { id: "claude-code", session_feature: { rank: 1, glyph: "burst" }, session_adapter: "claudeCodeAdapter", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
     data_root: CLAUDE_PROJECTS, mcp_integration: true, terminal: { command: "claude" },
     session_env: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"], character_import: { config_root: { base: "home", segments: [".claude"] }, argv_template: ["{prompt}"],
@@ -151,7 +166,7 @@ const REGISTER = [
       running: { via: "command", argv: ["agents", "--json"], output: "json", trust: "help" },
       send: { via: "protocol", protocol: "claude stream-json", method: "user", trust: "official" },
       stop: { via: "protocol", protocol: "claude stream-json", method: "interrupt", trust: "official" } },
-    checked: { on: "2026-12-21", version: "2.1.295" } },
+    checked: { on: "2026-12-21", version: "2.1.295" }, tried: { on: "2026-12-30", versions: ["2.1.295"] } },
   // The Agent CLI. `~/.cursor` is shared with the editor, which is `cursor-editor` and imports nothing.
   { id: "cursor", display_name: "Cursor", vendor: "Cursor", surface: "cli", region: "global",
     detect: { commands: ["cursor-agent", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.cursor(?:-agent)?[/\\\\]|cursor-agent", ...VERSION_PROBE },
@@ -162,12 +177,13 @@ const REGISTER = [
       // The official form is `--resume [chatId]`, so two elements. Not tried on this machine: `cursor-agent` is not installed here.
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
     checked: CHECKED },
-  { id: "opencode", display_name: "OpenCode", vendor: "OpenCode", surface: "cli", region: "unspecified", detect: { commands: ["opencode"], ...VERSION_PROBE }, data_root: null,
+  // Both lines are in use: 2.x from its own installer, 1.x as the npm package. `session list` of either tells only the project it is run in.
+  { id: "opencode", session_adapter: "opencodeAdapter", display_name: "OpenCode", vendor: "OpenCode", surface: "cli", region: "unspecified", detect: { commands: ["opencode"], ...VERSION_PROBE }, data_root: null,
     mcp_integration: true, terminal: { command: "opencode" }, character_import: { config_root: { base: "xdg_config", segments: ["opencode"] }, argv_template: ["{cwd}", "--prompt", "{prompt}"] },
     project_instructions: { files: ["AGENTS.md", "CLAUDE.md"] },
-    sessions: { ...ALL_PENDING, discover: lead("`opencode session list`"), list: lead("`opencode session list`"), read: lead("`opencode export <id>`"), export: lead("`opencode export <id>`"),
-      resume: { via: "command", argv: ["--session", "{session_id}"], output: "interactive", trust: "repository" } },
-    checked: CHECKED },
+    sessions: { ...ALL_PENDING, discover: OPENCODE_LIST, list: OPENCODE_LIST, read: OPENCODE_EXPORT, export: OPENCODE_EXPORT,
+      resume: { via: "command", argv: ["--session", "{session_id}"], output: "interactive", trust: "help" } },
+    checked: { on: "2026-12-31", version: "2.7.0" }, tried: { on: "2026-12-31", versions: ["2.7.0", "1.19.6"] } },
   { id: "pi-agent", session_adapter: "piAgentAdapter", display_name: "Pi Agent", vendor: "Pi", surface: "cli", region: "unspecified", data_root: PI_SESSIONS, mcp_integration: true, terminal: { command: "pi" },
     project_instructions: { files: ["AGENTS.md", "CLAUDE.md"] },
     sessions: { ...ALL_PENDING,
@@ -210,15 +226,16 @@ const REGISTER = [
       read: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" },
       // The UUID only: the list numbers change.
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
-    checked: { on: "2026-11-15" } },
+    checked: { on: "2026-12-31", version: "0.74.1" } },
   { id: "antigravity-cli", display_name: "Antigravity 终端", display_name_en: "Antigravity CLI", vendor: "Google", surface: "cli", region: "global", data_root: null,
     sessions: { ...ALL_PENDING, discover: hidden(), list: inApp("`/resume`（第三方说法）", "third_party"), read: hidden(), resume: inApp("`/resume`（第三方说法）", "third_party") }, checked: CHECKED },
   { id: "antigravity-desktop", display_name: "Antigravity 桌面", display_name_en: "Antigravity Desktop", vendor: "Google", surface: "desktop", region: "global", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
-  { id: "copilot-cli", display_name: "Copilot CLI", vendor: "GitHub", surface: "cli", region: "global", detect: { commands: ["copilot"], ...VERSION_PROBE }, data_root: null,
+  { id: "copilot-cli", session_adapter: "copilotCliAdapter", display_name: "Copilot CLI", vendor: "GitHub", surface: "cli", region: "global", detect: { commands: ["copilot"], ...VERSION_PROBE }, data_root: COPILOT_SESSIONS,
     project_instructions: { files: [".github/copilot-instructions.md"], rule_directories: [{ path: ".github/instructions", extensions: [".md"] }] },
-    sessions: { ...ALL_PENDING, discover: lead("`~/.copilot/session-state/<id>/`"), list: inApp("只有 `--resume` 选择器"), read: lead("`events.jsonl`，格式未公开"),
+    sessions: { ...ALL_PENDING, discover: { via: "local_record", root: COPILOT_SESSIONS, format: "internal", trust: "official" }, list: inApp("只有 `--resume` 选择器"),
+      read: { via: "local_record", root: COPILOT_SESSIONS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
-    checked: CHECKED },
+    checked: { on: "2026-12-31", version: "1.0.129" }, tried: { on: "2026-12-31", versions: ["1.0.129"] } },
   { id: "copilot-ide", display_name: "Copilot IDE 会话", display_name_en: "Copilot IDE Sessions", vendor: "GitHub", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   { id: "copilot-coding-agent", session_adapter: "copilotCodingAgentAdapter", login_command: "gh auth refresh -h github.com -s repo", display_name: "Copilot 编码 Agent", display_name_en: "Copilot Coding Agent", vendor: "GitHub", surface: "cloud", region: "global", detect: { commands: ["gh"], ...VERSION_PROBE },
     sessions: { ...ALL_PENDING,
@@ -271,30 +288,33 @@ const REGISTER = [
     checked: CHECKED },
   { id: "amp-web", display_name: "Amp 网页", display_name_en: "Amp Web", vendor: "Amp", surface: "cloud", region: "global", sessions: { ...ALL_PENDING, export: inApp("网页里的导出") }, checked: CHECKED },
 
-  { id: "qwen-code", session_adapter: "qwenCodeAdapter", display_name: "Qwen Code", vendor: "Alibaba", surface: "cli", region: "unspecified", detect: { commands: ["qwen"], ...VERSION_PROBE }, data_root: null,
+  { id: "qwen-code", session_adapter: "qwenCodeAdapter", display_name: "Qwen Code", vendor: "Alibaba", surface: "cli", region: "unspecified", detect: { commands: ["qwen"], ...VERSION_PROBE }, data_root: QWEN_PROJECTS,
     project_instructions: { files: ["QWEN.md"] },
     sessions: { ...ALL_PENDING,
-      discover: { via: "command", argv: ["sessions", "list", "--json"], output: "json", trust: "official" },
-      list: { via: "command", argv: ["sessions", "list", "--json"], output: "json", trust: "official" },
-      read: pending("`/export` 在 TUI 内；`--acp`、`@qwen-code/sdk/peer` 未核"), resume: inApp("`/resume`"), export: inApp("`/export`") },
-    checked: CHECKED },
+      discover: { via: "local_record", root: QWEN_PROJECTS, format: "internal", trust: "repository" },
+      list: gap("not_offered", "`qwen sessions list` 只列当前文件夹的会话", "official"),
+      read: { via: "local_record", root: QWEN_PROJECTS, format: "internal", trust: "repository" },
+      resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "help" }, export: inApp("`/export`") },
+    checked: { on: "2026-12-31", version: "0.35.1" }, tried: { on: "2026-12-31", versions: ["0.35.1"] } },
   { id: "lingma", display_name: "通义灵码", display_name_en: "Tongyi Lingma", vendor: "Alibaba", surface: "ide", region: "unspecified", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
-  { id: "qoder", display_name: "Qoder CLI（国际）", display_name_en: "Qoder CLI (Global)", vendor: "Qoder", surface: "cli", region: "global", detect: { commands: ["qodercli"], ...VERSION_PROBE }, data_root: null,
-    sessions: { ...ALL_PENDING, discover: pending("`--list-sessions` 存在，输出格式未核"), list: pending("`--list-sessions` 存在，输出格式未核"), read: pending("`-p -o json` 是运行输出"),
+  { id: "qoder", session_adapter: "qoderAdapter", display_name: "Qoder CLI（国际）", display_name_en: "Qoder CLI (Global)", vendor: "Qoder", surface: "cli", region: "global", detect: { commands: ["qodercli"], ...VERSION_PROBE }, data_root: QODER_PROJECTS,
+    sessions: { ...ALL_PENDING, discover: { via: "local_record", root: QODER_PROJECTS, format: "internal", trust: "official" }, list: pending("`--list-sessions` 存在，输出格式未核"),
+      read: { via: "local_record", root: QODER_PROJECTS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["-r", "{session_id}"], output: "interactive", trust: "official" } },
     checked: CHECKED },
   { id: "qoder-ide", display_name: "Qoder IDE（国际）", display_name_en: "Qoder IDE (Global)", vendor: "Qoder", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   // Whether it shares sessions with the international build is not written anywhere; taken as not shared.
-  { id: "qoder-cn", session_feature: { rank: 5, glyph: "magnifier" }, session_adapter: "qoderCnAdapter", display_name: "Qoder CLI（国内）", display_name_en: "Qoder CLI (CN)", vendor: "Qoder", surface: "cli", region: "cn", detect: { commands: ["qodercn"], ...VERSION_PROBE }, data_root: QODER_CN_PROJECTS,
+  { id: "qoder-cn", session_feature: { rank: 5, glyph: "magnifier" }, session_adapter: "qoderAdapter", display_name: "Qoder CLI（国内）", display_name_en: "Qoder CLI (CN)", vendor: "Qoder", surface: "cli", region: "cn", detect: { commands: ["qodercn"], ...VERSION_PROBE }, data_root: QODER_CN_PROJECTS,
     sessions: { ...ALL_PENDING, discover: { via: "local_record", root: QODER_CN_PROJECTS, format: "internal", trust: "official" }, list: pending("`qodercn --list-sessions` 存在，JSON 输出未写"),
       read: { via: "local_record", root: QODER_CN_PROJECTS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["-r", "{session_id}"], output: "interactive", trust: "official" } },
     checked: { on: "2026-11-15" } },
   { id: "qoder-cn-ide", display_name: "Qoder IDE（国内）", display_name_en: "Qoder IDE (CN)", vendor: "Qoder", surface: "ide", region: "cn", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
-  { id: "codebuddy", display_name: "CodeBuddy Code（国际）", display_name_en: "CodeBuddy Code (Global)", vendor: "Tencent", surface: "cli", region: "global", detect: { commands: ["codebuddy"], ...VERSION_PROBE }, data_root: null,
-    sessions: { ...ALL_PENDING, list: pending("列表命令未查到"), read: pending("只知日志在 `~/.codebuddy/logs/`"),
+  { id: "codebuddy", session_adapter: "codebuddyAdapter", display_name: "CodeBuddy Code（国际）", display_name_en: "CodeBuddy Code (Global)", vendor: "Tencent", surface: "cli", region: "global", detect: { commands: ["codebuddy"], ...VERSION_PROBE }, data_root: CODEBUDDY_PROJECTS,
+    sessions: { ...ALL_PENDING, discover: { via: "local_record", root: CODEBUDDY_PROJECTS, format: "internal", trust: "official" }, list: pending("列表命令未查到"),
+      read: { via: "local_record", root: CODEBUDDY_PROJECTS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["-r", "{session_id}"], output: "interactive", trust: "official" } },
-    checked: CHECKED },
+    checked: { on: "2026-12-31", version: "2.192.0" }, tried: { on: "2026-12-31", versions: ["2.192.0"] } },
   { id: "codebuddy-cn", display_name: "CodeBuddy（国内）", display_name_en: "CodeBuddy (CN)", vendor: "Tencent", surface: "cli", region: "cn", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   { id: "codebuddy-ide", display_name: "CodeBuddy IDE", vendor: "Tencent", surface: "ide", region: "unspecified", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   { id: "trae", display_name: "TRAE（国际）", display_name_en: "TRAE (Global)", vendor: "ByteDance", surface: "ide", region: "global", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
@@ -306,9 +326,11 @@ const REGISTER = [
       discover: { via: "local_record", root: KIMI_SESSIONS, format: "internal", trust: "official" },
       list: inApp("`/sessions`"), read: { via: "local_record", root: KIMI_SESSIONS, format: "internal", trust: "official" },
       resume: { via: "command", argv: ["--session", "{session_id}"], output: "interactive", trust: "official" },
-      send: pending("`kimi acp`、Server API 未核"), export: pending("`kimi export <id>` 存在，输出格式未核") },
-    checked: { on: "2026-11-15" } },
-  { id: "zcode", display_name: "ZCode", vendor: "ZCode", surface: "desktop", region: "unspecified", data_root: null, sessions: { ...PRIVATE_APP, export: pending() }, checked: CHECKED },
+      send: pending("`kimi acp`、Server API 未核"), export: pending("`kimi export <id>` 给的是 ZIP") },
+    checked: { on: "2026-12-31", version: "2.12.0" }, tried: { on: "2026-12-31", versions: ["2.12.0"] } },
+  // Its app carries a stdio service that lists sessions. It gives what was said only in a session it has opened, and opening one starts the project's own plugins and hooks.
+  { id: "zcode", display_name: "ZCode", vendor: "Z.ai", surface: "desktop", region: "unspecified", data_root: null,
+    sessions: { ...PRIVATE_APP, read: gap("interactive_only", "要先打开会话才给内容，打开会启动项目里的插件和钩子", "help"), export: pending() }, checked: { on: "2026-12-31", version: "4.2.4" } },
   { id: "minimax-code", session_adapter: "minimaxCodeAdapter", display_name: "MiniMax Code", vendor: "MiniMax", surface: "cli", region: "unspecified", detect: { commands: ["mcode"], ...VERSION_PROBE }, data_root: MINIMAX_HOME,
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: MINIMAX_HOME, format: "internal", trust: "official" }, list: inApp("`/sessions`"),

@@ -93,7 +93,7 @@ jobs:
     needs: [build]
     if: ${{ (github.event_name != 'pull_request' || github.event.label.name == 'full-suite') && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       # On a pull request and by hand on another branch, a shard that fails cancels the others still running or waiting: a
       # red run reports its first failing file and frees the runners (user 2026-10-18). On an integration branch (`integration/**`,

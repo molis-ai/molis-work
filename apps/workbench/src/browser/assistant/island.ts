@@ -235,7 +235,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     const value = { kind: "date" as const, at: at.toISOString(), style: today ? "time" as const : "datetime" as const };
     return today ? readText("workbench.assistant-reading.today", { time: value }) : readText("common.generated.formatted", { value });
   };
-  const remember = () => store.set(scoped("current"), session.curId);
+  // One in no list is not where the person left off.
+  const remember = () => store.set(scoped("current"), session.works.some(work => work.work_id === session.curId && work.unlisted) ? null : session.curId);
   const effects = createEffectAnnouncer(thread, panel, session);
   const offline = el("div", "assistant-muted"); offline.setAttribute("role", "status"); offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);

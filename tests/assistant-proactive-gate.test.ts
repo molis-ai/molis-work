@@ -165,6 +165,9 @@ test("117-5 what nobody answered stands for three days, and an answer can be tak
   assert.deepEqual(gate.suggestions("p1").map(one => one.body), ["a", "b"]);
   assert.deepEqual([gate.suggestion("p1", first!.suggestion_id)?.body, gate.suggestion("p2", first!.suggestion_id)], ["a", undefined], "a suggestion is known in its own project only");
   later(71); assert.equal(gate.suggestions("p1").length, 2);
+  assert.deepEqual(gate.suggestions("p1", false).map(one => gate.lapsed(one)), [false, false]);
   later(2); assert.deepEqual(gate.suggestions("p1"), []);
+  gate.answer(first!.suggestion_id, "declined");
+  assert.deepEqual(gate.suggestions("p1", false).map(one => gate.lapsed(one)), [false, true], "only what nobody answered");
   assert.equal(gate.suggestions("p1", false).length, 2, "what was said is still known to the next look");
 });

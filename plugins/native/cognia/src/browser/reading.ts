@@ -305,7 +305,10 @@ const keepWords = (page: CogniaPage, id: string | null, sheet: HTMLElement, base
 export async function openEditor(page: CogniaPage, material: Material | null): Promise<void> {
   // A first keystroke must not save the other fields before their draft is known. restore() reuses this read.
   const id = material?.id ?? null;
-  if (!await withOpening(page, () => page.drafts.read(draftKey(id)))) return;
+  const opened = await withOpening(page, () => page.drafts.read(draftKey(id))).catch(() => {
+    notice(page, uiText.text("cognia.edit.draft-unavailable"));
+  });
+  if (!opened) return;
   closeEditor(page);
   const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
   const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
@@ -324,7 +327,9 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = base.body;
   part<HTMLSelectElement>(sheet, "[name=domain_id]").value = base.domain;
   const kept = keepWords(page, id, sheet, base);
-  page.editing = { id, kept, base, saving: false, follow: () => follow(page) };
+  const pending = page.savingMaterials?.get(id);
+  page.editing = pending ? Object.assign(pending, { kept, base, left: undefined, view: undefined })
+    : { id, kept, base, saving: false, follow: () => follow(page) };
   openSheet(page, "editor");
   named(page);
   notice(page, "");
@@ -354,7 +359,7 @@ function closeEditor(page: CogniaPage): void {
 
 function putAway(page: CogniaPage): void {
   if (page.editing) {
-    page.editing.left = { words: written(page), saved: page.drafts.entry(draftKey(page.editing.id)).saved };
+    if (page.editing.saving) page.editing.left = written(page);
     page.editing.kept.stop();
   }
   page.editing = null;
@@ -379,17 +384,23 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
   else fold(page);
 }
 
-/**
- * The words typed while a save was out, kept as that material's and measured against what was saved: a new material is no longer a
- * new one, so its words must not come back on the next new sheet. The person may go on writing, or have left meanwhile.
- */
-function keepRest(page: CogniaPage, editing: Editing, material: Material, sent: Words, rest: Words): Promise<void> {
-  // Never erase a draft just to write the same key again. A new material moves to its assigned key.
-  const cleared = editing.id === material.id ? Promise.resolve() : editing.kept.clear();
+/** Move the draft to the submitted words as soon as the write succeeds, before waiting for the display to refresh. */
+function keepAfterSave(page: CogniaPage, editing: Editing, material: Material, sent: Words): Promise<void> {
+  const here = page.editing === editing, rest = here ? written(page) : editing.left ?? sent;
+  if (!here && !changed(rest, sent)) return editing.kept.clear();
+  const created = editing.id !== material.id;
+  if (created) {
+    // The directory can already show the new item. Never replace words written there before the receipt arrived.
+    const target = page.drafts.entry(draftKey(material.id));
+    if (target.saved || target.value !== null) return Promise.resolve();
+  }
+  const cleared = created ? editing.kept.clear() : Promise.resolve();
   editing.kept.stop();
-  editing.kept = keepWords(page, material.id, page.editing === editing ? editorForm(page) : sheetOf(rest), sent);
+  editing.id = material.id;
+  editing.base = sent;
+  editing.kept = keepWords(page, material.id, here ? editorForm(page) : sheetOf(rest), sent);
   editing.kept.save();
-  if (page.editing !== editing) editing.kept.stop();
+  if (!here) editing.kept.stop();
   return cleared;
 }
 
@@ -431,34 +442,24 @@ function sayMerged(page: CogniaPage, sent: Words, base: Words, previous: Materia
 async function save(page: CogniaPage, editing: Editing): Promise<void> {
   const sent = written(page), path = editing.id ? `/materials/${encodeURIComponent(editing.id)}/update` : "/materials";
   if (!sent.title.trim()) return;
-  const { base } = editing;
+  const { id, base } = editing;
+  const pending = page.savingMaterials ??= new Map();
+  pending.set(id, editing);
   const { material, previous } = await page.api<{ material: Material; previous?: Material }>(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null,
-    ...(editing.id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) });
+    ...(id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) }).finally(() => pending.delete(id));
   const here = () => page.editing === editing;
-  // The version just written is read before the sheet turns back: editing it again must never start from the old text.
+  const kept = keepAfterSave(page, editing, material, sent);
   const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
-  const rest = here() ? written(page) : editing.left?.words ?? sent;
-  // A different editor of this material may now own a newer draft. Its text must survive this earlier receipt.
-  const superseded = editing.left && editing.left.saved !== page.drafts.entry(draftKey(editing.id)).saved;
-  if (!superseded && changed(rest, sent)) {
-    const kept = keepRest(page, editing, material, sent, rest);
-    if (here()) {
-      Object.assign(editing, { id: material.id, base: sent });
-      // Cancel goes back to reading what was saved; when that could not be read, to the list.
-      page.cur = read?.detail ?? null;
-      page.fixedRevision = undefined;
-    }
-    await kept;
-  } else if (!superseded) {
-    // Close the submitted sheet before waiting for storage. A keystroke during cleanup would be a new draft.
-    const cleared = editing.kept.clear();
-    if (here()) {
+  if (here()) {
+    page.cur = read?.detail ?? null;
+    page.fixedRevision = undefined;
+    if (!unsaved(page)) {
       const top = editorForm(page).scrollTop;
       putAway(page);
       if (read?.detail) { showMaterial(page, read.detail); restore(page, { top }); } else fold(page);
     }
-    await cleared;
   }
+  await kept;
   if (previous) sayMerged(page, sent, base, previous, material);
   await reload(page);
   if (read?.error && !here()) noticeFailure(page, read.error, { retry: () => void openMaterial(page, material.id).catch((next: unknown) => noticeFailure(page, next)) });

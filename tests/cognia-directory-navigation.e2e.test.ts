@@ -536,7 +536,11 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await hold("/library/materials");
   await frame.click(save);
   await frame.waitFor(released);
-  await frame.frameCommand("Input.insertText", { text: " Last one at nine." });
+  const append = async (text: string) => {
+    await frame.evaluate(`{ const field = document.querySelector('${body}'); field.focus(); field.setSelectionRange(field.value.length, field.value.length); }`);
+    await frame.frameCommand("Input.insertText", { text });
+  };
+  await append(" Last one at nine.");
   assert.equal(await frame.evaluate(`document.querySelector('${save}').disabled`), true, "one save at a time");
   for (const kind of ["rawKeyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type: kind, key: "s", code: "KeyS", windowsVirtualKeyCode: 83, modifiers: 4 });
   await frame.evaluate("window.held.release()");
@@ -557,7 +561,6 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await frame.click(back);
   await frame.click(".mw-page-head [data-cognia-action=add]");
   await frame.waitFor(visible(body));
-  await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual(await frame.evaluate(`[${value(title)}, ${value(body)}]`), ["", ""]);
   await frame.click(back);
   await frame.waitFor(visible(row(made)));
@@ -573,8 +576,15 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await frame.click(save);
   await frame.waitFor(released);
   const rest = whole + "\nReturn next day.";
-  await frame.evaluate(`document.querySelector('${body}').select()`);
-  await frame.frameCommand("Input.insertText", { text: rest });
+  await append("\nReturn next day.");
+  await browser.click(entry(slow));
+  await frame.waitFor(shown(slow));
+  await browser.waitFor(visible(entry(made)));
+  await browser.click(entry(made));
+  await frame.waitFor(shown({ ...peer, revision: peer.revision + 1 }));
+  await frame.click(edit);
+  await frame.waitFor(`${value(body)} === ${JSON.stringify(rest)}`);
+  assert.equal(await frame.evaluate(`document.querySelector('${save}').disabled`), true, "reopening continues the same save");
   await frame.evaluate("window.molisWorkRequest = window.held.request; window.held.release()");
   await frame.waitFor(`!document.querySelector('${save}').disabled && ${value(body)} === ${JSON.stringify(rest)}`);
   const { material: merged } = await browser.web.get<{ material: Material }>(url);

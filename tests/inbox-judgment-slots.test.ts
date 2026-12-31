@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { INBOX_DATABASE, inboxManifest, readInboxJudgmentSlot, saveInboxJudgmentSlot } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_DATABASE, inboxManifest, readInboxJudgmentSlot, restoreInboxJudgmentSlot, saveInboxJudgmentSlot } from "@molis-ai/molis-work-plugin-inbox";
 
 /** FI-6 P3, 124-3a: which rule Inbox judges with is Inbox's own row in the project's library. Used end to end in `inbox-judgments.test.ts`. */
 function slots() {
@@ -16,6 +16,7 @@ function slots() {
     slot: {
       get: () => readInboxJudgmentSlot(sql),
       save: (value: Parameters<typeof saveInboxJudgmentSlot>[1]) => saveInboxJudgmentSlot(sql, value),
+      restore: (value: Parameters<typeof restoreInboxJudgmentSlot>[1]) => restoreInboxJudgmentSlot(sql, value),
     },
   };
 }
@@ -42,4 +43,18 @@ test("RAC-518: the last save wins, its revision moves only when something change
   slot.save({ rule: other, enabled: true });
   assert.deepEqual([slot.get()!.rule, slot.get()!.enabled], [other, true]);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM inbox_judgment_slots").get() as { n: number }).n, 1);
+});
+
+test("one change of the rule is undone to exactly what it replaced, and not once the rule was changed again", () => {
+  const { slot } = slots(), other = { ...rule, capability_id: "functions.rule.two" };
+  slot.save({ rule, enabled: true });
+  const first = slot.get()!;
+  slot.save({ rule: other, enabled: true });
+  slot.restore({ revision: slot.get()!.revision, before: first });
+  assert.deepEqual(slot.get(), first, "with its revision, so the suggestions made for it hold again");
+  slot.save({ rule, enabled: false });
+  assert.throws(() => slot.restore({ revision: first.revision, before: null }), { code: "inbox.conflict" });
+  assert.equal(slot.get()!.enabled, false);
+  slot.restore({ revision: slot.get()!.revision, before: null });
+  assert.equal(slot.get(), null, "no rule had been chosen before");
 });

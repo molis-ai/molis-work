@@ -18,7 +18,7 @@ import { renderConnectorsSettings } from "./settings-connectors.js";
 import { renderAssistantSettings } from "./settings-assistant.js";
 import { renderNotificationSettings } from "./settings-notifications.js";
 import { renderAuthorizationSettings } from "./settings-authorizations.js";
-import { renderUsageSettings, renderUpdateSettings, renderStorageSettings } from "./settings-plugins.js";
+import { renderUsageSettings, renderUpdateSettings, renderStorageSettings, renderDeletedSettings } from "./settings-plugins.js";
 import { renderDiagnosticsSettings } from "./settings-call-diagnostics.js";
 export { renderUpdateSettings } from "./settings-plugins.js";
 import { renderSyncSettings } from './settings-sync.js';
@@ -66,12 +66,15 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   },
   memory: ({ view }) => renderMemorySettings({ scope: "personal", projectId: null, projects: view.projects }),
   "work-records": ({ view }) => renderWorkRecordsSettings({ projects: view.projects }),
-  subscription: () => '<section data-subscription-settings aria-live="polite"></section>',
+  subscription: () => `<section class="settings-document">
+    <header class="settings-heading"><div class="settings-heading-title"><h1>${uiText("workbench.subscription.title")}</h1><span class="sub-space" hidden></span></div></header>
+    <div data-subscription-settings aria-live="polite"></div></section>`,
   usage: ({ view }) => renderUsageSettings(view),
   evaluation: ({ view }) => renderEvaluationSettings({ draft: view.evaluation_draft ?? null, models: view.evaluation_models ?? [] }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),
   notifications: ({ view }) => view.notifications ? renderNotificationSettings(view.notifications) : "",
   storage: ({ contextProject }) => renderStorageSettings(contextProject?.project_id ?? null),
+  deleted: () => renderDeletedSettings(),
   models: ({ view, primitives: { readText, escapeHtml } }) => view.model_settings
     ? renderModelSettingsDocument({ ...view.model_settings, primitives: { readText, escape: escapeHtml, icon: modelIcon } }) : "",
   assistant: ({ primitives: { readText, settingsContextHref }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null, usageHref: settingsContextHref("/settings/usage", contextProject) }),

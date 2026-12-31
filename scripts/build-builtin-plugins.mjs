@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 import { compactPluginModule } from "./compact-plugin-module.mjs";
+import { compactPluginCss } from "./compact-plugin-css.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const hostDist = join(root, "apps/local-host/dist");
@@ -115,8 +116,7 @@ async function packageFiles(package_name, manifest, definition, code, readLocale
     const source = await readFile(fileURLToPath(workbench.clientFactory), "utf8");
     files.set(PLUGIN_PACKAGE_FILES.client, Buffer.from(compactPluginModule(source)));
   }
-  // The page's stylesheet, without the comments and layout the Host never sent of it: the bytes its frame used to be served.
-  const style = workbench?.stylesheet ? await tightenServedCss(workbench.stylesheet) : "";
+  const style = workbench?.stylesheet ? compactPluginCss(await tightenServedCss(workbench.stylesheet)) : "";
   if (style) files.set(PLUGIN_PACKAGE_FILES.style, Buffer.from(style));
   for (const lang of manifest.ui.locales?.available ?? []) {
     const path = `${PLUGIN_PACKAGE_FILES.locales}/${lang}.json`;

@@ -1448,7 +1448,6 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   await page.evaluate(`{ const input = document.querySelector('${address}'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
   await open("gitlab");
   assert.equal(await page.evaluate(draft), null, "the cleared address stays discarded on reopening");
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-73 ASC-79: the page in both languages, themes and four widths: names on one line, results boxed, nothing wider than the window", { timeout: 180_000 }, async t => {

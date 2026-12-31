@@ -11,7 +11,7 @@ import { command, drawRound, ended, inWords, line, readRound, round, rows, step,
 // checks came to and what is not known are read from the round's own records, never from what a command printed or the model says.
 
 const say = pageTextForPacks("zh", chinesePagePacks("coding"));
-const noChecks = "写入后无检查记录 · 只阅读当前项目，不运行测试命令或改文件。";
+const noChecks = say("coding.round.no-check") + " · " + say("coding.round.card.read-project");
 const checks = (activity: Parameters<typeof ended>[0], more: object = {}) => rows(ended(activity, more)).results;
 
 test("changed files are one row: how many, which, the lines they gained and lost, and the ways to look", () => {
@@ -212,7 +212,7 @@ test("what a round changed shows only what reached the disk: a write that was re
 const ran = (state: string, more: object = {}) => ({ run_id: "k-" + state, check_id: "types", display_name: "类型检查", when: "after-changes", origin: "own", files: ["a.ts"], state, at: "2026-09-21T00:10:00Z", ...more });
 
 test("a round that changed files with nothing looking at them says so, and only where that is known", () => {
-  const none = (activity: Parameters<typeof ended>[0], more: object = {}) => readRound(ended(activity, more)).results.filter(row => row.name === "改完没跑过检查");
+  const none = (activity: Parameters<typeof ended>[0], more: object = {}) => readRound(ended(activity, more)).results.filter(row => row.name === say("coding.round.no-check"));
   assert.equal(none([wrote("w")]).length, 1);
   assert.equal(none([wrote("w")], { checks: { runs: [ran("passed")] } }).length, 0);
   assert.equal(none([wrote("w")], { checks: { runs: [], unseen: 1 } }).length, 0, "why they did not run is said instead");

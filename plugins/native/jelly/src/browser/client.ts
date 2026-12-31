@@ -860,7 +860,7 @@ export function mountJelly(host: JellyHost): void {
     host, view, state, ime, composing, run, show, refresh,
     onNoteCompositionEnd: notes.onNoteCompositionEnd,
     paint: painter.paint, paintStatus: notes.paintStatus,
-    loadNotes: notes.loadNotes, reloadNote: notes.reloadNote, queueSave: notes.queueSave,
+    loadNotes: notes.loadNotes, loadDayNote: notes.loadDayNote, reloadNote: notes.reloadNote, queueSave: notes.queueSave,
     saveNote: notes.saveNote, openNote: notes.openNote, deleteNote: notes.deleteNote,
     draftFor: entries.draftFor,
     openEntry: inspect, readForm: () => readDraftForm(state.draft, view),

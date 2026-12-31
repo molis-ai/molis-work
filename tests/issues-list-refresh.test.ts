@@ -22,10 +22,6 @@ class FakeEl {
   set innerHTML(value: string) { this._innerHTML = value; this.children = []; }
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   removeAttribute(name: string) { this.attrs.delete(name); }
-  toggleAttribute(name: string, on: boolean) {
-    if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
-    return on;
-  }
   hasAttribute(name: string) { return this.attrs.has(name); }
   toggleAttribute(name: string, force = !this.hasAttribute(name)) {
     if (force) this.setAttribute(name, "");

@@ -17,6 +17,7 @@ export interface JellyPage {
   show(change: () => void): Promise<void>;
   refresh(): Promise<void>;
   loadNotes(append?: boolean): Promise<void>;
+  loadDayNote(): Promise<void>;
   reloadNote(editor: NoteEditor): Promise<void>;
   queueSave(editor: NoteEditor): void;
   saveNote(editor: NoteEditor): Promise<void>;

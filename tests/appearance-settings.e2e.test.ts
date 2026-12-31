@@ -163,7 +163,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
       return [sample(), background];
     })()`);
     assert.equal(colors[1][3], 255, `the ${theme} background is fully resolved`);
-    const text = luminance(colors[0]), ground = luminance(colors[1]);
+    const text = luminance(colors[0].join(",")), ground = luminance(colors[1].join(","));
     assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
   }
   await issue.type("保留这段 Issue 草稿");

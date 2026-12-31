@@ -449,7 +449,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const [onClick, onSubmit, onKeydown, onChange] = createDocumentHandlers(root, reading, showDetail, hidePanels, showForm, timeline, submission, conversations, loadDeliverables);
   const [timelineItems, , locateHistory, , , , resetRequests] = timeline;
 
-  const workspace = documentPane.closest<HTMLElement>("[data-goal-node-workspace]") ?? documentPane;
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;
     const target = elementOf(event);

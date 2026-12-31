@@ -161,7 +161,7 @@ export const carriedMemories = ({ pinned }: { readonly pinned: readonly AgentPin
  * on it. Said as the round opens, as data (S-13).
  */
 export interface AgentMemoryDirectory {
-  cards: Array<{ card_id: string; category: string; name: string; open_when: string }>;
+  cards: Array<{ card_id: string; category: string; name: string; open_when: string; /** What is on it is given to the round already. */ given?: true }>;
   /** Some of what may be read here is on no card. */
   unfiled: boolean;
 }

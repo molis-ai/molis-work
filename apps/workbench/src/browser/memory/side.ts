@@ -162,6 +162,7 @@ const guideHtml = (guide: MemoryCardGuide & { suggests_everywhere: boolean }, fr
 
 const renderCardMemory = (card: MemoryCard, category: MemoryCategory, { readers, failure }: Shown, kept: (field: string) => Unsaved | undefined): string =>
   `${editable(say("workbench.memory-page.card-name"), "name", card.name, "memory-words", kept("name"))}<p class="memory-hint">${e(category.name)}</p>${guideHtml(card, category.from?.name, kept)}
+  ${toggle(say("workbench.memory-page.every-time"), "card_always", "", card.always, say("workbench.memory-page.card-every-time-hint"))}
   ${heading(say("workbench.memory-page.who-opens"))}${readers ? readers.map(one => toggle(one.name, "reader", one.reader, one.opens, one.because === "asked" ? one.reason ?? say("workbench.memory-page.reader-asked") : one.because === "own" ? say("workbench.memory-page.reader-own") : "")).join("") : failure ? unreadHtml(failure) : `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>`}
   <div class="memory-actions memory-last">${act(say("workbench.memory-page.remove-card"), "remove", card.card_id, { variant: "ghost" })}</div>`;
 
@@ -219,6 +220,8 @@ async function keepMemoryUntil(row: MemoryBoardRow, expires_at: string | null): 
   for (const [at, step] of steps.entries()) if (!await change({ memory_id: row.memory_id, ...step }, at === steps.length - 1 ? say("workbench.memory-page.saved") : undefined)) return;
 }
 
+/** What the person sets on a card, or on a category for the next one. */
+type CardSettings = Partial<MemoryCardGuide & Pick<MemoryCard, "always">>;
 interface SideContext {
   readonly root: HTMLElement;
   readonly unsaved: Map<string, Unsaved>;
@@ -229,7 +232,7 @@ interface SideContext {
   load(): Promise<void>;
   paint(): void;
   settled(fn: () => void): void;
-  editCard(fields: Partial<MemoryCardGuide>, was: Partial<MemoryCardGuide>): void;
+  editCard(fields: CardSettings, was: CardSettings): void;
   guideInFront(): MemoryCardGuide | undefined;
   after(request: Promise<unknown>, done?: string): Promise<void>;
   save(name: string, text: string, was: string): Promise<void>;
@@ -324,6 +327,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
     }
     if (memorySwitch === "always") { store.patch(memoryArg!, { always: field.checked || undefined }); void change({ memory_id: memoryArg!, action: "always", always: field.checked }); }
     if (memorySwitch === "ai_adds") editCard({ ai_adds: field.checked }, { ai_adds: !field.checked });
+    if (memorySwitch === "card_always") editCard({ always: field.checked }, { always: !field.checked });
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
       .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
   });
@@ -411,7 +415,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   }
 
   /** The part of a card or category in front that this block changes. */
-  const editCard = (fields: Partial<MemoryCardGuide>, was: Partial<MemoryCardGuide>) => { const one = target(); if (one?.view === "card" || one?.view === "category") void changeCards({ action: "edit", id: one.id, ...fields }, say("workbench.memory-page.saved"), { action: "edit", id: one.id, ...was }); };
+  const editCard = (fields: CardSettings, was: CardSettings) => { const one = target(); if (one?.view === "card" || one?.view === "category") void changeCards({ action: "edit", id: one.id, ...fields }, say("workbench.memory-page.saved"), { action: "edit", id: one.id, ...was }); };
   const guideInFront = (): MemoryCardGuide | undefined => { const one = target(), board = store.board; return !board || !one ? undefined : one.view === "card" ? cardsById(board).get(one.id)?.card : one.view === "category" ? board.categories.find(category => category.category_id === one.id) : undefined; };
   /** Something was asked for that changes more than one memory: what is shown is read again. */
   const after = async (request: Promise<unknown>, done?: string) => {

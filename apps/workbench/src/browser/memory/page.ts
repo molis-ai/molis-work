@@ -43,13 +43,13 @@ function lately(rows: readonly MemoryBoardRow[]): { live: MemoryBoardRow[]; idle
   return idle.length === rows.length ? { live: [...rows], idle: [] } : { live: rows.filter(row => !idle.includes(row)), idle };
 }
 
-export function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean, alwaysTotal = 0): string {
+export function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean, alwaysTotal = 0, given = false): string {
   const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
   live.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern));
   const always = live.filter(row => row.always), regular = live.filter(row => !row.always);
   const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
   const alwaysGroup = always.length ? `<div class="memory-always-group" data-memory-always-group>${heading(say("workbench.memory-page.every-time"))}${alwaysTotal >= ALWAYS_USAGE_NOTICE_AT ? `<p class="memory-hint" data-memory-always-notice>${e(say("workbench.memory-page.always-usage-notice", { count: alwaysTotal }))}</p>` : ""}${list(always.map(draw))}</div>` : "";
-  return `<section class="memory-card" data-memory-card="${e(id)}"><header><h2>${e(name)}</h2>${settings ? glyphAct(say("workbench.memory-page.card-settings", { card: name }), "settings", "card-settings", id, { className: "memory-quiet" }) : ""}</header>
+  return `<section class="memory-card" data-memory-card="${e(id)}"><header><h2>${e(name)}</h2>${settings ? glyphAct(say("workbench.memory-page.card-settings", { card: name }), "settings", "card-settings", id, { className: "memory-quiet" }) : ""}</header>${given ? `<p class="memory-hint" data-memory-card-always>${e(say("workbench.memory-page.every-time"))}</p>` : ""}
     ${live.length || passing.length || away.length ? "" : `<p class="memory-none">${e(say(id === NAMING_CARD_ID ? "workbench.memory-page.naming-empty" : "workbench.memory-page.card-empty"))}</p>`}${alwaysGroup}${regular.length ? list(regular.map(draw)) : ""}
     ${passing.length ? heading(say("workbench.memory-page.exceptions")) + list(passing.map(draw)) : ""}
     ${idle.length ? idleOpen ? `${heading(say("workbench.memory-page.idle-n", { count: idle.length }))}<p class="memory-hint">${e(say("workbench.memory-page.idle-hint"))}</p>${list(idle.map(row => `<li class="memory-row" data-memory-row="${e(row.memory_id)}"><button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(row.memory_id)}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(say("workbench.memory-page.last-looked", { date: shortDay(row.looked_at!) }))}</span></button>${act(say("workbench.memory-page.move-back"), "move-back", row.memory_id, { variant: "ghost" })}</li>`))}`
@@ -90,7 +90,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     if (state.query !== undefined) return `<header class="memory-head"><h1>${e(say("workbench.memory-page.find"))}</h1><div class="memory-tools">${act(say("workbench.memory-page.find-done"), "find-done", "", { variant: "ghost" })}</div></header>
       <input class="mw-input memory-find" type="search" data-memory-find autocomplete="off" aria-label="${e(say("workbench.memory-page.find-what"))}" value="${e(state.query)}"><div data-memory-found aria-live="polite">${results(board)}</div>`;
     const here = category(board), rows = store.rows(), cards = cardsById(board), alwaysTotal = activeAlwaysCount(rows, id => store.leaving(id));
-    const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true, alwaysTotal)).join("")
+    const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true, alwaysTotal, card.always)).join("")
       : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false, alwaysTotal);
     const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
     const adding = state.adding?.category_id === here?.category_id ? state.adding : undefined;

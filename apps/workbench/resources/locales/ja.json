@@ -1934,6 +1934,7 @@
     "workbench.memory-page.ack-projects": "{count} 件のプロジェクトで使えます。",
     "workbench.memory-page.reword": "編集",
     "workbench.memory-page.every-time": "毎回参照",
+    "workbench.memory-page.card-every-time-hint": "このカードのメモリを、毎回のやり取りの最初から渡します。AI が自分で開く必要はありません。モデルの使用量が少し増えます。",
     "workbench.memory-page.skip": "この会話では使わない",
     "workbench.memory-page.changed-since": "この回答のあと、このメモリに変更がありました。表示しているのは現在のものです。",
     "workbench.memory-page.skip-on": "次のメッセージから、この会話ではこのメモリを参照しません。",

@@ -276,7 +276,7 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
 
 /**
  * What a round starts with: the cards with something this reader may read here (`directory`), and `pinned`: what the person has every round given,
- * then what its conversation opened before.
+ * then what its conversation opened before, then what is on a card whose memories are always given (`MemoryCard.always`).
  * Only from the spaces the person lets come up by themselves; what is used elsewhere stays bound, so the AI can still open it when they name it.
  * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
  * the runtime carries as many as the round has room for.
@@ -287,12 +287,19 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = new Set(recipe.skipped);
   const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) && !out.has(entry.memory_id));
   const { cards, unfiled } = ctx.ports.cards.directory(reader, readable.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) })));
+  const given = ctx.ports.cards.always(caller.actor_id);
   // Without the counts: one more memory on a card would have the whole directory said again.
-  const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when })), unfiled: unfiled > 0 };
+  const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when, ...(given.has(card_id) ? { given: true as const } : {}) })), unfiled: unfiled > 0 };
   const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
-  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
+  // Then what is on a card that is always given: what holds with no condition, and says nothing another one contradicts. Those the AI finds on the card itself.
+  const others = new Set([...always, ...opened]), onGiven = readable.filter(({ entry, meta }) => !others.has(entry.memory_id) && applies(meta.applies, undefined, now) && cardsOf(entry.memory_id).some(id => given.has(id)));
+  const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), readable), brought = onGiven.filter(({ entry }) => holds.has(entry.memory_id)).sort(newestFirst);
+  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id })),
+    ...brought.map(({ entry: { memory_id } }) => ({ ...place!, memory_id, always: true as const }))], ...(readable.length ? { directory } : {}) };
 }
 
+/** What is summed up first, then the latest: where not all of them fit, those are the ones to have. */
+const newestFirst = (a: Located, b: Located): number => Number(isPattern(b.entry.meta)) - Number(isPattern(a.entry.meta)) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id);
 /** Short, as what is found by them is: whole sentences, 600 characters in all. */
 const HABITS_CHARS = 600;
 const HABIT_KINDS: readonly string[] = ["preference", "convention"];
@@ -305,7 +312,7 @@ async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, { cards, obj
     && !out.has(entry.memory_id) && applies(meta.applies, about, now) && on(entry.memory_id).some(id => cards.includes(id)));
   const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), found);
   let left = HABITS_CHARS;
-  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => Number(isPattern(b.entry.meta)) - Number(isPattern(a.entry.meta)) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
+  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort(newestFirst)
     .flatMap(({ entry: { memory_id, text } }) => text.length > left ? [] : (left -= text.length, [{ memory_id, text }])) };
 }
 

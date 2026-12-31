@@ -173,7 +173,8 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
     s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
     page.fillEditor(payload.presentation);
-    await page.loadList();
+    // The slides are in: a list that cannot be read says so itself, and the dialog does not stay to add them again.
+    await page.loadList().catch(page.listFailed);
     if (s.outline !== attempt || !box.open) return;
     const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
       && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);

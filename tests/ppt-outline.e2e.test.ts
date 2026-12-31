@@ -253,6 +253,7 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const path = new URL(url, 'http://plugin.invalid').pathname;
       if (window.failSaves && init?.method === 'POST' && path.endsWith('/ppt/${presentation.id}')) throw Object.assign(new Error('fixture save failed'), { code: 'fixture.failed' });
+      if (window.failList && (init?.method ?? 'GET') === 'GET' && path.endsWith('/ppt')) throw Object.assign(new Error('fixture list failed'), { code: 'actions.unavailable', status: 503, recovery: 'retry' });
       const answer = await original(url, init);
       if (path.endsWith('/pin')) await new Promise(resolve => { window.releasePin = resolve; });
       return answer;
@@ -294,4 +295,20 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-ppt-color-primary] [data-ppt-swatch]')].map(swatch => getComputedStyle(swatch.querySelector('svg')).opacity)"), ["0", "0", "1", "0", "0"]);
   const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");
   assert.ok(bar <= 0, "nothing runs out of the bar beside another page");
+
+  // Slides that went in are in: a list that cannot be read afterwards says so where the list is, and nothing offers to add them again.
+  await browser.setViewport(1440, 900);
+  await click("[data-ppt-outline-open]");
+  await click('[data-ppt-outline-mode="local"]');
+  await click("[data-ppt-outline-text]");
+  await frameCommand("Input.insertText", { text: "# Next steps\n- Agree the budget" });
+  await evaluate("window.failList = true");
+  await click("[data-ppt-outline-submit]");
+  await waitFor("!document.querySelector('[data-ppt-outline-dialog]').open && document.querySelector('.mw-empty--error')?.checkVisibility()");
+  const added = (await stored()).slides.length;
+  assert.ok(added > 7);
+  assert.equal(await evaluate("document.querySelectorAll('[data-slide-select]').length"), added);
+  await evaluate("window.failList = false");
+  await click(".mw-empty--error [data-molis-failure-step]");
+  await waitFor(`!document.querySelector('.mw-empty--error') && document.querySelector('[data-ppt-id="${presentation.id}"]')`);
 });

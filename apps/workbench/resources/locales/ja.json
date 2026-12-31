@@ -8504,6 +8504,7 @@
     "workbench.kit.last-used": "最終利用：{at}",
     "workbench.kit.location": "現在の場所",
     "workbench.kit.overview-skills": "すべてのスキルを表示",
+    "workbench.kit.overview-roles": "すべてのロールを表示",
     "workbench.kit.overview-prompts": "すべてのプロンプトを表示",
     "workbench.kit.overview-tools": "すべてのツールを表示",
     "workbench.kit.overview-mcp": "すべての MCP 接続を表示",

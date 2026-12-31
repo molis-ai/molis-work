@@ -208,7 +208,12 @@ export interface AgentCollaborationPort {
    */
   ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, session_id?: string): void;
   /** `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. */
-  control(project: string, control: AgentCollaborationControl, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>): Promise<AgentCollaborationSessionView>;
+  control(project: string, control: AgentCollaborationControl, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>,
+    /**
+     * With `cancel-wait`: the round about to be stopped with all the session waits for. A wait that is over and that very round has to take up is given up too, by stopping
+     * it: nothing goes on from that wait then. Where the stop fails the round keeps it. Without this, or for another round, such a wait is refused as ended.
+     */
+    stopping?: { readonly run_id: string; stop(): Promise<void> }): Promise<AgentCollaborationSessionView>;
   /** A person changes the steps of a conversation's board. It applies to the board as it is now; the step's own state guards it (decision 88 D6). */
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */

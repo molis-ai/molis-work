@@ -553,17 +553,22 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mount(host);
   await flush();
 
-  // The page opens on the briefs written at set times; the main brief is one step from there.
-  assert.equal(showCalls.length, 1, "a read failure renders through molisWorkRequest.show");
-  assert.equal(showCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
-  assert.equal(typeof showCalls[0]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
-  assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[0]!.target), "the read failure is on the page before retry");
+  // A failed read of the current page offers an inline retry.
+  const failedRead = (index: number) => {
+    assert.equal(showCalls.length, index + 1, "a read failure renders through molisWorkRequest.show");
+    assert.equal(showCalls[index]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+    assert.equal(typeof showCalls[index]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
+    assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[index]!.target), "the read failure is on the page before retry");
+  };
+  failedRead(0);
   showCalls[0]!.steps!.retry!();
   await flush();
   assert.deepEqual([lists, reads], [2, 0]);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the page");
   const openMain = async () => {
-    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
+    const button = root.querySelector('[data-wb-act="main"]');
+    assert.ok(button && !button.disabled);
+    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: button, preventDefault() {} });
     await flush();
   };
   // A brief that cannot be read is not opened: the page stays where it was and says why.
@@ -573,6 +578,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(toastCalls.length, 1);
   assert.equal(toastCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
   assert.equal(root.querySelector('[data-wb-act="refresh"]'), null, "the brief view is not opened");
+  assert.equal(root.querySelector("[data-wb-failure]"), null, "a failed switch must not replace the current page");
 
   // Asked again, it opens.
   mode = "ok-read";
@@ -602,6 +608,17 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(refreshes, 1, "check_result must not repeat the write");
   assert.equal(showCalls.length, 2);
   assert.equal((showCalls[1]!.error as Error).message, "Failed to fetch");
+  assert.equal(showCalls[1]!.error, unreachable);
+  mode = "fail-read";
+  showCalls[1]!.steps!.retry!();
+  await flush();
+  failedRead(2);
+  mode = "ok-read";
+  showCalls[2]!.steps!.retry!();
+  await flush();
+  assert.deepEqual([reads, refreshes], [5, 1], "both retries read without repeating the write");
+  assert.equal(root.querySelector("[data-wb-failure]"), null);
+  assert.ok(root.querySelector('[data-wb-act="refresh"]'), "the main brief is available again");
   scope.dispose();
 });
 

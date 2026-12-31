@@ -157,7 +157,12 @@ test("many requests handed over at once are each done once and by themselves, an
   assert.deepEqual([await said([{ key: "a", statements: [add(1, "a")] }, { key: "b", statements: [add(3, "b")] }]), kept()], [[true, false], [1, 2, 3, 5]]);
   await assert.rejects(ask([{ key: "a", statements: [] }], "else").then(([one]) => { throw (one as { error: unknown }).error; }), REUSED);
   // What nobody may write in any more is no single request's error.
-  await assert.rejects(s.client().transaction(tx => { s.grants.revoked = true; return tx.requests.onceEach([{ operation: "take", key: "g", input: null, statements: [add(9, "g")] }]); }), /revoked/u);
+  let ended = false;
+  await assert.rejects(s.client().transaction(tx => {
+    s.grants.revoked = true;
+    try { return tx.requests.onceEach([{ operation: "take", key: "g", input: null, statements: [add(9, "g")] }]); } catch (error) { ended = true; throw error; }
+  }), /revoked/u);
+  assert.equal(ended, true, "the call itself, not only the commit");
   s.grants.revoked = false;
   assert.deepEqual([kept(), s.done("g", "take")], [[1, 2, 3, 5], null]);
 });

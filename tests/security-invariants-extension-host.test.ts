@@ -17,6 +17,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { build } from "esbuild";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -1273,6 +1274,23 @@ test("many requests of a plugin's worker are done in one call to the Host: each 
   await assert.rejects(async () => definition.revoked(client, () => { grants.revoked = true; }), { code: "actions.forbidden" });
   grants.revoked = false;
   assert.deepEqual([count(), definition.done(client, ["late"])], [2, []]);
+});
+
+test("an installed plugin copies its old rows as any plugin does, whether a copy only writes, reads first or goes on after a refusal", async () => {
+  const { outputFiles } = await build({ bundle: true, format: "esm", platform: "node", write: false, stdin: { resolveDir: import.meta.dirname, contents: `import { moveRows } from "@molis-ai/molis-work-plugin-sdk";
+    const put = (tx, row, body) => tx.run("INSERT INTO kept (id, body, under) VALUES (?, ?, ?)", [row.id, body, row.under]);
+    const copies = { writes: (row, tx) => { put(tx, row, row.body); }, reads: (row, tx) => { put(tx, row, tx.get("SELECT body FROM old WHERE id = ?", [row.id]).body); }, goesOn: (row, tx) => { try { put(tx, row, row.body); } catch { put(tx, row, "none"); } } };
+    export default { async move(db, how) { const { moved, failed } = await moveRows(db, { from: "old", key: "id", to: "kept", to_key: "id" }, copies[how]); return { moved, failed: failed.map(row => row.key + ": " + row.error.message) }; } };` } });
+  for (const [how, failed] of [["writes", ["r07: CHECK constraint failed: body <> ''"]], ["reads", ["r07: CHECK constraint failed: body <> ''"]], ["goesOn", []]] as const) {
+    const { client, writer } = await database();
+    // Each refers to the one after it, which is copied later.
+    writer.exec("PRAGMA foreign_keys = ON; CREATE TABLE old (id TEXT PRIMARY KEY, body TEXT, under TEXT); CREATE TABLE kept (id TEXT PRIMARY KEY, body TEXT CHECK (body <> ''), under TEXT REFERENCES kept(id))");
+    for (let at = 0; at < 60; at += 1) writer.prepare("INSERT INTO old VALUES (?, ?, ?)").run(`r${String(at).padStart(2, "0")}`, at === 7 ? "" : `body ${at}`, at % 2 || at === 6 ? null : `r${String(at + 1).padStart(2, "0")}`);
+    const { definition } = await load(outputFiles[0]!.text);
+    assert.deepEqual(await definition.move(client, how), { moved: 60 - failed.length, failed }, how);
+    writer.exec("DELETE FROM kept WHERE id = 'r58'");
+    assert.deepEqual([await definition.move(client, how), client.get("SELECT count(*) AS n FROM kept")!.n], [{ moved: 0, failed }, 59 - failed.length], `${how}: what the person deleted stays so at the next start`);
+  }
 });
 
 test("SEC: C-09 a grant taken back during a plugin's transaction in the worker writes nothing", async () => {

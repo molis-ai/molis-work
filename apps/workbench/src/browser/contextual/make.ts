@@ -2,8 +2,8 @@ import type { ContextualDraft, ContextualDraftField } from "@molis-ai/molis-work
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { enablePlugin, spacePlugins } from "../browser-utils.js";
-import { newRequestId, type Destination, type DraftAsk, type Drafted, type Target } from "./api.js";
-import type { MakeRequest, MadeReport, Wrote } from "./make-loader.js";
+import { newRequestId, type Destination, type DraftAsk, type Drafted, type MadeOne, type Target } from "./api.js";
+import type { MakeRequest, Wrote } from "./make-loader.js";
 import {
   MAKE_STYLES,
   also,
@@ -33,6 +33,8 @@ import {
 
 const uiText = globalThis.t;
 
+interface Created { row: MakeRow; result: MadeOne }
+
 interface MakeState {
   choice: string;
   named: { intake_id: string; plugin_id: string } | undefined;
@@ -49,7 +51,7 @@ interface MakeState {
   saving: boolean;
   seek: MakeSeek | undefined;
   wrote: Wrote | undefined;
-  made: boolean;
+  move?: { original: readonly string[]; split?: Created[] };
   mine: boolean;
   pressing: boolean;
   owed: boolean;
@@ -70,7 +72,7 @@ function createMakeDrawer(
   const snapshot = (): MakeViewSnapshot => ({
     focus, page, choice: state.choice, said: state.said, rows: state.rows, several: state.several,
     drafting: Boolean(state.drafting), destinations: state.destinations, off: state.off, chosenOff: state.chosenOff,
-    fallback: state.fallback, failure: state.failure, saving: state.saving, seek: state.seek,
+    fallback: state.fallback, failure: state.failure, saving: state.saving, seek: state.seek, moveMade: state.move?.split?.length,
   });
   const drafts = (out: Drafted) => out.items ?? [out];
   /** The model's reading joins what is on the page: only fields the person has not written in change, and nothing once they press. */
@@ -184,35 +186,65 @@ function createMakeOperations(
     const turn = begin(); ui.draw();
     void hear(turn, api.draft(ask({ complete: true }, newRequestId()), turn.signal));
   }
-  function report(what: Omit<MadeReport, "elsewhere">, written?: Wrote) {
-    const tokens = what.made.flatMap(one => one.undo_token ?? []);
-    const movable = "focus" in from && state.destinations.length > 1 && tokens.length === what.made.length;
-    request.done({ ...what, ...(movable ? { elsewhere: unused => open({ ...request, from: { ...from, key: state.choice || from.key }, instead: tokens, unused, wrote: written }) } : {}) });
+  function announce(created: Created[], notice: string) {
+    const one = created[0]!.row, made = created.map(item => item.result);
+    const tokens = made.flatMap(item => item.undo_token ?? []);
+    const source = "focus" in from && state.destinations.length > 1 && tokens.length === made.length
+      ? { ...from, key: state.choice || from.key } : undefined;
+    const wrote = made.length !== 1 ? undefined : state.several ? wroteIn(one) : also(state.wrote, wroteIn(one));
+    const words = made.length > 1 ? one.draft.provider_title : wordsOf(one);
+    request.done({ title: made.length > 1 ? uiText.text("workbench.make.made-n", { n: made.length }) : uiText.text("workbench.context-bus.done-verb", { verb: one.draft.title }),
+      detail: [words, notice].filter(Boolean).join(" · "), made,
+      ...(source ? { elsewhere: unused => open({ ...request, from: source, instead: tokens, unused, wrote }) } : {}) });
+  }
+  // A move borrows the original card's undo. Return it on leaving, or spend it once every selected item has a receipt.
+  function release() {
+    const move = state.move;
+    if (!move) return;
+    state.move = undefined;
+    if (move.split?.length) announce(move.split, uiText.text("workbench.make.move-kept"));
+    request.unused?.();
+  }
+  async function replaceOriginal() {
+    const move = state.move;
+    state.move = undefined;
+    let stays = false;
+    for (const token of move?.original ?? []) await api.undo(token).catch(() => { stays = true; });
+    return stays ? uiText.text("workbench.make.first-stays") : "";
   }
   async function make() {
     const chosen = state.rows.filter(row => row.keep);
     if (state.saving || !chosen.length || chosen.some(incomplete)) return;
+    // First press fixes the set. Unchecking later skips that row only for this attempt.
+    if (state.move && state.several && !state.move.split) {
+      state.move.split = [];
+      state.rows = chosen;
+      state.fallback = undefined;
+    }
     state.saving = true; stop(); state.failure = ""; ui.draw();
     try {
       const { made: out } = await api.make(chosen[0]!.draft, chosen.map(sending));
-      const left = chosen.filter((row, index) => { row.error = out[index]?.error; return row.error; });
-      const ready = out.filter(one => !one.error);
-      if (ready.length) {
-        state.made = true;
-        let stays = false;
-        for (const token of request.instead ?? []) await api.undo(token).catch(() => { stays = true; });
-        const one = chosen[out.indexOf(ready[0]!)]!, words = ready.length > 1 ? one.draft.provider_title : wordsOf(one);
-        report({ title: ready.length > 1 ? uiText.text("workbench.make.made-n", { n: ready.length }) : uiText.text("workbench.context-bus.done-verb", { verb: one.draft.title }),
-          detail: [words, stays ? uiText.text("workbench.make.first-stays") : ""].filter(Boolean).join(" · "), made: ready }, ready.length !== 1 ? undefined : state.several ? wroteIn(one) : also(state.wrote, wroteIn(one)));
+      const split = state.move?.split, made = split ?? [];
+      for (const [index, row] of chosen.entries()) {
+        const result = out[index];
+        row.error = result ? result.error : uiText.text("common.error.unavailable");
+        if (result && !row.error) made.push({ row, result });
       }
+      const left = (split ? state.rows : chosen).filter(row => !row.keep || row.error);
+      // Edits dismiss cards and their undo tokens. Keep the receipts together until completion or departure.
+      if (split && signal.aborted) release();
+      else if (made.length && (!split || !left.length)) announce(made, await replaceOriginal());
       state.saving = false;
       if (!left.length) { close("focus"); return; }
       state.rows = left;
-      if (ready.length) state.fallback = undefined;
-      if (signal.aborted) unmade(left, left[0]!.error!); else ui.draw();
+      if (made.length) state.fallback = undefined;
+      if (signal.aborted) {
+        const failed = chosen.filter(row => row.error);
+        if (failed.length) unmade(failed, failed[0]!.error);
+      } else ui.draw();
     } catch (error) {
       state.saving = false;
-      if (signal.aborted) { if (!state.made) request.unused?.(); unmade(chosen, error); return; }
+      if (signal.aborted) { release(); unmade(chosen, error); return; }
       say(error); ui.draw();
     }
   }
@@ -221,16 +253,14 @@ function createMakeOperations(
     state.saving = true; state.failure = ""; ui.draw();
     try {
       const added = await api.put(focus, target);
-      state.made = true;
-      let stays = false;
-      for (const token of request.instead ?? []) await api.undo(token).catch(() => { stays = true; });
+      const notice = await replaceOriginal();
       state.saving = false;
       request.done({ title: uiText.text("workbench.context-bus.done-verb", { verb: target.verb }),
-        detail: [target.title, stays ? uiText.text("workbench.make.first-stays") : ""].filter(Boolean).join(" · "), made: [added] });
+        detail: [target.title, notice].filter(Boolean).join(" · "), made: [added] });
       close("focus");
     } catch (error) {
       state.saving = false;
-      if (signal.aborted) { if (!state.made) request.unused?.(); request.failed(uiText.text("workbench.make.not-made", { what: target.title }), error); return; }
+      if (signal.aborted) { release(); request.failed(uiText.text("workbench.make.not-made", { what: target.title }), error); return; }
       say(error); ui.draw();
     }
   }
@@ -257,7 +287,11 @@ function createMakeOperations(
       state.seek = undefined; ui.draw(); ui.aim();
     },
   });
-  const go = (key: string, owner?: MakeState["named"]) => { state.choice = key; state.named = owner; state.several = false; state.chosenOff = undefined; void draft(); };
+  function go(key: string, owner?: MakeState["named"]) {
+    if (state.move?.split) release();
+    state.choice = key; state.named = owner; state.several = false; state.chosenOff = undefined;
+    void draft();
+  }
   async function turnOn() {
     const place = state.chosenOff;
     if (!place || state.saving) return;
@@ -268,7 +302,7 @@ function createMakeOperations(
       go("", { intake_id: place.intake, plugin_id: place.plugin });
     } catch (error) { state.saving = false; say(error); ui.draw(); }
   }
-  return { stop, draft, again, make, put, find, look, pick, go, turnOn };
+  return { stop, draft, again, make, release, put, find, look, pick, go, turnOn };
 }
 
 function bindMakePanelEvents(
@@ -309,6 +343,7 @@ function bindMakePanelEvents(
     const control = event.target as HTMLInputElement | HTMLSelectElement;
     if (state.saving || !control.matches("[data-make-rest]") || !control.value) return;
     if (!control.value.startsWith("off:")) { ops.go(control.value); return; }
+    if (state.move?.split) ops.release();
     state.chosenOff = state.off.find(item => "off:" + item.plugin === control.value);
     if (state.rows.length === 1) state.wrote = also(state.wrote, wroteIn(state.rows[0]!));
     ops.stop(); state.rows = []; state.failure = ""; ui.draw();
@@ -359,14 +394,14 @@ function open(request: MakeRequest): void {
     said: page?.text ?? "",
     rows: [], several: false, drafting: undefined, read: undefined,
     destinations: [], off: [], chosenOff: undefined, fallback: undefined, failure: "", saving: false, seek: undefined,
-    wrote: request.wrote, made: false, mine: false, pressing: false, owed: false, parked: "",
+    wrote: request.wrote, move: request.instead ? { original: request.instead } : undefined, mine: false, pressing: false, owed: false, parked: "",
     finding: undefined, findTimer: undefined,
   };
   const close = (back: "selection" | "focus" | false = "selection") => {
     if (signal.aborted) return;
     ops.stop(); clearTimeout(state.findTimer); state.finding?.abort(); lifetime.abort(); panel.remove(); closeOpen = undefined;
     // One being saved answers for itself when it comes back.
-    if (!state.made && !state.saving) request.unused?.();
+    if (!state.saving) ops.release();
     request.back(back);
   };
   closeOpen = () => close(false);
@@ -378,7 +413,7 @@ function open(request: MakeRequest): void {
     again: ops.again,
     draft: () => void ops.draft(),
     split: () => { state.several = true; void ops.draft(); },
-    one: () => { state.several = false; void ops.draft(); },
+    one: () => ops.go(state.choice, state.named),
     attach: () => ops.look({ label: uiText.text("workbench.make.find"), hint: uiText.text("workbench.make.find-hint"), query: "",
       ask: (query, stopSeek) => api.find(focus!, query, stopSeek), take: target => void ops.put(target) }),
     pick: control => { const at = Number(control.dataset.row), item = state.rows[at]?.draft.form.find(entry => entry.field === control.dataset.field); if (item) ops.pick(at, item); },

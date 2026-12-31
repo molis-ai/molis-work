@@ -134,12 +134,14 @@ function queryWorkspacePage(db: CogniaSql, filters: Filters, request: PageReques
 }
 
 const listDomains = (db: CogniaSql): Domain[] => db.all("SELECT id,name FROM cognia_domains ORDER BY name") as unknown as Domain[];
+const sourceOf = (db: CogniaSql, id: string): Source | null => parse<Source>(db.get("SELECT body FROM cognia_sources WHERE id=?", [id]));
 const listSources = (db: CogniaSql): Source[] => db.all("SELECT body FROM cognia_sources ORDER BY rowid DESC").map(parseBody<Source>);
 const allDrafts = (db: CogniaSql): StoredDraft[] => db.all("SELECT body FROM cognia_drafts ORDER BY rowid DESC").map(parseBody<StoredDraft>);
 const materialAtPath = (db: CogniaSql, sourceId: string, path: string): Material | null => parse<Material>(db.get("SELECT body FROM cognia_materials WHERE source_id=? AND path=?", [sourceId, path]));
 const revisionOf = (db: CogniaSql, id: string): number | null => { const row = db.get("SELECT json_extract(body, '$.revision') AS revision FROM cognia_materials WHERE id=?", [id]); return row ? Number(row.revision) : null; };
 const versionData = (db: CogniaSql, material: Material): string => db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision])!.data as string;
-const directorySource = (db: CogniaSql, locator: string): Source | undefined => locator.startsWith("local:") ? listSources(db).find(s => s.locator === locator) : undefined;
+const directorySource = (db: CogniaSql, locator: string): Source | undefined => locator.startsWith("local:")
+  ? parse<Source>(db.get("SELECT body FROM cognia_sources WHERE json_extract(body, '$.locator')=? ORDER BY rowid DESC LIMIT 1", [locator])) ?? undefined : undefined;
 /** What the version cited says, and what the material says now, by their hashes: a new title or domain is a new version of the same text. */
 const hashOf = (db: CogniaSql, id: string, revision?: number): string | null => {
   const row = revision === undefined ? db.get("SELECT json_extract(body, '$.hash') AS hash FROM cognia_materials WHERE id=?", [id])
@@ -149,7 +151,9 @@ const hashOf = (db: CogniaSql, id: string, revision?: number): string | null => 
 /** The draft a version of a conclusion was adopted from: each time it was written again, the later draft speaks for the versions after it. */
 function draftOf(db: CogniaSql, material: Pick<Material, "id" | "revision">): StoredDraft | undefined {
   const since = (draft: StoredDraft) => draft.saved_id === material.id ? draft.saved_revision ?? 1 : 1;
-  return allDrafts(db).filter(draft => (draft.saved_id === material.id || draft.earlier_ids?.includes(material.id)) && since(draft) <= material.revision)
+  return db.all(`SELECT body FROM cognia_drafts WHERE json_extract(body, '$.saved_id') = ?
+    OR EXISTS (SELECT 1 FROM json_each(body, '$.earlier_ids') e WHERE e.value = ?) ORDER BY rowid DESC`, [material.id, material.id])
+    .map(parseBody<StoredDraft>).filter(draft => since(draft) <= material.revision)
     .sort((a, b) => since(b) - since(a))[0];
 }
 /**
@@ -284,7 +288,7 @@ export class CogniaStore {
     return domain;
   }
   copySource(id: string, name: string, kind: Source["kind"]): Source {
-    const prior = listSources(this.db).find(s => s.id === id);
+    const prior = sourceOf(this.db, id);
     if (prior) return prior;
     const source: Source = { id, name, kind, locator: "upload", domain_id: null };
     this.db.run("INSERT INTO cognia_sources VALUES (?,?)", [id, JSON.stringify(source)]);
@@ -311,7 +315,7 @@ export class CogniaStore {
   }); }
   sources(): Source[] { return listSources(this.db); }
   userSource(id: string): Source {
-    const source = listSources(this.db).find(s => s.id === id);
+    const source = sourceOf(this.db, id);
     requireCognia(source && !isBuiltInSource(id), "Source is missing or built in", { key: "cognia.error.source-unavailable" }, cogniaErrors.not_found);
     return source;
   }
@@ -353,7 +357,8 @@ export class CogniaStore {
   }
   /** `current_revision`: the version the library holds now, `null` once the material is out of it; a fixed version stays readable. */
   detail(id: string, revision?: number): AnswerFlags & { material: Material; current_revision: number | null; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
-    const material = this.read(id, revision), all = this.materials();
+    // A link reaches only its own source's materials (`linksFor`), so no other source is read.
+    const material = this.read(id, revision), all = this.materials("", "", material.source_id);
     const draft = draftOf(this.db, material);
     // A later edit may have finished or replaced the answer. Only mark the original text.
     const flags = draft?.body === material.body ? answerFlags(draft) : {};

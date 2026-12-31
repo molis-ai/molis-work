@@ -113,7 +113,10 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
   return Object.freeze<PluginAttentionClient>({
     list: page => reading().page(page),
     get: entry => reading().get(entry),
-    listWaiting: page => { const reader = reading("waiting"); return reader.page(page, reader.waiting); },
+    listWaiting: page => {
+      const reader = reading(page?.active ? "waiting-active" : "waiting");
+      return reader.page(page, page?.active ? (entry, owner) => isActiveAttention(entry) && reader.waiting(entry, owner) : reader.waiting);
+    },
     getWaiting: entry => reading().getWaiting(entry),
     findActiveForSubject: subject => reading().findActiveForSubject(subject),
     findForSubject: subject => reading().findForSubject(subject),

@@ -14,7 +14,7 @@ test("reading what waits on the person asks a Host's client only for what tells 
     discoverOne: () => undefined,
     discoverMatching: (_caller, select) => [events, other].filter(one => { const kept = select(one); if (kept) asked.push(one.capability_id); return kept; }),
     invoke: async () => ({ source: { surface: "notes", title: "Notes", icon: "note" }, events: [{ event_id: "e1", subject: { kind: "note", id: "n1" }, title: "Read me", summary: "", content: "", facts: [],
-      category: "personal", placement: "active", occurred_at: now, needs_attention: true, open: null }] }),
+      category: "personal", placement: "active", occurred_at: now, state: "answer", needs_attention: true, open: null }] }),
   };
   const caller = { actor_id: "me", project_id: "project", audience: "user", permissions: [] } as unknown as ActionCallContext;
   const read = await readWaiting(caller, client, { now, from: "2026-12-30T00:00:00.000Z", to: "2026-12-31T00:00:00.000Z" });

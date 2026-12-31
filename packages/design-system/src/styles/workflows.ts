@@ -182,11 +182,15 @@ export const TASK_BOARD_STYLES = `
   }
   /* A step being changed is written in its own line: the field stands where the name stood, in the line's type and with no box. It is
      a plain writing surface (data-plain-field), so focus is answered the shared way, with the pen line under the words and a faint
-     tone; at rest a fainter line says the words can be written. What sends them shows while they are written; the mark after them puts the changes away. */
+     tone; at rest a fainter line says the words can be written. What sends them shows while they are written; the mark after them puts the
+     changes away. Both are icon actions of the shared size (DESIGN.md, Compact actions): they stand on the line's centre and reach past
+     its edges by their margins, so the line keeps the height it had. */
   .mw-task-line[data-step] {
-    align-items: flex-start; padding-block: 3.5px; color: var(--ink);
+    /* The first line of words stands where the closed line's did: 3.5px in for a mouse, and centred in the taller touch line. */
+    align-items: flex-start; padding-block: calc((var(--compact-h, 28px) - 21px) / 2); color: var(--ink);
     > .mw-task-mark { margin-block: 2px; }
-    > .mw-task-line__more { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-tag); background: none; color: var(--muted); opacity: 1; cursor: pointer; &:hover { background: var(--nav-hover); color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; } }
+    > .mw-task-line__close { flex: none; margin-block: calc((20px - var(--compact-h, 28px)) / 2); color: var(--muted); }
+    > .mw-task-line__close + :is(.mw-task-line__note, .mw-task-line__by) { margin-inline-start: 0; padding-inline-start: 0; }
   }
   .mw-step-words {
     flex: 1 1 auto; display: flex; align-items: flex-start; gap: 6px; min-width: 0; margin: 0;
@@ -196,12 +200,9 @@ export const TASK_BOARD_STYLES = `
       &::placeholder { color: var(--muted); }
     }
   }
-  .mw-step-words__send {
-    flex: none; display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--r-tag); background: var(--paper); color: var(--muted);
-    font: inherit; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
-    > kbd { font: inherit; font-size: 11px; line-height: 1; }
-    &:hover { color: var(--ink); }
-    &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  .mw-step-words > .mw-step-words__send {
+    flex: none; margin-block: calc((20px - var(--compact-h, 28px)) / 2); color: var(--muted); opacity: 0; pointer-events: none; transition: opacity var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
+    > kbd { margin: 0; font: inherit; font-size: 13px; line-height: 1; }
   }
   .mw-step-words:focus-within > .mw-step-words__send { opacity: 1; pointer-events: auto; }
   /* What else can change of the step, under its line: each choice is its own words, quiet until pointed at, with its menu under them. The
@@ -321,7 +322,7 @@ export const TASK_BOARD_STYLES = `
     [data-tone="error"] { color: var(--red); }
     > p { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
   }
-  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-step-pick), .mw-step-work li > button { min-height: 44px; } .mw-step-words__send, .mw-task-line[data-step] > .mw-task-line__more { min-width: 44px; min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
+  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-step-pick), .mw-step-work li > button { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
   @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg, .mw-step-change, .mw-step-words > textarea, .mw-step-words__send, .mw-step-pick, .mw-step-change__note { transition: none; } }
 `;
 

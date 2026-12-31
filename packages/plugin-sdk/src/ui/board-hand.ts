@@ -38,11 +38,14 @@ export interface BoardNow {
 const NEW_STEP = "+";
 const ENDED: ReadonlySet<AgentBoardTask["state"]> = /* @__PURE__ */ new Set(["done", "failed", "skipped"]);
 
-/** The field of a step's words: a plain writing surface (`data-plain-field`) in the line's own type, with no box. What sends the words is shown while they are written. */
+/**
+ * The field of a step's words: a plain writing surface (`data-plain-field`) in the line's own type, with no box. What sends the words is an
+ * icon action of the shared size whose glyph is the key that does the same; it is shown while the words are written.
+ */
 const FIELD = ".mw-step-words textarea";
 const words = (value: string, label: string, ok: string, attrs: Record<string, AttrValue>) =>
   `<form class="mw-step-words"${renderAttrs(attrs)}><textarea rows="1" data-fit data-plain-field name="words" required aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}">${escapeHtml(value)}</textarea>`
-  + `<button type="submit" class="mw-step-words__send" aria-label="${escapeHtml(ok)}" title="${escapeHtml(ok)}"><kbd aria-hidden="true">↵</kbd></button></form>`;
+  + `<button type="submit" class="mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only mw-step-words__send" data-slot="button" aria-label="${escapeHtml(ok)}" title="${escapeHtml(ok)}"><kbd class="mw-btn__key" aria-hidden="true">↵</kbd></button></form>`;
 
 /** A menu is found by its id, and the same step can stand open on two boards of one page: each hand names its menus apart. */
 const MENUS = new WeakMap<BoardHand, string>();
@@ -65,7 +68,7 @@ const choice = (id: string, part: "order" | "who", label: string, now: string, c
 export function renderStepWords(task: AgentBoardTask, writing = task.title): string {
   const close = t.text("common.board.change-of", { title: task.title });
   return words(writing, t.text("common.board.words"), t.text("common.board.words-ok"), { "data-step-words": "" })
-    + `<button type="button" class="mw-task-line__more" data-step-close aria-expanded="true" aria-label="${escapeHtml(close)}" title="${escapeHtml(close)}">${icon("more")}</button>`;
+    + renderButton({ label: close, variant: "ghost", size: "sm", icon: "more", iconOnly: true, className: "mw-task-line__close", attrs: { "data-step-close": "", "aria-expanded": "true", title: close } });
 }
 
 /** What else can be changed of one step, under its line: what comes first, who does it, or that it is done at all. `hand` names its menus. */

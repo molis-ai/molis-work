@@ -19,7 +19,7 @@ import { afterItsRound, isExternalSessionMaterial, type ReadMaterial } from "./a
 import { answersPlugin, asHanded, roundsBehind, upTo } from "./assistant-hosted.js";
 import { PART_ENDED } from "./handed-conversation.js";
 import { identity } from "./assistant-relations.js";
-import { conversationOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
+import { conversationOf, ownerOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
 import { assistantEndControl, assistantWorkPermission, holdAssistantWorkLifetime, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -406,8 +406,12 @@ export class AssistantDelegations {
     return waits && "approval" in waits ? { approval_in: part!.session_id! } : waits;
   }
 
-  /** Whether a part of `work` asks something that is the person's to answer. */
-  async partsAsk(work: StoredWork): Promise<boolean> { return (await this.dispatches.returns.forPerson(conversationOf(work))).length > 0; }
+  /** Whether a part of `work` stands still for the person: for an answer that is theirs to give, or for their yes, also to something a sub-task of the part is about to do. */
+  async partsAsk(work: StoredWork): Promise<boolean> {
+    if (!work.session_id) return false;
+    const [view] = await (await this.ports.host()).adapter(RUNTIME).collaboration?.read(ownerOf(work), work.session_id) ?? [];
+    return view?.asks_approval === true || (await this.dispatches.returns.waiting(conversationOf(work))).length > 0;
+  }
 
   /** Whether a part that one of these rounds of `work` handed out, or last called back, has not ended yet. */
   async underWay(work: StoredWork, rounds: readonly string[]): Promise<boolean> {

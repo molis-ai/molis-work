@@ -519,14 +519,15 @@ function wireAssistantCollaborators(
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
     parent: work => delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), executor: current => dispatcher.executorOf(current) }), watch: (work, run) => continuations.watch(work, run), result: (...args) => notices.subtaskResult(...args) });
+  const firstRun = async (work: StoredWork) => {
+    const adapter = (await ports.host()).adapter(RUNTIME);
+    const { runs, latest_run } = await adapter.readSession(sessionRef(work));
+    const first = runs[0];
+    return first && first.run_id !== latest_run?.ref.run_id ? adapter.read(first) : latest_run;
+  };
   const reports = new AssistantReportRounds({ store, actorId,
     // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
-    firstRun: async work => {
-      const adapter = (await ports.host()).adapter(RUNTIME);
-      const { runs, latest_run } = await adapter.readSession(sessionRef(work));
-      const first = runs[0];
-      return first && first.run_id !== latest_run?.ref.run_id ? adapter.read(first) : latest_run;
-    },
+    firstRun,
     open: async (project, title, pending) => {
       const scopeTitle = await ports.projectTitle?.(project.project_id).catch(() => null);
       return store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, report: { pending }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
@@ -541,6 +542,12 @@ function wireAssistantCollaborators(
   const hosted: HostedPorts = { actorId, store, projectTitle: async id => ports.projectTitle?.(id),
     state: work => reads.stateSafely(work), goesOnFromParts: (...args) => continuations.fromParts(...args),
     round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
+    firstRun, takenUp: (work, run) => {
+      // One whose state was seen is followed already.
+      if (store.observed.of(actorId, work.work_id) !== null) return;
+      notices.notice(work, "running");
+      continuations.watch(work, run);
+    },
     start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
   const stop = (work: StoredWork) => controlAssistantWork(work, { kind: "stop" }, { ...w.controlPorts(), alone: true });
   const scheduled = createScheduledWorks({ ...hosted, store, takers: ports.takers, reviews: async () => (await ports.host()).reviews, letAhead: (...args) => delegations.letAhead(...args), partsAsk: work => delegations.partsAsk(work),

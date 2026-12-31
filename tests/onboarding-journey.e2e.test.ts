@@ -507,8 +507,7 @@ test("118-3 the industry scene leaves an unanswered topic for the person, throug
   await evaluate(`sessionStorage.setItem("molis-work:first-task", JSON.stringify({ project_id: ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}, text: "旧的首条消息" }))`);
   await press("Enter"); await enter(page);
   await waitFor("!!document.querySelector('[data-assistant-composer] textarea')", 20_000);
-  assert.equal(await evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "");
-  assert.equal(await evaluate("sessionStorage.getItem('molis-work:first-task')"), null);
+  assert.deepEqual(await evaluate("[document.querySelector('[data-assistant-composer] textarea').value, sessionStorage.getItem('molis-work:first-task')]"), ["", null]);
   assert.equal(page.model.requests.length, 0);
 });
 

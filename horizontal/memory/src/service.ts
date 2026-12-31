@@ -27,7 +27,7 @@ import { createMemoryPreferences, type MemoryPreferencesApi } from "./preference
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryRenames, type MemoryRenamesApi, type NamedThing } from "./renames.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
-import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { createMemoryScopeCommands, viewedSpaces, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
@@ -287,14 +287,13 @@ export class MemoryService {
   }
   /**
    * What the night added, told once: under the first answer the person gets after it where it is used (`tellOfNight`), by whom that conversation is with
-   * (`reader`). Whoever asks draws it: what is asked for here is told nowhere else.
+   * (`reader`), and where that page can take it back (`viewedSpaces`). Whoever asks draws it: what is asked for here is told nowhere else.
    */
   async addedAtNight(caller: MemoryCaller, reader: MemoryCaller, since: string): Promise<MemoryKept[]> {
-    const here = this.bindableSpaces(reader), told = tellOfNight(this.ports.ledger, caller.actor_id, spaces => usedIn(spaces, here), { conversation: reader.session_id!, since }, this.ports.now?.() ?? new Date());
+    const here = viewedSpaces(reader, this.bindableSpaces(reader))!, told = tellOfNight(this.ports.ledger, caller.actor_id, spaces => usedIn(spaces, here), { conversation: reader.session_id!, since }, this.ports.now?.() ?? new Date());
     if (!told.change_ids.size) return [];
-    const night = (await this.whereNow(caller, await this.changes(caller, { since: told.since, ids: told.change_ids, limit: 200 }))).map(one => ({ ...one, night: true as const }));
-    told.done();
-    return night;
+    const night = (await this.whereNow(caller, await this.changes(caller, { since: told.since, ids: told.change_ids, limit: 200 }))).map(one => ({ ...one, night: true as const })), elsewhere = told.done();
+    return night.filter(one => !elsewhere.has(one.change_id));
   }
   private async whereNow(caller: MemoryCaller, changes: readonly MemoryChange[]): Promise<MemoryKept[]> {
     const now = new Map((await this.list(caller)).items.map(item => [item.memory_id, item.spaces]));
@@ -363,7 +362,8 @@ export class MemoryService {
       throw error;
     });
     let { memory } = result;
-    if (caller.person && request.action === "remove") this.patternBasis.declined(caller.actor_id, request.memory_id, true);
+    // Named itself, by the person or by an AI they asked to forget it, it is turned down; what only went along (`beside`) is not.
+    if (request.action === "remove" || request.action === "disable" || request.action === "enable") this.patternBasis.declined(caller.actor_id, request.memory_id, request.action !== "enable");
     this.patternWorded(caller, memory);
     if (memory && before !== undefined && memory.text !== before) this.patternBasis.restored(caller.actor_id, memory.memory_id);
     // The person has it in use as it is, or where they say.
@@ -405,9 +405,14 @@ export class MemoryService {
   }
   takeBack(caller: MemoryCaller, forgetId: string): { memory_ids: string[] } {
     const back = this.soon.takeBack(caller, forgetId);
-    for (const id of back.memory_ids) this.patternBasis.declined(caller.actor_id, id, false);
+    // One that another forgetting still holds, or that was put away before, stays turned down.
+    const { leaving } = this.ports.ledger.forgetting.read();
+    for (const id of back.memory_ids) if (!leaving.includes(id) && !this.isOff(caller.actor_id, id)) this.patternBasis.declined(caller.actor_id, id, false);
     return back;
   }
+
+  /** Whether it was put away last, by the person or for them. */
+  private isOff(actorId: string, memoryId: string): boolean { return lastKnownOf(this.ports.ledger, actorId, memoryId, this.ports.now?.() ?? new Date()).switched?.kind === "disabled"; }
 
   candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
   async propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { this.assertKept(caller); return this.candidateFacts.propose(caller, input, options); }
@@ -420,9 +425,11 @@ export class MemoryService {
 
   changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
-    const id = this.ports.ledger.change(changeId)?.memory_id, before = await this.patternEntry(caller, id), undone = await this.writes.undo(caller, changeId), after = before && await this.patternEntry(caller, id);
+    const id = this.ports.ledger.change(changeId)?.memory_id, before = await this.patternEntry(caller, id), off = before && this.isOff(caller.actor_id, id!), undone = await this.writes.undo(caller, changeId), after = before && await this.patternEntry(caller, id);
     // Taken back altogether, or in the AI's words again, or in the person's; and in earlier ones, which rest on what they did.
     if (before && !after && id) this.patternBasis.declined(caller.actor_id, id, true);
+    // Put away or back by it, whoever had done that.
+    if (after && this.isOff(caller.actor_id, id!) !== off) this.patternBasis.declined(caller.actor_id, id!, !off);
     if (after) this.patternWorded(caller, { memory_id: after.entry.memory_id, source: after.meta.source });
     if (after && after.entry.text !== before.entry.text) this.patternBasis.restored(caller.actor_id, after.entry.memory_id);
     return undone;

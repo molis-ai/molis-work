@@ -37,7 +37,7 @@ export interface PatternBasisApi {
   /** It does not hold for what they say by now, and is out of use until it is written anew or the person has it back. */
   outdate(actorId: string, patternId: string): void;
   outdated(actorId: string, patternId: string): boolean;
-  /** The person turned this one down itself, or took that back: forgotten along with what it rests on it is not. */
+  /** This one itself was turned down, by the person or by an AI they asked to forget it, or that was taken back: gone along with what it rests on it is not. */
   declined(actorId: string, patternId: string, yes: boolean): void;
   /** Whether what these would bring is there already: another pattern in use rests on all of them. One the person turned down or switched off comes back only with two new ones. */
   known(actorId: string, memoryIds: readonly string[], itself: string | undefined): boolean;
@@ -52,7 +52,7 @@ export interface PatternRests { readonly needs: readonly string[]; readonly excu
 interface Version { readonly memory_id: string; readonly version: number }
 /**
  * `earlier`: what it rested on besides, in an earlier version. `was`: ids that went by others since, by a merge or an erase: only to know what goes along. `despite`: what the person has it in use without, each as it stood when they
- * said so. `theirs`: they reworded it. `declined`: they forgot it.
+ * said so. `theirs`: they reworded it. `declined`: they had it forgotten or put away.
  */
 interface Basis { memory_ids: string[]; as_of?: Record<string, number>; earlier?: string[]; was?: string[]; despite?: Record<string, string>; theirs?: true; outdated?: true; declined?: true }
 

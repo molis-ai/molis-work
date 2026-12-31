@@ -27,7 +27,7 @@ const socketArgPrefix = "--forwarder-socket=";
 const socketArg = process.argv[2];
 const relay = socketArg?.startsWith(socketArgPrefix) ? await startForwarderRelay(socketArg.slice(socketArgPrefix.length)) : undefined;
 
-function load({ plugin, entry, zone, textProvider, proxy }: Extract<ToExtensionHost, { t: "load" }>): void {
+function load({ plugin, entry, zone, textProvider, proxy, traced }: Extract<ToExtensionHost, { t: "load" }>): void {
   if (workers.has(plugin)) return;
   // A worker keeps the zone its process was in as it started; the ones already running keep theirs until the Host has them started again.
   if (process.env.TZ !== zone) process.env.TZ = zone;
@@ -38,7 +38,7 @@ function load({ plugin, entry, zone, textProvider, proxy }: Extract<ToExtensionH
   }
   const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
   const { port1, port2 } = new MessageChannel();
-  const start: WorkerStart = { entry, signal, mailslot: port1, ...(textProvider === undefined ? {} : { textProvider }) };
+  const start: WorkerStart = { entry, signal, mailslot: port1, ...(traced ? { traced } : {}), ...(textProvider === undefined ? {} : { textProvider }) };
   const env = proxy === undefined ? {} : { HTTP_PROXY: proxy, HTTPS_PROXY: proxy };
   const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env });
   workers.set(plugin, { worker, signal, mailslot: port2 });

@@ -148,7 +148,7 @@ const REGISTER = [
       resume: { via: "command", argv: ["resume", "{session_id}"], output: "interactive", trust: "help" },
       send: { via: "protocol", protocol: "codex app-server", method: "turn/start", trust: "official" },
       stop: { via: "protocol", protocol: "codex app-server", method: "turn/interrupt", trust: "official" } },
-    checked: { on: "2026-12-21", version: "0.177.3" } },
+    checked: { on: "2026-12-21", version: "0.177.3" }, tried: { on: "2026-12-30", versions: ["0.177.3"] } },
   { id: "claude-code", session_feature: { rank: 1, glyph: "burst" }, session_adapter: "claudeCodeAdapter", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
     data_root: CLAUDE_PROJECTS, mcp_integration: true, terminal: { command: "claude" },
     session_env: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"], character_import: { config_root: { base: "home", segments: [".claude"] }, argv_template: ["{prompt}"],
@@ -163,7 +163,7 @@ const REGISTER = [
       running: { via: "command", argv: ["agents", "--json"], output: "json", trust: "help" },
       send: { via: "protocol", protocol: "claude stream-json", method: "user", trust: "official" },
       stop: { via: "protocol", protocol: "claude stream-json", method: "interrupt", trust: "official" } },
-    checked: { on: "2026-12-21", version: "2.1.295" } },
+    checked: { on: "2026-12-21", version: "2.1.295" }, tried: { on: "2026-12-30", versions: ["2.1.295"] } },
   // The Agent CLI. `~/.cursor` is shared with the editor, which is `cursor-editor` and imports nothing.
   { id: "cursor", display_name: "Cursor", vendor: "Cursor", surface: "cli", region: "global",
     detect: { commands: ["cursor-agent", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.cursor(?:-agent)?[/\\\\]|cursor-agent", ...VERSION_PROBE },
@@ -223,7 +223,7 @@ const REGISTER = [
       read: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" },
       // The UUID only: the list numbers change.
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
-    checked: { on: "2026-11-15" } },
+    checked: { on: "2026-12-31", version: "0.74.1" } },
   { id: "antigravity-cli", display_name: "Antigravity 终端", display_name_en: "Antigravity CLI", vendor: "Google", surface: "cli", region: "global", data_root: null,
     sessions: { ...ALL_PENDING, discover: hidden(), list: inApp("`/resume`（第三方说法）", "third_party"), read: hidden(), resume: inApp("`/resume`（第三方说法）", "third_party") }, checked: CHECKED },
   { id: "antigravity-desktop", display_name: "Antigravity 桌面", display_name_en: "Antigravity Desktop", vendor: "Google", surface: "desktop", region: "global", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
@@ -288,9 +288,8 @@ const REGISTER = [
   { id: "qwen-code", session_adapter: "qwenCodeAdapter", display_name: "Qwen Code", vendor: "Alibaba", surface: "cli", region: "unspecified", detect: { commands: ["qwen"], ...VERSION_PROBE }, data_root: QWEN_PROJECTS,
     project_instructions: { files: ["QWEN.md"] },
     sessions: { ...ALL_PENDING,
-      // `qwen sessions list` tells only the project it is run in.
       discover: { via: "local_record", root: QWEN_PROJECTS, format: "internal", trust: "repository" },
-      list: { via: "command", argv: ["sessions", "list", "--json"], output: "jsonl", trust: "official" },
+      list: gap("not_offered", "`qwen sessions list` 只列当前文件夹的会话", "official"),
       read: { via: "local_record", root: QWEN_PROJECTS, format: "internal", trust: "repository" },
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "help" }, export: inApp("`/export`") },
     checked: { on: "2026-12-31", version: "0.35.1" }, tried: { on: "2026-12-31", versions: ["0.35.1"] } },
@@ -326,7 +325,9 @@ const REGISTER = [
       resume: { via: "command", argv: ["--session", "{session_id}"], output: "interactive", trust: "official" },
       send: pending("`kimi acp`、Server API 未核"), export: pending("`kimi export <id>` 给的是 ZIP") },
     checked: { on: "2026-12-31", version: "2.12.0" }, tried: { on: "2026-12-31", versions: ["2.12.0"] } },
-  { id: "zcode", display_name: "ZCode", vendor: "ZCode", surface: "desktop", region: "unspecified", data_root: null, sessions: { ...PRIVATE_APP, export: pending() }, checked: CHECKED },
+  // Its app carries a stdio service that lists sessions. It gives what was said only in a session it has opened, and opening one starts the project's own plugins and hooks.
+  { id: "zcode", display_name: "ZCode", vendor: "Z.ai", surface: "desktop", region: "unspecified", data_root: null,
+    sessions: { ...PRIVATE_APP, read: gap("interactive_only", "要先打开会话才给内容，打开会启动项目里的插件和钩子", "help"), export: pending() }, checked: { on: "2026-12-31", version: "4.2.4" } },
   { id: "minimax-code", session_adapter: "minimaxCodeAdapter", display_name: "MiniMax Code", vendor: "MiniMax", surface: "cli", region: "unspecified", detect: { commands: ["mcode"], ...VERSION_PROBE }, data_root: MINIMAX_HOME,
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: MINIMAX_HOME, format: "internal", trust: "official" }, list: inApp("`/sessions`"),

@@ -312,17 +312,70 @@ export const piAgentAdapter = createJsonlAdapter({
   parseLines: (lines, stopped) => parsePiJsonlLines(lines, stopped),
 });
 
-function isGeminiSessionJson(_relative: string, fileName: string): { candidate: boolean; stem: string } {
+/** Current versions append to `<project>/chats/session-….jsonl` (a subagent's in `chats/<session>/`); older ones left one `.json` per session. */
+function isGeminiSessionJson(relative: string, fileName: string): { candidate: boolean; stem: string } {
+  if (fileName.endsWith(".jsonl")) return { candidate: relative.split("/")[1] === "chats", stem: fileName.slice(0, -".jsonl".length) };
   if (!fileName.endsWith(".json") || fileName === "logs.json" || fileName === "settings.json" || fileName === "projects.json") {
     return { candidate: false, stem: "" };
   }
   return { candidate: true, stem: fileName.slice(0, -".json".length) };
 }
 
+/** Gemini CLI's journal, played back by its own rules: a message written again replaces the one before, and `$patch`, `$set` and `$rewindTo` change what is there. */
+function replayGeminiJournal(text: string): Record<string, unknown> {
+  let about: Record<string, unknown> = {}, messages = new Map<string, Record<string, unknown>>(), unread = 0;
+  const put = (value: unknown) => { for (const one of Array.isArray(value) ? value : [value]) if (isRecord(one) && typeof one.id === "string") messages.set(one.id, one); };
+  const patch = (change: Record<string, unknown>) => {
+    const there = typeof change.id === "string" ? messages.get(change.id) : undefined;
+    if (!there) return;
+    const results = new Map((Array.isArray(change.toolCalls) ? change.toolCalls : []).filter(isRecord).map(call => [call.id, call]));
+    messages.set(change.id as string, { ...there, ...(change.content === undefined ? {} : { content: change.content }),
+      ...(Array.isArray(there.toolCalls) ? { toolCalls: there.toolCalls.map(call => (isRecord(call) && results.has(call.id) ? { ...call, ...results.get(call.id) } : call)) } : {}) });
+  };
+  for (const line of text.split("\n")) {
+    let record: unknown;
+    try { record = JSON.parse(line); } catch { continue; }
+    if (!isRecord(record)) continue;
+    if (typeof record.$rewindTo === "string") {
+      const kept = [...messages], at = kept.findIndex(([id]) => id === record.$rewindTo);
+      messages = new Map(at < 0 ? [] : kept.slice(0, at));
+    } else if (isRecord(record.$patch)) {
+      const { $patch: change } = record, removed = new Set(Array.isArray(change.removeIds) ? change.removeIds : []), order = Array.isArray(change.orderIds) ? change.orderIds : [];
+      patch(change);
+      if (Array.isArray(change.updates)) change.updates.filter(isRecord).forEach(patch);
+      const left = [...messages].filter(([id]) => !removed.has(id)), moved = new Set(order);
+      messages = new Map([...left.filter(([id]) => !moved.has(id)), ...order.flatMap(id => left.filter(([one]) => one === id))]);
+    } else if (typeof record.id === "string" && "type" in record) put(record);
+    else {
+      const more = isRecord(record.$set) ? record.$set : record;
+      if (!isRecord(record.$set) && typeof more.sessionId !== "string") { unread++; continue; }
+      about = { ...about, ...more };
+      if (Array.isArray(more.messages)) { messages.clear(); put(more.messages); }
+    }
+  }
+  // Lines and none of them known: another format.
+  if (unread && about.sessionId === undefined) return {};
+  const said = [...messages.values()], times = [about.lastUpdated, ...said.map(({ timestamp }) => timestamp)].filter((time): time is string => typeof time === "string").sort();
+  return { ...about, lastUpdated: times.at(-1), messages: said };
+}
+
 async function readGeminiRecord(files: SessionsPorts["files"], root: string, relative: string, signal: AbortSignal): Promise<unknown> {
   const { text, truncated } = await readWholeTextBounded(await files.open(root, relative, signal), signal);
   if (truncated) throw sessionFileTooLarge();
-  return JSON.parse(text) as unknown;
+  return relative.endsWith(".jsonl") ? replayGeminiJournal(text) : JSON.parse(text) as unknown;
+}
+
+/** The session files of a pass. One taken up again by a current version is there twice, and the older copy no longer grows. */
+function geminiFiles<Item extends { relative: string; entry: { name: string } }>(files: readonly Item[]): Array<Item & { check: { candidate: boolean; stem: string } }> {
+  const there = new Set(files.map(file => file.relative));
+  return files.map(item => ({ ...item, check: isGeminiSessionJson(item.relative, item.entry.name) })).filter(({ check, relative }) => check.candidate && !there.has(`${relative}l`));
+}
+
+/** The folder a project's sessions belong to, which only a file beside them names. */
+async function geminiProject(files: SessionsPorts["files"], root: string, relative: string, signal: AbortSignal): Promise<string | null> {
+  const marker = `${relative.split("/", 1)[0]}/.project_root`;
+  if (!await files.stat(root, marker, signal)) return null;
+  return (await readWholeTextBounded(await files.open(root, marker, signal), signal, 64 * 1024)).text.trim() || null;
 }
 
 const isSizeRefusal = (error: unknown) => error instanceof ActionError && error.code === "sessions.file_too_large";
@@ -333,12 +386,14 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
   for (let msgIdx = 0; msgIdx < rawMessages.length; msgIdx++) {
     const msg = rawMessages[msgIdx];
     if (!isRecord(msg)) continue;
+    // A rewind takes messages away, so where one stands is not what names it.
+    const name = isValidNativeId(msg.id) ? msg.id : msgIdx;
     const at = normalizeIsoTimestamp(msg.timestamp ?? msg.createdAt ?? msg.time);
     const rawType = typeof msg.type === "string" ? msg.type : typeof msg.role === "string" ? msg.role : "gemini";
     const role: ExternalSessionEntry["role"] = rawType === "user" || rawType === "human" ? "you" : rawType === "info" || rawType === "system" || rawType === "error" ? "note" : "tool";
     let partIdx = 0;
     const push = (entry: Omit<ExternalSessionEntry, "position" | "truncated">, rawByteLen: number, segments?: readonly string[]) => {
-      entries.push(makeEntry({ ...entry, position: `msg:${msgIdx}:${partIdx++}` }));
+      entries.push(makeEntry({ ...entry, position: `msg:${name}:${partIdx++}` }));
       sourceBytes.push(rawByteLen);
       entrySegments.push(segments);
     };
@@ -385,14 +440,14 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
     const previous = discoveryCursor(cursor, alreadyRead), root = context.root;
     const walked = await passFiles({ ...context, root }, previous.offset === 0, 4, signal);
-    const candidates = walked.files.filter(item => isGeminiSessionJson(item.relative, item.entry.name).candidate);
+    const candidates = geminiFiles(walked.files);
     const batch = candidates.slice(previous.offset, previous.offset + DISCOVERY_BATCH_SIZE);
     let skippedCount = previous.offset === 0 ? walked.skipped : 0, unsupportedVersionFiles = 0, fileGrewPastLimit = false;
     const sessions: AdapterDiscoveryBatch["sessions"] = [];
 
     for (const item of batch) {
       signal.throwIfAborted();
-      const { stem } = isGeminiSessionJson(item.relative, item.entry.name);
+      const { stem } = item.check;
       if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) { skippedCount++; continue; }
       try {
         const session = await recordSession(context, item.relative, `${item.entry.size}:${item.entry.mtime_ms}`, async () => {
@@ -401,7 +456,8 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
           catch (error) { if (error instanceof SyntaxError) return "unsupported"; throw error; }
           if (!isRecord(parsed) || !Array.isArray(parsed.messages)) return "unsupported";
           const rawId = typeof parsed.sessionId === "string" ? parsed.sessionId : stem;
-          if (!isValidNativeId(rawId)) return "none";
+          // Opened and never spoken to.
+          if (!isValidNativeId(rawId) || !parsed.messages.length) return "none";
           let firstUserTitle: string | null = null;
           for (const m of parsed.messages) {
             if (!isRecord(m)) continue;
@@ -412,11 +468,13 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
             }
           }
           const cwd = typeof parsed.cwd === "string" && parsed.cwd.trim() ? parsed.cwd.trim()
-            : typeof parsed.workingDirectory === "string" && parsed.workingDirectory.trim() ? parsed.workingDirectory.trim() : null;
+            : typeof parsed.workingDirectory === "string" && parsed.workingDirectory.trim() ? parsed.workingDirectory.trim() : await geminiProject(context.ports.files, root, item.relative, signal);
+          const nested = item.relative.split("/"), owner = parsed.kind !== "subagent" ? null
+            : isRecord(parsed.subagentMetadata) && isValidNativeId(parsed.subagentMetadata.parentSessionId) ? parsed.subagentMetadata.parentSessionId : nested.length === 4 && isValidNativeId(nested[2]) ? nested[2] : null;
           return {
             native_id: rawId, title: normalizeTitle(parsed.summary ?? parsed.title) ?? firstUserTitle, directory: cwd,
             last_activity_at: normalizeIsoTimestamp(parsed.lastUpdated ?? parsed.updatedAt ?? parsed.startTime, item.entry.mtime_ms) ?? new Date(0).toISOString(),
-            activity: "unknown", return_target: buildCliResumeTarget(context.tool, rawId),
+            activity: "unknown", ...(owner ? { forked_from_native_id: owner, subagent: true as const, return_target: null } : { return_target: buildCliResumeTarget(context.tool, rawId) }),
           };
         });
         if (typeof session !== "string") sessions.push(session);
@@ -446,8 +504,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
 
 async function geminiTranscript(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<ParsedTranscriptResult> {
   if (!context.root || !isValidNativeId(nativeId)) throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
-  const candidates = (await walkFilesUnderRoot(context.ports, context.root, signal, 4)).files
-    .map(item => ({ ...item, check: isGeminiSessionJson(item.relative, item.entry.name) })).filter(item => item.check.candidate);
+  const candidates = geminiFiles((await walkFilesUnderRoot(context.ports, context.root, signal, 4)).files);
   let matched = candidates.find(item => item.check.stem === nativeId), skippedForSize = false;
   if (!matched) {
     for (const item of candidates) {

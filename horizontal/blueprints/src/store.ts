@@ -14,6 +14,8 @@ import type { StepPlan } from "./owners.js";
 
 /** What a preview is made from: a draft at one revision, what the person saved, or a package's scene in the reader's language. */
 export interface SceneSnapshot { source: BlueprintSource; blueprint: Blueprint; locale: string }
+/** The same starting words go to the setup page and to the Assistant's list of scenes. */
+export const firstTaskOf = ({ example_task }: Blueprint) => example_task && example_task.prefill !== false ? { first_task: example_task.input } : {};
 /** The plugins a scene opens, by `plugin_uuid`. */
 export const pluginsOpened = (blueprint: Blueprint) => blueprint.parts.flatMap(({ proposal }) => proposal.kind === "plugin" && !proposal.put_away ? [proposal.plugin_uuid] : []);
 

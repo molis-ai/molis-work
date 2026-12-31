@@ -148,6 +148,7 @@
     }
   ],
   "example_task": {
+    "prefill": false,
     "title": {
       "key": "industry-watch.task.title"
     },

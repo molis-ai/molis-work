@@ -242,6 +242,19 @@ export function createComposer(options: Options) {
     const kept = draftHere ? await draftHere.read(session.signal).catch(() => null) : "";
     return edited || input.value ? input.value : kept;
   };
+  const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
+  // Only a suggestion the person picked goes after their words. An automatic first task only fills a blank draft.
+  const offer = async (text: string, mode: "append" | "if-empty"): Promise<boolean> => {
+    const draft = draftHere;
+    if (!draft) return false;
+    input.focus();
+    const written = input.value || await unsent();
+    if (session.signal.aborted || draft !== draftHere) return false;
+    if (written === null) { toastUnread(); return false; }
+    if (mode === "append") starters.setWords(written && !written.endsWith("\n") ? written + "\n" + text : written + text);
+    else if (!written.trim()) starters.setWords(text);
+    return true;
+  };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => {
     let mount = editorState.mountedEditor;
@@ -277,5 +290,5 @@ export function createComposer(options: Options) {
       } };
     },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
-    getDraft: () => draftHere, unsent, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
+    getDraft: () => draftHere, unsent, offer, toastUnread, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
 }

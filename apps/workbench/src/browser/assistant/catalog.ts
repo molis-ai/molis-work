@@ -13,9 +13,10 @@ interface StarterOptions {
   heading: { paintEmpty(): void };
   materials: Pick<ReturnType<typeof createMaterials>, "pageCtx">;
   input: HTMLTextAreaElement;
+  addQuestion(text: string): void;
 }
 
-export function createStarters({ signal, readText, tray, heading, materials, input }: StarterOptions) {
+export function createStarters({ signal, readText, tray, heading, materials, input, addQuestion }: StarterOptions) {
   const plainStarters = () => [
     { label: readText("workbench.assistant-composer.summarize-page"), prompt: readText("workbench.assistant-composer.summarize-key-points-page") },
     { label: readText("workbench.assistant-composer.list-page-s-key-points"), prompt: readText("workbench.assistant-composer.list-key-points-page-one-one") },
@@ -62,10 +63,7 @@ export function createStarters({ signal, readText, tray, heading, materials, inp
   const useStarter = (starter: Starter) => {
     if (starter.key) {
       emit(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: starter.object_key, key: starter.key } }));
-      return false;
-    }
-    setWords(starter.prompt!);
-    return true;
+    } else addQuestion(starter.prompt!);
   };
   return { startersFor, useStarter, setWords };
 }
@@ -150,7 +148,7 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
     ...(session.project ? Array.from(document.querySelectorAll<HTMLElement>("[data-side-tools] :is([data-side-tool='files'],[data-side-tool][data-side-plugin]:not([data-side-context-owner]):not([data-side-keys]))")).map((tab) => ({ slash: readText("workbench.work-line.at-hand"), icon: "sidebar" as const,
       label: tab.getAttribute("aria-label") || "", hint: readText("workbench.work-line.at-hand-hint"), run: () => document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: tab.dataset.sideTool } })) })) : []),
     ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
-      run: () => { if (starters.useStarter(starter)) input.focus(); } })),
+      run: () => starters.useStarter(starter) })),
     ...(catalogReady() ? rows : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
       if (row.kind === "skill") return skillCommand(row.skill);
       return { slash: readText("workbench.assistant-composer.role-material"), icon: "user" as const, label: row.name + " · " + row.plugin_title, hint: row.summary || row.name, run: choose({ kind: "method", title: readText("workbench.assistant-composer.role-material-title", { name: row.name }),

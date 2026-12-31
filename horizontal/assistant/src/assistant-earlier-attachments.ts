@@ -4,7 +4,7 @@ import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial } from "./assistant-external-sessions.js";
-import type { AssistantStore } from "./assistant-store.js";
+import type { AssistantStore, StoredRound } from "./assistant-store.js";
 
 /** Reads one listed attachment as it is kept now; undefined when it is no longer there to read. Any other failure is thrown: it can be tried again. */
 export type EarlierTextReader = (id: string, signal: AbortSignal) => ReturnType<NonNullable<AgentStartExecution["readHeldText"]>>;
@@ -27,12 +27,12 @@ const GONE: ReadonlySet<unknown> = new Set(["material.attachment.not_found", "ma
  * The text attachments of this conversation's earlier rounds, as a list the round chooses from, and the reader behind it. The text itself
  * stays in the conversation where it was given; the list is how it is read again once a compaction has taken it. A read finds the material again in its round, so one withdrawn since the list was made is refused.
  */
-export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds" | "round">, attachments: Pick<AssistantAttachmentPort, "holds" | "read"> | undefined,
-  actorId: string, workId: string, zone: string): { material: AgentTextMaterial; read: EarlierTextReader } | undefined {
+export function earlierAttachments(store: Pick<AssistantStore, "get" | "round">, attachments: Pick<AssistantAttachmentPort, "holds" | "read"> | undefined,
+  actorId: string, workId: string, history: readonly StoredRound[], zone: string): { material: AgentTextMaterial; read: EarlierTextReader } | undefined {
   const holds = (material: AssistantMaterial) => !material.file_attachment || Boolean(attachments?.holds(material.file_attachment));
   // Numbered before the withdrawn ones are left out: a number the conversation has already used keeps meaning the same attachment.
   const counts = new Map<string, number>();
-  const given = store.rounds(workId).flatMap((round, at) => round.materials.flatMap((material, index) => keptText(material) ? [{ round, at, material, index }] : []))
+  const given = history.flatMap((round, at) => round.materials.flatMap((material, index) => keptText(material) ? [{ round, at, material, index }] : []))
     .map((entry, index) => {
       const { title } = entry.material, nth = (counts.get(title) ?? 0) + 1;
       counts.set(title, nth);

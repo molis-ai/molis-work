@@ -196,7 +196,7 @@ export class AssistantRoundMaterials {
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     // Listed by title, to be read again once the conversation was compacted: an old attachment is not given a second time.
-    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, zone);
+    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, history, zone);
     if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));
     if (work.handoff?.checks.length) {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",

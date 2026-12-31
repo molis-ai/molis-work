@@ -1,6 +1,6 @@
 {
-  "revision": "c2d9e091f9c791fa05d43ad7de8fe2ef68a6f03c",
-  "generatedAt": "2026-12-31T13:16:50Z",
+  "revision": "76bf1d9ef8ad442ed01336ea905747349d86f003",
+  "generatedAt": "2026-12-31T13:21:26Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -9142,7 +9142,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c2d9e091f9c791fa05d43ad7de8fe2ef68a6f03c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/76bf1d9ef8ad442ed01336ea905747349d86f003/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10252,10 +10252,6 @@
       "title": "提交后仍能重开另一窗口保留的草稿，重试清理只针对原版本"
     },
     {
-      "number": 4822,
-      "title": "从插件交给助理时正常发送，保留目标对话里未发的材料"
-    },
-    {
       "number": 4823,
       "title": "发送回执只清理当时附带的选中文字，保留后来重选的同一句"
     },
@@ -10274,10 +10270,6 @@
     {
       "number": 4827,
       "title": "查找已有记录时，断线后可以直接重试"
-    },
-    {
-      "number": 4828,
-      "title": "空项目发送首句时，保留之后才添加的材料给下一条"
     },
     {
       "number": 4829,

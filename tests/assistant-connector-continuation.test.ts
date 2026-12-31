@@ -16,7 +16,7 @@ const setup = { service_id: "model-api", method: "token", display_name: "Work se
 const openStep = [3, { name: "board-open", input: { id: "setup", title: "接入工作服务", onFailure: "block-for-human" } }] as const;
 const query = (id: string) => ({ name: "read-capability", input: { capability_id: "connectors.authorization.read", provider_id: "system.connectors", input: { authorization_id: id } } });
 
-for (const restart of [false, "restart", "look while closing"] as const) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assistant resumes its own setup once without an open page${restart ? " after Host restart" : ""}${restart === "look while closing" ? ", also when its wait was looked at while the Host closed" : ""}`, { timeout: 70_000 }, async t => {
+for (const [restart, typing] of [[false, false], [false, true], ["restart", false], ["look while closing", false]] as const) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assistant resumes its own setup once without an open page${typing ? ", also when a draft was saved while its wait was looked at" : ""}${restart ? " after Host restart" : ""}${restart === "look while closing" ? ", also when its wait was looked at while the Host closed" : ""}`, { timeout: 70_000 }, async t => {
   let server: TestHostServer;
   let restartedHost: MolisWorkLocalHost | undefined;
   t.after(async () => { await server?.close(); await restartedHost?.close(); });
@@ -45,6 +45,26 @@ for (const restart of [false, "restart", "look while closing"] as const) test(`A
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal((await read(home, sent.work.work_id)).work.state, "waiting-input");
   assert.equal(model.allRequests.length, waitingCalls, "pending owner checks never call a model, including the ending review");
+  if (typing) {
+    // The person types on in the conversation at the very moment the wait is looked at.
+    const original = home.host.actionClient.bind(home.host), session = waiting.work.session_id!;
+    let saved = false;
+    const during = t.mock.method(home.host, "actionClient", (...args: Parameters<typeof original>) => {
+      const client = original(...args);
+      return { ...client, discoverOne: async (...asked: Parameters<typeof client.discoverOne>) => {
+        const view = await client.discoverOne(...asked);
+        if (!saved && asked[0].runtime_session_id === session && asked[1].capability_id === "connectors.authorization.read") {
+          saved = true;
+          await home.web.post(`/api/assistant/works/${sent.work.work_id}/draft`, { draft: "接好以后再说" });
+        }
+        return view;
+      } };
+    });
+    const system = ensureSystemAgentService(home.host, home.home);
+    const looked = await untilSetup(async () => (await system.agentHost.adapter("prologue").collaboration!.read(PERSONAL_SPACE_PROJECT_ID, session))[0]?.wait?.conditions[0]?.last.checker_error, "a look while a draft is saved");
+    assert.ok(saved); assert.equal(looked, "CHECKER_UNKNOWN", "a draft is not a refusal");
+    during.mock.restore();
+  }
   if (!restart) {
     // ASC-33: the borrowed transport can close while the Host keeps the pending work alive.
     await home.close();

@@ -1,11 +1,11 @@
 {
   "revision": "a45ddf09fc5b826d17470e7ace38be54c9bc9469",
-  "generatedAt": "2026-12-31T04:54:57Z",
+  "generatedAt": "2026-12-31T04:57:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
+    "active": 6,
     "next": 5,
-    "ready": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "115-5",
+      "115-12",
       "116-4",
       "117-5",
       "118-6",
@@ -28,8 +29,7 @@
     "ready": [
       "57",
       "114-3",
-      "114-4",
-      "115-12"
+      "114-4"
     ],
     "design": [],
     "check": [],
@@ -6815,17 +6815,20 @@
       "batch": "115",
       "title": "外部会话进度进简报，核对厂商差异",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "4719"
+        "4719",
+        "4762"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4762"
+      ],
       "parts": [],
-      "who": "",
-      "note": "做了「跟进」。剩「派活」（AI 把活交给 Codex 和 Claude Code）和「补工具」（再接五个工具，列能力表）；本人试用与桌面版未验。",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4762 lane/115-12-dispatch。此前做了「跟进」。剩「派活」（AI 把活交给 Codex 和 Claude Code）和「补工具」（再接五个工具，列能力表）；本人试用与桌面版未验。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10134,7 +10137,7 @@
     },
     {
       "number": 4692,
-      "title": "预装插件打包时复用现有词条前缀压缩，回到资源预算内"
+      "title": "预装插件打包时复用现有词条前缀压缩，减少重复脚本"
     },
     {
       "number": 4713,
@@ -10175,6 +10178,18 @@
     {
       "number": 4761,
       "title": "S-52 换时区重启的用例等到这一次的任务跑完再读，不再抢跑"
+    },
+    {
+      "number": 4763,
+      "title": "AI 权限收成三种答案：始终允许、每次都问、不允许；能撤回的不再问，同类操作合成一张卡"
+    },
+    {
+      "number": 4764,
+      "title": "外部会话：范围被拒后，清掉的列表不会又画回来"
+    },
+    {
+      "number": 4765,
+      "title": "逐包精简 30 · 复用 Agent 启动与评审输入校验"
     }
   ]
 }

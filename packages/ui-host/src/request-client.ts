@@ -140,8 +140,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     "x-molis-work-idempotency-key": key ?? ports.newKey(),
   });
 
-  // The caller consuming the write owns the wait. Raw responses are relays (plugin frames)
-  // or streams, whose delivery is handled by their consumer.
+  // A form can read its own conflict response. Only the page consuming the write tracks it.
   let writes = 0;
   const waiting = new Set<(ok: boolean) => void>();
   function finished(ok: boolean) {
@@ -167,9 +166,9 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     const method = init.method ?? (init.body === undefined && init.file === undefined ? "GET" : "POST");
     const write = method !== "GET" && !init.readOnly;
     const result = send(url, init, method, write);
-    if (write && init.as !== "response") {
+    if (write && init.waitOnQuit !== false) {
       writes++;
-      void result.then(() => finished(true), () => finished(false));
+      void result.then(value => finished(init.as !== "response" || (value as Response).ok), () => finished(false));
     }
     return result;
   }
@@ -235,7 +234,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   }
 
   async function stream(url: string, init: UiStreamRequestInit = {}): Promise<unknown> {
-    const response = await call(url, { ...init, method: "POST", as: "response" }) as Response;
+    const response = await call(url, { ...init, method: "POST", as: "response", waitOnQuit: false }) as Response;
     const write = !init.readOnly;
     const invalid = () => invalidResponse(response.status, write, init.fallback);
     const interrupted = () => noAnswer(response.status, write);

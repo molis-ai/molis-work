@@ -8709,7 +8709,7 @@
     "workbench.quit.also-stop": "如果有正在运行的终端或后台任务，退出时也会停止。",
     "workbench.quit.anyway": "仍然退出",
     "workbench.quit.wait": "继续等",
-    "workbench.quit.failed": "保存失败，已取消退出。请重试。",
+    "workbench.quit.failed": "已取消退出。请先核对保存结果。",
     "workbench.native-tray.quit": "退出 Molis Work",
     "workbench.native-tray.quit-confirm-active-body": "当前仍有正在运行的终端或后台任务，退出后会一并停止。",
     "workbench.native-tray.quit-confirm-cancel": "取消",

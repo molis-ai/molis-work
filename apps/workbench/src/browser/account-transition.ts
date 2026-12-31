@@ -318,6 +318,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const scope = options && "scope" in options ? options.scope ?? null : pageSessionScope(pageSession);
   const accountCache = accountCacheOwner(scope, owner => installAccountCache(owner, options && "scope" in options ? owner : pageDraftScope(pageSession) ?? owner));
   // `agreed`: the person was asked about what is not sent yet and chose to leave it.
+  let moving = 0;
   let activePurpose: TransitionPurpose | null = null, agreed = false, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
   const lock = (purpose: TransitionPurpose = "switch") => {
@@ -341,12 +342,14 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     async saveBeforeMove(root) {
       if (invalidated || activePurpose) return false;
       const views = [...pages].filter(([node]) => root.contains(node));
+      moving++;
       try {
         const saved = await byDeadline(Promise.all(views.map(([, page]) => page.flush("reload"))));
         return saved !== "late" && !saved.some(Boolean) && !invalidated && !activePurpose &&
           views.every(([node, page]) => pages.get(node) === page) &&
           !!root.parentElement && !declaredUnsaved(root.parentElement);
       } finally {
+        moving--;
         // An account transition that started while saving owns the lock and resumes these views itself.
         if (!invalidated && !activePurpose) for (const [node, page] of views) {
           if (pages.get(node) === page) page.resume();
@@ -359,7 +362,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       if (invalidated) throw new Error("Account page has expired");
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
-      if ((purpose === "reload" && activePurpose === "quit") || (purpose === "quit" && activePurpose)) throw new Error("Page already leaving");
+      if (activePurpose === "quit" || (purpose === "quit" && (activePurpose || moving))) throw new Error("Page already leaving");
       const handed = flushTypedDrafts(document, purpose === "quit");
       agreed = false;
       lock(purpose);

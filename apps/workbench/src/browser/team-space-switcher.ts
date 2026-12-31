@@ -246,7 +246,7 @@ export function teamAiPanel(signal: AbortSignal, initial: TeamSpaceStatus) {
     reply.hidden=save.hidden=true;
     output.textContent = t("workbench.team-ai.running");
     try {
-      const result = await molisWorkRequest<{ label: string; text: string; truncated?: boolean }>("/api/team-ai", { method: "POST", body: attempt, key: attempt.requestId, signal });
+      const result = await molisWorkRequest<{ label: string; text: string; truncated?: boolean }>("/api/team-ai", { method: "POST", body: attempt, key: attempt.requestId, signal, waitOnQuit: false });
       if(signal.aborted||!panel.isConnected)return;
       reply.value=result.text;
       reply.hidden=save.hidden=false;

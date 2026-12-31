@@ -71,7 +71,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     preparationAbort?.abort(); preparationAbort = null;
     current = null; preparing = null; revision++; rejectWaiting();
   };
-  const resume = () => { settle(); transition.resume(); };
+  const resume = () => { settle(); if (!transition.quitting) transition.resume(); };
   const cancel = (): Promise<void> => {
     if (cancellation) return cancellation;
     const id = current?.id; rejectWaiting();
@@ -93,6 +93,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     const controller = preparationAbort = new AbortController();
     void (async () => {
       try {
+        if (transition.quitting) { await cancel(); return; }
         ownWait = value.id;
         const ready = await prepare(controller.signal, value.intent).finally(() => { if (ownWait === value.id) ownWait = null; });
         if (!ready) { if (current?.id === value.id) await cancel(); return; }

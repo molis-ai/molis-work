@@ -238,7 +238,7 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       // Only this shell can prove a press in the frame; what a page says of itself under this name is not passed on.
       if (method === "POST" && message.credential !== undefined && pressed?.(message.credential)) headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
       const response = await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
-        ...payload, key, as: "response", signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
+        ...payload, key, as: "response", waitOnQuit: false, signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
       scope.assertCurrent();
       if (!active.has(id)) return;
       dispatchPluginAnnouncement(stage, method, url, response);
@@ -415,12 +415,13 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
       for (;;) {
         const round = rounds;
         const failed = await until(handed);
+        if (!scope.alive || !preparing) return;
+        if (round !== rounds) continue;
         if (failed) {
           for (const id of waiting) port.postMessage({ type: "draft-flushed", id, error: "Save failed" } satisfies FrameUp);
           waiting.clear();
           return;
         }
-        if (round !== rounds || !preparing) continue;
         await until(idle());
         if (!scope.alive || !preparing) return;
         if (round !== rounds) continue;

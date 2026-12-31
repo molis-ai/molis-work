@@ -917,6 +917,8 @@ export interface UiRequestInit {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A query carried by POST has no business effect. A lost reply is a read failure. HTTP credentials still follow the verb. */
   readonly readOnly?: boolean;
+  /** Set false for a relay whose caller tracks the save or a background task with its own exit policy. */
+  readonly waitOnQuit?: boolean;
   /** Sent as JSON. A `GET` carries none. */
   readonly body?: unknown;
   /**

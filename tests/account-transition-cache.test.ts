@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench/testing";
 
@@ -226,4 +227,63 @@ test("quit keeps waiting on one save, dismisses the question when it finishes, a
   assert.equal(quit("status", true), "stay");
   quit("resume", true);
   assert.equal(transition.quitting, false);
+});
+
+test("a frame cancelled during a save ignores its late result and can quit again", async () => {
+  const save = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const document = Object.assign(new EventTarget(), { body: { inert: false }, querySelectorAll: () => [] });
+  document.addEventListener("molis-work:draft-flush", event => {
+    (event as CustomEvent).detail.waitUntil(save.promise);
+    entered.resolve();
+  });
+  const { childDrafts } = browserModule("plugin-frame/frame-io", { document, CustomEvent, MessageChannel });
+  const { port1, port2 } = new MessageChannel();
+  try {
+    childDrafts(port1, { alive: true, own() {} });
+    port1.start();
+    const reply = new Promise(resolve => { port2.onmessage = event => resolve(event.data); });
+    const flush = (id: number) => port2.postMessage({ type: "draft-flush", id, quitting: true });
+    flush(1);
+    await entered.promise;
+    assert.equal(document.body.inert, true);
+    const resumed = new Promise<void>(resolve => port1.addEventListener("message", () => resolve(), { once: true }));
+    port2.postMessage({ type: "draft-resume" });
+    await resumed;
+    assert.equal(document.body.inert, false);
+    save.resolve();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    flush(2);
+    assert.deepEqual(await reply, { type: "draft-flushed", id: 2 });
+  } finally { port1.close(); port2.close(); }
+});
+
+test("moving a view and changing accounts cannot reuse or replace an exit save", async () => {
+  const document = Object.assign(new EventTarget(), {
+    body: { hasAttribute: () => false, children: [] }, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const { accountTransition } = browserModule("account-transition", {
+    document, window: {}, CustomEvent, MutationObserver: class { takeRecords() { return []; } disconnect() {} },
+  }) as typeof import("../apps/workbench/src/browser/account-transition.js");
+  const transition = accountTransition({ scope: null });
+  const root = { contains: () => true, parentElement: document } as unknown as HTMLElement;
+  const purposes: string[] = [], move = Promise.withResolvers<void>(), save = Promise.withResolvers<void>();
+  let resumed = 0;
+  transition.page(root, purpose => {
+    purposes.push(purpose);
+    return purpose === "reload" ? move.promise : save.promise;
+  }, () => {}, () => { resumed++; });
+  const moving = transition.saveBeforeMove(root);
+  await assert.rejects(transition.prepare("quit"));
+  move.resolve();
+  assert.equal(await moving, true);
+  const quitting = transition.prepare("quit");
+  await assert.rejects(transition.prepare("switch"));
+  assert.equal(transition.quitting, true);
+  assert.equal(resumed, 1);
+  save.resolve();
+  assert.equal(await quitting, false);
+  transition.resume();
+  assert.equal(resumed, 2);
+  assert.deepEqual(purposes, ["reload", "quit"]);
 });

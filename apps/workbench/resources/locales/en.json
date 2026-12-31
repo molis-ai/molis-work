@@ -9455,7 +9455,7 @@
     "workbench.quit.also-stop": "Quitting will also stop any running terminals or background tasks.",
     "workbench.quit.anyway": "Quit anyway",
     "workbench.quit.wait": "Keep waiting",
-    "workbench.quit.failed": "Couldn’t save. The app stayed open so you can try again.",
+    "workbench.quit.failed": "The app stayed open. Check what was saved before quitting.",
     "workbench.native-tray.quit": "Quit Molis Work",
     "workbench.native-tray.quit-confirm-active-body": "Active terminals or background tasks are still running and will stop if you quit.",
     "workbench.native-tray.quit-confirm-cancel": "Cancel",

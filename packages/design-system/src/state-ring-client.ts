@@ -2,7 +2,8 @@ import { ringSegmentPath, STATE_RING_CORES, STATE_RING_FAMILIES, STATE_RING_ICON
 
 /** One renderer per document. Detached/hidden icons never keep an animation loop alive. A ring mounts already drawn in its
  * state; only a change of state settles into the new arrangement. Visibility only decides which rings draw frames, so a still
- * ring is never measured (`checkVisibility` reads style). */
+ * ring is never measured (`checkVisibility` reads style). Writing a stroke's shape lays the page out again, so only what changed is
+ * written, and while no shape on the page moves (a running ring only glows) about twenty frames a second are drawn, not every one. */
 export const STATE_RING_CLIENT_SCRIPT = `(() => {
   const families = ${JSON.stringify(Object.fromEntries(STATE_RING_FAMILIES.flatMap(f => f.states.map(s => [s, f.key]))))};
   const icons = ${JSON.stringify(STATE_RING_ICON_STATES)}, cores = ${JSON.stringify(STATE_RING_CORES)};
@@ -10,7 +11,7 @@ export const STATE_RING_CLIENT_SCRIPT = `(() => {
   const animated = new Set(['running','waiting','answer','paused','blocked','syncing','retrying','failed','partial','interrupted','verify','disconnected']);
   const entries = new Map(), visible = new Set(), reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const ns = 'http://www.w3.org/2000/svg';
-  let frame = 0, previous = 0;
+  let frame = 0, pause = 0, previous = 0;
   function svgNode(name) { return document.createElementNS(ns, name); }
   function configure(entry) {
     const svg = entry.svg, state = svg.dataset.mwState;
@@ -19,7 +20,7 @@ export const STATE_RING_CLIENT_SCRIPT = `(() => {
     entry.progress = value !== null && Number.isFinite(Number(value)) ? Math.max(0, Math.min(1, Number(value))) : undefined;
     entry.time = state === 'doing' ? .75 : 3;
     entry.live = animated.has(entry.family) && state !== 'doing';
-    entry.settling = entry.current && !reduced.matches ? .6 : 0;
+    entry.settling = entry.current && !reduced.matches ? .6 : 0; entry.moving = true; entry.drawn = [];
     svg.dataset.ringFamily = entry.family;
     entry.core.setAttribute('d', cores[entry.family] || '');
     entry.core.setAttribute('data-ring-tone', entry.family === 'done' ? 'success' : entry.family === 'verify' ? 'attention' : 'neutral');
@@ -27,11 +28,12 @@ export const STATE_RING_CLIENT_SCRIPT = `(() => {
     paint(entry, entry.current);
   }
   function paint(entry, segments) {
+    const write = (at, node, name, value) => { if (entry.drawn[at] !== value) { entry.drawn[at] = value; node.setAttribute(name, value); } };
     for (let i = 0; i < 12; i++) {
       const segment = segments[i], depth = Math.max(0, Math.min(1, (segment.z + 9.2) / 18.4));
-      entry.paths[i].setAttribute('d', path(segment.points));
-      entry.paths[i].setAttribute('opacity', String(segment.alpha * (entry.family === 'syncing' ? .83 + .17 * depth : 1)));
-      entry.paths[i].setAttribute('data-ring-tone', segment.tone);
+      if (entry.moving) entry.paths[i].setAttribute('d', path(segment.points));
+      write(i, entry.paths[i], 'opacity', (segment.alpha * (entry.family === 'syncing' ? .83 + .17 * depth : 1)).toFixed(2));
+      write(12 + i, entry.paths[i], 'data-ring-tone', segment.tone);
     }
   }
   function refresh(entry) {
@@ -39,20 +41,26 @@ export const STATE_RING_CLIENT_SCRIPT = `(() => {
     if (shown) visible.add(entry); else visible.delete(entry);
   }
   function wake() {
-    if (!frame && !document.hidden && !reduced.matches && [...visible].some(e => e.live || e.settling > 0)) frame = requestAnimationFrame(tick);
+    const drawing = frame || document.hidden || reduced.matches ? [] : [...visible].filter(e => e.live || e.settling > 0);
+    if (drawing.some(e => e.moving || e.settling > 0)) { clearTimeout(pause); pause = 0; frame = requestAnimationFrame(tick); }
+    else if (drawing.length && !pause) pause = setTimeout(() => { pause = 0; tick(performance.now()); }, 48);
   }
+  function rest() { cancelAnimationFrame(frame); clearTimeout(pause); frame = pause = 0; }
   function tick(now) {
     frame = 0;
-    const dt = Math.min(.05, previous ? (now - previous) / 1000 : 1 / 60); previous = now;
+    const dt = Math.min(.1, previous ? (now - previous) / 1000 : 1 / 60); previous = now;
     if (document.hidden || reduced.matches) return;
     for (const entry of visible) {
       if (!entry.live && entry.settling <= 0) continue;
       if (entry.live) entry.time += dt;
       entry.settling -= dt;
       const target = geometry(entry.family, entry.time, entry.progress), blend = 1 - Math.exp(-dt * 17);
+      entry.moving = target.some((next, i) => next.points.some((point, j) => point.some((at, k) => Math.abs(at - entry.current[i].points[j][k]) > .0005)));
       for (let i = 0; i < 12; i++) {
         const current = entry.current[i], next = target[i];
-        current.alpha += (next.alpha - current.alpha) * blend; current.z = 0; current.tone = next.tone;
+        current.alpha += (next.alpha - current.alpha) * blend; current.tone = next.tone;
+        if (!entry.moving) continue;
+        current.z = 0;
         for (let j = 0; j < 9; j++) {
           for (let k = 0; k < 3; k++) current.points[j][k] += (next.points[j][k] - current.points[j][k]) * blend;
           current.z += current.points[j][2] / 9;
@@ -117,14 +125,14 @@ export const STATE_RING_CLIENT_SCRIPT = `(() => {
     wake();
   });
   function motionChanged() {
-    cancelAnimationFrame(frame); frame = 0; previous = 0;
+    rest(); previous = 0;
     for (const entry of entries.values()) { configure(entry); refresh(entry); }
     wake();
   }
   scan(document.documentElement);
   mutations.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-mw-state','data-ring-progress','hidden','class','style'] });
   reduced.addEventListener('change', motionChanged);
-  document.addEventListener('visibilitychange', () => { cancelAnimationFrame(frame); frame = 0; previous = 0; wake(); });
-  window.addEventListener('pagehide', () => { cancelAnimationFrame(frame); frame = 0; });
+  document.addEventListener('visibilitychange', () => { rest(); previous = 0; wake(); });
+  window.addEventListener('pagehide', rest);
   window.addEventListener('pageshow', wake);
 })();`;

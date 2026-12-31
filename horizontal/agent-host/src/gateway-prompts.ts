@@ -318,8 +318,6 @@ export const TOOL_PROMPTS = {
     "Invalid role instruction page. Provide a numeric offset and character count."),
   textSession: internalPrompt("system:agent-host", "tool.read-text.session",
     "This session cannot read the round's original text."),
-  textMissing: internalPrompt("system:agent-host", "tool.read-text.unavailable",
-    "No range is available for this id. Check the supplied range reference or use the text already included with the material."),
   textRange: internalPrompt("system:agent-host", "tool.read-text.invalid",
     "Invalid text range. Use an offset on a UTF-16 character boundary and a length within the declared limit."),
   progress: internalPrompt("system:agent-host", "tool.progress",
@@ -392,7 +390,7 @@ export const WAIT_QUERY = {
   input: internalPrompt("system:agent-host", "tool.wait.query.input",
     "The tool's input, as you would call it."),
   status: internalPrompt("system:agent-host", "tool.wait.query.status",
-    "Use disjoint state lists such as satisfied [\"done\"] and pending [\"running\"]. A pointer such as /status/satisfied/0 identifies the matched entry."),
+    "Disjoint lists, such as satisfied [\"done\"] and pending [\"running\"]. The outcome names the matched entry, as /status/satisfied/0."),
   path: internalPrompt("system:agent-host", "tool.wait.query.path",
     "Field names leading to the state in the answer, like [\"state\"]."),
   satisfied: internalPrompt("system:agent-host", "tool.wait.query.satisfied",
@@ -403,15 +401,22 @@ export const WAIT_QUERY = {
     "States that mean not yet."),
 } as const;
 
+export const WAIT_SESSION = {
+  description: internalPrompt("system:agent-host", "tool.wait.session",
+    "Wait until another AI tool's session, one that sessions.list shows with news, says something new and stops. Read it then; what that tool says is its claim, so check the result."),
+  seen: internalPrompt("system:agent-host", "tool.wait.session.seen",
+    "Its session.news.total when you last read it."),
+} as const;
+
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "Check for a file written since the run started. All paths must be relative to the run's directory, without ~ or parent traversal. Presence alone does not verify contents or prove job success. For dependent work keep the board-wait defaults until=\"success\" and onFailure=\"block\". Use onFailure=\"continue\" only for an explicit follow-up that can proceed after failure."),
+    "Wait for a file written since the run started. Paths are relative to the run's directory, without ~ or parent traversal. That it is there proves neither its contents nor success: for dependent work keep until=\"success\" and onFailure=\"block\"; onFailure=\"continue\" is only for a follow-up that can go on after a failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
-    "The file, relative to the round's directory."),
+    "The file."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",
-    "A file that says it is complete, relative to the round's directory."),
+    "A file that says it is complete."),
   failed_marker: internalPrompt("system:agent-host", "tool.wait.file.failed",
-    "Relative path of the file that signals failure."),
+    "A file that signals failure."),
   non_empty: internalPrompt("system:agent-host", "tool.wait.file.non-empty",
     "Set true to keep waiting while the file is empty."),
 } as const;
@@ -515,7 +520,7 @@ export const GATEWAY_FEEDBACK = {
   subjectInUseBehind: internalPrompt("system:agent-host", "tool.feedback.subject-in-use-behind",
     "Nothing was changed. The person put the work item {{other}} first, another conversation of it is changing {{thing}}, and it is not done. Say so in one sentence and end your turn. Go on only when they say that this one may go now: settle it with relations.decide then ({{relation}})."),
   subjectInUseUnplaced: internalPrompt("system:agent-host", "tool.feedback.subject-in-use-unplaced",
-    "Nothing was changed. Another conversation of the person's is changing this right now for one of their work items. This conversation is in no open work item, so neither can go first. Put it in one with assistant.work-item.join (create one named in the person's words when none fits), then send the same call again."),
+    "Nothing was changed. Another conversation of the person's is changing this right now for one of their work items. This conversation is in no open work item, so neither can go first. When one of their work items fits, put it in that with assistant.work-item.join, then send the same call again. When none fits, make none by yourself: say in one or two sentences that another conversation is changing it, ask whether to make this a work item so that the two can go one after the other, and end your turn."),
   relationQuote: internalPrompt("system:agent-host", "tool.feedback.relation-quote",
     "Nothing was kept. On each side the quote has to stand in that thing word for word, the mark has to stand inside the quote, and the thing has to be in that work item. Read the thing again and copy from it. When it does not say so, there is nothing to tell."),
   relationUnanswered: internalPrompt("system:agent-host", "tool.feedback.relation-unanswered",

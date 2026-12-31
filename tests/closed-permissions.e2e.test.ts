@@ -22,7 +22,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   const takeBack = async (id: string) => {
     await browser.web.post(api + "/installed/uninstall", { plugin_id: id, keep_data: true, target: (await plugin(id)).uninstall_target });
     const left = await (await fetch(browser.origin + "/api/settings/authorizations?owner=uninstalled-plugin", { headers: { "x-molis-work-control-token": browser.controlToken } })).json() as AuthorizationList;
-    await browser.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id, expected: left.entries.find(row => row.id === id)!.expected, kind: "revoke" });
+    await browser.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id, expected: left.entries.find(row => row.id === id)!.expected, answer: null });
   };
   const putBack = async (id: string) => {
     const choice = (await browser.web.get<Overview>(api + "/overview")).restorable!.find(row => row.plugin_id === id)!;

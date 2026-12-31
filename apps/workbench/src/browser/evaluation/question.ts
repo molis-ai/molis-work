@@ -55,6 +55,7 @@ export const SET_NAMES: Readonly<Record<EvaluationSetId, { readonly name: string
   surfaces: { name: "workbench.settings-evaluation.set-surfaces", about: "workbench.settings-evaluation.set-surfaces-about" },
   memory: { name: "workbench.settings-evaluation.set-memory", about: "workbench.settings-evaluation.set-memory-about" },
   matters: { name: "workbench.settings-evaluation.set-matters", about: "workbench.settings-evaluation.set-matters-about" },
+  mainline: { name: "workbench.settings-evaluation.set-mainline", about: "workbench.settings-evaluation.set-mainline-about" },
 };
 
 /** A question's title: a shipped one's in the reader's language, the person's own as they wrote it. */

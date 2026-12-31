@@ -1,9 +1,20 @@
-import type { HomeCardItem, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeCardItem, HomePieceContent, SurfaceBlockRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeActionCard, HomeFiguresAnswer } from "@molis-ai/molis-work-design-system";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as e, say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PositionObjects } from "../project-position.js";
+import { withAnswerWords, type PositionHost, type PositionObjects } from "../project-position.js";
 import type { WorkCardPort, WorkCardThing, WorkCardView } from "./work-card.js";
+
+/** Reads figure blocks and consumes their one-shot plugin `surface_text` grants once, stripping the grants from the returned answer. */
+export async function readFigureBlocks(
+  read: (body: { figures: readonly { id: string; block: SurfaceBlockRequest }[] }, signal: AbortSignal) => Promise<HomeFiguresAnswer>,
+  keepWords: PositionHost["words"],
+  asked: readonly { id: string; block: SurfaceBlockRequest }[],
+  signal: AbortSignal,
+): Promise<HomeFiguresAnswer> {
+  const { surface_text: _consumed, ...rest } = await withAnswerWords(await read({ figures: asked }, signal), keepWords, signal);
+  return rest;
+}
 
 // A card the person kept from a conversation, on their home. What it can do is asked again each time it is pressed: what would run is shown,
 // and runs on the person's own press. One that may have been done (`unsure`) says so on the card until it is known to be done. What was set
@@ -17,6 +28,8 @@ export interface KeptCardPort {
   objects(root: HTMLElement, pieceId: () => string, changed: () => void): PositionObjects | undefined;
   /** `changes` when the Host may have done something although no answer came. */
   read<Output>(body: unknown, signal: AbortSignal, changes?: boolean): Promise<Output>;
+  /** Keeps plugin-owned words returned alongside figure answers for the page's life. */
+  keepWords: PositionHost["words"];
   address(path: string): string;
   put(blockId: string, content: HomePieceContent): void;
   reason(error: unknown): string;
@@ -88,7 +101,7 @@ export function createKeptCards(port: KeptCardPort) {
     const view = port.mount(body, {
       row: subject => card.objects?.row(subject) ?? Promise.reject(new Error("The page cannot read objects")),
       look: (subject, trigger) => { void card.objects?.act("peek", subject, trigger).catch(port.failed); },
-      figures: (figures, signal) => port.read<HomeFiguresAnswer>({ figures }, signal), address: port.address,
+      figures: (figures, signal) => readFigureBlocks((body, s) => port.read<HomeFiguresAnswer>(body, s), port.keepWords, figures, signal), address: port.address,
       stands({ id }) {
         const at = card.content.items.find(item => item.kind === "action" && actionId(item) === id), done = at?.kind === "action" ? at.done_at : undefined, now = pressed.get(id);
         // Under way, or refused after the person said yes: it stays in view also where the page was drawn anew meanwhile.

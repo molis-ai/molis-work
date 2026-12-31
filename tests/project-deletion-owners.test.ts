@@ -21,7 +21,7 @@ import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { openImagesDatabase, openRiskDatabase, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
-import { FUNCTIONS_STORE_BASELINE, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
+import { FUNCTIONS_HOME_TABLES, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
 /** A Home with a catalog and two projects: `gone` is deleted by the tests, `kept` must come through untouched. */
 async function withHome<T>(run: (env: { home: string; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>; gone: string; kept: string }) => Promise<T>): Promise<T> {
@@ -98,7 +98,7 @@ function seed(home: string, projectId: string): void {
 
   createFunctionsService({ home, provider: NO_JUDGE }).close();
   const functions = openHomeSqliteDatabase(home, "home");
-  applySqliteBaseline(functions, homeSqlitePath(home, "home"), FUNCTIONS_STORE_BASELINE);
+  applySqliteBaseline(functions, homeSqlitePath(home, "home"), { version: 1, schema: FUNCTIONS_HOME_TABLES.schema });
   functions.prepare("INSERT INTO judgment_slots (use_id, project_id, capability_id, provider_id, enabled, revision, updated_at) VALUES (?,?,?,?,?,?,?)")
     .run("use-1", projectId, "functions.rule.f", "system.functions", 1, "r1", new Date().toISOString());
   functions.prepare(`INSERT INTO judgment_records (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, use_id, outcome, suggested_json, error_code, created_at)

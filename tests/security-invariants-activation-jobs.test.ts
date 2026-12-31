@@ -555,11 +555,11 @@ async function startJobPackage(t: TestContext, standing: boolean) {
   }));
   const list = (await h.operation("notes.list"))!, add = (await h.operation("notes.add"))!;
   const read = async () => Object.fromEntries((await h.client.invoke(packageCaller, list, {}) as { id: string; text: string }[]).map(row => [row.id, row.text]));
-  /** What the package says once this start's job ran and its timer fired. */
-  const settled = async () => {
+  /** What the package says once the job of its `start`th start ran and its timer fired: what earlier ones counted is still kept until then. */
+  const settled = async (start: number) => {
     for (let turn = 0; ; turn++) {
       const said = await read();
-      if (said.late && said.runs !== "0") return said;
+      if (said.late && Number(said.runs) >= start) return said;
       assert.ok(turn < 200, `the job and the timer answered: ${JSON.stringify(said)}`);
       await setTimeout(25);
     }
@@ -571,10 +571,10 @@ async function startJobPackage(t: TestContext, standing: boolean) {
 
 test("S-52 a plugin whose worker ended starts again on its next call: its start() keeps its job once, and still none after it returned", sandboxTimeout, async t => {
   const { settled, starts, exit } = await startJobPackage(t, true);
-  assert.deepEqual(await settled(), { runs: "1", late: "plugin.background_job_origin" });
+  assert.deepEqual(await settled(1), { runs: "1", late: "plugin.background_job_origin" });
   for (const round of [2, 3]) {
     await assert.rejects(exit(), { code: "extension_host.plugin_stopped" });
-    assert.deepEqual(await settled(), { runs: String(round), late: "plugin.background_job_origin" });
+    assert.deepEqual(await settled(round), { runs: String(round), late: "plugin.background_job_origin" });
     assert.equal(starts(), round, "one start for each worker that ended");
   }
 });
@@ -586,7 +586,7 @@ test("S-52 a plugin started afresh because the computer changed zones keeps its 
   const log: HostLogEntry[] = [];
   t.after(captureHostLog(log));
   const { settled, starts, extensionHost } = await startJobPackage(t, false);
-  assert.deepEqual(await settled(), { runs: "1", late: "not tried" });
+  assert.deepEqual(await settled(1), { runs: "1", late: "not tried" });
   process.env.TZ = "America/Los_Angeles";
   // A worker still answering waits for a later sweep.
   for (let turn = 0; starts() < 2; turn++) {
@@ -594,7 +594,7 @@ test("S-52 a plugin started afresh because the computer changed zones keeps its 
     await extensionHost().sweepIdle(Date.now() - PARTITION_PLUGIN_IDLE_MS);
     await setTimeout(25);
   }
-  assert.deepEqual(await settled(), { runs: "2", late: "not tried" });
+  assert.deepEqual(await settled(2), { runs: "2", late: "not tried" });
   assert.equal(starts(), 2, "the sweep's own start served, and the call after it needed no other");
   assert.deepEqual(log.filter(entry => entry.event === "plugin_renew_failed"), [], "nor did any shipped plugin of the project fail to start again");
 });

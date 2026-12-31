@@ -162,21 +162,6 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
   return splitFixedVersionBundle<R>(input, context, library).bundle;
 }
 
-/** A trusted Host validates complete decoded content before creating its target project. This performs no writes. */
-export function validateArtifactReplication(input: unknown, context: ArtifactReplicationContext): PortableArtifact {
-  context.authorize();
-  const value = validateFixedVersionBundle<ArtifactVersionRecord>(input, context, true);
-  context.authorize();
-  return value;
-}
-
-export function validateProcessItemReplication(input: unknown, context: ArtifactReplicationContext): PortableProcessItem {
-  context.authorize();
-  const value = validateFixedVersionBundle<ProcessItemRecord>(input, context, false);
-  context.authorize();
-  return value;
-}
-
 function portableLibraryVersions<R extends FixedVersionRecord>(versions: readonly R[]): R[] {
   const kept = new Set<number>(), portable: R[] = [];
   for (const version of versions) {
@@ -328,31 +313,6 @@ function versionJournalSql(tables: VersionStoreTables, namespace: string, kind: 
   return statements.join("\n");
 }
 
-function installVersionJournal(
-  db: ArtifactsSqliteDatabase,
-  tables: VersionStoreTables,
-  namespace: string,
-  kind: string,
-  mark: (keyExpression: string) => string,
-  seed: (projectId: string, artifactId: string) => void,
-): void {
-  db.transaction(() => {
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(`${namespace}_sync_identity_insert`)) return;
-    const seedFilter = tables.library ? ` AND ${hasPortableLibraryVersionSql(tables, tables.identities)}` : "";
-    for (const row of db.prepare(`SELECT project_id,artifact_id FROM ${tables.identities} WHERE visibility=? AND kept_by_owner=0${seedFilter} ORDER BY artifact_id`).all(tables.visibility) as { project_id: string; artifact_id: string }[]) {
-      seed(row.project_id, row.artifact_id);
-    }
-    db.exec(versionJournalSql(tables, namespace, kind, mark));
-  }).immediate();
-}
-
-/** Technical journal operations are injected; the owner chooses its business tables and stable key. */
-export function installArtifactReplicationJournal(db: ArtifactsSqliteDatabase, mark: (keyExpression: string) => string, seed: (projectId: string, artifactId: string) => void): void {
-  installVersionJournal(db, ARTIFACT_TABLES, "artifacts", "artifact", mark, seed);
-}
-export function installProcessItemReplicationJournal(db: ArtifactsSqliteDatabase, mark: (keyExpression: string) => string, seed: (projectId: string, artifactId: string) => void): void {
-  installVersionJournal(db, PROCESS_ITEM_TABLES, "process_items", "process_item", mark, seed);
-}
 export function artifactReplicationJournalSql(mark: (keyExpression: string) => string): string {
   return versionJournalSql(ARTIFACT_TABLES, "artifacts", "artifact", mark);
 }

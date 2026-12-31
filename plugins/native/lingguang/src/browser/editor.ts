@@ -206,11 +206,25 @@ export function installEditor(page: LingguangPage): void {
   page.dropBlank = id => dropBlankSpark(page, id);
   page.leaveBlank = () => leaveBlankSpark(page);
   page.leaveOnFold = () => queueMicrotask(() => {
-    if (el.workbench.getAttribute("data-expanded") === "false") void page.leaveBlank().catch(() => {});
+    if (el.workbench.getAttribute("data-expanded") !== "false") return;
+    if (s.conversation) {
+      s.conversation = null;
+      page.showChat(false);
+      if (s.selected) el.titleEl.textContent = s.selected.title || uiText.text("lingguang.untitled");
+    }
+    void page.leaveBlank().catch(() => {});
   });
   page.resumeEditor = id => {
-    if (!el.workspace.hidden) return;
+    const hadConversation = Boolean(s.conversation);
+    if (hadConversation) {
+      s.conversation = null;
+      page.showChat(false);
+      if (s.selected) el.titleEl.textContent = s.selected.title || uiText.text("lingguang.untitled");
+    }
+    if (!hadConversation && !el.workspace.hidden && el.workbench.getAttribute("data-expanded") === "true") return;
     revealEditor(el);
+    page.showChat(false);
+    if (hadConversation && s.selected) page.restoreReading();
     page.markSelected(id);
     publishEditorContext(page, s.saveState !== "saved");
   };

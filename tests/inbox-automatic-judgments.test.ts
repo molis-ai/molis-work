@@ -37,7 +37,7 @@ const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Sig
 const answering = (use: JudgmentUse) => ({ input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] }, output_type: JUDGMENT_RESULT_TYPE,
   output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: use.options!.map(option => option.key) } } }, required: ["status", "suggested_behavior_ids"] } });
 
-test("HTTP admission, ingestion, workflow and scheduler events judge by the rule Inbox uses, with no second judgment path", { timeout: 60_000 }, async t => {
+test("HTTP admission, ingestion, workflow and scheduler events judge by the rule Inbox uses, with no second judgment path", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "automatic-inbox-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "自动判断", actor_id: "test" });

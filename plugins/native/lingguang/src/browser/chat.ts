@@ -107,7 +107,8 @@ export function installChat(page: LingguangPage): void {
   };
   el.chatInput.addEventListener("input", () => { if (s.conversation) unsent.set(s.conversation.id, el.chatInput.value); sendState(); });
   const renderMessages = (messages: readonly Message[] | undefined) => {
-    if (s.selected && s.conversation) {
+    const sparkIds = s.conversation?.spark_ids;
+    if (s.selected && s.conversation && sparkIds?.length === 1 && sparkIds[0] === s.selected.id) {
       page.showDiscussion({ id: s.conversation.id, count: messages?.length ?? 0 });
       s.recent = messages?.slice(-HANDOVER_MESSAGE_LIMIT);
     }
@@ -170,26 +171,60 @@ export function installChat(page: LingguangPage): void {
     if (event.key === "Escape") { page.showAsk(false); el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.focus(); }
   });
 
-  page.refreshConversation = async signal => {
-    const id = s.conversation?.id;
-    if (!id || s.sending) return;
-    const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(id)}`, undefined, signal);
-    if (signal.aborted || s.conversation?.id !== id || s.sending) return;
+  // Only a newer result on screen supersedes a check. Starting a refresh that fails does not.
+  let started = 0, shown = 0;
+  const checkReply = () => { void refreshConversation(page.life.signal, true); };
+  const refreshConversation = async (signal: AbortSignal, checking = false) => {
+    const conversation = s.conversation;
+    if (!conversation || s.sending) return;
+    const read = ++started, notice = el.note.firstChild;
+    const current = () => !signal.aborted && read > shown && s.conversation === conversation;
+    let payload: ConversationPayload;
+    try {
+      payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
+    } catch (error) {
+      if (!checking) throw error;
+      if (current() && el.note.firstChild === notice) page.showFailure(error, undefined, { retry: checkReply });
+      return;
+    }
+    if (!current()) return;
     renderContext(el.views.hidden ? payload.sparks : []);
     renderMessages(payload.messages);
+    shown = read;
+    if (checking) {
+      attempt = null;
+      if (el.note.firstChild === notice) page.showNote("");
+    }
   };
+  page.refreshConversation = refreshConversation;
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
+    const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
+    if (!own) {
+      if (s.selected) {
+        if (s.conversation) s.conversation = null;
+        if (!await page.leaveEditing()) return;
+        if (!page.life.alive || s.wantedId || !ids.every(id => s.picks.has(id))) return;
+        const left = s.selected?.id, keptPicks = [...s.picks];
+        page.closeWorkspace();
+        for (const id of keptPicks) s.picks.add(id);
+        page.paintPicks();
+        if (left && !ids.includes(left)) void page.dropBlank(left);
+      } else if (s.conversation) {
+        s.conversation = null;
+      }
+    } else if (s.conversation && (el.workspace.hidden || el.workbench.getAttribute("data-expanded") === "false")) {
+      s.conversation = null;
+    }
     const base = s.editorBase;
     const current = () => page.life.alive && s.editorBase === base && !s.conversation && !s.wantedId
       && (base ? s.saveState === "saved" && !s.composing : ids.every(id => s.picks.has(id)));
-    await page.save();
+    if (own) await page.save();
     if (!current()) return;
     const payload = await request<ConversationPayload>("POST", `${api}/conversations`, { spark_ids: ids });
     if (!current()) return;
     ids.forEach(id => s.fresh.delete(id));
     page.rememberReading();
-    const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
     s.conversation = payload.conversation;
     el.workbench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
@@ -225,6 +260,7 @@ export function installChat(page: LingguangPage): void {
     if (!s.conversation || s.sending) return;
     const conversationId = s.conversation.id, body = el.chatInput.value;
     if (!body.trim()) { el.chatInput.focus(); return; }
+    shown = started; // No read from before this send owns its cards or its failure notice.
     s.sending = true;
     page.showNote("", false);
     const { draft, draftBody } = createDraftCard();
@@ -238,6 +274,9 @@ export function installChat(page: LingguangPage): void {
     controller = new AbortController();
     const fingerprint = JSON.stringify([conversationId, body]);
     if (attempt?.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
+    const settleDraft = () => {
+      if (reply && window.molisStreamText) window.molisStreamText(draftBody, reply, { plain: true, reveal: false });
+    };
     try {
       const payload = await molisWorkRequest.stream<ConversationPayload | null>(host.pluginRoute(`${api}/conversations/${encodeURIComponent(conversationId)}/messages`), {
         body: { body }, key: attempt.key, signal: controller.signal, scope: page.life,
@@ -249,6 +288,7 @@ export function installChat(page: LingguangPage): void {
           if (s.conversation?.id === conversationId) talk()?.pin();
         },
       });
+      settleDraft();
       if (!payload) throw new Error(uiText.text("lingguang.chat.not-saved"));
       attempt = null;
       waiting = null;
@@ -260,6 +300,7 @@ export function installChat(page: LingguangPage): void {
       renderContext(el.views.hidden ? payload.sparks : []);
       renderMessages(payload.messages);
     } catch (error) {
+      settleDraft();
       waiting = null;
       asked.remove();
       draft.remove();
@@ -270,10 +311,7 @@ export function installChat(page: LingguangPage): void {
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words are in the box either way.
       // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
       else page.showFailure(error, undefined, {
-        check_result: () => {
-          attempt = null;
-          void page.refreshConversation(page.life.signal).then(() => page.showNote(""), (next: unknown) => page.showFailure(next));
-        },
+        check_result: checkReply,
         retry: () => el.chatForm.requestSubmit(),
       });
     } finally {

@@ -2,7 +2,7 @@ import {
   CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL, hostToolWithin, isAgentHostTool,
   type AgentConversationDeclaration, type AgentManifest, type AgentTakesWork, type AgentRoleDeclaration, type AgentRoleExecution, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptDeclarationProblems, type PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -196,7 +196,7 @@ function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<st
     problems.push(`Agent role ${role.role_id}: submit-result and a result_schema of an object are declared together`);
   } else if (role.result_schema) {
     try { assertJsonSchema(role.result_schema, (_kind, reason) => { throw new Error(reason); }); }
-    catch (error) { problems.push(`Agent role ${role.role_id}: result_schema is not valid: ${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { problems.push(`Agent role ${role.role_id}: result_schema is not valid: ${errorMessage(error)}`); }
   }
   if (role.skills !== undefined && (!Array.isArray(role.skills) || !role.skills.every(ref => ref?.source?.kind === "plugin"
     && typeof ref.source.plugin_id === "string" && Boolean(ref.source.plugin_id) && validToken(ref.skill_id)))) {

@@ -31,7 +31,7 @@ const ACTION_CALL_FIELDS = {
   validate_authority: CALL, assert_authority_current: CALL, validate_permissions: CALL, signal: CALL,
 
   delegated_from_person: HOST, host_plugin: HOST, artifact_read_callers: HOST, selected_files: HOST, context_reader: HOST,
-  reviewed_account: HOST, account_visible: HOST, role_visible: HOST, kept_to_grant: HOST, reads_through: HOST, plugin_round_report: HOST, pieces_of_work: HOST, for_model: HOST, person_only: HOST, answers_plugins: HOST,
+  reviewed_account: HOST, account_visible: HOST, role_visible: HOST, kept_to_grant: HOST, reads_through: HOST, plugin_round_report: HOST, pieces_of_work: HOST, for_model: HOST, person_only: HOST, answers_plugins: HOST, reads_without: HOST,
 
   assistant_reply: HANDLER, original_file: HANDLER, original_input: HANDLER, delegated_action: HANDLER,
 
@@ -40,7 +40,7 @@ const ACTION_CALL_FIELDS = {
 
   runtime_memory: NARROWING, memory_context_selection: NARROWING, assert_memory_sources_current: NARROWING,
 
-  acting_for: ONE_CALL, agent_session: ONE_CALL, subject_state_capture: ONE_CALL, memory_read_mode: ONE_CALL, memory_operation_id: ONE_CALL, memory_session: ONE_CALL,
+  acting_for: ONE_CALL, subject_state_capture: ONE_CALL, memory_read_mode: ONE_CALL, memory_operation_id: ONE_CALL, memory_session: ONE_CALL,
   named_skills: ONE_CALL, skill_round: ONE_CALL, calling_plugin_uuid: ONE_CALL, calling_install_id: ONE_CALL, direct_person_entry: ONE_CALL,
   account: ONE_CALL, asks_person: ONE_CALL,
 } as const satisfies Record<keyof ActionExecutionContext, CallFieldRule>;

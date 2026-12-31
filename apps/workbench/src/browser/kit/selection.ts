@@ -46,16 +46,19 @@ async function applyBatch(rt: KitRuntime, kit: Kit, state: SkillState) {
   try {
     // The existing action authorizes and records each change independently. Retry only the remaining choices.
     for (const key of batch) {
+      if (rt.disposed || kit !== rt.kit) return;
       const row = kit.byKey.get(key);
       if (row?.kind !== "skill") continue;
-      row.skill = await setState(rt.project, row.skill, state);
+      const updated = await setState(rt.project, row.skill, state);
+      if (rt.disposed || kit !== rt.kit) return;
+      row.skill = updated;
       batch.delete(key);
     }
     rt.view.batch = undefined;
     rt.say(readText("workbench.kit.batch-saved"));
   } finally {
     rt.view.busy = false;
-    rt.draw();
+    if (!rt.disposed) rt.draw();
   }
 }
 
@@ -87,8 +90,10 @@ export async function selectionAction(rt: KitRuntime, name: string, value?: stri
     return downloadKit({ format: "molis.kit-pack", format_version: 1, exported_at: new Date().toISOString(), pack: { name: title }, references });
   }
   if (name === "unpick" && draft) {
-    draft.refs.splice(Number(value), 1); rt.draw();
-    (body.querySelector<HTMLElement>("[data-unpick]") ?? search).focus();
+    const index = Number(value);
+    draft.refs.splice(index, 1); rt.draw();
+    const remaining = rt.root.querySelectorAll<HTMLElement>("[data-unpick]");
+    (remaining[index] ?? remaining[index - 1] ?? search).focus();
     return;
   }
   if (name === "pick" && value) {

@@ -18,7 +18,11 @@ import { DatabaseSync } from "node:sqlite";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { PROMPT_TABLES_SQL, PromptRegister, promptHash } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { earlierStepReader } from "../horizontal/agent-host/dist/adapters/prologue-earlier-steps.js";
 import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
+import { feedbackFor } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { createRequire } from "node:module";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -728,5 +732,110 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("earlierStepReader enforces historical isolation boundaries, filters withdrawn/skill/page steps and revoked given refs, and keeps historical replies", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-earlier-steps-"));
+  const runtime = await sdkRuntime(t, root);
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const stage = async (label: string, text: string) => {
+    const bytes = new TextEncoder().encode(text);
+    const staged = runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label });
+    staged.write(bytes);
+    return (await staged.publishDurable()).ref;
+  };
+  const liveRef = await stage("live-doc", "Live material");
+  const revokedRef = await stage("revoked-doc", "Secret material");
+  await runtime.resources.revoke(revokedRef);
+
+  const r1Events = [
+    { type: "prompt", role: "user", text: "Inspect workspace", atMs: 1 },
+    { type: "opening-told", items: [
+      { kind: "text", name: "live-doc", resource: liveRef.id, revision: liveRef.revision },
+      { kind: "text", name: "revoked-doc", resource: revokedRef.id, revision: revokedRef.revision },
+    ] },
+    { type: "tool-call", call: { id: "c-read", name: "read", input: { path: "README.md" } } },
+    { type: "tool-result", callId: "c-read", name: "read", outcome: "returned", text: "readme body" },
+    { type: "tool-call", call: { id: "c-disabled", name: "read-capability", input: { provider_id: "p1", capability_id: "notes.secret", input: { token: "SECRET_INPUT" } } } },
+    { type: "tool-result", callId: "c-disabled", name: "read-capability", outcome: "returned", text: "SECRET_OUTPUT" },
+    { type: "tool-call", call: { id: "c-active", name: "read-capability", input: { provider_id: "p1", capability_id: "notes.public", input: { id: "pub-1" } } } },
+    { type: "tool-result", callId: "c-active", name: "read-capability", outcome: "returned", text: "PUBLIC_OUTPUT" },
+    { type: "tool-call", call: { id: "c-skill", name: "read-capability", input: { provider_id: SKILLS_PROVIDER_ID, capability_id: "skills.body.read", input: { refs: ["s-1"] } } } },
+    { type: "tool-result", callId: "c-skill", name: "read-capability", outcome: "returned", text: "SKILL_BODY", skillBound: true },
+    { type: "tool-call", call: { id: "c-page", name: ROUND_TEXT_READER, input: { id: "mat-1", offset: 0 } } },
+    { type: "tool-result", callId: "c-page", name: ROUND_TEXT_READER, outcome: "returned", text: "PAGE_BODY" },
+    { type: "text-delta", text: "Historical reply stays intact." },
+    { type: "completed" },
+  ];
+  const r2Events = [
+    { type: "prompt", role: "user", text: "Follow up", atMs: 2 },
+    { type: "text-delta", text: "Second reply." },
+    { type: "completed" },
+  ];
+  const eventsByRun = new Map<string, readonly unknown[]>([["r1", r1Events], ["r2", r2Events]]);
+  const session = {
+    ref: { kind: "session", id: "s1", revision: 1 },
+    terminalRuns: async () => [{ kind: "run", id: "r1", revision: 1 }, { kind: "run", id: "r2", revision: 1 }],
+    replay: async (ref: { id: string }) => eventsByRun.get(ref.id) ?? [],
+    readRunProgress: async (ref: { id: string }) => eventsByRun.get(ref.id) ?? [],
+  } as never;
+
+  const baseFrozen: Record<string, unknown> = {
+    role_id: "builder", execution: "operate", directory: { canonical_path: "/proj/a", realpath_verified: true },
+    mcp_tools: [], mcp_sources: [], host_tools: ["read"], prompts: [], skills: [], text_materials: [], model_id: "m", budget: null,
+  };
+  let attempts: Array<{ run_id: string; frozen: Record<string, unknown>; told?: Array<{ name: string; ref: unknown }> }> = [
+    { run_id: "r1", frozen: { ...baseFrozen }, told: [{ name: "live-doc", ref: liveRef }, { name: "revoked-doc", ref: revokedRef }] },
+    { run_id: "r2", frozen: { ...baseFrozen } },
+  ];
+  const deps = {
+    runtime,
+    index: { read: async () => ({ ref: { kind: "session", id: "s1", revision: 1 }, attempts }) },
+    state: {},
+  } as never;
+  const publicAction = {
+    capability_id: "notes.public",
+    provider: { kind: "plugin", provider_id: "p1", title: "Notes" },
+    action: { capability_id: "notes.public", audiences: ["agent"], title: "Public" },
+    availability: { available: true },
+  };
+  const client = {
+    discover: async () => [publicAction],
+    invoke: async () => { throw new Error("unused"); },
+  } as never;
+
+  // Same boundary: r1 opens with filtered steps & given, while keeping historical replies intact.
+  const reader = earlierStepReader(deps, session, client, feedbackFor());
+  const opened = JSON.parse((await reader("r1", "r2")).text) as {
+    replies: string[];
+    given: Array<{ name: string; ref: { id: string } }>;
+    steps: Array<{ callId: string; name: string; input: Record<string, unknown> }>;
+  };
+  assert.deepEqual(opened.replies, ["Historical reply stays intact."], "historical replies stay intact");
+  assert.deepEqual(opened.given.map(item => item.name), ["live-doc"], "revoked/kept_from_ai resource refs are omitted");
+  assert.deepEqual(opened.steps.map(step => step.callId), ["c-read", "c-active"], "disabled action, skill, and page-reader steps are omitted");
+  assert.ok(!JSON.stringify(opened).includes("SECRET_INPUT"), "disabled action input must not leak");
+  assert.ok(!JSON.stringify(opened).includes("SKILL_BODY"), "skill text must not leak");
+
+  // Without an action client, bound action steps are redacted from r1 and refused by callId.
+  const noClientReader = earlierStepReader(deps, session, undefined, feedbackFor());
+  const openedNoClient = JSON.parse((await noClientReader("r1", "r2")).text) as { steps: Array<{ callId: string }> };
+  assert.deepEqual(openedNoClient.steps.map(step => step.callId), ["c-read"], "client === undefined redacts all bound action steps");
+  await assert.rejects(noClientReader("c-active", "r2"), /not given back/);
+
+  // Crossing a role or folder boundary blocks reading r1 and its steps completely.
+  for (const override of [
+    { role_id: "reader", execution: "read-only" },
+    { directory: { canonical_path: "/proj/b", realpath_verified: true } },
+    { mcp_sources: [{ server: "docs", configuration_version: 2 }] },
+  ]) {
+    attempts = [
+      { run_id: "r1", frozen: { ...baseFrozen }, told: [{ name: "live-doc", ref: liveRef }] },
+      { run_id: "r2", frozen: { ...baseFrozen, ...override } },
+    ];
+    await assert.rejects(reader("r1", "r2"), /No range is available for this id/);
+    await assert.rejects(reader("c-read", "r2"), /No range is available for this id/);
   }
 });

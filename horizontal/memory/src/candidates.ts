@@ -3,14 +3,15 @@ import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AgentMemoryMeta, AgentMemorySourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/services/memory";
 import type {
-  MemoryApplies, MemoryApproval, MemoryBasis, MemoryCandidate, MemoryCandidateRecord,
+  MemoryApplies, MemoryApproval, MemoryBasis, MemoryCandidate, MemoryCandidateDecision, MemoryCandidateRecord,
   MemoryChangeKind, MemoryChangeRecord, MemoryEvidence, MemoryEvidenceInput, MemoryItem,
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemorySource, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
-import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
+import { matterStands, toldElsewhere } from "./matters.js";
 import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, drawnMeta, newMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryCardsApi } from "./cards.js";
@@ -48,7 +49,7 @@ export interface MemoryCandidatesApi {
   /** `spaces`: only those used in one of them. The space the caller works in when absent; the person's own calls see all. */
   list(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string }): Promise<MemoryCandidate[]>;
   propose(caller: MemoryCaller, input: ProposalInput, options?: ProposalOptions): Promise<MemoryCandidate>;
-  accept(caller: MemoryCaller, candidateId: string, input?: { text?: string; expected_version?: number }): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }>;
+  accept(caller: MemoryCaller, candidateId: string, input?: Omit<MemoryCandidateDecision, "candidate_id">): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }>;
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }>;
   markKept(actorId: string, candidateId: string, memoryId: string): void;
 }
@@ -236,7 +237,9 @@ export function createMemoryCandidates(ports: {
         const live = canonical.get(record.candidate_id), facts = live && fromEntryMeta({ ...live, memory_id: live.candidate_id, updated_at_ms: live.created_at_ms });
         if (!live || !facts || candidateExpired(live, ports.now().getTime())) continue;
         if (!caller.person && (!sameSpaces(facts.spaces, [spaceOf(caller)]) || !readableBy(caller, facts))) continue;
-        out.push(candidateView(record));
+        const view = candidateView(record);
+        if (caller.person && live.replacement) view.fixed_target_version = live.replacement.expected_version;
+        out.push(view);
       }
       caller.signal?.throwIfAborted();
       if (!caller.person && !ports.scopes.boundSpaces(caller).includes(spaceOf(caller)))
@@ -268,7 +271,11 @@ export function createMemoryCandidates(ports: {
       if (settled) record = suggestionFromMemory(record, settled.entry);
       const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
       ports.preferences.assertEnabled(caller.actor_id, record.spaces);
+      if (record.supersedes && (input.expected_version === undefined || input.expected_target_version === undefined))
+        throw memoryErrors.conflict("Review the original before confirming this correction", { key: "workbench.memory.error.review-original" });
       if (original?.phase === "committed") {
+        if (record.supersedes && ports.operations.find(caller, `accept-target:${candidateId}:${record.supersedes}`)?.expected_version !== input.expected_target_version)
+          throw memoryErrors.conflict("Retry changed the original memory version", { key: "workbench.memory.error.retry-version" });
         const current = entries.find(one => one.entry.memory_id === original.result?.memory_id);
         if (!current || current.entry.version !== original.result?.memory_version || current.entry.text !== text
           || record.state !== "accepted" || record.memory_id !== current.entry.memory_id || record.version !== original.result?.version
@@ -282,33 +289,49 @@ export function createMemoryCandidates(ports: {
       }
       // Only the words the person changed: the suggestion itself was checked when it was made.
       if (text !== record.text && (await backend.screen?.(text))?.vendor_key) throw vendorKeyRefused("Accepted words carry a provider key");
-      const target = candidate?.replacement ? entries.find(located => located.entry.memory_id === candidate.replacement!.memory_id) : original
-        ? (original.memory_id ? entries.find(located => located.entry.memory_id === original.memory_id) : undefined)
-        : (record.supersedes ? entries.find(located => located.entry.memory_id === record.supersedes) : undefined)
-          ?? entries.find(located => located.meta.kind === record.kind && located.meta.expires_at === record.formal_expires_at
-            && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
-      if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
+      const targetId = candidate?.replacement?.memory_id ?? original?.memory_id ?? record.supersedes;
+      const target = targetId ? entries.find(one => one.entry.memory_id === targetId)
+        : original ? undefined : entries.find(one => one.meta.kind === record.kind && one.meta.expires_at === record.formal_expires_at
+          && isDeepStrictEqual(one.meta.applies, record.applies) && sameWords(one.entry.text, text));
+      if (record.supersedes && target?.entry.memory_id !== record.supersedes)
+        throw memoryErrors.conflict("Correction target is unavailable", { key: "workbench.memory.error.not-found" });
+      if (targetId && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
+      if (record.supersedes && target && candidate) {
+        const now = ports.now();
+        // A learned replacement stays bound to its original version even after another review.
+        if (candidateExpired(candidate, now.getTime()) || isExpired(target.meta, now)
+          || candidate.replacement && candidate.replacement.expected_version !== input.expected_target_version)
+          throw memoryErrors.conflict("Correction expired", { key: "workbench.memory.error.correction-expired" });
+        if (!candidate.replacement && target.entry.version !== input.expected_target_version)
+          throw memoryErrors.conflict("Memory changed since review", { key: "workbench.memory.error.memory-changed" });
+      }
+      // The account of a matter still holds, and no other tells one of its messages by now.
+      if (record.matter && !original && (!matterStands(record) || !ports.promotions.sourceAllowed(caller.actor_id, record.source_refs ?? []) || toldElsewhere(ports.ledger.candidates(caller.actor_id), ports.ledger, record.source_refs ?? [], target?.entry.memory_id)))
+        throw memoryErrors.conflict("Another account tells the same message by now", { key: "workbench.memory.error.suggestion-changed" });
       if (target) ports.bindEditTargets?.([target.entry.memory_id]);
       const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
       if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
       const at = decision.at, origin = formatOrigin({ ...holder, project_id: record.spaces[0]! }, record.spaces, "accepted", ports.date(at), { why: record.why });
       if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
-      const formalExpiry = record.formal_expires_at === undefined ? target?.meta.expires_at ?? null : record.formal_expires_at;
+      // An ordinary correction changes the words under the limits the person has chosen since.
+      const limits = record.supersedes && !candidate?.replacement ? target?.meta : undefined;
+      const formalExpiry = record.formal_expires_at === undefined || limits
+        ? target?.meta.expires_at ?? null : record.formal_expires_at;
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
       const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
         evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
-        applies: record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,
-        spaces: target?.meta.spaces ?? (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces), character_id: target?.meta.character_id ?? record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
+        applies: limits?.applies ?? record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,
+        spaces: target?.meta.spaces ?? (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces), character_id: target ? target.meta.character_id : record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
       let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
           evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
-        const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, candidate?.replacement?.expected_version);
+        const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, record.supersedes ? input.expected_target_version : candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),
-          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, drawnMeta(target.entry.meta, { expires_at: formalExpiry, check_first: record.check_first })) } }, by: { by: "person" } });
+          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, drawnMeta(target.entry.meta, { expires_at: formalExpiry, check_first: record.check_first, matter: !!record.matter })) } }, by: { by: "person" } });
         revision = { version: entry.version, change: "replaced", by: "person", at };
         located = { entry, meta: fromEntryMeta(entry)! };
         change = "replaced";

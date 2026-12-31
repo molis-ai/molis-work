@@ -48,7 +48,6 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
   }) } });
   // Served so that the client's grants are saved the way a person saves them: in dependency order, each checked against what is saved so far.
   const served = await serveTestHost(t, { home, host });
-  const token = served.controlToken;
   const clientId = "runtime:home-client";
   const context = { runtime_id: "home-client", stable_work_context_id: "home-session", host_declares_stable: true };
   const sdk = new Client({ name: "untrusted-display-name", version: "1" });
@@ -61,10 +60,8 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, catalog => catalog.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "owner" }));
     const origin = served.origin, prefix = `${origin}/projects/${project.project_id}`;
-    const configured = await fetch(`${prefix}/api/home/dock-judgment`, { method: "POST", headers: {
-      "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "bind-home-mcp",
-    }, body: JSON.stringify({ function_key: "system_pick_home_dock" }) });
-    assert.equal(configured.status, 200, await configured.clone().text());
+    const person = await host.localPersonContext(reference);
+    await host.actionClient(reference).invoke(person, homeActions.writeJudgment, { function_key: "system_pick_home_dock" });
     const rulePage = `${origin}/settings/library?project=${project.project_id}&action=functions.rule.system_pick_home_dock`;
     const usagePage = await (await fetch(rulePage)).text();
     assert.ok(usagePage.includes(`href="/projects/${project.project_id}/">首页下一步</a>`), "system rule details expose the real Home place");
@@ -131,7 +128,6 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const navigation = { window, source: homeItem.source, event_id: homeItem.event_id, target: homeItem.open };
     assert.deepEqual(await call(homeActions.openEvent.capability_id, navigation), { target: homeItem.open });
     // QEA-93: the retired HTTP adapter has no caller; use the public Host client for the independent local person.
-    const person = await host.localPersonContext(reference);
     const readPersonEvents = () => host.actionClient(reference).invoke(person, homeActions.events, window) as Promise<HomeEventsResult>;
     assert.deepEqual((await readPersonEvents()).events.find(event => event.id === homeItem.id), homeItem);
     const eventGrant = views(["inbox.events"]);
@@ -154,10 +150,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.deepEqual((await call(homeActions.recommendations.capability_id, {})).judgments, []);
     assert.equal(inputs.length, 1, "revoked caller cannot execute, and retains no recommendation derived from an unavailable judgment");
     assert.deepEqual((await readHome()).suggested_behavior_ids, [recommendation], "MCP revocation does not revoke the local user's independent authority");
-    const disabled = await fetch(`${prefix}/api/home/dock-judgment`, { method: "POST", headers: {
-      "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "disable-home-mcp",
-    }, body: JSON.stringify({ function_key: null }) });
-    assert.equal(disabled.status, 200);
+    await host.actionClient(reference).invoke(person, homeActions.writeJudgment, { function_key: null });
     assert.match(await (await fetch(rulePage)).text(), /已停用/);
     assert.deepEqual((await readHome()).suggested_behavior_ids, []);
     assert.equal(withFunctionsService(home, service => service.listJudgments()).length, 1);

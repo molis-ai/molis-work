@@ -9,12 +9,12 @@ import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfacePorts, RoundSight } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
+import { LaterSteps } from "./prologue-later-steps.js";
 import type { ReplyScope } from "./prologue-reply-ids.js";
 import type { SourceLinks } from "./prologue-source-links.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
@@ -34,7 +34,7 @@ export type CredentialChannel = "model" | "mcp";
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
-   * The Host's one unified permission service (batch 113 P3b / P1-05): required; work delegations converge onto it
+   * The Host's one unified permission service (batch 113 P3b / P1-05): required; every answer an AI is asked for is its
    * (`check` / `recordActionGrant` / `revocationSignal`) with zero parallel ledger or in-memory fallback.
    */
   permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;
@@ -50,6 +50,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * model and origin. Absent, or no price for that model: only a provider's own cost is kept, never a guess.
    */
   modelPrice?(target: { readonly protocol: string; readonly model: string; readonly origin: string }): import("@molis-ai/molis-work-contracts/services/models").ModelPrice | undefined;
+  /** What an approval card calls a platform action whose contract names no words of its own. Absent, or none known: the title it is registered with, which is for the model. */
+  actionTitle?(view: Omit<import("@molis-ai/molis-work-contracts/platform/actions").ActionView, "availability">): import("@molis-ai/molis-work-contracts/platform/ui").TextRef | undefined;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**
@@ -186,8 +188,8 @@ export interface RoundState {
   readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
     /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
     steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
-    usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    usePolicy?(id: string, assertCurrent: () => void): void;
+    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
@@ -204,13 +206,18 @@ export interface RoundState {
   readonly settledRuns: SettledRuns;
   /** Who hears of a picture a round took for the person (the run store, which shows it on its view). */
   readonly pictureListeners: Set<PictureListener>;
+  /** Who hears what a round's look waits for, and that it no longer does (the run store, likewise). */
+  readonly surfaceWaits: Set<SurfaceWaitListener>;
   /** Who hears what a round's checks came to (the run store, likewise). */
   readonly checkListeners: Set<CheckListener>;
   /** Steps a check of the person's wants them asked about, by run and tool call: no standing allow answers those. */
   readonly askedSteps: Set<string>;
+  readonly laterSteps: LaterSteps;
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
+  /** Sessions of other tools, by their key: what their service told of them since the runtime started. */
+  readonly toldSessions: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentFollowedSession & import("@molis-ai/molis-work-contracts/services/agent-host").AgentFollowedNews>;
   /** Told whose conversation's board reads differently though nothing was written on it: a queued sub-task, its goal, a round that ended. */
   readonly viewChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
@@ -235,6 +242,7 @@ export interface RoundState {
   readonly stepLets: Map<string, () => void>;
 }
 
+export type SurfaceWaitListener = (run_id: string, waiting: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSurfaceWait | null) => void;
 export type PictureListener = (run_id: string, picture: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPicture) => void;
 export type CheckListener = (run_id: string, checks: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRoundChecks) => void;
 export type PersonAskListener = (run: AgentRunRef, review_id: string, asking: boolean, kind: string) => void;
@@ -244,7 +252,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), checkListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), askedSteps: new Set(), laterSteps: new LaterSteps(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
@@ -448,7 +456,7 @@ export interface PrologueStartInput {
   goneSources?: AgentStartExecution["goneSources"];
   keptFromAi?: AgentStartExecution["keptFromAi"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
-  delegation?: AgentStartExecution["delegation"];
+  work?: AgentStartExecution["work"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];
@@ -580,6 +588,8 @@ export interface PrologueRuntimePort {
   listenPersonAsks?(listen: PersonAskListener): () => void;
   /** Hears of each picture a round takes for the person, once it is kept. */
   listenPictures?(listen: PictureListener): () => void;
+  /** Hears what a round waits for before it can look at the page or the computer; null once it goes on. */
+  listenSurfaceWaits?(listen: SurfaceWaitListener): () => void;
   listenChecks?(listen: CheckListener): () => void;
   /** One of a round's pictures, for the person. */
   readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
@@ -602,6 +612,7 @@ export interface PrologueRuntimePort {
     /** The sessions of these owners' (`AgentRuntimeAdapter.sessionsOf`), and one of them. */
     listOf?: AgentRuntimeAdapter["sessionsOf"];
     listed?: AgentRuntimeAdapter["sessionOf"];
+    conversationOf?: AgentRuntimeAdapter["conversationOf"];
     search?: AgentRuntimeAdapter["searchSession"];
     /** Same owner/recovery checks as restore, without restoring historical controls or retaining transcripts. */
     readStatus?(sessionId: string): Promise<{

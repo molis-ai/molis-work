@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, assertConsentsDeclared, resolveActionProviderId, consentSubject, declarationsNeedingConsent, preinstallConsents } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime, assertConsentsDeclared, resolveActionProviderId, consentSubject, declarationsNeedingConsent, preinstallConsents } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 
 // RAC-380 (batch 113 X-1a, 129-6 ②): whether an install is the release's own package of its UUID is answered only by the release's list
 // (`PluginOwners.preinstalled`): its (UUID, package digest), run in the extension process. Nothing a plugin writes, and nothing a stored

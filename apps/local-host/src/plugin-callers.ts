@@ -172,9 +172,6 @@ const holdsInstall = (record: PluginInstanceRecord): boolean => record.state !==
 /** Where an installation lives: the Home's own plugin store, or one project's library. */
 export type InstallScope = { readonly kind: "home" } | { readonly kind: "project"; readonly project_id: string };
 
-/** The installation that is asking: its scope and its `install_id`, so it alone is left out of what others hold. */
-export interface InstallRef { readonly scope: InstallScope; readonly install_id: string }
-
 /** An installation that still holds its plugin's names, with the Manifest it was started with (null: no release row kept it) and where it lives. */
 export interface HeldInstall { readonly record: PluginInstanceRecord; readonly manifest: PluginManifest | null; readonly scope: InstallScope }
 

@@ -3,7 +3,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host/testing";
 import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 

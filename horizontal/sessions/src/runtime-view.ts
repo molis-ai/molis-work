@@ -2,6 +2,7 @@ import { ActionError, type ActionCallContext, type ActionExecutionContext } from
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { EXTERNAL_TOOLS, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type {
+  ExternalSessionNews,
   ExternalSessionNextStep,
   ExternalSessionReadScope,
   ExternalSessionRow,
@@ -271,6 +272,21 @@ export function materializeFullRow(
     },
     resolved,
   };
+}
+
+/** What the person's rows say of a session's news, while its project is followed. */
+function newsOf(store: SessionsStore, session: Pick<StoredExternalSessionRow, "session_key" | "entry_id" | "location_key">, project_id: string | null): ExternalSessionNews | undefined {
+  if (!project_id || !store.follow(project_id)?.following) return undefined;
+  const news = store.news(session.session_key);
+  return {
+    skipped: news?.skipped ?? false, new_count: news?.new_count ?? 0, new_from: news?.new_from ?? null, total: news?.total ?? 0,
+    checked_at: store.getSource(session.entry_id, session.location_key)?.completed_at ?? null, lost_at: news?.lost_at ?? null,
+  };
+}
+
+export function withNews<Row extends Pick<ExternalSessionRow, "session_key" | "attribution">>(store: SessionsStore, session: StoredExternalSessionRow, row: Row): Row & { news?: ExternalSessionNews } {
+  const news = newsOf(store, session, row.attribution.state === "unfiled" ? null : row.attribution.project.project_id);
+  return news ? { ...row, news } : row;
 }
 
 function nextStepForStatus(tool: ExternalToolEntry, status: ExternalSessionSourceStatus): ExternalSessionNextStep | null {

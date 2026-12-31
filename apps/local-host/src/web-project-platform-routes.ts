@@ -401,16 +401,11 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 
-/** Small reads the shell and the desktop app poll: health, which runtimes exist, the terminal client, the board cursor. */
+/** Small reads the shell and the desktop app poll: health, the terminal client, the board cursor. */
 export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "health", handle: ({ request, response, url, options }) => {
     if (request.method !== "GET" || url.pathname !== "/health") return false;
     sendJson(response, 200, { status: "ok", process_id: process.pid, service_process_id: serviceProcessId(), project_id: options.projectId, desktop_tui: true });
-    return true;
-  } },
-  { id: "runtime-availability", handle: async ({ request, response, url, composition }) => {
-    if (request.method !== "GET" || url.pathname !== "/api/runtime-availability") return false;
-    sendJson(response, 200, await composition.desktopRuntimeAvailability());
     return true;
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {

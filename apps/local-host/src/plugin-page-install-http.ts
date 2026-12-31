@@ -194,6 +194,8 @@ export interface PageInstallView extends PluginInstallDetails {
   closed_permissions?: readonly ClosedPluginPermission[];
   /** What installing it does to a trial: starts one, carries it on, or ends the one that stands. */
   trial?: TrialPreview;
+  /** A draft of the person's own, as the Host found it: only then does the sheet say that they made it. */
+  own_work?: true;
   /** The Skills it brings, which AI may use by itself once installed; `runs_scripts` ones run code of the package. */
   skills?: Pick<SkillInstallPreview, "skill_id" | "name" | "description" | "runs_scripts" | "change">[];
   /** The capabilities it needs that this project does not offer now. */
@@ -289,6 +291,7 @@ export async function pagePackageInstall(
       ...(shown.memory ? { memory: shown.memory } : {}),
       ...(closed_permissions.length ? { closed_permissions } : {}),
       ...(shown.trial ? { trial: shown.trial } : {}),
+      ...(shown.own_work ? { own_work: true as const } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),

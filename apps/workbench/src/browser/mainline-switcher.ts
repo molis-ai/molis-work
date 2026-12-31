@@ -1,3 +1,4 @@
+import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -260,6 +261,8 @@ function handleSwitcherClick(
   }
 }
 
+/** Several changes to one object in a row are read once. */
+const SETTLED_MS = 120;
 function bindSwitcherGlobalEvents(
   host: MainlineSwitcherHost, openAll: () => void,
   getView: () => MainlineViewResponse, isHydrated: () => boolean, underWay: () => Promise<unknown> | undefined,
@@ -286,6 +289,16 @@ function bindSwitcherGlobalEvents(
   });
   document.addEventListener("molis-work:plugins-changed", () => { if (isHydrated()) void refresh(true); });
   window.addEventListener("molis:placement-changed", () => { if (isHydrated()) void refresh(true); });
+  // Whether a matter that is a plugin's object is done, and what it is called, is for that plugin to say: once it changed the object, it is asked again.
+  let due: ReturnType<typeof setTimeout> | undefined;
+  globalThis.molisWorkSubscribeShellEvents?.({ frame(frame) {
+    if (!isHydrated() || frame.kind !== "reset" && (frame.kind !== "invalidate" || frame.partition_id !== null && frame.partition_id !== host.projectId)) return;
+    if (frame.kind === "invalidate") {
+      const { mainline, sources } = getView(), theirs = new Set(sources.flatMap(({ kind, owner }) => owner === frame.plugin_uuid ? [kind] : []));
+      if (!mainline.items.some(({ source }) => source && theirs.has(source.kind) && (frame.subjects?.some(({ kind, id }) => kind === source.kind && id === source.id) ?? frame.topics.includes("mainline")))) return;
+    }
+    clearTimeout(due); due = setTimeout(() => void refresh(true), SETTLED_MS);
+  } });
   // N53: ride the page's single `/api/attention` read on boot so projects with zero work items send zero extra HTTP requests until the person opens the switcher.
   let bootChecked = false;
   document.addEventListener("molis-work:attention", (event) => {
@@ -430,7 +443,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       // It goes on from the round before it, in the same folder and with the same tools.
       const { rounds } = await request<{ rounds: readonly { readonly run_id: string }[] }>(host.route(`/api/assistant/works/${encodeURIComponent(work_id)}`)), goes_on_run = rounds.at(-1)?.run_id;
       await api("/api/assistant/send", { work_id, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(goes_on_run ? { goes_on_run } : {}), text });
-      window.dispatchEvent(new CustomEvent("molis:assistant-went-on", { detail: { work_id } }));
+      window.dispatchEvent(new CustomEvent(ASSISTANT_WENT_ON_EVENT, { detail: { work_id } }));
     },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };

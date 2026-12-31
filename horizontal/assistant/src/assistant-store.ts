@@ -50,8 +50,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   /** Whom the person chose, as they set that time, to do what has to be changed (`AgentDelegation.chosen`). It holds while nobody has gone on there. */
   scheduled_to?: AgentChosenTaker;
   /** Its round hands in with a command of that plugin, which is given what comes of it only while nothing of this was taken back: the permissions it had, and the projects ticked for the personal space. */
-  hands_in?: { readonly permissions: readonly string[]; readonly ticks: readonly string[] };
-  /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
+  hands_in?: { readonly permissions: readonly string[]; readonly ticks: readonly string[]; /** What each of `opened_with.plugins` read by of these. */ readonly shared?: readonly string[]; /** The plugin was turned off meanwhile, or another it is for was: what comes of it is not theirs any more, also once it is on again. */ readonly over?: true };
+  /** That plugin's own kinds for how what it asked for ends: the first round, and those the Host goes on with from it. What the person starts there afterwards is told as in any conversation. */
   told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>> & { /** What of the plugin's own a press on it opens, instead of this conversation. */ readonly open?: { readonly id: string; readonly title: string } };
   /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
   caller_tells?: readonly WorkExecutorTelling[];
@@ -59,6 +59,13 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   handed_by?: string;
   /** The plugin that opened this conversation, or the one this is a part of, whoever speaks there later: what is kept from it is not read here. */
   opened_by?: string;
+  /** The other plugins that are given what comes of it, and the permissions nothing is read by here (`assistant.scheduled.run`): as lasting as `opened_by`. */
+  opened_with?: { readonly plugins?: readonly string[]; readonly without?: readonly string[] };
+  /**
+   * The round of arranging this conversation was opened for (118-2), where an arranging entry opened it: the space its arranging tools work
+   * on, which a new project's is not the conversation's own. A link and nothing more: the conversation is an ordinary one in every other way.
+   */
+  arrangement?: { id: string };
   /** Whose piece of work it is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
   handed_for?: ActionCallContext["pieces_of_work"];
   /** The Host binds executable works to the destination partition when it creates them. */
@@ -72,6 +79,13 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
    * field came back (`structure_invalid`), or the reply was cut off. Cleared when the person renames the work. Never shown as the title.
    */
   title_kept?: "structure_invalid" | "truncated" | "cancelled";
+  /**
+   * The person means to go on with it after a round is over, so it stays on their line until it is finished. The text model reads that from their
+   * first message; what they or their Assistant said since (`assistant.conversation.finish`) stands before it. Absent: nobody said.
+   */
+  goes_on?: boolean;
+  /** When somebody said it is finished: it is among what was just done then, however long ago its last round was. */
+  finished_at?: string;
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
   taskboard_id?: string;
   /**
@@ -513,7 +527,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; scheduled_to?: AgentChosenTaker | undefined; hands_in?: StoredWork["hands_in"]; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; opened_by?: string | undefined; handed_for?: StoredWork["handed_for"] }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; goes_on?: boolean; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; scheduled_to?: AgentChosenTaker | undefined; hands_in?: StoredWork["hands_in"]; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; opened_by?: string | undefined; opened_with?: StoredWork["opened_with"]; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -523,8 +537,8 @@ export class AssistantStore extends AssistantStoreEntries {
       executor: input.executor ?? { kind: "assistant" },
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
-      ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.scheduled_to ? { scheduled_to: { ...input.scheduled_to } } : {}), ...(input.hands_in ? { hands_in: structuredClone(input.hands_in) } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.opened_by ? { opened_by: input.opened_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
+      ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.goes_on ? { goes_on: true } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.scheduled_to ? { scheduled_to: { ...input.scheduled_to } } : {}), ...(input.hands_in ? { hands_in: structuredClone(input.hands_in) } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.opened_by ? { opened_by: input.opened_by } : {}), ...(input.opened_with ? { opened_with: structuredClone(input.opened_with) } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);
@@ -563,7 +577,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "goes_on" | "finished_at" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -583,23 +597,39 @@ export class AssistantStore extends AssistantStoreEntries {
     return next;
   }
 
+  /** What is written for a plugin in a project is not taken from now on (`hands_in.over`), whichever process opened its conversation. Answers which had not ended so before. */
+  endHandIns(actorId: string, projectId: string, plugin: string): string[] {
+    return this.db.prepare(`UPDATE assistant_works SET body=json_set(body,'$.hands_in.over',json('true'))
+      WHERE actor_id=? AND json_type(body,'$.hands_in')='object' AND json_type(body,'$.hands_in.over') IS NULL AND json_extract(body,'$.scope.project_id')=?
+        AND (json_extract(body,'$.scheduled_by')=? OR EXISTS (SELECT 1 FROM json_each(body,'$.opened_with.plugins') WHERE value=?)) RETURNING work_id`)
+      .all(actorId, projectId, plugin, plugin).map(row => String(row.work_id));
+  }
+
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId), relations = this.relating.get(round.run_id) ?? this.relating.get(workId); this.relating.delete(round.run_id); this.relating.delete(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
+    const pending = this.relating.get(workId), byRun = pending?.get(round.run_id), byWork = pending?.get("");
+    const relations = byRun && byWork ? [...byWork, ...byRun] : byRun ?? byWork;
+    if (pending) { pending.delete(round.run_id); pending.delete(""); if (!pending.size) this.relating.delete(workId); }
+    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
     this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(added ? { added } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}), ...(relations ? { relations } : {}) })));
     this.emitChange(workId, "round");
   }
 
-  private readonly relating = new Map<string, ToldRelation[]>();
+  private readonly relating = new Map<string, Map<string, ToldRelation[]>>();
   /** A relation between two matters that a round told the person of, shown under its reply, or answered for them. Without its number it is the conversation's latest round's. */
   relateInRound(workId: string, runId: string | undefined, relation_id: string, answered?: true): void {
-    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? workId;
-    const told = round ? round.relations ?? [] : this.relating.get(later) ?? [], others = told.filter(one => one.relation_id !== relation_id || one.answered !== answered);
+    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? "";
+    const pending = this.relating.get(workId);
+    const told = round ? round.relations ?? [] : pending?.get(later) ?? [], others = told.filter(one => one.relation_id !== relation_id || one.answered !== answered);
     if (!answered && others.length < told.length) return;
     const all = [...others, { relation_id, at: new Date().toISOString(), ...(answered ? { answered } : {}) }];
     // As with what a round made: it can say so a moment before it is recorded.
-    if (!round) { this.relating.set(later, all); return; }
+    if (!round) {
+      if (pending) pending.set(later, all);
+      else this.relating.set(workId, new Map([[later, all]]));
+      return;
+    }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: all }), workId, round.run_id);
     this.emitChange(workId, "round");
   }
@@ -613,7 +643,8 @@ export class AssistantStore extends AssistantStoreEntries {
    * until then the answer is not the conversation's to give. What they said settles it once: an answer they took back is theirs to give again.
    */
   saidSince(workId: string, relation_id: string): boolean {
-    if ([...this.relating.values()].some(told => told.some(one => one.relation_id === relation_id))) return false;
+    const pending = this.relating.get(workId);
+    if (pending && [...pending.values()].some(told => told.some(one => one.relation_id === relation_id))) return false;
     const rounds = this.rounds(workId), at = rounds.map(round => round.relations?.filter(one => one.relation_id === relation_id).map(one => one.at).sort().at(-1)), last = at.map(one => one !== undefined).lastIndexOf(true);
     return last < 0 || rounds.slice(last).some((round, after) => (round.said_at ?? "") >= at[last]! || after > 0 && (round.written_by === undefined || round.written_by === "page"));
   }

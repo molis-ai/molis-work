@@ -22,6 +22,9 @@ export function namedByHabit(memory_id: string, pressed?: () => void): HTMLButto
 }
 /** The same in a place of the shell's own, over one a plugin's page keeps. */
 export async function mountNamed(place: HTMLElement, thing: NamedThing, signal: AbortSignal): Promise<void> {
+  delete place.dataset.memoryNamedChecked;
   const memory_id = await habitOf(thing, signal).catch(() => undefined);
-  if (!signal.aborted) place.replaceChildren(...memory_id ? [namedByHabit(memory_id)] : []);
+  if (signal.aborted) return;
+  place.replaceChildren(...memory_id ? [namedByHabit(memory_id)] : []);
+  place.dataset.memoryNamedChecked = memory_id ? "yes" : "none";
 }

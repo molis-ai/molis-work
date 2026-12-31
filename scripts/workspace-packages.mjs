@@ -434,7 +434,7 @@ export const WORKSPACE_PACKAGES = [
       "agent.conversations.v1",
       "agent.subagents.v1",
       "agent.collaboration.v1",
-      "agent.delegations.v1",
+      "agent.work-lifetimes.v1",
       "agent.mcp.v1"
     ],
     extraWorkspaceDependencies: [
@@ -811,7 +811,8 @@ export const WORKSPACE_PACKAGES = [
       "sessions.search.v1",
       "sessions.control.v1",
       "sessions.handoff.v1",
-      "sessions.follow.v1"
+      "sessions.follow.v1",
+      "sessions.board.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",

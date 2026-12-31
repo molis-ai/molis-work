@@ -295,7 +295,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
   const themeValues = new Map([["--ink", "#241905"], ["--accent", "#937b64"], ["--line", "none"], ["--private", "#001100"]]);
   const win = Object.assign(new EventTarget(), {
-    location: loc, history: { replaceState() {}, pushState() {} },
+    location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {},
   });
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "en", dataset: { theme: "light", resolvedTheme: "light", uiSkin: "paper" } },
@@ -394,6 +394,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     queueMicrotask,
     setTimeout,
     clearTimeout,
+    molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     console,
   });
   vm.runInContext(homeBundle, ctx);
@@ -419,7 +420,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
   };
-  homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: {} }]);
+  homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: { "workbench.position.could-not-read": "Couldn’t load this item." } }]);
   let kept: HomeLayoutState = homeDisplay.layout as HomeLayoutState;
   const layoutReads: string[] = [];
   const handle = homeView.mountHome({
@@ -587,4 +588,643 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
   assert.deepEqual(back, ["排不出来", "后说的"]);
   asking.dispose();
   assert.deepEqual([said.at(-1), said.filter(line => line === "dismissed").length, saves.length], ["dismissed", 1, 1], "every change left out is a suggestion not taken");
+});
+
+test("P1-19 consecutive drags/resizes while an earlier layout save is still in flight update DOM order immediately, clear inline style.order, and resist stale save replies", async t => {
+  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
+  const homeBundle = buildSync({
+    stdin: {
+      contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { installLanguageText } from "./appearance-view.js";`,
+      resolveDir,
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    platform: "browser",
+    format: "iife",
+    globalName: "molisWorkHomeView",
+  }).outputFiles[0]!.text;
+
+  class CellEl extends EventTarget {
+    tagName: string;
+    ownerDocument: unknown;
+    parentElement: CellEl | null = null;
+    children: CellEl[] = [];
+    attrs = new Map<string, string>();
+    className = "";
+    style: Record<string, string> = {};
+    hidden = false;
+    open = false;
+    textContent = "";
+    innerHtmlValue = "";
+    offsetLeft = 0;
+    offsetTop = 0;
+    offsetWidth = 300;
+    offsetHeight = 120;
+    constructor(tag: string, ownerDocument: unknown) {
+      super();
+      this.tagName = tag.toUpperCase();
+      this.ownerDocument = ownerDocument;
+    }
+    get isConnected(): boolean {
+      for (let cur: CellEl | null = this; cur; cur = cur.parentElement) if (cur === doc.body) return true;
+      return false;
+    }
+    get firstChild(): CellEl | null { return this.children[0] ?? null; }
+    get firstElementChild(): CellEl | null { return this.children[0] ?? null; }
+    get nextSibling(): CellEl | null { return this.nextElementSibling; }
+    get nextElementSibling(): CellEl | null {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.children.indexOf(this);
+      return idx >= 0 ? this.parentElement.children[idx + 1] ?? null : null;
+    }
+    get attributes() { return [...this.attrs.entries()].map(([name, value]) => ({ name, value })); }
+    get dataset(): Record<string, string | undefined> {
+      return new Proxy({}, {
+        get: (_target, prop: string) => this.attrs.get("data-" + prop.replace(/[A-Z]/gu, c => "-" + c.toLowerCase())),
+        set: (_target, prop: string, value: string) => {
+          this.attrs.set("data-" + prop.replace(/[A-Z]/gu, c => "-" + c.toLowerCase()), String(value));
+          return true;
+        },
+      });
+    }
+    get innerHTML() { return this.innerHtmlValue; }
+    set innerHTML(next: string) { this.innerHtmlValue = next; }
+    get outerHTML() {
+      const a = [...this.attrs.entries()].map(([k, v]) => ` ${k}="${v}"`).join("");
+      return `<${this.tagName.toLowerCase()}${a}>${this.innerHtmlValue}</${this.tagName.toLowerCase()}>`;
+    }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) {
+      this.attrs.set(name, String(value));
+      if (name === "class") this.className = String(value);
+    }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    toggleAttribute(name: string, force?: boolean) {
+      const on = force ?? !this.attrs.has(name);
+      if (on) this.attrs.set(name, ""); else this.attrs.delete(name);
+      return on;
+    }
+    classList = {
+      add: (...names: string[]) => { this.className = [...new Set([...this.className.split(/\s+/u).filter(Boolean), ...names])].join(" "); },
+      remove: (...names: string[]) => { this.className = this.className.split(/\s+/u).filter(c => c && !names.includes(c)).join(" "); },
+      toggle: (name: string, force?: boolean) => { if (force === false) this.classList.remove(name); else this.classList.add(name); return true; },
+      contains: (name: string) => this.className.split(/\s+/u).includes(name),
+    };
+    matches(selector: string): boolean {
+      return selector.split(",").map(s => s.trim()).some(part => {
+        const clean = part.replace(/^:scope\s*>\s*/u, "");
+        if (clean === "[data-home-cell][data-home-width]") return this.attrs.has("data-home-cell") && this.attrs.has("data-home-width");
+        if (clean === "[data-home-cell]") return this.attrs.has("data-home-cell");
+        if (clean === "[data-home-grip]") return this.attrs.has("data-home-grip");
+        if (clean === "[data-home-resize]") return this.attrs.has("data-home-resize");
+        if (clean === "[data-home-group]") return this.attrs.has("data-home-group");
+        if (clean === "[data-home-peek-error]") return this.attrs.has("data-home-peek-error");
+        if (clean === "[data-home-control]" || clean === '[data-home-control="retry-peek"]') {
+          return clean === "[data-home-control]" ? this.attrs.has("data-home-control") : this.attrs.get("data-home-control") === "retry-peek";
+        }
+        if (clean === "[hidden]") return this.hidden;
+        if (clean === "button") return this.tagName === "BUTTON";
+        if (clean.startsWith("[data-home-grip=\"")) return this.attrs.get("data-home-grip") === clean.slice(17, -2);
+        return false;
+      });
+    }
+    isEqualNode(other: CellEl | null): boolean {
+      if (!other || this.tagName !== other.tagName || this.attrs.size !== other.attrs.size || this.children.length !== other.children.length) return false;
+      for (const [k, v] of this.attrs) if (other.attrs.get(k) !== v) return false;
+      return this.children.every((child, idx) => child.isEqualNode(other.children[idx] ?? null));
+    }
+    closest(selector: string): CellEl | null {
+      for (let cur: CellEl | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+      return null;
+    }
+    contains(target: unknown): boolean {
+      for (let cur = target as CellEl | null; cur; cur = cur.parentElement) if (cur === this) return true;
+      return false;
+    }
+    insertBefore(node: CellEl, before: CellEl | null) {
+      node.remove();
+      node.parentElement = this;
+      const idx = before ? this.children.indexOf(before) : -1;
+      if (idx >= 0) this.children.splice(idx, 0, node);
+      else this.children.push(node);
+      return node;
+    }
+    append(...nodes: CellEl[]) { for (const node of nodes) this.insertBefore(node, null); }
+    appendChild(node: CellEl) { return this.insertBefore(node, null); }
+    before(...nodes: CellEl[]) { if (this.parentElement) for (const node of nodes) this.parentElement.insertBefore(node, this); }
+    replaceChildren(...nodes: CellEl[]) {
+      for (const child of [...this.children]) child.parentElement = null;
+      this.children = [];
+      for (const node of nodes) this.appendChild(node);
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    querySelectorAll(selector: string): CellEl[] {
+      if (selector.startsWith(":scope > ")) {
+        const rest = selector.slice(":scope > ".length);
+        return this.children.filter(child => child.matches(rest));
+      }
+      const out: CellEl[] = [];
+      const walk = (el: CellEl) => {
+        for (const child of el.children) {
+          if (child.matches(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector: string): CellEl | null { return this.querySelectorAll(selector)[0] ?? null; }
+    getBoundingClientRect() { return { left: this.offsetLeft, top: this.offsetTop, width: this.offsetWidth, height: this.offsetHeight, right: this.offsetLeft + this.offsetWidth, bottom: this.offsetTop + this.offsetHeight }; }
+    getAnimations() { return []; }
+    animate() {}
+    setPointerCapture() {}
+    hasPointerCapture() { return false; }
+    releasePointerCapture() {}
+    focus() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+  }
+
+  const parseCells = (html: string, ownerDoc: unknown): CellEl[] => {
+    const out: CellEl[] = [];
+    const re = /<div\b[^>]*class="home-cell[^"]*"[^>]*data-home-cell="([^"]+)"[^>]*data-home-width="([^"]+)"[^>]*>/gu;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) !== null) {
+      const cell = new CellEl("div", ownerDoc);
+      cell.setAttribute("class", "home-cell");
+      cell.setAttribute("data-home-cell", m[1]!);
+      cell.setAttribute("data-home-width", m[2]!);
+      const grip = new CellEl("button", ownerDoc);
+      grip.setAttribute("class", "home-cell__grip");
+      grip.setAttribute("data-home-grip", m[1]!);
+      cell.appendChild(grip);
+      out.push(cell);
+    }
+    return out;
+  };
+
+  const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
+  const win = Object.assign(new EventTarget(), {
+    location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {},
+    molisReflow: (_list: unknown, change: () => void) => change(),
+    requestAnimationFrame: (cb: () => void) => { cb(); return 1; },
+    cancelAnimationFrame() {},
+  });
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: Object.assign(new CellEl("html", null), { lang: "en" }),
+    hidden: false,
+    activeElement: null as CellEl | null,
+    location: loc,
+    defaultView: win,
+    body: null as CellEl | null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement(tag: string) {
+      if (tag === "template") {
+        let parsed: CellEl[] = [];
+        return {
+          set innerHTML(next: string) { parsed = parseCells(next, doc); },
+          content: { querySelectorAll: () => [], get children() { return parsed; } },
+        };
+      }
+      return new CellEl(tag, doc);
+    },
+  });
+  doc.body = new CellEl("body", doc);
+  const root = new CellEl("section", doc);
+  const groups = new CellEl("div", doc);
+  const status = new CellEl("div", doc);
+  const margin = new CellEl("aside", doc);
+  const version = new CellEl("div", doc);
+  const peek = new CellEl("dialog", doc);
+  const peekContent = new CellEl("div", doc);
+  doc.body.appendChild(root);
+  root.append(groups, status, margin, version, peek);
+  peek.appendChild(peekContent);
+  peek.querySelector = (sel: string) => sel === "[data-home-peek-content]" ? peekContent : CellEl.prototype.querySelector.call(peek, sel);
+  root.querySelector = (sel: string) => ({
+    "[data-home-groups]": groups,
+    "[data-home-status]": status,
+    "[data-home-margin]": margin,
+    "[data-home-version]": version,
+    "[data-home-peek]": peek,
+  })[sel] ?? CellEl.prototype.querySelector.call(root, sel);
+
+  class FakeMutationObserver { observe() {} disconnect() {} takeRecords() { return []; } }
+  const textFn = Object.assign((key: string) => key, { text: (key: string) => key });
+  const shownErrors: Array<{ el: CellEl; fallback?: string }> = [];
+  const ctx = vm.createContext({
+    window: win, document: doc, location: loc, history: win.history,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    HTMLElement: CellEl, Element: CellEl, Node: CellEl,
+    HTMLInputElement: class {}, HTMLSelectElement: class {}, HTMLTextAreaElement: class {},
+    MutationObserver: FakeMutationObserver,
+    CustomEvent, Event, AbortController, AbortSignal, DOMException, URL, URLSearchParams, crypto,
+    CSS: { escape: (v: string) => v },
+    getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr 1fr 1fr", getPropertyValue: () => "" }),
+    getSelection: () => ({ isCollapsed: true }),
+    requestAnimationFrame: win.requestAnimationFrame,
+    cancelAnimationFrame: win.cancelAnimationFrame,
+    t: textFn,
+    molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), {
+      show: (el: CellEl, _error: unknown, fallback?: string) => {
+        el.textContent = fallback ?? "failed";
+        shownErrors.push({ el, fallback });
+      },
+    }),
+    molisText: {
+      locale: () => "en",
+      text: (ref: { key?: string } | string) => typeof ref === "string" ? ref : ref.key ?? "",
+      html: (ref: { key?: string } | string) => typeof ref === "string" ? ref : ref.key ?? "",
+      date: (iso: string) => iso,
+      number: (n: number) => String(n),
+    },
+    queueMicrotask, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(homeBundle, ctx);
+
+  const initialBlocks: HomeBlock[] = [
+    { id: "a", kind: "text", body: "Alpha" },
+    { id: "b", kind: "text", body: "Beta" },
+    { id: "c", kind: "text", body: "Gamma" },
+  ];
+  const homeDisplay = {
+    slot: { kind: "home" },
+    groups: [],
+    corrections_revision: 0,
+    layout: { can_undo: false, layout: { blocks: initialBlocks } },
+    pieces: {},
+    display: { owners: {}, rows: [] },
+  };
+  const savedPayloads: HomeLayout[] = [];
+  const pendingSaves: Array<{ layout: HomeLayout; resolve(value: unknown): void }> = [];
+  let failClick = false;
+  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+    installLanguageText(locale: string, packs: readonly unknown[]): void;
+    mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
+    bindArranging(groups: unknown, port: Record<string, unknown>): { dispose(): void };
+  };
+  homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: { "workbench.position.could-not-read": "Couldn’t load this item." } }]);
+  const handle = homeView.mountHome({
+    shown: () => true,
+    root,
+    read: async (suffix: string, body: { layout?: { change: string; layout?: HomeLayout } }) => {
+      if (suffix === "/click") {
+        if (failClick) throw Object.assign(new Error("boom"), { status: 500 });
+        return {
+          kind: "peek",
+          row: {
+            owner: "plugin-a",
+            subject: { kind: "task", id: "t-1" },
+            declaration: { fields: [] },
+            read: { state: "unreadable" },
+          },
+        };
+      }
+      if (body.layout?.change === "save" && body.layout.layout) {
+        savedPayloads.push(body.layout.layout);
+        const deferred = Promise.withResolvers<unknown>();
+        pendingSaves.push({ layout: body.layout.layout, resolve: deferred.resolve });
+        return deferred.promise;
+      }
+      return homeDisplay;
+    },
+    navigationFrom: () => () => false,
+    market() {}, picker() {}, write() {},
+    settingsHref: (section: string) => `/settings/${section}`,
+    offers: () => ({ refresh() {}, clear() {} }),
+    projectKey: "proj-1",
+    translate: (key: string) => key,
+    receipt() {}, changed() {},
+    offerApi: async () => ({}),
+    words: async () => {},
+    keepWords: async () => {},
+  });
+  t.after(() => handle.dispose());
+  await handle.sync();
+
+  const domOrder = () => groups.querySelectorAll(":scope > [data-home-cell][data-home-width]").map(cell => cell.dataset.homeCell);
+  const inlineOrders = () => groups.children.map(child => child.style.order ?? "");
+  assert.deepEqual(domOrder(), ["a", "b", "c"]);
+
+  // Move 1: move "c" up before "b" via keyboard grip -> Save 1 starts in-flight.
+  const grip = (id: string) => groups.querySelector(`[data-home-grip="${id}"]`)!;
+  const keyMove = (id: string, key: string) => {
+    const ev = Object.assign(new Event("keydown"), { key, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    Object.defineProperty(ev, "target", { value: grip(id) });
+    groups.dispatchEvent(ev);
+  };
+  keyMove("c", "ArrowUp");
+  assert.deepEqual(domOrder(), ["a", "c", "b"], "1st move updates DOM child order immediately");
+  assert.deepEqual(inlineOrders(), ["", "", ""], "no stale inline style.order after 1st move");
+  assert.equal(pendingSaves.length, 1, "Save 1 is in flight");
+
+  // Move 2 while Save 1 is STILL in flight: move "c" up again before "a".
+  keyMove("c", "ArrowUp");
+  assert.deepEqual(domOrder(), ["c", "a", "b"], "2nd consecutive move during in-flight Save 1 updates DOM order immediately");
+  assert.deepEqual(inlineOrders(), ["", "", ""], "no stale inline style.order after 2nd move");
+
+  // Move 3 while Save 1 is STILL in flight: move "b" up before "a".
+  keyMove("b", "ArrowUp");
+  assert.deepEqual(domOrder(), ["c", "b", "a"], "3rd consecutive move during in-flight Save 1 updates DOM order immediately");
+  assert.deepEqual(inlineOrders(), ["", "", ""]);
+  assert.equal(pendingSaves.length, 1, "Save 2/3 remain serialized behind Save 1 in inTurn");
+
+  // Now resolve Save 1 with its older layout ["a", "c", "b"]: MUST NOT revert the newer optimistic DOM ["c", "b", "a"]!
+  pendingSaves.shift()!.resolve({ layout: savedPayloads[0], can_undo: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(domOrder(), ["c", "b", "a"], "completing superseded Save 1 must not clobber optimistic DOM order");
+  assert.equal(pendingSaves.length, 1, "Save 2 started after Save 1 finished");
+
+  // Drain Save 2 & Save 3.
+  pendingSaves.shift()!.resolve({ layout: savedPayloads[1], can_undo: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(domOrder(), ["c", "b", "a"]);
+  assert.equal(pendingSaves.length, 1, "Save 3 started after Save 2 finished");
+  pendingSaves.shift()!.resolve({ layout: savedPayloads[2], can_undo: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(domOrder(), ["c", "b", "a"]);
+  assert.deepEqual(Array.from(savedPayloads.at(-1)!.blocks).filter(b => ["a", "b", "c"].includes(b.id)).map(b => b.id), ["c", "b", "a"]);
+
+  // Also test arrange.ts commit() fallback when a caller defers `drawn`: pointer drag commits DOM order & clears style.order immediately on drop.
+  const isolatedGroups = new CellEl("div", doc);
+  doc.body.appendChild(isolatedGroups);
+  const mkCell = (id: string, top: number) => {
+    const cell = new CellEl("div", doc);
+    cell.setAttribute("data-home-cell", id);
+    cell.setAttribute("data-home-width", "6");
+    cell.offsetTop = top;
+    cell.offsetHeight = 100;
+    const g = new CellEl("button", doc);
+    g.setAttribute("data-home-grip", id);
+    cell.appendChild(g);
+    isolatedGroups.appendChild(cell);
+    return { cell, g };
+  };
+  mkCell("x", 0);
+  const c2 = mkCell("y", 120);
+  // Keep dynamic slot positioned at c2's initial slot so dragging c2 up to y=10 crosses onto c1.
+  const origCreateEl = doc.createElement.bind(doc);
+  doc.createElement = (tag: string) => {
+    const el = origCreateEl(tag) as CellEl;
+    if (tag === "div") el.offsetTop = 120;
+    return el;
+  };
+  const deferredEdits: unknown[] = [];
+  const arr = homeView.bindArranging(isolatedGroups, {
+    blocks: () => [{ id: "x", kind: "text", body: "" }, { id: "y", kind: "text", body: "" }],
+    edit: (change: unknown) => { deferredEdits.push(change); /* intentionally do NOT call drawn synchronously */ },
+    open() {},
+    customizing: () => true,
+    rest() {},
+  });
+  t.after(() => arr.dispose());
+  const pdown = Object.assign(new Event("pointerdown"), { button: 0, isPrimary: true, pointerId: 1, pointerType: "mouse", clientX: 50, clientY: 160, preventDefault() {} });
+  Object.defineProperty(pdown, "target", { value: c2.g });
+  isolatedGroups.dispatchEvent(pdown);
+  doc.dispatchEvent(Object.assign(new Event("pointermove"), { pointerId: 1, clientX: 50, clientY: 10 }));
+  doc.dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 1, clientX: 50, clientY: 10 }));
+  assert.equal(deferredEdits.length, 1);
+  assert.deepEqual(isolatedGroups.children.map(n => n.dataset.homeCell), ["y", "x"], "arrange.ts commits DOM order immediately even when port.edit defers drawn");
+  assert.deepEqual(isolatedGroups.children.map(n => n.style.order ?? ""), ["", ""], "arrange.ts clears inline style.order on drop");
+});
+
+test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather than behind the inert backdrop [data-home-status]", async t => {
+  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
+  const homeBundle = buildSync({
+    stdin: {
+      contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`,
+      resolveDir,
+      loader: "ts",
+    },
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
+  }).outputFiles[0]!.text;
+
+  class PeekEl extends EventTarget {
+    tagName: string; ownerDocument: unknown; parentElement: PeekEl | null = null; children: PeekEl[] = [];
+    attrs = new Map<string, string>(); className = ""; style: Record<string, string> = {};
+    hidden = false; open = false; textContent = ""; innerHtmlValue = "";
+    constructor(tag: string, ownerDocument: unknown) { super(); this.tagName = tag.toUpperCase(); this.ownerDocument = ownerDocument; }
+    get isConnected(): boolean { for (let c: PeekEl | null = this; c; c = c.parentElement) if (c === doc.body) return true; return false; }
+    get firstElementChild() { return this.children[0] ?? null; }
+    get nextElementSibling(): PeekEl | null { const i = this.parentElement?.children.indexOf(this) ?? -1; return i >= 0 ? this.parentElement!.children[i + 1] ?? null : null; }
+    get attributes() { return [...this.attrs.entries()].map(([name, value]) => ({ name, value })); }
+    get dataset(): Record<string, string | undefined> {
+      return new Proxy({}, {
+        get: (_t, p: string) => this.attrs.get("data-" + p.replace(/[A-Z]/gu, c => "-" + c.toLowerCase())),
+        set: (_t, p: string, v: string) => { this.attrs.set("data-" + p.replace(/[A-Z]/gu, c => "-" + c.toLowerCase()), String(v)); return true; },
+      });
+    }
+    get innerHTML() { return this.innerHtmlValue; }
+    set innerHTML(next: string) {
+      this.innerHtmlValue = next;
+      this.children = [];
+      for (const m of next.matchAll(/data-home-control="([^"]+)"/gu)) {
+        const btn = new PeekEl("button", this.ownerDocument);
+        btn.setAttribute("data-home-control", m[1]!);
+        this.appendChild(btn);
+      }
+    }
+    get outerHTML() { return `<${this.tagName.toLowerCase()}>${this.innerHtmlValue}</${this.tagName.toLowerCase()}>`; }
+    getAttribute(n: string) { return this.attrs.get(n) ?? null; }
+    setAttribute(n: string, v: string) { this.attrs.set(n, String(v)); if (n === "class") this.className = String(v); }
+    removeAttribute(n: string) { this.attrs.delete(n); }
+    hasAttribute(n: string) { return this.attrs.has(n); }
+    toggleAttribute(n: string, f?: boolean) { const on = f ?? !this.attrs.has(n); if (on) this.attrs.set(n, ""); else this.attrs.delete(n); return on; }
+    classList = { add() {}, remove() {}, toggle() { return true; }, contains: () => false };
+    matches(sel: string) {
+      return sel.split(",").map(s => s.trim()).some(p => {
+        if (p === "[data-home-control]") return this.attrs.has("data-home-control");
+        if (p === '[data-home-control="retry-peek"]') return this.attrs.get("data-home-control") === "retry-peek";
+        if (p === "[data-home-peek-error]") return this.attrs.has("data-home-peek-error");
+        if (p === "[data-home-row-peek]") return this.attrs.has("data-home-row-peek");
+        if (p === '[data-home-row-peek], [data-home-row-open]') return this.attrs.has("data-home-row-peek");
+        if (p === ".mw-presentation__row-title" || p === '.mw-presentation__row-title[aria-haspopup="dialog"]') return this.className.includes("mw-presentation__row-title");
+        if (p === "[hidden]") return this.hidden;
+        if (p === "p") return this.tagName === "P";
+        return false;
+      });
+    }
+    isEqualNode() { return false; }
+    closest(sel: string): PeekEl | null { for (let c: PeekEl | null = this; c; c = c.parentElement) if (c.matches(sel)) return c; return null; }
+    contains(t: unknown): boolean { for (let c = t as PeekEl | null; c; c = c.parentElement) if (c === this) return true; return false; }
+    insertBefore(n: PeekEl, b: PeekEl | null) { n.remove(); n.parentElement = this; const i = b ? this.children.indexOf(b) : -1; if (i >= 0) this.children.splice(i, 0, n); else this.children.push(n); return n; }
+    append(...ns: PeekEl[]) { for (const n of ns) this.insertBefore(n, null); }
+    appendChild(n: PeekEl) { return this.insertBefore(n, null); }
+    before(...ns: PeekEl[]) { if (this.parentElement) for (const n of ns) this.parentElement.insertBefore(n, this); }
+    replaceChildren(...ns: PeekEl[]) { for (const c of [...this.children]) c.parentElement = null; this.children = []; for (const n of ns) this.appendChild(n); }
+    remove() { if (!this.parentElement) return; const i = this.parentElement.children.indexOf(this); if (i >= 0) this.parentElement.children.splice(i, 1); this.parentElement = null; }
+    querySelectorAll(sel: string): PeekEl[] { const out: PeekEl[] = []; const w = (e: PeekEl) => { for (const c of e.children) { if (c.matches(sel)) out.push(c); w(c); } }; w(this); return out; }
+    querySelector(sel: string): PeekEl | null { return this.querySelectorAll(sel)[0] ?? null; }
+    focus() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+  }
+  const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
+  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {} });
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: new PeekEl("html", null), hidden: false, activeElement: null, location: loc, defaultView: win, body: null as PeekEl | null,
+    querySelector: () => null, querySelectorAll: () => [],
+    createElement(tag: string) {
+      if (tag === "template") {
+        let parsed: PeekEl[] = [];
+        return {
+          set innerHTML(next: string) {
+            const rowMatch = /data-home-row-peek="([^"]+)"/u.exec(next);
+            if (!rowMatch) { parsed = []; return; }
+            const row = new PeekEl("div", doc);
+            row.setAttribute("data-home-row-peek", rowMatch[1]!.replace(/&quot;/gu, '"'));
+            const title = new PeekEl("span", doc);
+            title.setAttribute("class", "mw-presentation__row-title");
+            row.appendChild(title);
+            parsed = [row];
+          },
+          content: { querySelectorAll: () => [], get children() { return parsed; } },
+        };
+      }
+      return new PeekEl(tag, doc);
+    },
+  });
+  doc.body = new PeekEl("body", doc);
+  const root = new PeekEl("section", doc), groups = new PeekEl("div", doc), status = new PeekEl("div", doc);
+  const margin = new PeekEl("aside", doc), version = new PeekEl("div", doc), peek = new PeekEl("dialog", doc), peekContent = new PeekEl("div", doc);
+  doc.body.appendChild(root); root.append(groups, status, margin, version, peek); peek.appendChild(peekContent);
+  peek.querySelector = (s: string) => s === "[data-home-peek-content]" ? peekContent : PeekEl.prototype.querySelector.call(peek, s);
+  root.querySelector = (s: string) => ({ "[data-home-groups]": groups, "[data-home-status]": status, "[data-home-margin]": margin, "[data-home-version]": version, "[data-home-peek]": peek })[s] ?? PeekEl.prototype.querySelector.call(root, s);
+
+  const ctx = vm.createContext({
+    window: win, document: doc, location: loc, history: win.history,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    HTMLElement: PeekEl, Element: PeekEl, Node: PeekEl,
+    HTMLInputElement: class {}, HTMLSelectElement: class {}, HTMLTextAreaElement: class {},
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    CustomEvent, Event, AbortController, AbortSignal, DOMException, URL, URLSearchParams, crypto,
+    CSS: { escape: (v: string) => v }, getSelection: () => ({ isCollapsed: true }),
+    t: Object.assign((k: string) => k, { text: (k: string) => k }),
+    molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), { show: (el: PeekEl, _e: unknown, fb?: string) => { el.textContent = fb ?? "failed"; } }),
+    molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
+    queueMicrotask, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(homeBundle, ctx);
+  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+    installLanguageText(locale: string, packs: readonly unknown[]): void;
+    mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
+  };
+  homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: { "workbench.position.could-not-read": "Couldn’t load this item." } }]);
+  let clickCount = 0;
+  const okRow = {
+    owner: "plugin-a",
+    subject: { kind: "task", id: "t-1" },
+    declaration: { kind: "task", version: 1, title: { literal: "Tasks" }, fields: [{ key: "title", role: "title", kind: "text", label: { literal: "Title" } }], forms: ["row"] },
+    read: { state: "ok", values: { title: "Task 1" } },
+  };
+  const unreadableRow = { ...okRow, read: { state: "unreadable" } };
+  const handle = homeView.mountHome({
+    shown: () => true, root,
+    read: async (suffix: string) => {
+      if (suffix === "/click") {
+        clickCount += 1;
+        if (clickCount === 1) return { kind: "peek", row: unreadableRow };
+        throw Object.assign(new Error("server unavailable"), { status: 503 });
+      }
+      return {
+        slot: { kind: "home" },
+        groups: [{ id: "g1", kind: "plugin", owner_plugin_id: "plugin-a", state: "ok", items: [{ owner_plugin_id: "plugin-a", subject: { kind: "task", id: "t-1" }, form: "row", actions: [{ ref: "peek" }] }] }],
+        corrections_revision: 0,
+        display: { owners: { "plugin-a": { name: "Plugin A", icon: "package" } }, rows: [okRow] },
+      };
+    },
+    navigationFrom: () => () => false, market() {}, picker() {}, write() {},
+    settingsHref: () => "#", offers: () => ({ refresh() {}, clear() {} }),
+    projectKey: "proj-1", translate: (k: string) => k, receipt() {}, changed() {},
+    offerApi: async () => ({}), words: async () => {}, keepWords: async () => {},
+  });
+  t.after(() => handle.dispose());
+  await handle.sync();
+
+  // Click the row to open the peek modal showing unreadable state + retry button.
+  const rowTitle = groups.querySelector('.mw-presentation__row-title[aria-haspopup="dialog"]');
+  assert.ok(rowTitle, `expected rowTitle, groups children=${groups.children.length}`);
+  const openClick = new Event("click");
+  Object.defineProperty(openClick, "target", { value: rowTitle });
+  root.dispatchEvent(openClick);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(peek.open, true, `clickCount=${clickCount}, status=${status.innerHTML}, peekHtml=${peekContent.innerHTML}`);
+  const retryButton = peekContent.querySelector('[data-home-control="retry-peek"]');
+  assert.ok(retryButton, "unreadable peek renders retry-peek button");
+
+  // Click retry inside the modal dialog -> fails with 503 -> error MUST appear inside peekContent, NOT behind backdrop in status!
+  const retryClick = new Event("click");
+  Object.defineProperty(retryClick, "target", { value: retryButton });
+  root.dispatchEvent(retryClick);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(peek.open, true);
+  const modalError = peekContent.querySelector("[data-home-peek-error]");
+  assert.ok(modalError, "retry error must render inside <dialog data-home-peek>");
+  assert.equal(modalError.getAttribute("role"), "alert");
+  assert.equal(modalError.textContent, "Couldn’t load this item.");
+  assert.equal(status.innerHTML, "", "status behind inert modal backdrop must remain untouched");
+});
+
+test("P2-6③ createClientLoader localizes load failures via common.error.unavailable and evicts failed/null/throwing loads so retries succeed", async () => {
+  const { createClientLoader } = await import("../apps/workbench/src/browser/client-loader.js");
+  const scripts: Array<{ src: string; onload?: () => void; onerror?: () => void; removed: boolean; remove(): void }> = [];
+  const savedDoc = (globalThis as { document?: unknown }).document;
+  const savedT = (globalThis as { t?: unknown }).t;
+  (globalThis as { t?: unknown }).t = { text: (key: string) => key === "common.error.unavailable" ? "服务暂时不可用" : key };
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => {
+      const s = { src: "", removed: false, remove() { this.removed = true; } };
+      scripts.push(s);
+      return s;
+    },
+    head: { append() {} },
+  };
+  try {
+    let mode: "error" | "null" | "throw" | "ok" = "error";
+    const load = createClientLoader("/assets/test-client.js", () => {
+      if (mode === "null") return undefined as unknown as { ok: true };
+      if (mode === "throw") throw new Error("raw init crash");
+      return { ok: true as const };
+    }, "Hardcoded English must not surface");
+
+    // 1. Network error -> localized error & evicted cache.
+    const p1 = load();
+    scripts.at(-1)!.onerror!();
+    await assert.rejects(p1, err => (err as Error).message === "服务暂时不可用");
+    assert.equal(scripts.at(-1)!.removed, true);
+
+    // 2. Null export on onload -> localized error & evicted cache.
+    mode = "null";
+    const p2 = load();
+    scripts.at(-1)!.onload!();
+    await assert.rejects(p2, err => (err as Error).message === "服务暂时不可用");
+    assert.equal(scripts.at(-1)!.removed, true);
+
+    // 3. Init throws synchronously on onload -> localized error & evicted cache.
+    mode = "throw";
+    const p3 = load();
+    scripts.at(-1)!.onload!();
+    await assert.rejects(p3, err => (err as Error).message === "服务暂时不可用");
+    assert.equal(scripts.at(-1)!.removed, true);
+
+    // 4. Retry succeeds cleanly and caches the resolved client.
+    mode = "ok";
+    const p4 = load();
+    scripts.at(-1)!.onload!();
+    assert.deepEqual(await p4, { ok: true });
+    assert.equal(scripts.length, 4);
+    assert.deepEqual(await load(), { ok: true });
+    assert.equal(scripts.length, 4, "resolved client remains cached");
+  } finally {
+    (globalThis as { document?: unknown }).document = savedDoc;
+    (globalThis as { t?: unknown }).t = savedT;
+  }
 });

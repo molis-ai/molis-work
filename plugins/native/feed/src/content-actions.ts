@@ -14,7 +14,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { feedDirectory } from "./directory.js";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
-import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, followedSourceLabels, withAddress, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
+import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, withAddress, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
 import { throwIfCallRefused } from "./out-rules.js";
 import { isAccountConnectorSyncKind, sourceDeletedAt, sourceStuck } from "./contract/sources.js";
 import { FEED_SOURCES_PERMISSION, feedSourceActions } from "./source-actions.js";
@@ -124,7 +124,7 @@ export const feedDirectoryListAction = defineDirectoryListAction("feed.directory
 /** The sources fetched by themselves, for the one table of what runs by itself in the project. */
 export const feedRunningAction = defineSelfRunningAction("feed.sources.running", "自动拉取的来源", [FEED_SOURCES_PERMISSION]);
 export interface FeedSourceListRow {
-  readonly source_id: string; readonly label: string; readonly name: string; readonly kind: string; readonly account: boolean; readonly state: string;
+  readonly source_id: string; readonly name: string; readonly kind: string; readonly account: boolean; readonly state: string;
   readonly last_fetched_at: string | null; readonly last_outcome: string | null; readonly last_error: string | null;
   readonly every_minutes: number | null; readonly next_fetch_at: string | null;
 }
@@ -136,13 +136,13 @@ export const feedSourceListAction = createActionDefinition<InferActionInput<type
   audiences: ["user", "agent"], permissions: ["feed:read"], subject_kinds: ["source"], input_schema: sourceListInput,
   output_schema: closed({
     items: { type: "array", items: closed({
-      source_id: { type: "string" }, label: { type: "string", description: "What feed.sources.sync_many takes for this source." }, name: { type: "string" }, kind: { type: "string", description: "The service it comes from, such as rss, web_query or gmail." },
+      source_id: { type: "string" }, name: { type: "string" }, kind: { type: "string", description: "The service it comes from, such as rss, web_query or gmail." },
       account: { type: "boolean", description: "Whether it reads one of the person's accounts." },
       state: { type: "string", description: "active, paused, error, or disconnected when its account is gone." },
       last_fetched_at: orNull("string", "When a fetch last succeeded. Null: no such fetch is on record; it may still hold items."),
       last_outcome: orNull("string", "How the latest fetch that reached a result ended."), last_error: orNull("string", "What has gone wrong since the last success, as an error code. It stands whatever last_outcome says."),
       every_minutes: orNull("integer", "How often it is fetched automatically. Null: not automatically. A paused or disconnected source cannot be fetched on request either."), next_fetch_at: orNull("string", "When it is next fetched automatically."),
-    }, ["source_id", "label", "name", "kind", "account", "state", "last_fetched_at", "last_outcome", "last_error", "every_minutes", "next_fetch_at"]) },
+    }, ["source_id", "name", "kind", "account", "state", "last_fetched_at", "last_outcome", "last_error", "every_minutes", "next_fetch_at"]) },
     next_cursor: { type: ["string", "null"] },
   }, ["items", "next_cursor"]),
 });
@@ -182,10 +182,11 @@ export function createFeedContentHandlers(
     }),
     bindDirectoryListHandler(feedDirectoryListAction, (_caller, input) => feedDirectory(feed, board, input)),
     bindActionHandler(feedSourceListAction, input => {
-      const page = keyedPage([...followedSourceLabels(feed.sources.stored(board))].map(([label, source]) => ({ label, source })), input, row => row.source.source_id), now = Date.now();
-      return { ...page, items: page.items.map(({ label, source }): FeedSourceListRow => {
+      // What was handed in by a workflow or by hand is kept under a source of its own, which nothing is ever fetched from.
+      const page = keyedPage(feed.sources.stored(board).filter(source => !isHandInSource(source.source_id)), input, source => source.source_id), now = Date.now();
+      return { ...page, items: page.items.map((source): FeedSourceListRow => {
         const next_fetch_at = nextPullAt(source, now);
-        return { source_id: source.source_id, label, name: source.name.trim() || source.source_id, kind: source.kind, account: isAccountConnectorSyncKind(source.sync_kind), state: source.status,
+        return { source_id: source.source_id, name: source.name.trim() || source.source_id, kind: source.kind, account: isAccountConnectorSyncKind(source.sync_kind), state: source.status,
           last_fetched_at: source.last_sync_at, last_outcome: source.last_outcome, last_error: source.last_error_code,
           every_minutes: next_fetch_at && source.schedule.mode === "interval" ? source.schedule.interval_minutes : null, next_fetch_at };
       }) };

@@ -104,7 +104,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(execution?.goneSources ? { goneSources: execution.goneSources } : {}),
     ...(execution?.keptFromAi ? { keptFromAi: execution.keptFromAi } : {}),
     ...(execution?.delivered_questions?.length ? { delivered_questions: [...execution.delivered_questions] } : {}),
-    ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
+    ...(execution?.work ? { work: structuredClone(execution.work) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,
     session_id: request.session.session_id,
@@ -245,6 +245,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   };
   state.turns.push(view.turns[0]!);
 
+  const pinned = role.memory?.pinned.map(one => one.memory_id) ?? [];
   const record: RunRecord = {
     memory_binding: memoryBinding,
     view,
@@ -252,7 +253,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     control: started.control,
     model,
     ...(role.memory ? { memory_context: { consumer: role.memory.consumer, current_scene: role.memory.current_scene, spaces: [...role.memory.spaces],
-      ...(carriedMemories(role.memory).length ? { carried: carriedMemories(role.memory) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
+      ...(pinned.length ? { carried: pinned } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
     unsubscribe: () => {},
     listeners: new Set(),
   };

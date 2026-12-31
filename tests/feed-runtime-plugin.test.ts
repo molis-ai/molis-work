@@ -33,7 +33,6 @@ import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretSt
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSourceListAction, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot, type FeedSourceListRow } from "@molis-ai/molis-work-plugin-feed";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -113,13 +112,13 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   // The real output is the whole Goal; this answers only what Feed reads it for.
   const contract: ActionDefinition = { ...goalPluginActions.contract, action: { ...goalPluginActions.contract.action, output_schema: { type: "object", required: ["goal"] } } };
   // A relation always has its `list` part beside the others.
-  const { attachList: list, attachCreate: create } = goalsActions;
+  const { attachList: list, attachCreate: create, discard } = goalsActions;
   const reader = defineSubjectContextAction("goals.subject.read", "goal", "goal", ["goals:read"]);
   const goals = new Set(known);
   return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, reader, list, create] },
+    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, reader, list, create, discard] },
   async start() {
     const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionExecutionContext, input: unknown) => handle(input as Record<string, unknown>) });
@@ -130,6 +129,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
         return { goal: { goal_id: goalId, project_id: DEMO_PROJECT_ID } };
       }),
       bind(list, () => ({ targets: [] })),
+      bind(discard, input => ({ goal_id: input.goal_id, discarded: true })),
       bind(reader, () => { throw new ActionError("actions.subject_unavailable", "no such goal", { text_key: "" }); }),
       bind(create, input => {
         const goalId = `goal-from-${input.request_id as string}`;
@@ -648,6 +648,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
   );
   const fakeFeed = standIn<FeedApplication>({
     getFeedItem: () => ({ item_id: "item-1", revision: 1, disposition: "unread" }),
+    manualEntry: () => undefined,
     ensureInboxEntryForFeedItem: () => {
       write("ensure");
       return { entry: { entry_id: "entry-1", status: "done", revision: 1 }, created: false };
@@ -1326,7 +1327,7 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   assert.deepEqual(Object.keys(feedManifest.databases ?? {}).sort(), ["partition"]);
   // Deleting local history releases its bodies, and the next pull reclaims bodies this instance left in an interrupted pull.
   assert.deepEqual(feedManifest.actions!.filter(action => action.action.permissions.includes("evidence:collect")).map(action => action.capability_id).sort(), [
-    feedSourceActions.delete.capability_id, feedSourceActions.sync.capability_id, feedSourceActions.sync_many.capability_id, feedSourceActions.wake.capability_id,
+    feedSourceActions.delete.capability_id, feedSourceActions.sync.capability_id, feedSourceActions.wake.capability_id,
   ]);
 });
 
@@ -2164,11 +2165,11 @@ test("118-6 every source followed is listed, fetched by itself or not, without s
   const { items, next_cursor } = await list(), row = (id: string) => items.find(item => item.source_id === id);
   assert.equal(next_cursor, null);
   assert.deepEqual(items.map(item => item.source_id).sort(), [manual, timed, paused, f.sourceId].sort());
-  assert.deepEqual(row(manual), { source_id: manual, label: "手动的", name: "手动的", kind: "rss", account: false, state: "error", last_fetched_at: at, last_outcome: "failed", last_error: "rss.unreachable", every_minutes: null, next_fetch_at: null });
+  assert.deepEqual(row(manual), { source_id: manual, name: "手动的", kind: "rss", account: false, state: "error", last_fetched_at: at, last_outcome: "failed", last_error: "rss.unreachable", every_minutes: null, next_fetch_at: null });
   assert.deepEqual([row(timed)!.every_minutes, row(timed)!.last_fetched_at, row(timed)!.state, row(timed)!.last_outcome, row(timed)!.last_error], [60, null, "error", "completed", "feed.sync_interrupted"]);
   assert.ok(Date.parse(row(timed)!.next_fetch_at!) > Date.now());
   assert.deepEqual([row(paused)!.state, row(paused)!.every_minutes, row(paused)!.next_fetch_at], ["paused", null, null], "a paused one is not fetched by itself, whatever its schedule");
-  assert.deepEqual(row(f.sourceId), { source_id: f.sourceId, label: "GitHub", name: "GitHub", kind: "github", account: true, state: "active", last_fetched_at: at, last_outcome: "completed", last_error: null, every_minutes: null, next_fetch_at: null });
+  assert.deepEqual(row(f.sourceId), { source_id: f.sourceId, name: "GitHub", kind: "github", account: true, state: "active", last_fetched_at: at, last_outcome: "completed", last_error: null, every_minutes: null, next_fetch_at: null });
   for (const kept of ["Work mailbox", account.connection_id, "example.com"]) assert.equal(JSON.stringify(items).includes(kept), false, `${kept} is not told`);
 
   const first = await list({ page_size: 3 }), rest = await list({ page_size: 3, cursor: first.next_cursor });
@@ -2177,105 +2178,6 @@ test("118-6 every source followed is listed, fetched by itself or not, without s
   await assert.rejects(list({}, ["feed:sources"]), { code: "actions.forbidden" }, "seeing them all takes reading Feed");
   const declared = feedManifest.actions!.find(action => action.capability_id === feedSourceListAction.capability_id)!.action;
   assert.deepEqual([declared.audiences, declared.permissions, declared.explicit_plugin_permissions], [["user", "agent"], ["feed:read"], ["feed:read"]], "another plugin on the way holds feed:read itself");
-});
-
-const asAssistant = (context: ActionCallContext): ActionCallContext => ({ ...context, audience: "agent", principal: { kind: "assistant" } });
-/** Three followed feeds beside the one `syncing` made, and how to fetch several of them as the Assistant does. */
-async function several(t: TestContext) {
-  const f = await syncing(t);
-  const add = async (name: string, slug: string) => {
-    const url = `https://example.com/${slug}.xml`;
-    f.feeds.set(url, feedXml([{ id: slug, title: `From ${slug}` }]));
-    return (await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "address", url, name }) as { source: { source_id: string } }).source.source_id;
-  };
-  const ids = { a: await add("甲", "a"), b: await add("乙", "b"), c: await add("丙", "c") };
-  const many = (sources: readonly string[], who = caller(SYNC)) => f.client.invoke(asAssistant(who.context), feedSourceActions.sync_many, { sources: [...sources] });
-  const items = (id: string) => f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", id);
-  return { ...f, add, ids, many, items };
-}
-
-test("118-6 one approved list fetches every source in it, and each answers for itself", async t => {
-  const f = await several(t);
-  f.feeds.delete("https://example.com/b.xml");
-  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.ids.c, enabled: false });
-  const { sources } = await f.many(["甲", "乙", "丙"]);
-  assert.deepEqual(sources.map(row => [row.source_id, row.name, row.outcome, row.created, row.error]), [
-    [f.ids.a, "甲", "completed", 1, null], [f.ids.b, "乙", "failed", 0, "provider_unavailable"], [f.ids.c, "丙", "failed", 0, "feed.source_paused"]]);
-  assert.deepEqual([f.items(f.ids.a), f.items(f.ids.b), f.items(f.ids.c)], [1, 0, 0]);
-  assert.equal((await f.many(["甲"])).sources[0]!.created, 0, "what was already received is not brought in twice");
-});
-
-test("118-6 a source is named on the card or nothing is fetched: a bare id, a name two sources share and one nobody has are refused before any fetch", async t => {
-  const f = await several(t);
-  const twin = await f.add("甲", "twin"), before = f.fetched.length;
-  await assert.rejects(f.many([f.ids.b]), { code: "actions.input_invalid" }, "an id says nothing to the person");
-  await assert.rejects(f.many(["乙", "甲"]), { code: "feed.source_not_found" }, "the name alone would not say which");
-  await assert.rejects(f.many(["乙", "没有这个"]), { code: "feed.source_not_found" });
-  await assert.rejects(f.many([]), { code: "actions.input_invalid" });
-  assert.deepEqual([f.fetched.length, f.items(f.ids.b)], [before, 0], "not even the one that was named right");
-  const { items } = await f.client.invoke(asAssistant(caller(READ).context), feedSourceListAction, {});
-  const labels = items.filter(row => row.name === "甲").map(row => row.label).sort();
-  assert.deepEqual(labels, [`甲 · ${f.ids.a}`, `甲 · ${twin}`].sort());
-  assert.deepEqual((await f.many(labels)).sources.map(row => row.created), [1, 1]);
-  // A name that reads like another source's label takes a label of its own, so neither stands for the other.
-  const mimic = `甲 · ${f.ids.a}`, third = await f.add(mimic, "mimic");
-  const again = await f.client.invoke(asAssistant(caller(READ).context), feedSourceListAction, {});
-  assert.equal(new Set(again.items.map(row => row.label)).size, again.items.length);
-  assert.deepEqual((await f.many([mimic])).sources.map(row => row.source_id), [f.ids.a]);
-  assert.equal(f.items(third), 0);
-});
-
-test("118-6 fetching still asks the person each time, and an AI has no way to fetch one card at a time", async t => {
-  const f = await several(t);
-  const views = await f.client.discover(asAssistant(caller(SYNC).context)), many = views.find(view => view.capability_id === feedSourceActions.sync_many.capability_id);
-  assert.ok(many);
-  assert.equal(directEligible(many, views, new Set()), false, "it cannot be taken back, so it never runs without a yes");
-  assert.equal(many.action.delegation, "confirmation-only", "a yes is for this list this once, never kept for good");
-  assert.equal(views.some(view => view.capability_id === feedSourceActions.sync.capability_id), false);
-  await assert.rejects(f.client.invoke(asAssistant(caller(SYNC).context), feedSourceActions.sync, { source_id: f.ids.a }), { code: "actions.forbidden" });
-  await assert.rejects(f.many(["甲"], caller(SYNC.filter(permission => permission !== "sources:pull_public_feed"))), { code: "actions.forbidden" });
-  assert.equal(f.items(f.ids.a), 0);
-});
-
-test("118-6 a yes that is taken back or a stop ends the whole list, and nothing is written once the call has answered", async t => {
-  const probe = caller(SYNC), whole = await several(t);
-  await whole.many(["甲", "乙", "丙"], probe);
-  const f = await several(t), all = () => [f.ids.a, f.ids.b, f.ids.c].map(f.items), settle = () => new Promise(done => setTimeout(done, 60));
-  await assert.rejects(f.many(["甲", "乙", "丙"], caller(SYNC, 1)), { code: "actions.forbidden" });
-  assert.deepEqual([f.fetched.length, all()], [0, [0, 0, 0]], "refused before anything is asked of a source");
-  for (const from of [2, 6, Math.floor(probe.checks() / 3), Math.floor(probe.checks() / 2)]) {
-    await assert.rejects(f.many(["甲", "乙", "丙"], caller(SYNC, from)), { code: "actions.forbidden" }, `from check ${from}`);
-    const answered = all(); await settle();
-    assert.deepEqual(all(), answered, `nothing goes on behind the refusal from check ${from}`);
-  }
-  const stopped = caller(SYNC), call = f.many(["甲", "乙", "丙"], stopped);
-  stopped.cancel();
-  await assert.rejects(call, { code: "actions.cancelled" });
-  const answered = all(); await settle();
-  assert.deepEqual(all(), answered);
-});
-
-test("118-6 what goes wrong inside one source is its own answer: a rule that may not file does not take the others with it, nor hide what came in", async t => {
-  const f = await judging(t);
-  f.feeds.set("https://example.com/plain.xml", feedXml([{ id: "plain", title: "Plain" }]));
-  await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "address", url: "https://example.com/plain.xml", name: "普通的" });
-  const { items: listed } = await f.client.invoke(asAssistant(caller(READ).context), feedSourceListAction, {}), ruled = listed.find(row => row.source_id === f.sourceId)!;
-  await f.rule({ source_id: f.sourceId });
-  const { sources } = await f.client.invoke(asAssistant(caller(JUDGING_SYNC.filter(permission => permission !== "inbox:write")).context), feedSourceActions.sync_many, { sources: [ruled.label, "普通的"] });
-  assert.deepEqual(sources.map(row => [row.outcome, row.created]), [["completed", 2], ["completed", 1]], "both came in");
-  // Whichever is done first judges what waits for both.
-  assert.deepEqual(sources.map(row => row.error).filter(Boolean), ["actions.forbidden"]);
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sources[1]!.source_id), 1);
-});
-
-test("118-6 an account source without its account says so in the same list, and the others are fetched", async t => {
-  const f = await connecting(t), account = f.connect(), other = f.of("feed-source-github-2");
-  f.feedDb.prepare("UPDATE feed_sources SET name = '工作 GitHub' WHERE source_id = ?").run(other.sourceId);
-  f.bind(account.connection_id);
-  const { sources } = await f.client.invoke(asAssistant(caller(SYNC).context), feedSourceActions.sync_many, { sources: ["GitHub", "工作 GitHub"] });
-  assert.deepEqual(sources.map(row => [row.name, row.outcome, row.created]), [["GitHub", "completed", 1], ["工作 GitHub", "failed", 0]]);
-  assert.match(sources[1]!.error!, /needs_auth|connection|auth/u);
-  assert.equal(other.items(), 0);
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

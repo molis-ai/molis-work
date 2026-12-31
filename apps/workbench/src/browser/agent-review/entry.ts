@@ -5,7 +5,7 @@ import { FRAMED_AREA_STEADY_MS } from "../plugin-frame/card-cover.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { deckAnswers } from "./answers.js";
 import type { ReviewDecision } from "./decisions.js";
-import { all, cardId, deckRun, reviewDecks, write } from "./deck.js";
+import { all, cardId, deckRun, reviewDecks, versionOf, write } from "./deck.js";
 import { reviewMemory } from "./memory.js";
 import { redrawList } from "./redraw.js";
 import { type ReviewControl, type ReviewListReply, type ReviewRecoveryReply, reviewRequests } from "./requests.js";
@@ -16,7 +16,6 @@ export interface AgentReviewHost {
   headers(): Record<string, string>;
   /** Where the page sends a decision its own way, one at a time. Without it the Host's route takes them, a round's together. */
   decide?(input: ReviewDecision, signal: AbortSignal): Promise<{ receipt: AgentReviewReceipt }>;
-  permission?(trigger: HTMLElement, id: string, version: string): Promise<boolean>;
   confirm(message: string): Promise<boolean>;
   /** A press on a card is the answer here, with no second word asked: one on a card that has just come under the pointer, as another went, is not taken. */
   readonly pressAnswers?: true;
@@ -174,6 +173,8 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
     lifetime.listen(root, "change", event => {
       const folder = event.target as HTMLSelectElement;
       if (folder.matches("[data-deck-folder]")) memory.saveFolder(cardId(rowOf(folder)), folder.value);
+      const deck = folder.matches("[data-deck-member]") ? deckOf(folder) : null;
+      if (deck) decks.tick(deck, rowOf(folder), folder.dataset.deckMember!, (event.target as HTMLInputElement).checked);
     });
     lifetime.listen(root, "input", event => {
       const input = event.target as HTMLTextAreaElement;
@@ -183,7 +184,7 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       memory.saveNote(id, input.value);
       if (!deck) { syncActions(row); return; }
       // Typing is already an answer. Turning the page must never send a previous approval.
-      memory.saveChoice(id, input.value.trim() ? { version: row.dataset.agentReviewVersion!, choice: "note" } : null);
+      memory.saveChoice(id, input.value.trim() ? { version: versionOf(row), choice: "note" } : null);
       decks.returned.delete(id); decks.status.delete(deckRun(deck)); decks.hydrate(deck);
     });
     lifetime.listen(root, "compositionstart", () => ime.start());
@@ -205,12 +206,6 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
         ? state.slid.ids.has(cardId(card))
         : deck !== null && (state.slid.ids.has(summaryId(deck)) || all(deck, ROW).some(item => state.slid.ids.has(cardId(item))));
       if (host.pressAnswers && (event as MouseEvent).detail && slid && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
-      const permission = at("[data-agent-review-permission]");
-      if (permission && host.permission) {
-        const row = rowOf(permission);
-        void host.permission(permission, cardId(row), row.dataset.agentReviewVersion!).then(changed => { if (changed && list.showing().current()) void state.again(); });
-        return;
-      }
       const recovery = at(RECOVERY), tier = at("[data-agent-review-tier-off]"), answer = at("[data-agent-review-approve],[data-agent-review-reject]");
       if (deck) answers.click(pressed, deck);
       else if (recovery) void recover(recovery, list);

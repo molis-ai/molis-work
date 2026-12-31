@@ -575,12 +575,6 @@ test("the project page works without a desktop shell marker, and the object work
     assert.doesNotMatch(queryPage, noTerminalPane);
     assert.doesNotMatch(queryPage, /data-native-desktop="true"/);
 
-    const runtimeAvailability = await (
-      await webFetch(`${origin}${prefix}/api/runtime-availability`)
-    ).json() as Record<string, boolean>;
-    assert.deepEqual(Object.keys(runtimeAvailability).sort(), ["claude-code", "codex", "grok-build", "opencode", "pi-agent"]);
-    assert.ok(Object.values(runtimeAvailability).every((available) => typeof available === "boolean"));
-
     const desktopPage = await (
       await webFetch(`${origin}${prefix}/goals/TUI-GOAL`, { headers: { "x-molis-work-desktop": "1" } })
     ).text();

@@ -10,6 +10,7 @@
 - `AssistantStore`: the conversations and all that is kept under them, in the Home block `home` ([HOME-DATA.md](../system/HOME-DATA.md)).
 - `assistantRoundActions`: which actions a round sees, and the checks each of them passes when it runs.
 - The Assistant's own actions for plugins and the work line, and its registered prompts (`horizontal/assistant/prompts`).
+- Whether the person goes on with a conversation (`goes_on`, 122-4): the call that names a new conversation answers it, and the person or the Assistant's own round can change it since (`assistant.conversation.set-finished`, `assistant.conversation.finish`). While it holds, the conversation stays on their line after a reply (`WorkEvent.left_open`), without a notification and without counting as something that waits.
 
 ## Does not own
 
@@ -17,4 +18,4 @@ Running a round and its sub-tasks ([Agent Host](agent-host.md)), memory ([Memory
 
 ## Current source and requirements
 
-Who answers for a conversation is [decision 129](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129). What must be refused: [S-62](../system/security-invariants/S-62.md), [S-agent-handover](../system/security-invariants/S-agent-handover.md), [S-delegation-actions](../system/security-invariants/S-delegation-actions.md), [S-assistant-round-folder](../system/security-invariants/S-assistant-round-folder.md), [S-assistant-terminal](../system/security-invariants/S-assistant-terminal.md).
+Who answers for a conversation is [decision 129](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129). What must be refused: [S-62](../system/security-invariants/S-62.md), [S-agent-handover](../system/security-invariants/S-agent-handover.md), [S-work-lifetimes](../system/security-invariants/S-work-lifetimes.md), [S-assistant-round-folder](../system/security-invariants/S-assistant-round-folder.md), [S-assistant-terminal](../system/security-invariants/S-assistant-terminal.md).

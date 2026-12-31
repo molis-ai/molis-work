@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { cachedMolisWorkWebView } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 
 // A project's page puts its own address in front of local links. Only href attributes: the project-delete form names
@@ -14,4 +15,12 @@ test("project pages prefix their local links but not data-*-href places outside 
   assert.match(html, /data-project-directory-href="\/"/);
   assert.doesNotMatch(html, /data-project-directory-href="\/projects\//);
   assert.match(html, / href="\/projects\/links-render-test\//, "ordinary local links still get the project's address");
+});
+
+// ac-trust N3 (review of T7+T3b, RAC-400) + PEQ-03/PEQ-07: the platform WebView itself carries no Goals fields and
+// never calls Goals; Goals stage data is read only through declared stage reads when "goals" is among the shown plugins.
+test("RAC-400 a project without Goals draws a generic WebView with no Goals fields and does not read Goals", () => {
+  const view = cachedMolisWorkWebView(new Map(), { databasePath: "/nonexistent/project.sqlite", projectId: "project-one" });
+  assert.equal("goals" in view, false, "platform WebView carries no Goals list");
+  assert.equal("snapshot" in view, false, "platform WebView carries no Goals BoardSnapshot");
 });

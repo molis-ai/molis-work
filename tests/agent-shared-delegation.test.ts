@@ -20,30 +20,23 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
 import { roundEvent, roundSourceTexts } from "./fixtures/round-parts.js";
 import { untilPasses } from "./fixtures/until-passes.js";
+import { stopAndGoOn } from "./fixtures/work-lifetimes.js";
 
 function limit(home: Pick<TestHome, "host">, activeDelegations: number) {
   const settings = home.host.assistantStore!().preferences;
   settings.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...settings.budgets(LOCAL_PERSON_ACTOR_ID), activeDelegations }));
 }
 
-async function replaceCodingGrant(host: AgentHost, runtime: string, session: string, role: string, generation: string) {
-  const grants = host.workDelegations(runtime)!;
+async function stopAndGoOnInCoding(host: AgentHost, runtime: string, session: string, role: string, generation: string) {
   const { owner } = await host.adapter(runtime).readSession({ runtime_id: runtime, session_id: session });
-  const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id,
-    work: { owner_id: owner.plugin_id, id: session }, executor: { plugin_id: owner.plugin_id, install_id: owner.install_id,
-      installation_generation: generation, role_id: role } };
-  const control = { assertCurrent() {}, beforeEffect() {} };
-  const change = { mode: "confirm" as const, scopes: [], expires_at: null };
-  const current = (await grants.read(subject))!;
-  const grant = await grants.grant(subject, { ...change, expected_version: current.storage_version }, control);
-  const revoked = await grants.revoke(subject, { id: grant.selection_id!, expected_version: grant.storage_version }, control);
-  await grants.grant(subject, { ...change, expected_version: revoked.storage_version }, control);
+  await stopAndGoOn(host.workLifetimes(runtime)!, { actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: session },
+    executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: generation, role_id: role } });
 }
 
-for (const changed of ["nothing", "its grant", "leave to start rounds"] as const) test("personal work, a direct Character and installed Coding share admission, including cancellation and restart, changed meanwhile: " + changed, { timeout: 90_000 }, async t => {
+for (const changed of ["nothing", "its lifetime", "leave to start rounds"] as const) test("personal work, a direct Character and installed Coding share admission, including cancellation and restart, changed meanwhile: " + changed, { timeout: 90_000 }, async t => {
   const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "molis-shared-admission-")));
   t.after(() => rm(homeDirectory, { recursive: true, force: true }));
-  const hold = Promise.withResolvers<void>(), replaced = changed === "its grant", refused = changed !== "nothing";
+  const hold = Promise.withResolvers<void>(), replaced = changed === "its lifetime", refused = changed !== "nothing";
   let delegated = false, memberSent = false, coding = 0, surveys = 0, stepped = false;
   const children: string[] = [], surfaces: string[][] = [];
   await recordingTextModel(t, homeDirectory, async body => {
@@ -156,7 +149,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     limit(f, 0);
     if (replaced) {
       assert.ok(generation);
-      await replaceCodingGrant(host, "prologue", ref.session_id, (await adapter.read(ref)).frozen.role_id, generation);
+      await stopAndGoOnInCoding(host, "prologue", ref.session_id, (await adapter.read(ref)).frozen.role_id, generation);
     }
     const cancelled = await f.web.post<AssistantWorkView>(assistant + "/works/" + pending.work_id + "/control", { kind: "stop" });
     assert.equal(cancelled.work.state, "stopped");
@@ -441,7 +434,7 @@ for (const scenario of ["execute", "replaced", "early", "moved", "sibling", "yie
     if (!request.background_wait_id) return original(...args);
     attempts++;
     if (replace) {
-      await replaceCodingGrant(host, runtime, request.session.session_id, request.role_id!, authority.sessionInstallation!.generation);
+      await stopAndGoOnInCoding(host, runtime, request.session.session_id, request.role_id!, authority.sessionInstallation!.generation);
     }
     try { return await original(...args); }
     catch (error) { refused = (error as { code: string }).code; throw error; }

@@ -64,7 +64,6 @@ export const goalEventSystemOperations = [
   "intent_created",
   "input_acknowledged",
 ] as const;
-export type GoalEventSystemOperation = (typeof goalEventSystemOperations)[number];
 /** Why a completed Goal was opened again: the person continued it, or a later decision of theirs rejected what completed it. */
 export const goalEventReopenCauses = ["resumed", "decision_rejected"] as const;
 export type GoalEventReopenCause = (typeof goalEventReopenCauses)[number];
@@ -548,6 +547,8 @@ export interface GoalInputBindingsApi {
   register(input: GoalInputBindingRecord): void;
   /** Ends a binding; the receipt stays in history as `inactive`. Returns false when it was already inactive. */
   deactivate?(bindingId: string): boolean;
+  /** Puts an ended binding back as it was. Returns false when it is not `inactive`. */
+  reactivate?(bindingId: string, state: "proposed" | "confirmed"): boolean;
   /** Atomically adopts a new digest, or deactivates with a null next digest, while the reviewed digest is current. */
   acknowledgeSourceChange?(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
   /** The person accepts an input that was only proposed: `proposed` becomes `confirmed`. Returns false when the binding is not `proposed`. */

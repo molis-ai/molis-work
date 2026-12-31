@@ -5,7 +5,7 @@ import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/u
 import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { listArg, createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
+import { displayPacks, workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
 export type SkillDisplayWords = Pick<PluginMethodDeclaration, (typeof SKILL_DISPLAY_FIELDS)[number]>;
 
@@ -70,7 +70,6 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 }
 
 const ASSISTANT_ROLES = {
-  "assistant-arrange": { name: "workbench.agent-assistant-role.assistant-arrange.name", purpose: "workbench.agent-assistant-role.assistant-arrange.purpose" },
   "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
   "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },
   "assistant-scheduled": { name: "workbench.agent-assistant-role.assistant-scheduled.name", purpose: "workbench.agent-assistant-role.assistant-scheduled.purpose" },
@@ -102,12 +101,7 @@ function roleComposition(locale = workbenchPlatformText.default) {
 
 function placeReader(reader: PluginTextReader, locale?: string) {
   const requested = locale ?? reader.default;
-  const packs = (source: PluginTextReader) => {
-    const def = source.pack(source.default);
-    const sel = requested !== source.default ? source.pack(requested) : null;
-    return [...(def ? [def] : []), ...(sel && sel !== def ? [sel] : [])];
-  };
-  const combined = reader.owner === workbenchPlatformText.owner ? packs(reader) : [...packs(reader), ...packs(workbenchPlatformText)];
+  const combined = reader.owner === workbenchPlatformText.owner ? displayPacks(reader, requested) : [...displayPacks(reader, requested), ...displayPacks(workbenchPlatformText, requested)];
   return createTextReader({ locale: requested, packs: combined });
 }
 

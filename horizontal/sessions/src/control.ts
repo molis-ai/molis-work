@@ -171,6 +171,7 @@ export class SessionControl {
     this.store.inTransaction(() => {
       this.store.upsertSession(session);
       this.store.addControlMessage(session.session_key, { message_id, text, state: "sending", created_at: session.last_activity_at });
+      this.store.addSentMessage(session.session_key, message_id);
     });
     made(session.session_key);
     const seat = this.seat(session.session_key), live: LiveRun = { entry_id, location_key, stopping: null, asks: new Map(), asks_in: null, working_on: null, run };
@@ -274,6 +275,7 @@ export class SessionControl {
     this.store.inTransaction(() => {
       if (input.replaces !== undefined) this.store.removeControlMessage(input.replaces);
       this.store.addControlMessage(session.session_key, { message_id: input.message_id, text: input.text, state: "sending", created_at: nowIso(this.ports) });
+      this.store.addSentMessage(session.session_key, input.message_id);
     });
     Object.assign(seat, { failure: null, refused: false });
     seat.live ??= this.start(port, checked, seat);

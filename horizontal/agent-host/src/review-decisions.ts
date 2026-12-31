@@ -4,7 +4,7 @@ import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256Canonica
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
-import { capability, type EffectClass, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, subjectKeyOf, type EffectClass, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -63,12 +63,10 @@ const revision = (value: unknown): boolean => typeof value === "number" && Numbe
 
 const date = (value: unknown): boolean => text(value) && isIsoTimestamp(value);
 
-const delegation = (value: unknown): boolean => isRecord(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
 
 function source(value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (value.kind === "person") return text(value.actor_id);
-  if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
   return false;
 }
@@ -207,6 +205,8 @@ export interface ReviewPermission {
   readonly capability: string;
   readonly effect: EffectClass;
   readonly mcp?: { project: string; trust?: { serverId: string; identity: string } };
+  /** An action of the business directory: whose it is, the one account it goes out from, and that it is an AI's, asked because nothing takes it back. */
+  readonly action?: Required<Pick<PermissionCheckRequest, "provider_id" | "by_agent">> & Pick<PermissionCheckRequest, "object">;
   /**
    * Present when the person may keep this as a lasting allow, and the only case a standing rule or the workspace tier can answer it:
    * an eligible MCP tool or a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
@@ -219,6 +219,8 @@ export interface ReviewPermission {
   readonly files?: readonly (LastingAllow & { readonly capability: string; readonly slot: CommandFileSlot })[];
   /** Only downloads dependencies from the Host's package sources: the efficient workspace answers it, and it is never kept as an allow (S-22). */
   readonly download?: true;
+  /** A step on a page served from this computer (Decision 138): answered by the efficient workspace, never kept as an allow (`localPagePermission`). */
+  readonly local_page?: true;
   /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
   readonly byFolder?: true;
   /** One of the person's checks (S-42): only the allow they gave by turning it on answers it, never the efficient workspace. */
@@ -289,13 +291,32 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
   const { server, tool, scope, connection_identity: identity, annotations } = facts;
   const target = mcpToolTarget(facts);
   const effect = mcpToolEffect(annotations, trustedRead);
-  // C-08. An explicit destructive operation or outbound send still needs the person's confirmation.
-  const remember = rulesAllowed && target.resolved && effect !== "read" && effect !== "external_send"
-    && annotations?.destructiveHint !== true && annotations?.openWorldHint !== true;
+  // Sending out and deleting are asked every time until the person says "always" of this very tool (decision 143).
+  const remember = rulesAllowed && target.resolved && effect !== "read";
   return { scope, subject: reviewSubject(owner.plugin_id), capability: target.key, effect,
     mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
+
+/**
+ * One action of the business directory (decision 143): "always allow" covers that action of that provider and, where it goes out from a connected
+ * account, that account alone. One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
+ * asked every time.
+ */
+export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean): ReviewPermission {
+  const { action, capability_id, provider } = view, of = { provider_id: provider.provider_id, capability_id, ...(account === undefined ? {} : { object: account }) };
+  return { scope: action.scope === "home" ? { kind: "home" } : projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.action(capability_id), effect: action.effect,
+    action: { provider_id: of.provider_id, ...(account === undefined ? {} : { object: account }), by_agent: { undoable: false } },
+    ...(rulesAllowed && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
+}
+
+/** The key a lasting allow of this is kept under: an action's names its provider, and the account it was given for. */
+export const keptUnder = ({ action, capability: name }: ReviewPermission): string =>
+  action ? capability.actionOf(action.provider_id, name.slice(capability.action("").length), action.object) : name;
+
+/** One name for what may be answered with others of its kind; none for a proposal that has a review of its own, or whose owner decides it one by one. */
+export const askedAlike = (permission: ReviewPermission | undefined): string | undefined =>
+  permission?.lasting && (permission.action || permission.mcp) ? reviewProposalVersion([subjectKeyOf(permission.subject), keptUnder(permission)]) : undefined;
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
 interface CommandFacts extends CommandPlanFacts {
@@ -342,6 +363,14 @@ export function surfacePermission(subject: { surface: string; action: string; sc
   if (subject.surface !== "desktop") return undefined;
   return { scope: { kind: "home" }, subject: { kind: "desktop_app", bundleId: subject.scope }, effect: "external_send",
     capability: appRulesAllowed ? capability.operateSurface : "operate:surface:once" };
+}
+
+/**
+ * A step of a round on a page served from this computer, such as the one it is changing (Decision 138). It is under the same choice as the
+ * commands that serve such a page: the project's efficient workspace answers it and the cautious tier asks (S-surface-round).
+ */
+export function localPagePermission(owner: { project_id: string; plugin_id: string }): ReviewPermission {
+  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.exec("local-page"), effect: "exec", local_page: true };
 }
 
 /**

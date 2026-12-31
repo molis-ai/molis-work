@@ -2,7 +2,7 @@ import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memo
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
+import { FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,6 +28,9 @@ export function checkDelivery(input: AssistantSendInput) {
   }
   if (input.goes_on_run !== undefined && (typeof input.goes_on_run !== "string" || !input.work_id || input.written_by !== "page"))
     throw assistantErrors.invalid("Only page-authored input goes on with a round of its work", { key: "common.error.invalid" });
+  if (input.only_if_last !== undefined && (input.only_if_last !== true || !input.goes_on_run || input.reask !== undefined || input.board_go_on !== undefined
+    || input.delivery !== undefined || input.steer_run_id !== undefined || input.about !== undefined || input.subtask !== undefined))
+    throw assistantErrors.invalid("A conditional continuation needs a single original round", { key: "common.error.invalid" });
   if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
     input.subtask || input.about !== undefined)) {
     throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
@@ -54,11 +57,11 @@ export interface CorrectionEvent { source: "correction"; person_said: readonly s
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
 export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
 
-export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
+export type PageEvent = { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
 
 export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
   const event = intent?.event;
-  return event?.source === "browser-returned" || event?.source === "refresh-offer" ? event : undefined;
+  return event?.source === "refresh-offer" ? event : undefined;
 }
 
 /** The text of this event is somebody's words, to be shown as they were written: a page's for the person, or the person's own to a part. */
@@ -67,7 +70,7 @@ export const relaysWords = (intent?: SendIntent): boolean => pageEventOf(intent)
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
+  const prompt = { "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };
@@ -83,6 +86,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   no_folder?: StoredRound["no_folder"];
   /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
+  /** The page's conditional continuation still targets this round even when it inherits no folder. */
+  only_after?: string;
   /** Whom the person named for it. */
   hand_to?: readonly AssistantNamed[];
   /** The rounds that waited for what the Host goes on with here. */

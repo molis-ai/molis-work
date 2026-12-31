@@ -431,7 +431,7 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
       return visibleProjects(catalog.homeDirectory, catalog.listPartitions()).map(project => ({
         project_id: project.project_id, display_name: projectNavigation(project).display_name,
         ...projectPluginMembershipForPage(catalog, project.project_id),
-        canManagePlugins: access.allows("manageProjectPlugins"),
+        canManagePlugins: access.allows("manageProjectPlugins", { projectId: project.project_id }),
       }));
     });
     const unavailable = projects.find(project => "unavailable" in project)?.unavailable;

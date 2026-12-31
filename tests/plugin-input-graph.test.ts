@@ -17,12 +17,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginWiringError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  MemoryPluginWiringRepository,
-  PluginInputGraph,
-  PluginRuntime,
-  PluginSupervisor,
-} from "@molis-ai/molis-work-plugin-runtime";
+import { PluginInputGraph, PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime/testing";
 
 const BOARD = "board-wiring";
 const PROJECTS = "c11f5a02-6db0-417c-bb7d-d044d26829cc";

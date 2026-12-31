@@ -101,7 +101,6 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
     },
   };
 }
-export type Setups = ReturnType<typeof createSetups>;
 
 function sortRow(host: AskHost, pack: SavedPack): string {
   const { sorting } = host.page, id = pack.source.setup_id, name = host.words(pack.title), current = sorting!.at === id, trim = sorting!.trim?.id === id ? sorting!.trim : null, shown = Boolean(trim?.shown && current);

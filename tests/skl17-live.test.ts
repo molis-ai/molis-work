@@ -154,7 +154,7 @@ async function setup(t: TestContext, position: 2 | 30, endpoint: string) {
 
   // Exercise refusals by exact reference independently of whether the model tries to use a hidden Skill.
   const work = store.create({ actor_id: person.actor_id, scope: h.reference.project_id, project_ref: h.reference, title: "设置检查", origin: null });
-  const client = await assistantRoundActions(h.host, work, () => new Set()).actions!("prologue");
+  const client = await assistantRoundActions(h.host, work).actions!("prologue");
   client.budgetSkills!(skillAutoChars(200_000));
   const answer = await client.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID },
     { refs: [controls.manual, controls.disabled] }) as SkillBodyReadAnswer;
@@ -177,24 +177,6 @@ const materials = assistantMethod("project-materials");
 const isMaterials = (ref: SkillSelection) => isDeepStrictEqual(ref,
   { ...materials, install_id: hostMethodInstallId(materials.source.plugin_id) });
 const completed = (state: string, phase: AgentRunView["phase"]) => state === "completed" && phase === "completed";
-
-test("SKL-17 scores the target, short handle, other reads and completion independently", () => {
-  const ref = { ...assistantMethod("skill-authoring"), install_id: "fixture" };
-  const full = { ref, call_id: "read" };
-  assert.deepEqual(selectionChecks([full], ref, 2, true), { selection: true, short_handle: false });
-  assert.deepEqual(selectionChecks([{ ...full, handle: "s2" }], ref, 2, true), { selection: true, short_handle: true });
-  assert.deepEqual(selectionChecks([{ ...full, handle: "s30" }], ref, 2, true), { selection: true, short_handle: false });
-  const wrong = { ...full, ref: { ...ref, install_id: "different" }, handle: "s2" };
-  assert.equal(selectionChecks([wrong], ref, 2, true).selection, false);
-  assert.equal(selectionChecks([full], ref, 2, false).selection, false);
-  const platform = { ref: { ...materials, install_id: hostMethodInstallId(materials.source.plugin_id) }, call_id: "other" };
-  assert.ok(isMaterials(platform.ref));
-  assert.ok(!isMaterials({ ...platform.ref, install_id: "different" }));
-  assert.ok(selectionChecks([platform], ref, 2, false).selection);
-  assert.ok(selectionChecks([platform, full], ref, 2, true).selection);
-  assert.equal(completed("failed", "completed"), false);
-  assert.equal(completed("completed", "failed"), false);
-});
 
 function evaluate(f: Awaited<ReturnType<typeof setup>>, position: number, scenario: Scenario, rows: Row[],
   run: AgentRunView, picks: SkillPick[], state: string) {

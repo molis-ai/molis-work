@@ -16,6 +16,4 @@ pnpm --filter @molis-ai/molis-work-app-local-host build
 node --import tsx --test tests/functions-plugin.test.ts tests/functions-authoring-actions.test.ts tests/functions-draft-retention.test.ts tests/functions-agent-references.test.ts tests/capabilities-page.test.ts
 ```
 
-`scripts/preview-functions.mts` is a standalone debug page for the editor only. It is not a product composition root.
-
 For the full scope and the open items, see [unified action architecture](../../../../specs/action-architecture/spec.md).

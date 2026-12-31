@@ -1,3 +1,5 @@
+import type { UiTransferBox } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+
 /** S-30. A tool in its own side document only hears the same-origin page around it. */
 export const paneMessages = {
   fromParent: (event: MessageEvent) =>
@@ -72,9 +74,10 @@ export const SIDE_GAP = 10;
 const WORKBENCH_MIN = 209, ARRIVAL_MIN = 288, READING_WIDTH = 320;
 export const sideMin = (workbench: boolean, needsArea = false) =>
   needsArea ? READING_WIDTH : workbench ? WORKBENCH_MIN : ARRIVAL_MIN;
-export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.45));
-export const sideWidth = (windowWidth: number, dragged: number | null, workbench: boolean, needsArea = false) => {
-  const preferred = dragged ?? (!workbench && windowWidth < 1120 ? ARRIVAL_MIN : READING_WIDTH);
+export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.5));
+/** `roomy`: AI came to work in the view in front, and it takes half the window. A width the person gave the column stays theirs. */
+export const sideWidth = (windowWidth: number, dragged: number | null, workbench: boolean, needsArea = false, roomy = false) => {
+  const preferred = dragged ?? (roomy ? sideMax(windowWidth) : !workbench && windowWidth < 1120 ? ARRIVAL_MIN : READING_WIDTH);
   return Math.min(sideMax(windowWidth), Math.max(sideMin(workbench, needsArea), preferred));
 };
 
@@ -554,3 +557,38 @@ export const bindSideContext = ({ panel, tools }: { panel: HTMLElement; tools: H
     },
   };
 };
+
+export const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+export const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+
+export const bitmapOf = (value: unknown): ImageBitmap | undefined => {
+  const picture = (value as { thumbnail?: unknown } | null)?.thumbnail;
+  return typeof ImageBitmap === "function" && picture instanceof ImageBitmap ? picture : undefined;
+};
+
+export const release = (value: unknown): void => {
+  bitmapOf(value)?.close();
+};
+
+export function viewOf(frame: HTMLIFrameElement) {
+  const box = frame.getBoundingClientRect(),
+    scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+  const left = box.left + frame.clientLeft * scale,
+    top = box.top + frame.clientTop * scale;
+  const right = Math.min(left + frame.clientWidth * scale, innerWidth),
+    bottom = Math.min(top + frame.clientHeight * scale, innerHeight);
+  return { left, top, scale, shown: { x: Math.max(left, 0), y: Math.max(top, 0), right, bottom } };
+}
+
+/** A box in the frame's viewport moved into the shell's and cut to what of the frame is on screen; null when nothing is left. */
+export function boxInFrame(value: unknown, frame: HTMLIFrameElement): UiTransferBox | null {
+  if (!value || typeof value !== "object") return null;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  if (![x, y, width, height].every(finite) || (width as number) < 0 || (height as number) < 0) return null;
+  const { left, top, scale, shown } = viewOf(frame);
+  const x0 = Math.max(left + (x as number) * scale, shown.x),
+    y0 = Math.max(top + (y as number) * scale, shown.y);
+  const x1 = Math.min(left + ((x as number) + (width as number)) * scale, shown.right),
+    y1 = Math.min(top + ((y as number) + (height as number)) * scale, shown.bottom);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+}

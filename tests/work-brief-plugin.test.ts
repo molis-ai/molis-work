@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import ts from "typescript";
 import { ActionError, bindActionClient, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
@@ -30,6 +31,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 // Work Brief in a project that has no Goals: its sources are whatever the directory offers (here Risk), read as the caller.
 
@@ -130,6 +132,36 @@ test("S01/S02/S03/S11/S12 brief changes invalidate the affected slices for that 
   expectChange(topic.brief.brief_id, ["self", "home", "search"]);
   await call(workBriefActions.setNext, { brief_id: topic.brief.brief_id, option_id: topic.version!.next[0]!.option_id, state: "later" });
   expectChange(topic.brief.brief_id, ["self"]);
+});
+
+test("S-agent-undo a saved draft is taken back with the edits it cleared and the proposal it replaced; the brief it made goes; refused once the brief changed", { timeout: 90_000 }, async t => {
+  const { call } = await fixture(t);
+  let claim_id: string | undefined;
+  const claims = (text: string) => ({ claims: [{ ...(claim_id ? { claim_id } : {}), text, supplied_by: "owner" }] });
+  const save = (text: string, more: object = {}) => call<BriefSaved & { change_id: string }>(workBriefActions.save, { request_id: once(), draft: claims(text), ...more });
+  const revert = (change_id: string) => call(workBriefActions.revert, { change_id });
+  const read = async (brief_id: string) => { const { brief, version, edits, proposal } = await call<BriefView>(workBriefActions.get, { brief_id }); return [brief!.title, version!.claims.map(claim => claim.text), edits.map(edit => edit.text), proposal?.proposal_id ?? null]; };
+  const first = await save("First", { title: "Home" }), id = first.brief.brief_id;
+  claim_id = first.version!.claims[0]!.claim_id;
+  await call(workBriefActions.edit, { brief_id: id, claim_id, text: "Mine" });
+  await assert.rejects(revert(first.change_id), { code: "work_brief.conflict" });
+  const edited = await read(id);
+  const waiting = await save("Theirs"), proposed = await read(id);
+  assert.ok(waiting.proposal);
+  const agreed = await save("Mine", { title: "Renamed" });
+  assert.deepEqual(await read(id), ["Renamed", ["Mine"], [], null]);
+  await assert.rejects(revert(waiting.change_id), { code: "work_brief.conflict" });
+  await revert(agreed.change_id);
+  assert.deepEqual(await read(id), proposed);
+  await assert.rejects(revert(agreed.change_id), { code: "work_brief.not_found" });
+  const again = await save("Theirs again");
+  await revert(again.change_id);
+  assert.deepEqual(await read(id), proposed);
+  assert.deepEqual(proposed.slice(0, 3), edited.slice(0, 3));
+  claim_id = undefined;
+  const topic = await save("About it", { new_topic: true, title: "Topic" });
+  await revert(topic.change_id);
+  assert.equal((await call<Page<BriefRecord>>(workBriefActions.list, {})).items.length, 1);
 });
 
 test("S01/S02 brief list cursors cross tied updates and search pages retain their collection revision", async t => {
@@ -791,7 +823,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let calls = 0;
   const probe = { ...riskActions.addNote, capability_id: "probe.step.run",
-    action: { ...riskActions.addNote.action, subject_kinds: [], scheduling: "concurrent" as const } };
+    action: { ...withoutUndo(riskActions.addNote).action, subject_kinds: [], scheduling: "concurrent" as const } };
   t.after(host.actionRegistry(reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
     definitions: [probe], handlers: [{ ...probe, handle: async ctx => {
       calls++;
@@ -1119,9 +1151,12 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   assert.equal(bundleResp.status, 200);
   const bundleText = await bundleResp.text();
   const afterReq = bundleText.slice(UI_REQUEST_CLIENT_SCRIPT.length);
-  const homeViewEnd = afterReq.indexOf('\n"use strict";', 1);
-  assert.ok(homeViewEnd > 0, "molisWorkHomeView script boundary found in workbench bundle");
-  const homeBundle = afterReq.slice(0, homeViewEnd);
+  // Stop at the shipped Home declaration. The next program may share its strict mode.
+  const script = ts.createSourceFile("workbench.js", afterReq, ts.ScriptTarget.Latest);
+  const homeDeclaration = script.statements.find(statement => ts.isVariableStatement(statement)
+    && statement.declarationList.declarations.some(({ name }) => ts.isIdentifier(name) && name.text === "molisWorkHomeView"));
+  assert.ok(homeDeclaration, "molisWorkHomeView declaration found in workbench bundle");
+  const homeBundle = afterReq.slice(0, homeDeclaration.end);
   assert.match(homeBundle, /^"use strict";var molisWorkHomeView=/u);
 
   let groupsHtml = "";
@@ -1137,6 +1172,8 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     location: homeLocation,
     history: { replaceState() {}, pushState() {} },
     scrollTo() {},
+    setInterval: () => 0,
+    clearInterval() {},
   });
   const homeDoc: Record<string, unknown> = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
@@ -1200,6 +1237,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
   const homeCtx = vm.createContext({
     window: homeWin,
+    molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     document: homeDoc,
     location: homeLocation,
     history: homeWin.history,
@@ -1490,7 +1528,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
   const { f, host, here, call, caller } = await fixture(t);
   let invocations = 0;
   const probe = { ...riskActions.addNote, capability_id: "probe.revoked.after.invoke",
-    action: { ...riskActions.addNote.action, subject_kinds: [], scheduling: "concurrent" as const } };
+    action: { ...withoutUndo(riskActions.addNote).action, subject_kinds: [], scheduling: "concurrent" as const } };
   t.after(host.actionRegistry(here.reference).registerProvider({
     provider: { provider_id: "probe-c09", title: "Probe C09", kind: "system", project_id: here.project_id },
     definitions: [probe],

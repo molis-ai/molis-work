@@ -3,7 +3,7 @@ import { agentHostNoticeText, isAgentPeerNotice, readReviewWords, isTerminalOrRe
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
-import type { AssistantCard, AssistantSubtaskView, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPendingReview, AssistantCard, AssistantSubtaskView, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantAskedFromHtml, assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { drawReviewWords } from "@molis-ai/molis-work-service-agent-host";
@@ -123,10 +123,11 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
     const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
     Object.assign(asked, { html: drawReviewWords(words, () => draw(asked, ports.say, display)) });
   };
+  const drawReview = (review: AssistantPendingReview) => { drawAsked(review, assistantReviewHtml); review.later?.forEach(step => drawAsked(step, assistantReviewHtml)); };
   if (isSubtaskView(body)) {
     const drafts = ports.drafts(body.work_id);
     for (const question of body.conversation.questions) Object.assign(question, { html: agentQuestionHtml(question, ports.say, question.shared_draft ? drafts[question.pending_id] : undefined) });
-    for (const review of body.reviews) drawAsked(review, assistantReviewHtml);
+    body.reviews.forEach(drawReview);
   }
   const drawCard = (card: AssistantCard) => Object.assign(card, { html: ports.card(card) });
   for (const candidate of [body, (body as { view?: unknown } | null)?.view]) {
@@ -144,7 +145,7 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (from) Object.assign(asked, { html: assistantAskedFromHtml({ work_id: from.work_id, title: from.title, ...(from.by ? { by: from.by.title } : {}) }) + (asked as T & { html: string }).html });
       };
       candidate.delegated_questions?.forEach(askedFrom);
-      for (const review of [...candidate.reviews, ...candidate.delegated_reviews ?? []]) drawAsked(review, assistantReviewHtml);
+      [...candidate.reviews, ...candidate.delegated_reviews ?? []].forEach(drawReview);
       candidate.delegated_reviews?.forEach(askedFrom);
       for (const write of candidate.unsettled_writes ?? []) drawAsked(write, assistantUnsettledHtml);
       candidate.cards.forEach(drawCard);

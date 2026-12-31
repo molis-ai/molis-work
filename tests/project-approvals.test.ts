@@ -8,7 +8,7 @@ import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type 
 import { ActionService, withCallId, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
+import { createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { capability, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, type UnifiedPermissionService, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
-import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentAuthorizationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { FUNCTIONS_PROVIDER_ID, functionAuthoringActions, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import {
@@ -102,7 +102,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   receiver.receive(sent, { retry: true });
   sender.acknowledge(first.key, first.operationId, 1);
   assert.deepEqual(copy.read(originalRecord.decision_id), originalRecord);
-  assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), true);
+  assert.equal(projectApprovalRules(to, "p1").page().project_default_requires_person, true);
   await rules.change({ kind: "withdraw", id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
   const second = sender.next()!;
   const cursor = receiver.cursor();
@@ -112,7 +112,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   revoke = false;
   assert.equal(receiver.cursor(), cursor);
   receiver.receive({ ...second, revision: 2 });
-  assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), false);
+  assert.equal(projectApprovalRules(to, "p1").page().project_default_requires_person, false);
   assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.change_reason, "ended");
   receiver.receive({ ...second, base: 2, revision: 3, operationId: "omit",
     value: { space_id: "same-space", project_id: "p1", decisions: [], rules: [] } });
@@ -172,25 +172,28 @@ test("APR-19 SUP-07: project rules keep history and revision, allow LWW local sa
   let policy = await make(project, true);
   // SUP-07 / D6: consecutive local rule saves succeed LWW without CAS blocking and keep replaced history for undo.
   policy = await make(project, false);
-  assert.equal(approvalRequiresPerson(policy), false);
+  assert.equal(p1.page().project_default_requires_person, false);
   policy = await make(project, true);
-  assert.equal(approvalRequiresPerson(policy), true);
+  assert.equal(p1.page().project_default_requires_person, true);
   const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" } as const;
+  const otherOwner = { kind: "plugin", plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
   policy = await make(object, false);
-  assert.equal(approvalRequiresPerson(policy, object), true);
+  assert.equal(p1.page().project_default_requires_person, true);
+  assert.equal(p1.read(false, owner).rules.some(rule => rule.scope.kind === "object" && rule.requires_person === false), true);
   policy = await make(project, false);
   const parent = { kind: "folder", id: "parent" };
   policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true);
-  assert.equal(approvalRequiresPerson(policy, object, [parent]), true);
-  assert.equal(approvalRequiresPerson(policy, object), false);
-  assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } }, [parent]), false);
-  assert.equal(approvalRequiresPerson(p2.read()), false);
+  assert.equal(p1.page().project_default_requires_person, false);
+  assert.equal(p1.read(false, owner).rules.some(rule => rule.scope.kind === "ancestor_minimum" && rule.requires_person === true), true);
+  assert.equal(p1.read(false, otherOwner).rules.some(rule => rule.scope.kind === "ancestor_minimum"), false);
+  assert.equal(p2.page().project_default_requires_person, false);
+  assert.deepEqual(p2.read(false).rules, []);
   const ancestor = policy.rules.find(rule => rule.scope.kind === "ancestor_minimum")!;
   await p1.change({ kind: "withdraw", id: ancestor.id, reason: "user removed" }, person.actor_id, at, current);
   const after = p1.read(), withdrawn = after.rules.find(rule => rule.id === ancestor.id)!;
   assert.equal(after.revision, p1.read(false).revision);
-  assert.equal(approvalRequiresPerson(after, object, [parent]), false);
+  assert.equal(p1.read(false, owner).rules.some(rule => rule.scope.kind === "ancestor_minimum"), false);
   assert.equal(withdrawn.reason, "original");
   assert.deepEqual([withdrawn.revision, withdrawn.changed_by, withdrawn.change_reason], [2, person.actor_id, "user removed"]);
   assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 3);
@@ -342,7 +345,7 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
   assert.ok(outbound);
   receiver.receive({ ...outbound, revision: 1 });
   assert.equal(receiver.conflicts().length, 1);
-  assert.equal(approvalRequiresPerson(toRules.read()), true);
+  assert.equal(toRules.page().project_default_requires_person, true);
 
   for (const mutate of [
     (rule: Record<string, unknown>) => ({ ...rule, state: "active", revision: 2 }),
@@ -368,7 +371,6 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
     (id, project_id, scope_json, rule_order, requires_person, revision, state, created_by, created_at, reason)
     VALUES (?, ?, ?, ?, ?, 1, 'active', ?, ?, ?)`)
     .run("dual-false-later", "p1", "{\"kind\":\"project_default\"}", 99, 0, person.actor_id, at, "later-false");
-  assert.equal(approvalRequiresPerson(dualRules.read()), true);
   assert.equal(dualRules.page().project_default_requires_person, true);
 });
 
@@ -879,7 +881,7 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
 
 test("权限服务：外部主体——本人启用的 MCP 客户端与本人加的 MCP 服务继承同域读写，宿主记录没启用就拒；网站、桌面应用只认长期授权", async (t) => {
   const library = permissionLibrary(t), service = library.open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
-  const read = ask(p1, client, capability.mcpAction("notes", "notes.read"), "read"), save = ask(p1, client, capability.mcpAction("notes", "notes.save"), "local_write");
+  const read = ask(p1, client, capability.actionOf("notes", "notes.read"), "read"), save = ask(p1, client, capability.actionOf("notes", "notes.save"), "local_write");
   assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "宿主记录没说本人启用过");
   library.enable(client, true);
   assert.deepEqual(service.check(read), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
@@ -887,7 +889,7 @@ test("权限服务：外部主体——本人启用的 MCP 客户端与本人加
   for (const subject of [{ kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
     assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read")).verdict, "prompt", subject.kind);
   }
-  const send = ask(p1, client, capability.mcpAction("mail", "mail.send"), "external_send");
+  const send = ask(p1, client, capability.actionOf("mail", "mail.send"), "external_send");
   const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: send.capability, origin: "explicit_grant", source: "approval_card" });
   assert.equal(service.check(send).verdict, "allow");
   await service.revoke(me(), grantId);
@@ -986,8 +988,8 @@ test("权限服务：check 不碰盘，库只在第一次用与文件被替换�
 });
 
 /** Makes the library refuse one write, as a full disk or a broken file would, so the transaction rolls back part way. */
-const refuseWritesOf = (db: DatabaseSync, refused: string) =>
-  db.exec(`CREATE TRIGGER refuse_${refused.replace(/\W/gu, "_")} BEFORE INSERT ON permission_grants WHEN NEW.capability = '${refused}'
+const refuseWritesOf = (db: DatabaseSync, refused: string, subject?: string) =>
+  db.exec(`CREATE TRIGGER refuse_${`${refused}${subject ?? ""}`.replace(/\W/gu, "_")} BEFORE INSERT ON permission_grants WHEN NEW.capability = '${refused}'${subject ? ` AND NEW.subject_key = '${subject}'` : ""}
     BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
 test("权限服务：写到一半失败整笔回滚，内存里先记上的允许不算数，下次从库重读", async (t) => {
@@ -1298,7 +1300,7 @@ test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself rea
   assert.equal(permits({ ...calling("p1"), principal: { kind: "assistant" } }, read, provider), false, "not a plugin principal");
 });
 
-test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage list or delegation: of the person's connector actions only availability, a connected service's records and web search reach it", (t) => {
+test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage list or stored answer: of the person's connector actions only availability, a connected service's records and web search reach it", (t) => {
   // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to its own space in the handler; one that cannot is refused.
   // Connection settings are the person's (or the personal space's). Availability answers only for a connection bound to the caller
   // (security-invariants-connection-changed), records and MCP tools pass `requireConnectionForCaller` (next test), web search reads the web.
@@ -1310,7 +1312,7 @@ test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage
   assert.deepEqual(reaching, ["connectors.accounts.list", connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
   const homeOrUnoffered = (definition: { capability_id: string; action: Parameters<typeof actionReachesAudience>[0] & { space?: string } }) =>
     assert.ok(definition.action.space === "home" || !actionReachesAudience(definition.action, "plugin"), definition.capability_id);
-  for (const definition of Object.values(agentDelegationActions)) homeOrUnoffered(definition);
+  for (const definition of Object.values(agentAuthorizationActions)) homeOrUnoffered(definition);
   // Where the person put an object, across every space, is not narrowed to one space: a plugin is refused it.
   for (const definition of Object.values(placementActions)) homeOrUnoffered(definition);
   // The person's judgment rules are the personal space's: a plugin of a project is refused before the service is asked, ticked or not.
@@ -1849,11 +1851,9 @@ test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors 
   const heard: PermissionRevokedEvent[] = [];
   t.after(service.onRevoked(event => heard.push(event)));
 
-  const actionKey = JSON.stringify(["todo.items.create", "todo-provider"]);
-  const confirmCap = `assistant:confirm:${actionKey}`;
-  const disabledCap = `assistant:disabled:${actionKey}`;
-  // Force SQLite write failure on `assistant:confirm:*` so a 2-field `change()` fails mid-transaction.
-  refuseWritesOf(library.db, confirmCap);
+  const actionKey = JSON.stringify(["todo.items.create", "todo-provider"]), action = capability.actionOf("todo-provider", "todo.items.create");
+  // The answer for every AI is the second of the two that `change()` writes: refused, it fails mid-transaction.
+  refuseWritesOf(library.db, action, "agents");
 
   const before = store.policies.read("local-person").forAction(actionKey);
   assert.deepEqual([before.enabled, before.confirm_always], [true, false]);
@@ -1871,8 +1871,8 @@ test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors 
   // 2. `setConfirmAlways` throws synchronously on SQLite failure.
   assert.throws(() => store.setConfirmAlways("local-person", actionKey, true), /refused/u);
 
-  // 3. `setActionEnabled` also throws synchronously when `disabled` write is refused.
-  refuseWritesOf(library.db, disabledCap);
+  // 3. `setActionEnabled` also throws synchronously when the Assistant's own answer is refused.
+  refuseWritesOf(library.db, action);
   assert.throws(() => store.setActionEnabled("local-person", actionKey, false), /refused/u);
   assert.equal(heard.length, 0);
 

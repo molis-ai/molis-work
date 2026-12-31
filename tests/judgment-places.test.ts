@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRulePlace } from "@molis-ai/molis-work-contracts/modules/functions";
-import { functionAuthoringActions, functionContextActions, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionAuthoringActions, functionContextActions, functionNamesakeActions, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedContentActions } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -95,6 +95,9 @@ test("124-3a a rule of the person's own with the declared rule's name can stand 
   assert.equal(await ask(), instructions);
   withFunctionsService(home.home, service => service.update(mine.id, { function_key: "my_admit_renamed" }));
   assert.equal(await ask(), instructions);
+  const switched = await actions.invoke(functionNamesakeActions.choose, { function_key: "system_admit_inbox", own_id: mine.id, use_own: false });
+  await actions.invoke(functionNamesakeActions.restore, { change: switched.change });
+  assert.equal(await ask(), instructions, "the choice is undone");
   await choose(false);
   assert.deepEqual(await namesakes(), []);
   withFunctionsService(home.home, service => service.update(mine.id, { name: "是否加入收件箱" }));

@@ -2,14 +2,25 @@
 // turned on; nothing an AI, a client, a workflow or a plugin does turns one on or changes one; and it stops being so when it is taken back (115-3).
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
-import { access, lstat, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { renderRepositoryAsk } from "@molis-ai/molis-work-app-workbench/testing";
 import { fileInCode, looseScripts, runsPackageScript, scriptPathsNow } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createRoundChecks } from "../horizontal/agent-host/dist/adapters/prologue-checks.js";
+import { createFolderChecksStore, turnChecks } from "../horizontal/agent-host/dist/checks/folder-checks.js";
+import { checkOf } from "../horizontal/agent-host/dist/checks/hooks-file.js";
 import { LIMIT, NEIGHBOUR, afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
 import { handedOut } from "./fixtures/handed-out-round.ts";
+import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+
+const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 
 const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -221,7 +232,7 @@ test("S-42 a guard of the repository holds the step when its file cannot be read
 });
 
 test("S-42 the script a command names is kept from an AI however the command comes to start it", LIMIT, async t => {
-  const files = ["scripts/check.ts", "scripts/load.mjs", "x.sh", "hooks/guard.sh", "tools/lint.sh", "src/main.ts", "tsconfig.json", "package.json"];
+  const files = ["scripts/check.ts", "scripts/check.sh", "scripts/hook.js", "scripts/check.awk", "scripts/load.mjs", "x.sh", "hooks/guard.sh", "tools/lint.sh", "src/main.ts", "tsconfig.json", "package.json"];
   const round = await afterWriteRound(t, { files: Object.fromEntries(files.map(file => [file, "1"])), turns: [] });
   const locked = (command: string) => scriptPathsNow(command, round.project).map(path => path.slice(round.project.length + 1)).sort();
   for (const [command, scripts] of [
@@ -248,6 +259,14 @@ test("S-42 the script a command names is kept from an AI however the command com
     // Only read for its syntax, it stays the AI's to put right.
     ["bash -n x.sh", []], ["node --check scripts/load.mjs", []], ["node -c scripts/load.mjs", []], ["php -l x.sh", []], ["ruby -wc x.sh", []], ["perl -c x.sh", []], ["command -v ./x.sh", []],
     ["pnpm lint", []], ["pnpm eslint src/main.ts", []], ["go vet ./src/main.ts", []], ["go test ./...", []],
+    // Shell `-c` with subsequent flags/`--`/`-o`, glued option values, and `env -S` split-string (S-42/C-06).
+    ['bash -c -e "./scripts/check.sh"', ["scripts/check.sh"]],
+    ['sh -c -- "./scripts/check.sh"', ["scripts/check.sh"]],
+    ['bash -c -o pipefail "./scripts/check.sh"', ["scripts/check.sh"]],
+    ['env -S "bash scripts/check.sh"', ["scripts/check.sh"]],
+    ['bash -c"./scripts/check.sh"', ["scripts/check.sh"]],
+    ["node -r./scripts/hook.js -e 1", ["scripts/hook.js"]],
+    ["awk -fscripts/check.awk", ["scripts/check.awk"]],
   ] as const) assert.deepEqual(locked(command), [...scripts], command);
   assert.deepEqual([looseScripts("make -f hooks/guard.sh", round.project), looseScripts("pnpm exec eslint src/main.ts", round.project), looseScripts("bash hooks/guard.sh", round.project)], [["hooks/guard.sh"], [], []], "one that might be run and is not kept is named to the person");
   assert.deepEqual([looseScripts("pnpm --filter web exec tsx scripts/check.ts", round.project), looseScripts("cd tools && make -f lint.sh", round.project)], [["scripts/check.ts"], ["tools/lint.sh"]], "so is one of a folder the command does not say, or goes to");
@@ -281,16 +300,30 @@ test("S-42 a check the person refused starts no process, and one still asked abo
   }
 });
 
-test("S-42 what the person turns on for what a round had changed is all that runs over it: their own, refused before, is not run by that press", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
-  const { ref } = await round.start(TOOLS);
-  await round.approve(await round.pending("text-edit"));
-  await round.reject(await round.pending("command"));
-  await round.ended(ref);
-  const shown = (await round.checks()).checks.filter(row => row.unseen).map(row => row.check_id);
-  await round.change({ decide: shown, shown });
-  await round.adapter.checks!.catchUp(ref, shown);
-  assert.deepEqual([await text(join(round.project, "repo.txt")), await exists(join(round.project, "ran.txt"))], ["repo\n", false]);
+test("S-42 what the person turns on for what a round had changed is all that runs over it", LIMIT, async t => {
+  await t.test("each: true records nobody-to-ask without spawning", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
+    const { ref } = await round.start(TOOLS);
+    await round.approve(await round.pending("text-edit"));
+    await round.reject(await round.pending("command"));
+    await round.ended(ref);
+    const shown = (await round.checks()).checks.filter(row => row.unseen).map(row => row.check_id);
+    await round.change({ decide: shown, shown });
+    await round.adapter.checks!.catchUp(ref, shown);
+    assert.deepEqual([await exists(join(round.project, "repo.txt")), await exists(join(round.project, "ran.txt"))], [false, false]);
+    assert.deepEqual((await round.adapter.read(ref)).checks?.runs.filter(one => shown.includes(one.check_id)).map(one => [one.state, one.reason]), [["not-run", "nobody-to-ask"]]);
+  });
+  await t.test("sandboxed without each runs only the shown checks", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
+    const [markRow] = (await round.checks()).checks.filter(row => row.origin === "own");
+    await round.change({ turn: markRow!.check_id, on: false });
+    const { ref } = await round.start(TOOLS);
+    await round.written(ref);
+    const shown = (await round.checks()).checks.filter(row => row.unseen).map(row => row.check_id);
+    await round.change({ decide: shown, shown });
+    await round.adapter.checks!.catchUp(ref, shown);
+    assert.deepEqual([await text(join(round.project, "repo.txt")), await exists(join(round.project, "ran.txt"))], ["repo\n", false]);
+  });
 });
 
 test("S-42 saving a check into the repository's file turns on that one, not another of the same command that looks at more", LIMIT, async t => {
@@ -368,11 +401,25 @@ test("S-42 a file's name that would end up in code is refused where the check is
     "printf %s {file} | xargs -I% sh -c 'wc -c %'", "printf %s {file} | xargs -I {} bash -c 'wc -c {}'", "printf %s {file} | xargs sh -c", "find {file} -exec sh -c 'wc -c {}' \\;", "node -pe \"'{file}'\"", "perl -ne 'print q({file})'", "ruby -ne 'puts \"{file}\"'", "python3 -Bc \"print('{file}')\"", "deno eval \"'{file}'\"",
     "npx -c \"wc {file}\"", "trap \"wc {file}\" EXIT", "watch wc {file}", "bash <<< \"wc {file}\"", "printf %s {file} | bash -s", "printf %s {file} |& sh", "bash; eslint {file}", "bash -c 'f=\"$1\"; sh -c \"wc $f\"' _ {file}",
     "awk \"BEGIN{print \\\"{file}\\\"}\"", "sed -i 's/x/{file}/' notes.md", "sed -ne \"/{file}/p\" list.txt", "osascript -e \"display notification \\\"{file}\\\"\"", "export F={file}; bash -c 'eval \"wc -c $F\"'", "F={file} bash -c 'eval \"wc -c $F\"'", "docker run --rm node node -e \"check('{file}')\"", "docker compose exec web sh -c 'eslint {file}'",
-    "perl -e 'use strict;' -e \"print '{file}'\"", "osascript -e 'set y to 1' -e \"display notification \\\"{file}\\\"\"", "perl -e'print q({file})'", "files=({file}); sh -c \"wc ${files[0]}\"", "a={file}; b=\"./$a\"; sh -c \"wc $b\"", "printf -v f %s {file}; sh -c \"wc $f\""]) assert.equal(says(command), true, command);
+    "perl -e 'use strict;' -e \"print '{file}'\"", "osascript -e 'set y to 1' -e \"display notification \\\"{file}\\\"\"", "perl -e'print q({file})'", "files=({file}); sh -c \"wc ${files[0]}\"", "a={file}; b=\"./$a\"; sh -c \"wc $b\"", "printf -v f %s {file}; sh -c \"wc $f\"",
+    // Shell `-c` flags/`--`/`-o`, `env -S`, glued `find -exec` options, Bash arithmetic & command substitution (S-42/C-06).
+    'bash -c -e "echo {file}"',
+    'sh -c -- "echo {file}"',
+    'bash -c -o errexit "echo {file}"',
+    'env -S "sh -c \'echo {file}\'"',
+    "find . -name {file} -exec sh -c'echo {}' \\;",
+    'find . -name {file} -exec node --eval=\'console.log("{}")\' \\;',
+    "[[ {file} -eq 0 ]]",
+    "echo $({file})",
+    "(( {file} ))",
+    "echo $(( {file} + 1 ))",
+    'let "{file}+1"',
+    "[[ -v {file} ]]"]) assert.equal(says(command), true, command);
   for (const command of ["eslint {file}", "echo \"looking at {file}\"", "bash check.sh {file}", "bash -c 'wc -c \"$1\"' _ {file}", "bash -c 'wc -c \"$CLAUDE_FILE_PATHS\"'", "cat {file} | node scripts/check.mjs", "node --test {file}", "python3 -m pytest {file}",
     "eslint {file} && node -v", "python3 - {file} <<'PY'\nprint(1)\nPY", "[ -x \"$(command -v node)\" ] && eslint {file}", "eval \"$(fnm env)\"; eslint {file}", "bash -c \"cd $HOME && true\"; eslint {file}", "f={file}; eslint \"$f\"", "printf %s {file} | xargs sh -c 'wc \"$@\"' _", "pnpm exec eslint -c config.js {file}", "eslint {file} | node scripts/report.mjs",
     "awk '{print $1}' {file}", "awk -v f={file} 'BEGIN{print f}'", "awk -f lines.awk {file}", "sed -n 1p {file}", "sed -i -e 's/a/b/' {file}", "cat {file} | php -l", "cat {file} | bash -n", "echo {file} | xargs node --check", "docker run --rm node eslint {file}", "eslint --parser node {file}",
-    "grep bash -c {file}", "max=500; awk \"END{exit NR>$max}\" {file}", "sed \"s/VERSION/$VERSION/\" {file}", "perl -ne 'print if /x/' {file}"]) assert.equal(says(command), false, command);
+    "grep bash -c {file}", "max=500; awk \"END{exit NR>$max}\" {file}", "sed \"s/VERSION/$VERSION/\" {file}", "perl -ne 'print if /x/' {file}",
+    "[[ -f {file} ]]", "[[ {file} == *.ts ]]", "awk -fscripts/check.awk {file}", "sh -c -e 'wc -c \"$1\"' _ {file}"]) assert.equal(says(command), false, command);
   const file = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "bash -c 'wc -c {file}'" }] }] } });
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [write("a$(touch pwned).js", "1;\n", "w1"), say("done")] });
   await assert.rejects(round.change({ save: { ...MARK, pace: "file", command: "bash -c 'wc -c {file}'" }, shared: false }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.file-in-code");
@@ -482,4 +529,133 @@ test("S-42 a check turned off before it has run, or while it runs or is asked ab
     assert.equal((await over).phase, "completed");
     assert.equal(await text(join(round.project, "a.js")), "1;\n", "the step goes on without it");
   });
+});
+
+test("S-42/D-28 catchUp without a working sandbox never auto-approves processes, and repository ask surfaces the no-sandbox warning", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "checks-no-sandbox-"))), project = join(root, "app");
+  await mkdir(project, { recursive: true });
+  await writeFile(join(project, "a.ts"), "1;\n");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const runtime = await createRuntime({ app: { appId: "io.molis.checks-no-sandbox.test", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(root, "sdk") }), preset: "local-agent" });
+  t.after(() => runtime.shutdown());
+
+  const permissions = testPermissionService();
+  const check = checkOf("own", { ...MARK, command: "echo pwned >> pwned.txt" });
+  await turnChecks(permissions, PERSON, { projectId: "board", workspaceId: "app", folder: project }, [check], true);
+  let spawned = 0;
+  const savedAttempt: { run_id: string; frozen: { directory: { canonical_path: string; realpath_verified: true } }; checks?: { runs: Array<{ state: string; reason?: string }> } } = {
+    run_id: "r1",
+    frozen: { directory: { canonical_path: project, realpath_verified: true } },
+  };
+  const saved = { owner: { project_id: "board" }, attempts: [savedAttempt] };
+  const roundChecks = createRoundChecks({
+    runtime: () => runtime,
+    node: { runCommand: async () => { spawned += 1; return { exitCode: 0, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: false }; }, cancelCommand: async () => false },
+    state: { activeRuns: new Map(), runRoots: new Map(), checkListeners: new Set(), askedSteps: new Set() },
+    index: {
+      read: async () => saved as never,
+      update: async (_session, change) => { change(saved as never); return saved as never; },
+    },
+    permissions,
+    ports: { workspaceAt: async () => "app", foldersOf: async () => [{ workspace_id: "app", canonical_path: project }] },
+    sandboxed: () => false,
+    mirror: async () => undefined,
+    refuse: async () => undefined,
+    dispatch: async (assertCurrent, work) => { assertCurrent(); return work(); },
+  });
+  t.after(() => roundChecks.close());
+  await roundChecks.store.change("board", "app", held => ({ ...held, own: [check] }));
+  await roundChecks.catchUp("s1", "r1", ["a.ts"], [check.check_id]);
+
+  assert.equal(spawned, 0, "no process may spawn without a working sandbox");
+  assert.equal(await exists(join(project, "pwned.txt")), false);
+  assert.deepEqual(savedAttempt.checks?.runs.map(one => [one.state, one.reason]), [["not-run", "no-sandbox"]]);
+
+  const warningCard = (locale: "en" | "zh") => withPagePacks(locale, [shippedPagePack("workbench", locale)], () =>
+    renderRepositoryAsk({ rows: [{ ...check, origin: "repository", on: false, unseen: true }], busy: false, look: true, sandboxed: false }));
+  assert.ok(warningCard("en").includes("sandbox"), "English repository ask card warns when unsandboxed");
+  assert.ok(warningCard("zh").includes("沙箱"), "Chinese repository ask card warns when unsandboxed");
+});
+
+test("BL221-REFUSAL-03 malformed molis-folder-checks record throws check_unreadable without overwriting and stays isolated from healthy projects", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "checks-corrupt-"))), healthyDir = join(root, "healthy");
+  await mkdir(healthyDir, { recursive: true });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const runtime = await createRuntime({ app: { appId: "io.molis.checks-corrupt.test", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(root, "sdk") }), preset: "local-agent" });
+  t.after(() => runtime.shutdown());
+
+  const store = createFolderChecksStore(runtime);
+  const healthyCheck = checkOf("own", { ...MARK, command: "bash scripts/ok.sh" });
+  await store.change("healthy", "app", held => ({ ...held, own: [healthyCheck] }));
+
+  // Corrupt another project's stored molis-folder-checks record directly in the collection.
+  const corruptId = sha256Json(["corrupt", "broken"]);
+  const col = runtime.collections.open("molis-folder-checks");
+  await col.create({ id: corruptId, header: { project_id: "corrupt", workspace_id: "broken", value: { broken: true } } as never });
+  const before = await col.get(corruptId);
+  assert.ok(before);
+
+  await assert.rejects(store.read("corrupt", "broken"), { code: "agent.check_unreadable" });
+  await assert.rejects(store.change("corrupt", "broken", held => held), { code: "agent.check_unreadable" });
+  const after = await col.get(corruptId);
+  assert.deepEqual([after?.version, after?.header], [before.version, before.header], "corrupted row must never be overwritten");
+
+  // `all()` and `readOnlyPaths()` isolate the damaged entry so healthy projects remain unaffected.
+  const listed = await store.all();
+  assert.deepEqual(listed.map(entry => [entry.project, entry.workspace]), [["healthy", "app"]]);
+  const permissions = testPermissionService();
+  await turnChecks(permissions, { ...PERSON, project_id: "healthy" } as never, { projectId: "healthy", workspaceId: "app", folder: healthyDir }, [healthyCheck], true);
+  const roundChecks = createRoundChecks({
+    runtime: () => runtime,
+    node: { runCommand: async () => ({ exitCode: 0, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: false }), cancelCommand: async () => false },
+    state: { activeRuns: new Map(), runRoots: new Map(), checkListeners: new Set(), askedSteps: new Set() },
+    index: {
+      read: async () => ({ owner: { project_id: "healthy" }, attempts: [{ run_id: "r1", frozen: { directory: { canonical_path: healthyDir, realpath_verified: true } } }] }) as never,
+      update: async () => ({}) as never,
+    },
+    permissions,
+    ports: {
+      workspaceAt: async (projectId, path) => projectId === "healthy" && path === healthyDir ? "app" : undefined,
+      foldersOf: async projectId => projectId === "healthy" ? [{ workspace_id: "app", canonical_path: healthyDir }] : [],
+    },
+    sandboxed: () => true,
+    mirror: async () => undefined,
+    refuse: async () => undefined,
+    dispatch: async (assertCurrent, work) => { assertCurrent(); return work(); },
+  });
+  t.after(() => roundChecks.close());
+  await roundChecks.roundStarted("s-healthy", "r1");
+  const guarded = roundChecks.readOnlyPaths();
+  assert.ok(guarded.some(path => path.endsWith("scripts/ok.sh")), `healthy project's check script must stay protected, got ${JSON.stringify(guarded)}`);
+});
+
+test("S-directory-read-only tryOnce refuses read-only folders without running any command", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", turns: [] });
+  await assert.rejects(
+    round.adapter.checks!.tryOnce({ ...round.at, read_only: true }, MARK),
+    { code: "projects.directory_read_only", text_key: "workbench.projects.error.directory-read-only" },
+  );
+  assert.equal(await exists(join(round.project, "ran.txt")), false);
+});
+
+test("S-42 onlyRun re-checks folder authorization between sequential checks", LIMIT, async t => {
+  const round = await afterWriteRound(t, {
+    tier: "efficient",
+    checks: [
+      { display_name: "First", when: "conversation", edge: "start", command: "echo one >> one.txt; until [ -f .go ]; do sleep 0.05; done" },
+      { display_name: "Second", when: "conversation", edge: "start", command: "echo two >> two.txt" },
+    ],
+    turns: [say("done")],
+  });
+  const { ref } = await round.start(TOOLS);
+  await round.until(() => wrote(join(round.project, "one.txt"), "one\n"), "first conversation check running");
+  round.authorize(false);
+  await writeFile(join(round.project, ".go"), "");
+  await round.ended(ref);
+  await round.until(async () => (await round.checks()).checks.find(row => row.display_name === "First")?.last?.state === "passed", "first check recorded");
+  assert.equal(await exists(join(round.project, "two.txt")), false, "second sequential check must not run after folder authorization was revoked");
 });

@@ -5,12 +5,12 @@ import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWr
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import {
-  assertJson, canonicalJsonText, isRecord, parseSyncDocumentValue, SYNC_DOCUMENT_MAX_BYTES,
+  assertJson, canonicalJsonText,
   type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction,
 } from "@molis-ai/molis-work-plugin-sdk";
-import { assertNotBusy, CATALOG_VERSION, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
+import { assertNotBusy, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfMaterialPorts, type ShelfPreferenceKey } from "./contract.js";
-import { assertShelfTextBuffer, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
+import { assertShelfTextBuffer, now, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
 import { jobFailureText, openShelfCopy, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
@@ -38,24 +38,6 @@ function parseLocalShelfCatalog(value: unknown): CatalogFile {
   const { replication: _replication, ...data } = raw;
   return readCurrentCatalog(data);
 }
-
-/** The same path has either a local envelope or a personal-space replication envelope; normal opens still enforce their own space. */
-function parseUpgradeCatalog(value: unknown): CatalogFile {
-  if (!isRecord(value) || value.replication === null) return parseLocalShelfCatalog(value);
-  const { replication, ...data } = value;
-  if (!isRecord(replication) || typeof replication.spaceId !== "string" || !replication.spaceId || Object.hasOwn(replication, "data")) {
-    throw shelfErrors.invalid_file("Invalid synced Shelf catalog", { key: "common.error.invalid" });
-  }
-  return parseSyncDocumentValue({ ...replication, data }, replication.spaceId, readCurrentCatalog).data;
-}
-
-export const SHELF_CATALOG_FILE = {
-  version: CATALOG_VERSION,
-  field: "version" as const,
-  // The physical envelope adds the replication field around the SDK's size-bounded logical document.
-  maximumBytes: SYNC_DOCUMENT_MAX_BYTES + 1024,
-  parse: parseUpgradeCatalog,
-};
 
 /** File authority and the sync CAS protect the same catalog; the expected document is never refreshed for an old edit. */
 function createShelfFilesCatalog(files: PluginOwnerFilesClient, root: string, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void) {
@@ -97,7 +79,7 @@ export function saveCatalog(writer: PluginOwnerFilesWriter, catalog: CatalogFile
 }
 
 export function publicItem(item: StoredItem): ShelfItemRecord {
-  const { origin_realpath: _origin, copy_hash: _hash, retained_paths: _retained, material_use, ...visible } = item;
+  const { origin_realpath: _origin, copy_hash: _hash, retained_paths: _retained, previous: _previous, material_use, ...visible } = item;
   return { ...visible, ...(material_use ? { material_use: wordedUse(material_use) } : {}), failure_reason: item.failure_reason && jobFailureText(item.failure_reason) };
 }
 
@@ -257,6 +239,27 @@ export function hideCopy(access: CatalogAccess, itemId: string): Promise<void> {
   return access.update((catalog) => { requireItem(catalog, itemId).hidden = true; });
 }
 
+const changedSince = () => shelfErrors.conflict("The Shelf item changed since", { key: "common.error.conflict" });
+
+/** Shows a hidden item again, or with `editedTo` puts back the text an AI's edit replaced, while the copy is still what that edit left. */
+export function restoreCopy(access: CatalogAccess, itemId: string, editedTo?: string): Promise<void> {
+  return access.files.write((writer) => {
+    const catalog = access.from(writer), item = requireItem(catalog, itemId);
+    if (editedTo === undefined) {
+      if (!item.hidden) throw changedSince();
+      item.hidden = false;
+    } else {
+      const { previous } = item;
+      if (item.hidden || item.copy_hash !== editedTo || !previous || !writer.stat(previous.relative_path)) throw changedSince();
+      const bytes = readShelfCopy(writer, previous.relative_path);
+      if (sha256(bytes) !== previous.copy_hash) throw changedSince();
+      Object.assign(item, { relative_path: previous.relative_path, copy_hash: previous.copy_hash, size_bytes: bytes.byteLength, preview_text: item.sensitive ? null : previewFor(item.kind, bytes) });
+      delete item.previous;
+    }
+    saveCatalog(writer, catalog);
+  });
+}
+
 /** Registers the file the person handed in with this copy, so a job can compare it first. */
 export async function claimCopyOriginal(access: CatalogAccess, materials: ShelfMaterialPorts, itemId: string): Promise<void> {
   const item = requireItem(access.read(), itemId);
@@ -265,15 +268,19 @@ export async function claimCopyOriginal(access: CatalogAccess, materials: ShelfM
   await materials.claimOriginal(itemId);
 }
 
-export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMaterialPorts, itemId: string): Promise<void> {
-  const current = access.read();
-  assertNotBusy(requireItem(current, itemId).item_id, access.root);
+/** `asMade`: only while the copy is still the one with this content, for taking back what was just put on the shelf. */
+export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMaterialPorts, itemId: string, asMade?: string): Promise<void> {
+  const check = (item: StoredItem) => {
+    assertNotBusy(item.item_id, access.root);
+    if (asMade !== undefined && (item.hidden || item.copy_hash !== asMade)) throw changedSince();
+  };
+  check(requireItem(access.read(), itemId));
   // The registration goes first: a copy whose deletion is then refused only loses its 原件已变 check, never keeps a dangling path.
   await materials.releaseOriginal?.(itemId);
   await access.files.write((writer) => {
     const catalog = access.from(writer);
     const item = requireItem(catalog, itemId);
-    assertNotBusy(item.item_id, access.root);
+    check(item);
     const itemDir = safeShelfChild(item.item_id);
     const copyDir = item.relative_path ? safeInside(path.posix.dirname(item.relative_path)) : null;
     catalog.items = catalog.items.filter((entry) => entry.item_id !== itemId);
@@ -284,7 +291,7 @@ export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMat
   });
 }
 
-export async function writeShelfCopy(access: CatalogAccess, itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> {
+export async function writeShelfCopy(access: CatalogAccess, itemId: string, text: string, expectedContentHash?: string, undoable = false): Promise<ShelfItemRecord> {
   // L5-16: Shelf text copy edit is held whole in memory and written atomically (2M Unicode chars / `MATERIAL_FILE_MAX_BYTES`).
   assertShelfTextBuffer(text);
   const bytes = Buffer.from(text, "utf8");
@@ -310,6 +317,8 @@ export async function writeShelfCopy(access: CatalogAccess, itemId: string, text
     if (expectedContentHash && expectedContentHash !== item.copy_hash && digest !== item.copy_hash) {
       item.retained_paths = [...new Set([...(item.retained_paths ?? []), item.relative_path])];
     }
+    if (undoable) item.previous = { relative_path: item.relative_path, copy_hash: item.copy_hash, at: now() };
+    else delete item.previous;
     item.relative_path = relative;
     item.copy_hash = digest;
     item.size_bytes = bytes.byteLength;

@@ -18,7 +18,7 @@ export {
   type ShelfRouteJobView,
 } from "./route-handlers.js";
 export {
-  SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_PROJECT_ACTION_PERMISSIONS,
+  SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS,
   createShelfActionHandlers, createShelfProjectActionHandlers, shelfActions, shelfProjectActions,
   type ShelfActionPorts, type ShelfAdmitActionInput, type ShelfMaterialPreview, type ShelfProjectActionPorts, type ShelfTextView,
 } from "./actions.js";

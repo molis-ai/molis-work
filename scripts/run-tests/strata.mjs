@@ -25,13 +25,14 @@ export const LIVE_OPT_IN_TESTS = Object.freeze([
 ]);
 
 /**
- * Live-model evaluations: every case needs a real model key (`MINIMAX_API_KEY`). CI holds none, so every case would skip and
+ * Live-model evaluations: every case needs a real model key (`MINIMAX_API_KEY` or `LIVE_KEY`). CI holds none, so every case would skip and
  * `--fail-on-all-skipped` would count the file as failed; the full suite leaves them out (`--exclude-live-model`, the person's
  * decision of 2026-12-21). Run one by hand with the key, e.g. `appkey exec minimax -- node scripts/run-tests.mjs <file>`.
  */
 export const LIVE_MODEL_TESTS = Object.freeze([
   "tests/coding-external-wait-live.test.ts",
   "tests/prologue-node-live.test.ts",
+  "tests/skl17-live.test.ts",
 ]);
 
 const VISUAL_AUDIT_SET = new Set(VISUAL_AUDIT_TESTS);

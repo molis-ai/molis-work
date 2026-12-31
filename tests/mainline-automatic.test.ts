@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionHandler, defineSelfRunningAction, type ActionCallContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { readAutomatic, stopAutomatic } from "@molis-ai/molis-work-service-mainline";
+import { mainlineProvider } from "../apps/local-host/dist/mainline-actions.js";
 
 const PROJECT = "project-1", person: ActionCallContext = { actor_id: "person", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
 const row = (id: string, change: Partial<SelfRunning> = {}): SelfRunning => ({ id, title: id, when: { every_minutes: 30 }, next_at: "2026-12-25T01:00:00.000Z", state: "on", open: { kind: "item", surface: "notes", id, title: id, label: "Notes" }, ...change });
@@ -57,4 +62,40 @@ test("R-46 stopping asks the owner again and runs only the stop it still offers,
   items = [];
   await assert.rejects(stopAutomatic(person, service, { source, id: "one" }), { code: "mainline.task_changed" });
   assert.deepEqual(stopped, ["alpha/one"]);
+});
+
+test("C-11 automatic.hold allows only the person directly or a person-initiated workflow delegation, rejecting judgment_use and unauthorized callers", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-auto-hold-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const service = new ActionService(undefined, { pluginPermits: () => true });
+  service.registerProvider(mainlineProvider(() => service, { homeDirectory: home, declarations: async () => [] }));
+  const holdCaller = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ ...person, permissions: ["mainline:control"], ...more });
+  const until = "2026-12-31T12:00:00.000Z";
+  assert.deepEqual(await service.invoke(holdCaller(), automaticActions.hold, { until }), { held_until: until }, "direct human may hold");
+  assert.deepEqual(
+    await service.invoke(holdCaller({ audience: "workflow", delegated_by: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", delegated_audience: "user" }), automaticActions.hold, { until: null }),
+    { held_until: null },
+    "plugin delegating the person's own call (e.g. Schedule's page) may hold and release",
+  );
+  const refused: ReadonlyArray<readonly [string, Partial<ActionCallContext>]> = [
+    ["direct human with judgment_use", { judgment_use: { use_id: "j1" } }],
+    ["delegated workflow with judgment_use", { audience: "workflow", delegated_by: "p1", delegated_audience: "user", judgment_use: { use_id: "j1" } }],
+    ["bare workflow without delegated_by", { audience: "workflow" }],
+    ["delegated workflow from agent", { audience: "workflow", delegated_by: "p1", delegated_audience: "agent" }],
+    ["delegated workflow from plugin", { audience: "workflow", delegated_by: "p1", delegated_audience: "plugin" }],
+    ["delegated workflow from mcp", { audience: "workflow", delegated_by: "p1", delegated_audience: "mcp" }],
+    ["workflow principal even when delegated", { audience: "workflow", principal: { kind: "workflow", workflow_id: "w1" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["plugin principal even when delegated", { audience: "workflow", principal: { kind: "plugin", plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["assistant principal on workflow", { audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["system principal on workflow", { audience: "workflow", principal: { kind: "system" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["user audience carrying delegated_by", { delegated_by: "p1" }],
+  ];
+  for (const [why, more] of refused) {
+    await assert.rejects(service.invoke(holdCaller(more), automaticActions.hold, { until }), { code: "actions.person_required" }, why);
+  }
+  await assert.rejects(
+    service.invoke(holdCaller({ audience: "agent", principal: { kind: "assistant" } }), automaticActions.hold, { until }),
+    { code: "actions.forbidden" },
+    "agent audience refused",
+  );
 });

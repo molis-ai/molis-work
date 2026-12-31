@@ -16,9 +16,10 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
-import { ImportProblem, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports } from "./tables.js";
+import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, outgoing, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./attachments.js";
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
@@ -113,10 +114,13 @@ export interface SandboxDraftRef extends StudioSandboxRef { readonly plugin_uuid
   readonly needs?: readonly string[];
   /** The person's tables that go into it. */
   readonly tables?: StudioSandboxTables }
-/** `call` runs an action of the plugin in the sandbox. `place` puts every row in at a start; `oneMore` tries one more. Neither throws for what the plugin does wrong: `place` says it. */
+/**
+ * `call` runs an action of the plugin in the sandbox. `place` puts every row in at a start; `oneMore` sees that what was `placed` is still there and
+ * tries one row more. Neither throws for what the plugin does wrong: both say it.
+ */
 export interface StudioSandboxTables {
   place(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, signal?: AbortSignal): Promise<readonly StudioSandboxPlaced[]>;
-  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>): Promise<string | null>;
+  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, placed: readonly StudioSandboxPlaced[]): Promise<string | null>;
 }
 
 export interface StudioSandboxPort {
@@ -188,7 +192,7 @@ const settingsView = {
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
-const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } }, requirements: { type: "array", items: {
+const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } }, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
@@ -242,9 +246,9 @@ export const pluginStudioActions = {
   list: withResultItems(define<{ drafts: StudioDraft[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
     "List the person's plugin drafts with the most recently changed first.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
-  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; renewal: StudioRenewal | null; tables_waiting: number } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
-    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. renewal: how the last try to put a better version in the place of the one on trial went. tables_waiting: how many tables the person handed over are not in it yet.", buildUuid,
-    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, tables_waiting: { type: "integer" } }, required: ["trial", "content", "current", "renewal", "tables_waiting"] } }, required: ["draft", "installed"] }),
+  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; version: string | null; renewal: StudioRenewal | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
+    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
+    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
   delete: define<{ removed: boolean }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.drafts.delete", "destructive", "Delete a plugin draft",
     "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
@@ -277,14 +281,14 @@ export const pluginStudioActions = {
     "Take up this draft's work again after Molis Work was closed or interrupted: cleanly interrupted turns are closed, what its team had waiting goes on, and a turn that was cut off starts from where it stopped. Until this or a message, nothing of a draft runs by itself.",
     buildUuid, { type: "object", properties: { session_id: { type: "string" }, run_id: { type: ["string", "null"] } }, required: ["session_id", "run_id"] }),
   sessionMaterials: inPersonalSpace(defineRoundMaterialsAction("plugin_builder.session.materials", [])),
-  sessionGet: define<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null; resting: boolean }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.get", "query", "View the creation conversation",
-    "Read the draft's conversation with the creation assistant: its turns, the latest one whole with its progress and questions, and in `waits` what it waits for between turns and what its team asks. Return null for both if no conversation has started. `resting`: Molis Work was closed while something of it waited, and it goes on only once the person does.",
-    buildUuid, { type: "object", properties: { session: { type: ["object", "null"] }, waits: { type: ["object", "null"] }, resting: { type: "boolean" } }, required: ["session", "waits", "resting"] }),
+  sessionGet: define<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null; resting: boolean; stopped: boolean }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.get", "query", "View the creation conversation",
+    "Read the draft's conversation with the creation assistant: its turns, the latest one whole with its progress and questions, and in `waits` what it waits for between turns and what its team asks. Return null for both if no conversation has started. `resting`: Molis Work was closed while something of it waited, and it goes on only once the person does. `stopped`: the person stopped it between two of its turns, and nothing was said since.",
+    buildUuid, { type: "object", properties: { session: { type: ["object", "null"] }, waits: { type: ["object", "null"] }, resting: { type: "boolean" }, stopped: { type: "boolean" } }, required: ["session", "waits", "resting", "stopped"] }),
   sessionRound: define<{ round: AgentRunView }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.round", "query", "View one turn of the creation conversation",
     "Read one turn of the draft's conversation whole, by its run_id from the conversation: what was said, done and asked in it.",
     { type: "object", properties: { build_uuid: idString, run_id: idString }, required: ["build_uuid", "run_id"] }, { type: "object", properties: { round: { type: "object" } }, required: ["round"] }),
   sessionControl: define<{ ok: true }>(STARTERS, STUDIO_RUN)("plugin_builder.session.control", "local_write", "Control the creation assistant's turn",
-    "Pause, resume, stop or cancel the current or interrupted turn, or switch to another configured model for subsequent work. stop-waiting ends what the conversation waits for between turns, so it does not go on by itself. Only the person may answer a pending question; subagent_id names the member that asks it. take-up goes on with an answer that was kept while Molis Work was closed.",
+    "Pause, resume, stop or cancel the current or interrupted turn, or switch to another configured model for subsequent work. stop-waiting stops the members the conversation waits for between turns, so it does not go on by itself. Only the person may answer a pending question; subagent_id names the member that asks it. take-up goes on with an answer that was kept while Molis Work was closed.",
     { type: "object", properties: { build_uuid: idString, run_id: idString, control: { type: "object", properties: {
       kind: { enum: ["pause", "resume", "stop", "cancel", "stop-waiting", "switch-model", "answer", "take-up"] }, provider_id: idString, model_id: idString,
       pending_id: idString, subagent_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
@@ -295,7 +299,7 @@ export const pluginStudioActions = {
       statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected"] } },
       look: { type: ["string", "null"], minLength: 1, pattern: "\\S", description: "Only when the person asked for a look of the plugin's own, in words, with a picture or by drawing: what they asked for, in their words. Left out, it stays as it is; null goes back to the workbench's component board. Without one every control, list and table on its pages is a part of the board." } }, required: ["build_uuid", "requirements"] }, qaState),
   requirementsGet: define<StudioQaState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.requirements.get", "query", "Read the requirement list",
-    "Read what the draft must do and what QA recorded for each requirement on the latest build. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it: the work is not done while there is any.", buildUuid, qaState),
+    "Read what the draft must do and what QA recorded for each requirement on the latest build. For the person, previous means the last working build is shown after a failed edit. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it: the work is not done while there is any.", buildUuid, qaState),
   planSave: define<StudioPlanState & { not_offered?: string[] }>(TEAM, STUDIO_WRITE)("plugin_builder.plan.save", "local_write", "Save the plan",
     "Replace the draft's plan: what the person does by hand now and whose each step is afterwards, up to four ways to have it done, its pages, its rules and what it would use of the platform and of other plugins, each with a reason in the person's words. In a rule, put the part that can be another way in braces and list what it can be, your own pick first. An entry kept word for word keeps its id and what the person picked; a reworded one is another entry. Never write what the person chose. If uses names something nobody offers, nothing is saved and not_offered lists it: look it up with plugin_builder.capabilities.find or leave it out. Only the creation assistant can save it, in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, ...planContent }, required: ["build_uuid", "steps", "options", "pages", "rules", "uses"] }, { ...planState, properties: { ...planState.properties, not_offered: { type: "array", items: { type: "string" } } } }),
@@ -336,8 +340,8 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "A file's name, as listed." } }, required: ["build_uuid"] },
     { type: "object", properties: { files: { type: "array", items: { type: "object", required: ["name", "kind"], properties: { name: { type: "string" }, kind: { enum: ["image", "document"] } } } }, text: { type: "string" }, sheets: { type: "array", items: { type: "object", required: ["name", "rows"], properties: { name: { type: "string" }, rows: { type: "integer" } } } } }, required: ["files"] }),
   qaPerson: define<StudioQaState>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.qa.person", "local_write", "Record what the person saw",
-    "Record whether the person found that a requirement holds on the latest build. It stands beside what QA recorded and never counts as QA having verified it.",
-    { type: "object", properties: { build_uuid: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "requirement_id", "result"] }, qaState),
+    "Record what the person saw on the trial they opened, with its installed content and matching build version. This never counts as QA verification.",
+    { type: "object", properties: { build_uuid: idString, version: idString, content: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "version", "content", "requirement_id", "result"] }, qaState),
   qaRecord: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.qa.record", "local_write", "Record what QA found",
     "Record what QA found for requirements of this draft on the latest build, given by its version. A pass counts only for a build QA ran in its own sandbox. carried_from names an earlier version QA saw it pass on, when the change since cannot have affected it.",
     { type: "object", properties: { build_uuid: idString, version: idString, findings: { type: "array", minItems: 1, items: { type: "object", properties: {
@@ -366,12 +370,12 @@ export const pluginStudioActions = {
       replaces: { type: "object", properties: { ok: { type: "boolean" }, problems: { type: "array", items: problem } }, required: ["ok", "problems"] },
       placed: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" } }, required: ["sheet", "given"] } },
     }, required: ["ok", "problems", "actions", "views"] }),
-  tablesPlace: define<StudioImported>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
-    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. Returns how many rows were given and how many entries were kept; compare them with the sheet.",
-    { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "The file's name, as plugin_builder.files.given lists it." }, sheet: idString, take: idString, progress: idString }, required: ["build_uuid", "file", "take", "progress"] }, imported),
-  tablesMove: define<{ sheets: StudioImported[] }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.move", "local_write", "Put my tables into the installed plugin",
-    "Put the tables the person gave this draft into its installed plugin, as they are in the sandbox. Called again, it goes on from where it stopped and doubles nothing.",
-    buildUuid, { type: "object", properties: { sheets: { type: "array", items: imported } }, required: ["sheets"] }),
+  tablesPlace: define<StudioImported & { also?: readonly StudioImported[]; left_out?: readonly { readonly sheet: string; readonly reason: string }[]; bring_back?: readonly string[] }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
+    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. `bring_back` names actions the latest build dropped while the installed plugin still holds rows that went in under them: the person cannot swap the table before that is taken out, so put the two back beside the new ones, unless a `progress` of the build answers for those rows. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet.",
+    { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "The file's name, as plugin_builder.files.given lists it." }, sheet: idString, take: idString, progress: idString, remove: idString, instead_of: idString }, required: ["build_uuid", "file", "take", "progress", "remove"] }, { ...imported, properties: { ...imported.properties, also: { type: "array", items: imported }, left_out: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, reason: { type: "string" } }, required: ["sheet", "reason"] } }, bring_back: { type: "array", items: { type: "string" } } } }),
+  tablesMove: define<{ sheets: StudioImported[]; left_in?: string[] }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.move", "local_write", "Put my tables into the installed plugin",
+    "Put the tables the person gave this draft into its installed plugin, as they are in the sandbox. Called again, it goes on from where it stopped and doubles nothing. A file that takes the place of one already in it stays out unless replace names it: then what came from the earlier one is taken out first, with what the person changed of it since. left_in: sheets the later file no longer has, whose rows the installed version cannot take out, so that they stayed.",
+    { type: "object", properties: { build_uuid: idString, replace: { type: "array", items: { type: "string" } } }, required: ["build_uuid"] }, { type: "object", properties: { sheets: { type: "array", items: imported }, left_in: { type: "array", items: { type: "string" } } }, required: ["sheets"] }),
   sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.invoke", "local_write", "Run a sandbox action",
     "Run one of the draft's own actions in its isolated sandbox, starting it first if needed. With plugin_uuid, run an action of a plugin listed in `beside` instead, for example to give the draft something to read. Return the result or error and refresh targets emitted by this call. Only sandbox databases are used. Nothing is sent, nobody is told and no set time comes: `kept` lists what would have been.",
     { type: "object", properties: { build_uuid: idString, capability_id: idString, plugin_uuid: idString, input: {} }, required: ["build_uuid", "capability_id"] },
@@ -529,6 +533,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     if (!ok) throw new Error(`${capability_id}: ${error?.text ?? "failed"} (${error?.code ?? "action-failed"})`);
     return output;
   };
+  const offeredBy = (manifest: PluginManifest | null | undefined): ReadonlySet<string> => new Set(manifest?.actions?.map(({ capability_id }) => capability_id));
+  /** Whether a plugin with these actions takes this table. */
+  const takenBy = (offered: ReadonlySet<string>, { take, progress }: StudioTable) => offered.has(take) && offered.has(progress);
   const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
   const tablesOf = (buildId: string): { tables?: StudioSandboxTables } => {
     const items = imports.of(buildId);
@@ -541,9 +548,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
           return await placeSheet(sheet, item, orThrow(call), signal ? { signal } : {});
         } catch (error) { signal?.throwIfAborted(); return { sheet: item.sheet, given, problem: reasonOf(error) }; }
       })),
-      oneMore: async call => {
-        for (const item of items) {
-          try { await placeOneMore(await sheetOf(buildId, item), item, orThrow(call)); }
+      oneMore: async (call, placed) => {
+        // A table the latest build no longer takes was let go on purpose.
+        const offered = offeredBy(drafts.description(buildId, "work")?.manifest);
+        for (const [index, item] of items.entries()) {
+          if (!takenBy(offered, item)) continue;
+          try { await placeOneMore(await sheetOf(buildId, item), item, orThrow(call), placed[index]?.kept); }
           catch (error) { return reasonOf(error); }
         }
         return null;
@@ -554,7 +564,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const sandboxed = (caller: ActionExecutionContext, buildId: string): SandboxDraftRef => {
     const item = drafts.get(buildId), speaker = speakerIn(item.build_uuid), conversation = speaker?.member?.session_id ?? (!speaker && isDirectPerson(caller) ? PERSON_SANDBOX : undefined);
     const needs = (plans.state(item.build_uuid).plan?.uses ?? []).flatMap(use => "capability_id" in use ? [use.capability_id] : []);
-    return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build: drafts.folders(item.build_uuid).build, locale: caller.locale ?? null, needs, ...tablesOf(item.build_uuid), ...(conversation ? { conversation } : {}) };
+    const build = conversation === PERSON_SANDBOX ? drafts.output(item.build_uuid, "use").build : drafts.folders(item.build_uuid).build;
+    return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build, locale: caller.locale ?? null, needs, ...tablesOf(item.build_uuid), ...(conversation ? { conversation } : {}) };
   };
   /** A question with the platform's card for it. */
   const withCard = async (question: AgentPendingQuestion): Promise<AgentPendingQuestion> => {
@@ -562,7 +573,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     return view ? Object.assign({ view }, question) : question;
   };
   const withCards = async (round: AgentRunView): Promise<AgentRunView> => round.awaiting_input.length ? { ...round, awaiting_input: await Promise.all(round.awaiting_input.map(withCard)) } : round;
-  const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId), drafts.drawn(buildId));
+  const stateOf = (buildId: string, purpose: "work" | "use" = "work"): StudioQaState => {
+    const { version, drawn, previous } = drafts.output(buildId, purpose);
+    const state = qa.state(buildId, version, drawn);
+    return previous ? { ...state, previous: true } : state;
+  };
+  const changed = (build_uuid: string) => studioErrors.package_changed("The version being reviewed has changed", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
   /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
   const leadInTurn = (buildId: string, what: string) => {
     const speaker = speakerIn(buildId) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
@@ -647,11 +663,16 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
     defineAction(pluginStudioActions.get, async (_caller, input) => {
-      const found = drafts.get(input.build_uuid), installed = ports.catalog?.()?.installed(found.plugin_uuid);
+      const found = drafts.get(input.build_uuid), { build_uuid, plugin_uuid } = found, catalog = ports.catalog?.();
+      if (!catalog?.installed(plugin_uuid)) return { draft: found, installed: null };
+      const built = await drafts.package(build_uuid).catch(() => null), installed = catalog.installed(plugin_uuid);
       if (!installed) return { draft: found, installed: null };
-      const { build_uuid, plugin_uuid } = found, built = await drafts.package(build_uuid).catch(() => null), renewal = renewals.get(build_uuid);
-      return { draft: found, installed: { trial: installed.trial, content: installed.content, current: !built || ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }) !== false,
-        renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null, tables_waiting: imports.of(build_uuid).filter(({ moved }) => !moved).length } };
+      const renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
+      const matches = built && ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }), current = matches !== false;
+      return { draft: found, installed: { trial: installed.trial, content: installed.content, current, version: matches ? built.version : null,
+        renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
+        // An earlier version takes it once the latest is in its place.
+        tables_untaken: current ? [...new Set(left.flatMap(one => takenBy(takes, one) ? [] : [one.file]))] : [] } };
     }),
     // In line with what is sent to the draft: a round being started has started, and is ended here; one asked for later finds no draft.
     defineAction(pluginStudioActions.delete, (caller, input) => inLine(input.build_uuid, async () => {
@@ -712,7 +733,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.usesRead, async (caller, input) => {
       const item = drafts.get(input.build_uuid), port = catalog(), installed = port.installed(item.plugin_uuid), call = { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) };
-      const built = drafts.manifest(item.build_uuid), made = built && port.made(built, path => drafts.builtText(item.build_uuid, path), call);
+      const description = drafts.description(item.build_uuid), built = description?.manifest ?? null, made = description && port.made(description.manifest, description.read, call);
       const { plan } = plans.state(item.build_uuid), here = await port.actions(call), named = [...(plan?.uses ?? []).flatMap(use => "permission" in use ? [] : [use.capability_id]), ...((installed?.manifest ?? built)?.requires ?? []).map(({ capability_id }) => capability_id)];
       const actions = [...here, ...port.elsewhere(named.filter(id => !here.some(({ capability_id }) => capability_id === id)), call)];
       const uses = studioUses(plan, built, installed, { permission: name => port.permission(name), actions, ...(made ? { reasons: made.reasons } : {}) });
@@ -744,14 +765,18 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { files, text };
     }),
     defineAction(pluginStudioActions.qaPerson, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), { version, requirements } = stateOf(build_uuid);
-      if (!requirements.some(({ requirement_id }) => requirement_id === input.requirement_id)) {
-        throw studioErrors.requirement_unknown(`${input.requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id: input.requirement_id });
-      }
-      if (version === null) throw studioErrors.package_unbuilt("There is no build that worked to look at", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid });
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid);
+      const { bundle, version } = await drafts.package(build_uuid);
       await caller.beforeEffect();
+      // No wait between observing the installation, checking the displayed build and saving the answer.
+      const installed = ports.catalog?.()?.installed(plugin_uuid), state = stateOf(build_uuid, "use");
+      if (input.version !== version || state.version !== version || !installed?.trial || installed.content !== input.content
+        || !ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle })) throw changed(build_uuid);
+      const item = state.requirements.find(one => one.requirement_id === input.requirement_id);
+      if (!item) throw studioErrors.requirement_unknown(`${input.requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id: input.requirement_id });
+      if (item.result !== "unverifiable") throw changed(build_uuid);
       qa.said(build_uuid, version, { requirement_id: input.requirement_id, result: input.result, ...(input.note === undefined ? {} : { note: input.note }) }, callGuard(caller).assertCurrent);
-      return stateOf(build_uuid);
+      return stateOf(build_uuid, "use");
     }),
     defineAction(pluginStudioActions.sessionSend, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
@@ -815,7 +840,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await agent().setGoal(speaker.session_id, speaker.words);
       return stateOf(build_uuid);
     }),
-    defineAction(pluginStudioActions.requirementsGet, (_caller, input) => stateOf(drafts.get(input.build_uuid).build_uuid)),
+    defineAction(pluginStudioActions.requirementsGet, (caller, input) => stateOf(drafts.get(input.build_uuid).build_uuid, isDirectPerson(caller) ? "use" : "work")),
     defineAction(pluginStudioActions.qaRecord, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(build_uuid);
       if (speaker?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });
@@ -852,13 +877,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.sessionGet, async (_caller, input) => {
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
-      if (!sessionId) return { session: null, waits: null, resting: false };
+      if (!sessionId) return { session: null, waits: null, resting: false, stopped: false };
       const [session, waits] = await Promise.all([agent().read(sessionId), agent().waits(input.build_uuid, sessionId)]);
       // The session only says that its latest turn asks something; what it asks is read where the turn is kept.
       const { latest_run: named } = session, latest = named?.awaiting_input.some(one => one.unavailable_code === "loading") ? await agent().round(named.ref) : named;
       return { session: latest ? { ...session, latest_run: await withCards(latest) } : session,
         waits: waits?.asks ? { ...waits, asks: await Promise.all(waits.asks.map(async one => ({ ...one, question: await withCard(one.question) }))) } : waits,
-        resting: !agent().carries(input.build_uuid) && openWaits(waits ?? undefined).length > 0 };
+        resting: !agent().carries(input.build_uuid) && openWaits(waits ?? undefined).length > 0, stopped: await agent().stoppedBetween(sessionId) };
     }),
     defineAction(pluginStudioActions.sessionRound, async (_caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), session_id = drafts.session(build_uuid);
@@ -898,35 +923,88 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const failed = (reason: string, message: string) => studioErrors.import_failed(message, { key: "workbench.plugin-studio.error.import-failed" }, { reason });
       if (!sheet) throw failed("sheet", sheets?.length ? `Name one of its sheets: ${sheets.map(({ name }) => name).join(", ")}` : "The file is not a table");
       await caller.beforeEffect();
-      const own = sandboxed(caller, build_uuid), item: StudioImport = { ref, sheet: sheet.name, take: input.take, progress: input.progress };
-      const place = async (into: SandboxDraftRef, twice: boolean) => {
-        try {
-          return await placeSheet(sheet, item, orThrow((capability_id, given) => sandbox().invoke(into, { capability_id, input: given }, caller.signal)), { twice, ...(caller.signal ? { signal: caller.signal } : {}) });
-        } catch (error) { caller.signal?.throwIfAborted(); throw failed(error instanceof ImportProblem ? error.reason : "refused", reasonOf(error)); }
+      const own = sandboxed(caller, build_uuid), all = imports.all(build_uuid), offered = offeredBy(drafts.description(build_uuid, "work")?.manifest), { take, progress, remove } = input;
+      const tableOf = (one: StudioTableSheet, actions: Pick<StudioTable, "take" | "progress" | "remove">): StudioTable => ({ import_id: importIdOf(input.file, one, actions.take), file: input.file, ref, sheet: one.name, ...actions });
+      const main = { sheet, table: tableOf(sheet, { take, progress, remove }), place: { sheets: sheets!.map(({ name }) => name), instead: input.instead_of } as StudioPlace | undefined };
+      // The other sheets of an earlier file by this name come along where they changed, or they would be as they were in what is a whole workbook to the person.
+      const left_out: { sheet: string; reason: string }[] = [];
+      const along = earlierSheets(all, main.table).flatMap(({ sheet: named, import_id, take, progress, remove }) => {
+        const same = named === sheet.name || named === input.instead_of ? undefined : sheets!.find(({ name }) => name === named), gone = [take, progress, remove].filter(id => !offered.has(id));
+        // What takes it by another name now, or whether anything is to, is for nobody to guess at: it might be another kind of table.
+        if (same && gone.length) left_out.push({ sheet: named, reason: `The latest build has no ${gone.join(", ")}: put it in by itself with the actions the build has for it, or leave it out if the plugin is no longer to keep it` });
+        return same && !gone.length ? [{ sheet: same, table: tableOf(same, { take, progress, remove }), place: undefined, stands: import_id === importIdOf(input.file, same, take) }] : [];
+      });
+      for (const name of new Set(all.flatMap(one => one.past && one.heir === undefined && one.file === input.file && one.sheet !== sheet.name && one.sheet !== input.instead_of ? [one.sheet] : []))) {
+        if (sheets!.some(one => one.name === name)) left_out.push({ sheet: name, reason: "It was gone from the file and is in it again, and is not put to use: put it in as well, or what it had in the plugin goes" });
+      }
+      const into = (where: SandboxDraftRef) => orThrow((capability_id, given) => sandbox().invoke(where, { capability_id, input: given }, caller.signal));
+      const used: { sheet: StudioTableSheet; table: StudioTable; place: StudioPlace | undefined }[] = [main];
+      const put = async (one: typeof used[number], where: SandboxDraftRef, tried: boolean) => {
+        const { sheet: rows, table } = one, call = into(where);
+        // A sandbox may have started with the earlier file by this name: that goes as this one comes. What went by actions this build does not have is in none of its sandboxes.
+        const then = [...used.filter(other => other !== one), one].reduce((now, { table, place }) => inPlaceOf(now, table, place), all), earlier = then.filter(one => one.past && one.file === table.file && one.by.some(({ progress }) => offered.has(progress)));
+        for (const { by } of (await waysOut(earlier, () => true, everKnown(then), offered, call)).out) if (by) await takeOut(by, call);
+        return placeSheet(rows, table, call, { tried, ...(caller.signal ? { signal: caller.signal } : {}) });
       };
-      const placed = await place(own, true);
+      const refused = (error: unknown) => { caller.signal?.throwIfAborted(); return failed(error instanceof ImportProblem ? error.reason : "refused", reasonOf(error)); };
+      const placed = await put(main, own, true).catch((error: unknown) => { throw refused(error); }), also: StudioImported[] = [];
+      for (const one of along) {
+        if (!one.stands) {
+          try { also.push(await put(one, own, true)); }
+          catch (error) { caller.signal?.throwIfAborted(); left_out.push({ sheet: one.table.sheet, reason: reasonOf(error) }); continue; }
+        }
+        used.push(one);
+      }
       await caller.beforeEffect();
-      imports.keep(build_uuid, item, callGuard(caller).assertCurrent);
+      imports.keep(build_uuid, used, callGuard(caller).assertCurrent);
       // The person may have this very build open, in a sandbox of their own: their rows come in while they look, not at its next start.
       const theirs = { ...own, conversation: PERSON_SANDBOX };
-      if (own.conversation !== PERSON_SANDBOX && sandbox().running(theirs) === sandbox().running(own)) await place(theirs, false);
-      return placed;
+      if (own.conversation !== PERSON_SANDBOX && sandbox().running(theirs) === sandbox().running(own)) for (const one of used) await put(one, theirs, false).catch((error: unknown) => { throw refused(error); });
+      const now = imports.all(build_uuid), bring_back = [...new Set(outgoing(now, input.file, table => takenBy(offered, table)).flatMap(one => !heirOf(now, one) || one.by.some(({ progress, remove }) => offered.has(progress) && offered.has(remove)) ? [] : [one.by.at(-1)!.progress, one.by.at(-1)!.remove]))];
+      return { ...placed, ...(also.length ? { also } : {}), ...(left_out.length ? { left_out } : {}), ...(bring_back.length ? { bring_back } : {}) };
     }),
     defineAction(pluginStudioActions.tablesMove, async (caller, input) => {
       const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
-      if (!catalog().installed(plugin_uuid)) throw studioErrors.not_installed("The draft is not installed yet", { key: "workbench.plugin-studio.error.not-installed" }, { build_uuid });
-      const sheets: StudioImported[] = [];
-      for (const item of imports.of(build_uuid)) {
-        const sheet = await sheetOf(build_uuid, item, caller.signal);
+      const there = catalog().installed(plugin_uuid);
+      if (!there) throw studioErrors.not_installed("The draft is not installed yet", { key: "workbench.plugin-studio.error.not-installed" }, { build_uuid });
+      const offered = offeredBy(there.manifest), replace = new Set(input.replace);
+      const sheets: StudioImported[] = [], left_in: string[] = [];
+      const call = async (capability_id: string, given: unknown) => { await caller.beforeEffect(); return port.call(caller, plugin_uuid, capability_id, given); };
+      const seen = new Set<string>();
+      let problem: ImportProblem | undefined;
+      // Read again for each: the team may put a corrected one to use while a long one goes in, and what is no longer put to use stays out.
+      for (;;) {
+        const all = imports.all(build_uuid), item = all.find(({ import_id, past }) => !past && !seen.has(import_id));
+        if (!item) break;
+        seen.add(item.import_id);
+        // What is installed takes no such table, for it is an earlier version or the plugin is no longer to keep it: the others go in all the same.
+        if (!takenBy(offered, item)) continue;
+        const sheet = await sheetOf(build_uuid, item, caller.signal), known = everKnown(all), earlier = outgoing(all, item.file, table => takenBy(offered, table));
         try {
-          sheets.push(await placeSheet(sheet, item, async (capability_id, given) => { await caller.beforeEffect(); return port.call(caller, plugin_uuid, capability_id, given); }, caller.signal ? { signal: caller.signal } : {}));
+          // What they made of the earlier file since would go with it: that is theirs to say, for this very file and all of its sheets.
+          let waits = false;
+          if (!replace.has(item.file)) for (const one of earlier) waits ||= await whereIs(one, known, offered, call) !== "out";
+          if (waits) continue;
+          const { out, left } = await waysOut(earlier, one => !!heirOf(all, one), known, offered, call);
+          if (!imports.begin(build_uuid, item, callGuard(caller).assertCurrent)) continue;
+          for (const { import_id, by } of out) {
+            if (by) await takeOut(by, call);
+            imports.out(build_uuid, import_id, callGuard(caller).assertCurrent);
+          }
+          for (const one of left) {
+            imports.left(build_uuid, one, callGuard(caller).assertCurrent);
+            left_in.push(one.sheet);
+          }
+          sheets.push(await placeSheet(sheet, item, call, caller.signal ? { signal: caller.signal } : {}));
           imports.moved(build_uuid, item, callGuard(caller).assertCurrent);
         } catch (error) {
           if (!(error instanceof ImportProblem)) throw error;
-          throw studioErrors.import_failed(error.message, { key: "workbench.plugin-studio.error.import-failed" }, { reason: error.reason });
+          // The others are none the worse for it, and go in.
+          problem ??= error;
         }
       }
-      return { sheets };
+      if (problem) throw studioErrors.import_failed(problem.message, { key: problem.reason === "removes" ? "workbench.plugin-studio.error.import-removes" : "workbench.plugin-studio.error.import-failed" }, { reason: problem.reason });
+      return { sheets, ...(left_in.length ? { left_in } : {}) };
     }),
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {
       caller.signal?.throwIfAborted();
@@ -941,7 +1019,11 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await sandbox().reset(sandboxed(caller, input.build_uuid));
       return { ok: true as const };
     }),
-    defineAction(pluginStudioActions.package, async (_caller, input) => ({ ...await drafts.package(input.build_uuid), qa: stateOf(input.build_uuid) })),
+    defineAction(pluginStudioActions.package, async (_caller, { build_uuid }) => {
+      const { bundle, build_ok, version } = await drafts.package(build_uuid), qa = stateOf(build_uuid, "use");
+      if (qa.version !== version) throw changed(build_uuid);
+      return { bundle, build_ok, qa };
+    }),
     defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(readStudioSettings(home), input.role_id)),
     defineAction(pluginStudioActions.settingsSave, (caller, input) => {
       caller.signal?.throwIfAborted();

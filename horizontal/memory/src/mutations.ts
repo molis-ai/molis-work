@@ -11,7 +11,7 @@ import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/ser
 import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
-import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways } from "./policy.js";
+import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways, isMatter } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { covers, sameSpaces } from "./spaces.js";
@@ -157,7 +157,7 @@ export function createMemoryEdits(ports: {
           const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
             ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at,
             // What an AI noted and the person reworded is theirs from then on: tidying and what an AI learns later leave it alone.
-            ...(caller.person && text !== null && text !== located.entry.text && located.meta.source === "auto" ? { source: "manual" as const, basis: "explicit" as const, approved_by: { by: "person" as const } } : {}) };
+            ...(caller.person && text !== null && text !== located.entry.text && (located.meta.source === "auto" || located.meta.source === "accepted" && isMatter(located.entry.meta)) ? { source: "manual" as const, basis: "explicit" as const, approved_by: { by: "person" as const } } : {}) };
           const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id,
             ...ports.operations.formal(caller, located, "update", baseVersion), change: { text: text ?? located.entry.text, meta: toEntryMeta(meta, keptUntil(located.entry.meta, request.expires_at)) } });
           const mark = ports.operations.find(caller, `update:${entry.memory_id}`)!;
@@ -236,17 +236,18 @@ export function createMemoryErase(ports: {
   /** The copy goes by its own id: what named the original names it from here on (`MemoryConversationsApi.replaced`). */
   replaced(actorId: string, was: string, now: string): void;
   /** `target`: null when the copy is gone too, so that all there is to say is that the original was removed. */
-  record(caller: MemoryCaller, target: Located | null, original: MemoryPurgeTarget): MemoryChangeRecord;
+  record(caller: MemoryCaller, target: Located | null, original: MemoryPurgeTarget, forgotten: boolean): MemoryChangeRecord;
 }) {
-  const facts = (original: Located, rewrite: (text: string) => string): MemoryMetaRecord =>
+  /** `without`: messages the person forgot elsewhere, whose words the copy no longer rests on. */
+  const facts = (original: Located, rewrite: (text: string) => string, without: ReadonlySet<string>): MemoryMetaRecord =>
     ({ ...original.meta, applies: { ...original.meta.applies, ...(original.meta.applies.task === undefined ? {} : { task: rewrite(original.meta.applies.task) }) },
-      evidence: original.meta.evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) });
+      evidence: original.meta.evidence.filter(({ ref }) => !(ref && typeof ref === "object" && ref.kind === "memory-source" && without.has(ref.id))).map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) });
   /** The copy an earlier erase of this memory saved before it stopped: asked for anew, it is taken instead of a second one. */
   const savedBefore = async (caller: MemoryCaller, original: Located, rewrite: (text: string) => string): Promise<Located | undefined> =>
     (await ports.scopes.located(caller, { deciding: true })).find(item => item.entry.memory_id !== original.entry.memory_id && item.entry.text === rewrite(original.entry.text)
       && item.entry.origin === rewrite(original.entry.origin) && sameSpaces(item.meta.spaces, original.meta.spaces) && item.meta.character_id === original.meta.character_id);
-  const createSuccessor = async (caller: MemoryCaller, original: Located, operation_id: string, rewrite: (text: string) => string): Promise<Located> => {
-    const backend = ports.backend.withCaller(caller), kept = facts(original, rewrite);
+  const createSuccessor = async (caller: MemoryCaller, original: Located, operation_id: string, rewrite: (text: string) => string, without: ReadonlySet<string>): Promise<Located> => {
+    const backend = ports.backend.withCaller(caller), kept = facts(original, rewrite, without);
     let entry = await backend.write({ text: rewrite(original.entry.text), origin: rewrite(original.entry.origin), tags: [kept.source, kept.kind],
       meta: toEntryMeta(kept, original.entry.meta), operation_id, ...optSignal(caller.signal) });
     if (entry.version !== 1 && !ports.operations.find(caller, `erase-${kept.state}:${entry.memory_id}`))
@@ -259,7 +260,7 @@ export function createMemoryErase(ports: {
   };
 
   const erase = async (caller: MemoryCaller, memory_id: string, check: (source: Located) => void,
-    rewrite: (text: string) => string = text => text, finishing = false): Promise<MemoryChangeResult> => {
+    rewrite: (text: string) => string = text => text, finishing = false, without: ReadonlySet<string> = new Set()): Promise<MemoryChangeResult> => {
     const { operations, scopes, preferences, ledger } = ports;
     const unreadable = () => memoryErrors.not_found("Memory missing or unreadable", { key: "workbench.memory.error.not-readable" });
     const located = await scopes.find(caller, memory_id).catch(error => {
@@ -302,7 +303,7 @@ export function createMemoryErase(ports: {
     } else {
       if (!located) throw memoryErrors.conflict("Erase has no creation receipt and the source is unavailable", { key: "workbench.memory.error.move-unconfirmed" });
       preferences.assertEnabled(caller.actor_id, located.meta.spaces);
-      destination = await savedBefore(caller, located, rewrite) ?? await createSuccessor(caller, located, copying.operation_id, rewrite);
+      destination = await savedBefore(caller, located, rewrite) ?? await createSuccessor(caller, located, copying.operation_id, rewrite, without);
       const created = destination;
       try {
         caller.signal?.throwIfAborted();
@@ -311,7 +312,7 @@ export function createMemoryErase(ports: {
           if (!ledger.revisions(created.entry.memory_id).some(one => one.version === created.entry.version))
             ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: memoryActor(caller), at: stamp.at });
           // It says what those messages said: forgetting it later has to keep them from being learned again.
-          ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, memory_id), stamp.at);
+          ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, memory_id).filter(one => !without.has(one.event_id)), stamp.at);
           // It takes the original's place on every card.
           for (const card of ledger.filed(caller.actor_id).get(memory_id) ?? []) ledger.file(caller.actor_id, card, created.entry.memory_id, stamp.at);
           ports.replaced(caller.actor_id, memory_id, created.entry.memory_id);
@@ -320,9 +321,9 @@ export function createMemoryErase(ports: {
     }
     try { await ports.purge(caller, source, stamp.expected_version!); }
     catch (error) { unfinished(error); }
-    if (!destination) return { memory: null, change: changeView(ports.record(caller, null, source)) };
+    if (!destination) return { memory: null, change: changeView(ports.record(caller, null, source, without.size > 0)) };
     let change: MemoryChangeRecord;
-    try { caller.signal?.throwIfAborted(); change = ports.record(caller, destination, source); }
+    try { caller.signal?.throwIfAborted(); change = ports.record(caller, destination, source, without.size > 0); }
     catch (error) {
       throw memoryErrors.unavailable("Erasure completed without a change record",
         { key: "workbench.memory.error.erase-unrecorded" }, { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
@@ -337,6 +338,8 @@ export function createMemoryErase(ports: {
       if (asked?.kind !== "erase") throw memoryErrors.conflict("No matching deletion decision for cleanup", { key: "workbench.memory.error.forget-unknown" });
       return erase({ ...caller, ...(asked.by ? { by: asked.by } : {}), ...(asked.work ? { work: asked.work } : {}) }, memory_id, () => undefined, undefined, true);
     },
+    /** Their text stays; what these messages said leaves it, with every earlier version (`careForEditedAccounts`). */
+    without: (caller: MemoryCaller, memory_id: string, messages: ReadonlySet<string>) => erase(caller, memory_id, () => undefined, undefined, false, messages),
     erase: (caller: MemoryCaller, request: MemoryChangeRequest) => {
       const passages = [request.passage ?? []].flat().map(one => one.trim());
       if (!passages.length || passages.some(one => !one || one === ERASED_MARK)) throw memoryErrors.invalid("Missing original passage for erasure", { key: "workbench.memory.error.passage-required" });

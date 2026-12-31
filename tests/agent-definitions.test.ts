@@ -48,7 +48,7 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
+import { handleContextualHttp, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../horizontal/assistant/dist/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -81,7 +81,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "整理空间", "定时请求", "委派的子任务"], "a conversation, a background task's report, an arranging conversation, a time's conversation and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "定时请求", "委派的子任务"], "a conversation, a background task's report, a time's conversation and a delegated work run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -151,14 +151,14 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 
   assert.equal(judgmentWordingRevision(home), "-.-", "the default is in force");
   assert.deepEqual(definitions.prompts.uses(NEXT_KEY), [], "reading the revision records no use");
-  assert.deepEqual(judgmentWording(home), shippedQuestions);
+  assert.deepEqual({ next: definitions.prompts.view(NEXT_KEY).body, surface: definitions.prompts.view(SURFACE_KEY).body }, shippedQuestions);
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "reading the text sends no question");
   assert.deepEqual(definitions.prompts.uses(SURFACE_KEY), []);
 
   definitions.prompts.save(NEXT_KEY, "只看内容。\n\n选一个。", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.-");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "and still none for the revision");
-  assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: shippedQuestions.surface });
+  assert.deepEqual({ next: definitions.prompts.view(NEXT_KEY).body, surface: definitions.prompts.view(SURFACE_KEY).body }, { next: "只看内容。\n\n选一个。", surface: shippedQuestions.surface });
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0);
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.1");
@@ -409,7 +409,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
+    authority: async work => assistantRoundActions(local, work) }, "web-user");
   try {
     const sent = await service.send({ text: "你好", request_id: "req-00000201" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
@@ -458,7 +458,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
 test("PMAT-25 PMAT-30 how to search project knowledge is one method, project-materials, that the Assistant's and Coding's working roles carry; their base keeps only the rule to read the original", () => {
   const carries = (role: { skills?: readonly { source: { plugin_id: string }; skill_id: string }[] }) =>
     role.skills?.some(ref => ref.source.plugin_id === ASSISTANT_PLUGIN_ID && ref.skill_id === "project-materials") ?? false;
-  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply", "assistant-arrange"], "every Assistant role that works with project materials carries it");
+  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply"], "every Assistant role that works with project materials carries it");
   assert.deepEqual(codingManifest.agent!.roles.filter(role => !carries(role)).map(role => role.role_id), [], "every Coding role carries it");
   assert.ok(HOST_METHOD_OWNERS.some(owner => owner.methods.some(method => method.skill_id === "project-materials")), "the platform registers it");
   for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /project materials/iu, "not repeated in a role prompt");

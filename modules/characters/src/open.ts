@@ -1,4 +1,4 @@
-import { ensureStorageSpace, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { DatabaseSync } from "node:sqlite";
@@ -127,9 +127,6 @@ CREATE TABLE IF NOT EXISTS character_adoptions (
   owner_actor_id TEXT NOT NULL, scope TEXT NOT NULL, request_id TEXT NOT NULL, request_digest TEXT NOT NULL, receipt TEXT NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, scope, request_id)
 );` + replicaSchemaSql("characters") + CHARACTERS_SYNC_TRIGGERS;
-
-/** Current personal originals, project memberships, native runs and sync records in `home/home.db` (`SLIM-05`). */
-export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: CHARACTERS_SCHEMA };
 
 /** What opens the Characters service: its tables for the Host's list, and one way in for each use. */
 export interface CharactersOwner {

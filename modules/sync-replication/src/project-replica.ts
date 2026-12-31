@@ -2,7 +2,7 @@ import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/action
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows, ProjectReplicaSection, ProjectReplicaTable, SyncConflictState } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { portableCell, readFields, splitFields, sqlPlaceholders } from '@molis-ai/molis-work-plugin-sdk';
 import { PROJECT_JOURNAL_EVENT_COLUMNS as eventColumns, PROJECT_JOURNAL_RECEIPT_COLUMNS as receiptColumns, clearProjectJournalFamilies, insertProjectJournalEvent, insertProjectJournalReceipt, projectJournalEventOwner, readDatabaseSpace, readProjectJournalEvents, readProjectJournalReceipts, setProjectJournalEventPayload } from '@molis-ai/molis-work-storage';
-import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaTransaction, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { installReplicaTrigger, mapReplicaSequences, putProperty, replicaError } from './replica-primitives.js';
 
 const VALID_JOURNAL_PATTERN = /^(?:[0-9a-f-]+:)?[a-z][a-z0-9_.]*%?$/u;
@@ -107,30 +107,6 @@ export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: stri
 }
 
 const identityOf = (table: ProjectReplicaTable, row: ProjectReplicaRow): string => JSON.stringify(table.keys.map(key => row[key]));
-
-/** Installs the technical journal from owner declarations, without granting upload permission. */
-export function installProjectReplicaJournal(db: ReplicaDatabase, namespace: string, definitions: readonly ProjectReplicaDefinition[], projectIds?: readonly string[]): void {
-  replicaTransaction(db, () => {
-    initializeReplica(namespacedReplicaDatabase(db, namespace));
-    const kind = definitions[0]?.assetKind;
-    if (!kind || definitions.some(d => d.assetKind !== kind) || !/^[a-z][a-z0-9_]*$/.test(kind)) throw replicaError('replica_identifier_invalid');
-    const marker = `${definitions[0]!.id}_sync_${definitions[0]!.tables.find(t => !t.keepRoot)!.name}_insert`;
-    const initialized = db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(marker);
-    const mark = (key: string) => replicaMarkSql(key).replace(/\breplica_/g, namespace + '_replica_');
-    for (const definition of definitions) createProjectReplicaSection(db, definition, '').installJournal(mark);
-    createProjectReplicaJournal(db, '', definitions).installJournal(mark);
-    if (initialized) return;
-    const root = definitions.flatMap(d => d.tables).find(t => t.keepRoot);
-    if (!projectIds && (!root || root.keys.length !== 1)) throw replicaError('replica_root_invalid');
-    const ids = projectIds ?? db.prepare(`SELECT ${root!.keys[0]} AS id FROM ${root!.name}`).all().map(row => String(row.id));
-    for (const projectId of ids) {
-      if (typeof projectId !== 'string' || !projectId || projectId.length > 80) throw replicaError('replica_identifier_invalid');
-      const sections = definitions.map(d => createProjectReplicaSection(db, d, projectId).read());
-      if (!sections.some(section => Object.entries(section).some(([table, rows]) => table !== root?.name && rows.length > 0))) continue;
-      queueReplicaChange(namespacedReplicaDatabase(db, namespace), JSON.stringify([projectId, kind, projectId]));
-    }
-  });
-}
 
 /**
  * SQL is derived exclusively from owner declarations. This layer does not discover business tables. `selected` is what the tables' `where`

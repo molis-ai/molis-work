@@ -1,7 +1,7 @@
 import { ActionError, assertCallerCurrent, bindActionHandler, pluginsBehind, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SKILLS_PROVIDER_ID, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { assistantScheduledActions, type AssistantScheduledAnswer, type AssistantScheduledArrangeInput, type AssistantScheduledHand, type AssistantScheduledLetInput, type AssistantScheduledRunInput, type AssistantScheduledTaker, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { assistantScheduledActions, type AssistantScheduledAnswer, type AssistantScheduledArrangeInput, type AssistantScheduledFor, type AssistantScheduledHand, type AssistantScheduledLetInput, type AssistantScheduledRunInput, type AssistantScheduledTaker, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { letChosen, mayHandWork, type AgentHost, type DispatchTaker, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
@@ -10,7 +10,8 @@ import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { hostedOutcome, hostedReads, onlyRead, openHostedWork, stillHosted, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
 import type { BindRoundReport } from "./assistant-inputs.js";
 import { scheduledHands } from "./assistant-scheduled-hands.js";
-import { workPartition } from "./assistant-service-shared.js";
+import { givenWith, workPartition } from "./assistant-service-shared.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
 import { AGENT_RUN_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,26 +21,41 @@ export interface ScheduledPorts extends HostedPorts {
   skills(project: LocalHostProjectReference): Promise<readonly SkillCatalogEntry[]>;
   /**
    * The one command of the installation whose time came that takes its round's result. The Host holds it to that installation's own data (S-task-grant-subjects).
-   * `takenBack`: whether something the round reads by was taken back from the plugin since it asked, also when it was given again.
+   * `given`: the other plugins it is done for, and what is left alone; `without` answers that with what those may not read of the person's own.
+   * `takenBack`: whether something the round reads by was taken back from any of them since it was asked for, also when it was given again.
    */
-  reportTo(asking: HostPluginCaller, project: LocalHostProjectReference, report: NonNullable<AssistantScheduledRunInput["report"]>): { readonly bind: BindRoundReport; readonly reads_by: NonNullable<StoredWork["hands_in"]>; takenBack(): boolean };
+  reportTo(asking: HostPluginCaller, project: LocalHostProjectReference, report: NonNullable<AssistantScheduledRunInput["report"]>, given: { readonly plugins: readonly string[]; readonly without: readonly string[] }):
+    Promise<{ readonly bind: BindRoundReport; readonly reads_by: Omit<RoundReadsBy, "over">; readonly without: readonly string[]; takenBack(): boolean }>;
   /** Whether all a round read by stands now, for one asked for before this Host started. */
-  stillReads(plugin: string, projectId: string, by: NonNullable<StoredWork["hands_in"]>): boolean;
+  stillReads(plugin: string, others: readonly string[], projectId: string, by: Omit<RoundReadsBy, "over">): boolean;
+  /** A plugin's name now, in the reader's language; nothing for one that is not there any more. */
+  pluginTitle(plugin: string): string | undefined;
   /** Ends what the conversation is at, as the person's Stop there does. */
   stop(work: StoredWork): Promise<void>;
   /** Who takes work, whether the person lets it go there, and asking them. */
-  readonly store: HostedPorts["store"] & Pick<AssistantStore, "preferences">;
+  readonly store: HostedPorts["store"] & Pick<AssistantStore, "preferences" | "endHandIns" | "workChanged">;
   readonly takers?: Pick<DispatchTakers, "list"> | undefined;
   reviews(): Promise<AgentHost["reviews"]>;
   readonly letAhead: AssistantDelegations["letAhead"];
   readonly partsAsk: AssistantDelegations["partsAsk"];
 }
 
+/** What a round that hands in reads by, as its conversation keeps it. */
+export type RoundReadsBy = NonNullable<StoredWork["hands_in"]>;
+
+/** Where the plugins of a Home are told of from: bound by its Assistant while it is served. */
+export const scheduledWorksOf = homeBinding<Pick<ScheduledWorks, "turnedOff">>("assistant-scheduled");
+
 export interface ScheduledWorks {
   run(input: AssistantScheduledRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }>;
   /** `lines`: schedules of the plugin whose chosen hands are asked for too. `reads`: also what each round looked up. */
   read(ids: readonly string[], projectId: string, plugin: string | undefined, asked?: { readonly reply?: boolean; readonly reads?: boolean; readonly lines?: readonly string[] | undefined }): Promise<AssistantScheduledAnswer>;
   stop(id: string, projectId: string, caller: ActionExecutionContext): Promise<{ stopped: boolean }>;
+  /** What comes of it is not the plugin's to keep: it was turned off meanwhile, or something the round read by was taken back (C-09). */
+  lost(work: StoredWork): boolean;
+  /** A plugin was turned off in a project, or left it: what is written for it there is not taken any more, also once it is on again. */
+  turnedOff(plugin: string, projectId: string): void;
+  named(plugins: readonly string[]): AssistantScheduledFor[];
   takers(projectId: string): Promise<{ takers: AssistantScheduledTaker[] }>;
   arrange(input: AssistantScheduledArrangeInput, projectId: string, caller: ActionExecutionContext, by: SetBy | undefined): Promise<{ lets: boolean }>;
   let(input: AssistantScheduledLetInput, projectId: string, caller: ActionExecutionContext, by: SetBy | undefined): Promise<{ lets: boolean }>;
@@ -94,7 +110,18 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
   /** The rounds this process opened that hand in, with every take-back since. One from before is judged by what stands now against what it read by. */
   const handsIn = new Map<string, () => boolean>();
   const keep = (id: string, takenBack: () => boolean) => { handsIn.set(id, takenBack); if (handsIn.size > 200) handsIn.delete(handsIn.keys().next().value!); };
+  const lost = (work: StoredWork): boolean => {
+    const { hands_in, scheduled_by, opened_with } = work;
+    return hands_in !== undefined && (hands_in.over === true || (handsIn.get(work.work_id)?.() ?? !ports.stillReads(scheduled_by!, opened_with?.plugins ?? [], workPartition(work), hands_in)));
+  };
   return {
+    lost,
+    turnedOff(plugin, projectId) {
+      // Only one of this process can still be at it, and is heard of now; what an earlier one left is asked about by its plugin.
+      for (const id of ports.store.endHandIns(ports.actorId, projectId, plugin)) if (handsIn.has(id)) ports.store.workChanged(id);
+    },
+    named: plugins => plugins.map(plugin_id => ({ plugin_id, name: ports.pluginTitle(plugin_id) ?? null })),
+
     async takers(projectId) {
       const { permissions } = await ports.reviews();
       return { takers: (await listed(projectId, true)).map(({ plugin_id, title, folders, idle }) => ({ plugin_id, title, folders: folders.map(({ workspace_id, name }) => ({ workspace_id, name })),
@@ -130,12 +157,16 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
       const surface = keeperOf(caller), { line } = input, hand = line === undefined || input.report ? undefined : hands.get(project.project_id, surface, line);
       // Looked up as the time comes: a yes that was taken back since, or a plugin that is gone, lets nothing out (C-09). Words nobody chose one for are only looked into.
       const hand_to = hand?.text === input.text ? hand.hand_to : undefined, to = hand_to && await found(project.project_id, hand_to), not_handed = !hand_to ? undefined : !to ? "unavailable" as const : await lets(project.project_id, to) ? undefined : "not-let" as const;
-      const held = holdFolder(project.project_id, surface), title = input.title.trim(), asking = caller.host_plugin!;
+      const title = input.title.trim(), asking = caller.host_plugin!;
       const channel = (id: string) => { const { channel_id, recommended } = declaredChannel(asking.declaration.manifest, id); return { channel_id, recommended }; };
       const tell = input.tell && { plugin_id: surface, install_id: asking.install_id, done: channel(input.tell.done), stuck: channel(input.tell.failed), ...(input.tell.open ? { open: { ...input.tell.open } } : {}) };
-      const report = input.report && ports.reportTo(asking, project, input.report);
+      // Its reply is not theirs either way (`askedByAnother`); what is handed in is the plugin's own, so it holds only what they may read.
+      const plugins = input.report ? [...new Set([...(input.for_plugins ?? []), ...othersBehind(caller)])].filter(plugin => plugin !== surface) : [];
+      const report = input.report && await ports.reportTo(asking, project, input.report, { plugins, without: input.without ?? [] }), without = report?.without ?? input.without ?? [];
+      const opened_with = plugins.length || without.length ? { ...(plugins.length ? { plugins } : {}), ...(without.length ? { without } : {}) } : undefined;
+      const held = holdFolder(project.project_id, givenWith({ opened_by: surface, ...(opened_with ? { opened_with } : {}) }));
       const { work_id, opened } = await openHostedWork(ports, { kind: "scheduled", materials: await openSkills(ports, project, input.skills), surface, request_id: input.request_id, title, text: input.text, project,
-        mark: { scheduled_by: surface, ...(hand_to && !not_handed ? { scheduled_to: { plugin_id: hand_to.plugin_id, ...(hand_to.folder === undefined ? {} : { workspace_id: hand_to.folder }), line: `${surface}/${project.project_id}/${line}` } } : {}), ...(tell ? { told_as: tell } : {}), ...(report ? { hands_in: report.reads_by } : {}) },
+        mark: { scheduled_by: surface, ...(hand_to && !not_handed ? { scheduled_to: { plugin_id: hand_to.plugin_id, ...(hand_to.folder === undefined ? {} : { workspace_id: hand_to.folder }), line: `${surface}/${project.project_id}/${line}` } } : {}), ...(tell ? { told_as: tell } : {}), ...(report ? { hands_in: report.reads_by } : {}), ...(opened_with ? { opened_with } : {}) },
         // What it is about goes as the object the conversation is on: only a pointer, read again from its owner for the round.
         context: input.about ? { source: { surface, title, plugin_id: surface }, object: { kind: input.about.kind, id: input.about.id, title: input.about.title ?? title }, captured_at: new Date().toISOString() } : null,
         intent: { byHost: true, report_only: true, schedule_label: title, ...(report ? { report: report.bind } : {}), ...(not_handed ? { not_handed } : {}), ...(held ? { folder: onlyRead(held) } : { no_folder: { default: true } }) } }, caller);
@@ -147,12 +178,11 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
       const works = await Promise.all(ids.map(async (work_id): Promise<AssistantScheduledWork> => {
         const work = theirs(work_id, projectId, plugin);
         if (!work) return { work_id, state: "gone", reply: null };
-        const came = await hostedOutcome(ports, work, reply), by = work.hands_in, over = came.state === "succeeded" || came.state === "failed";
-        const lost = by && over && (handsIn.get(work_id)?.() ?? !ports.stillReads(plugin!, projectId, by));
-        // What it could not hand in it does not get as a reply either (C-09). What it handed on stands still for the person there: so does this time, and those after it.
-        const outcome = lost ? { state: "failed" as const, reply: null, taken_back: true as const, problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } }
+        const came = await hostedOutcome(ports, work, reply), without = work.opened_with?.without;
+        // What it could not hand in it does not get as a reply either (C-09), and it need not wait for the end of what is not taken any more. What it handed on stands still for the person there: so does this time, and those after it.
+        const outcome = lost(work) ? { state: "failed" as const, reply: null, taken_back: true as const, problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } }
           : came.state === "running" && work.scheduled_to && await ports.partsAsk(work) ? { ...came, state: "waiting" as const } : came;
-        return { work_id, ...outcome, ...(reads ? { reads: await hostedReads(ports, work, ({ provider_id, plugin_id }) => provider_id === SKILLS_PROVIDER_ID || plugin_id === plugin) } : {}) };
+        return { work_id, ...outcome, ...(without?.length ? { without } : {}), ...(reads ? { reads: await hostedReads(ports, work, ({ provider_id, plugin_id }) => provider_id === SKILLS_PROVIDER_ID || plugin_id === plugin) } : {}) };
       }));
       return { works, arranged: plugin === undefined ? [] : lines.flatMap(line => { const hand = hands.get(projectId, plugin, line); return hand ? [{ line, hand_to: hand.hand_to }] : []; }) };
     },
@@ -179,6 +209,9 @@ function keeperOf(caller: ActionExecutionContext): string {
   return surface;
 }
 
+/** The other plugins a call answers: those it came through, and those a round of the Assistant's does it for. */
+const othersBehind = (caller: ActionExecutionContext): string[] => [...new Set([...pluginsBehind(caller), ...(caller.answers_plugins ?? [])])].filter(plugin => plugin !== caller.host_plugin?.plugin_id);
+
 /**
  * Another plugin's call stands behind the keeper's. The round read what the keeper may, so its reply goes to the keeper and the person and not
  * through the keeper to a plugin that had it scheduled (S-observation-records ⑭).
@@ -196,6 +229,7 @@ export function assistantScheduledRegistration(service: () => ScheduledWorks, pr
     bindActionHandler(assistantScheduledActions.arrange, (input, caller) => service().arrange(input, here(caller), caller, setBy())),
     bindActionHandler(assistantScheduledActions.let, (input, caller) => service().let(input, here(caller), caller, setBy())),
     bindActionHandler(assistantScheduledActions.read, (input, caller) => service().read(input.work_ids, here(caller), caller.host_plugin?.plugin_id, { reply: input.with_reply === true && !askedByAnother(caller), reads: input.with_reads === true, lines: input.lines })),
+    bindActionHandler(assistantScheduledActions.behind, (input, caller) => ({ plugins: service().named(input.plugins ?? othersBehind(caller)) })),
     bindActionHandler(assistantScheduledActions.stop, (input, caller) => service().stop(input.work_id, here(caller), caller)),
   ] };
 }

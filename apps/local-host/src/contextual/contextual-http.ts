@@ -12,7 +12,7 @@ import {
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { activeLocale, dropHomeTable, homeSlot, homeTable, homeTablesKey, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
+import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION } from "./ranking.js";
 import { isRecord, isExactAction, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -168,7 +168,7 @@ function destinationsFor(views: readonly ActionView[], focus: SurfaceFocus, land
     const view = views.find(entry => isExactAction(entry, item.action));
     const intake = view?.action.intake;
     return { key: item.key, title: item.title, plugin_title: item.provider_title, ...(view?.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
-      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}), ...(view && directEligible(view, views, new Set()) ? { at_once: true as const } : {}) };
+      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}), ...(view && directEligible(view, views, () => true) ? { at_once: true as const } : {}) };
   });
 }
 
@@ -213,7 +213,7 @@ const installOf = (views: readonly ActionView[], reference: ActionReference & { 
  */
 function directCreationAllowed(view: ActionView, views: readonly ActionView[], draft: ContextualDraft): boolean {
   const intake = view.action.intake;
-  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && draft.missing.length === 0 && directEligible(view, views, new Set());
+  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && draft.missing.length === 0 && directEligible(view, views, () => true);
 }
 
 function keepUndo(owner: UndoOwner, views: readonly ActionView[], install: string,
@@ -540,8 +540,6 @@ function prepareQuestions(home: string, focus?: SurfaceFocus, asks = { place: fa
   const callId = randomUUID();
   return { words: { next: next.system, surface: surface.system }, recordUse: () => { for (const part of parts) part.recordUse(callId); } };
 }
-
-export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
 
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {
   return home ? homeTable(home, services) : homeless ??= createJudgmentService(undefined);

@@ -79,8 +79,10 @@ export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: str
   const left = (run: string) => board.nodes.some(node => node.attempts.some(attempt => attempt.run?.id === run && (attempt.state !== "settled" || attempt.reason !== undefined)));
   return { done: done.length, total: done.length + open.length, open, cancelled: within.filter(node => node.state === "cancelled" && (node.attempts.length || isPartStep(node.id)) && !replaced.has(node.id)),
     checked(run) {
-      const last = latest(done), mine = latest(own), by = mine && finishedIn(mine);
-      return last !== undefined && word(last)?.human !== undefined || own.some(node => takenUp(node) >= brought) && (by === undefined || by === run || !left(by));
+      const last = latest(done), mine = latest(own);
+      const settled = (node: Node) => { const by = finishedIn(node); return by === undefined || by === run || !left(by); };
+      return last !== undefined && word(last)?.human !== undefined
+        || mine !== undefined && settled(mine) && own.some(node => takenUp(node) >= brought && settled(node));
     } };
 }
 

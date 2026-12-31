@@ -632,7 +632,6 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
     ["feed.sources.schedule", { source_id: source.source_id, mode: "interval", interval_minutes: 5 }],
     ["feed.sources.enabled", { source_id: source.source_id, enabled: false }],
     ["feed.sources.sync", { source_id: source.source_id }],
-    ["feed.sources.sync_many", { sources: ["https://feed.example.test/rss"] }],
   ];
   // Every call claims the pulls: what decides is what the calling plugin holds, not what its call says.
   const claimed = ["feed:read", "feed:write", ...pulls];

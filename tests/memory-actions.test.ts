@@ -93,7 +93,7 @@ test("the production learning Host queues original identities only, and respects
   let learningEnqueues = 0;
   t.mock.method(schedule, "enqueue", async (...args: Parameters<typeof enqueue>) => {
     const queued = await enqueue(...args);
-    if (args[0].kind === "memory.learn") {
+    if (args[0].kind === "memory.learn" && args[0].payload.source_kind !== "matter") {
       learningEnqueues++;
       savePrefs(memory.service, { ...person, consumer: "ui", person: true }, "personal", { learn_from_work: false });
       savePrefs(memory.service, { ...person, project_id: owner.project_id, consumer: "ui", person: true }, "project", { learn_from_work: false });
@@ -319,7 +319,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(freshMemoryEdit.memory!.text, "新授权更新");
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
   const project_ref = await testProjectReference(host, home)(PERSONAL_SPACE_PROJECT_ID);
-  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never, () => new Set());
+  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never);
   const gateway = await (await assistant.actions!("prologue")).discover();
   assert.ok(gateway.length > 0);
   assert.equal(gateway.some(view => view.provider.provider_id === MEMORY_PROVIDER_ID), false);

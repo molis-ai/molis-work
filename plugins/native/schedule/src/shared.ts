@@ -11,6 +11,8 @@ export const scheduleErrors = defineErrorCodes("schedule", {
   /** The title, the words, the time or the repeat rule cannot be used, or the request does not suit what it is about. */
   invalid: "invalid",
   not_found: "not_found",
+  /** The task changed since the change that is to be taken back. */
+  conflict: "conflict",
 });
 
 export type ScheduleReader = Pick<PluginDatabaseReader, "get" | "all">;
@@ -74,7 +76,6 @@ export const taskFields = {
 export const createTaskInput = object(taskFields, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
 export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
-export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;
 
 export const wakeInput = object({ entry_key: text, due_at: text });
 

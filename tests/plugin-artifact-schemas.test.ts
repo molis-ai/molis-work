@@ -69,11 +69,11 @@ test("RAC-2342: platform Artifact UI has no Plugin Manifest or registration; the
   // The type the 成果库 writes is the Host's own producer's declaration, with the preview action that type names.
   assert.deepEqual(module.ARTIFACTS_HOST_PRODUCER.produces.map(type => type.artifact_type_id), ["io.molis.work.document"]);
   assert.deepEqual(module.ARTIFACTS_HOST_PRODUCER.actions.map(action => action.capability_id), ["artifacts.documents.preview"]);
-  assert.ok(module.ARTIFACT_ACTIONS.some(action => action === module.ARTIFACTS_HOST_PRODUCER.actions[0]), "and it is one of the 18 the module serves");
+  assert.ok(module.ARTIFACT_ACTIONS.some(action => action === module.ARTIFACTS_HOST_PRODUCER.actions[0]), "and it is one of the 19 the module serves");
 });
 
-test("RAC-2342: the Module keeps all 18 actions and the platform provider and producer identities", () => {
-  assert.equal(module.ARTIFACT_ACTIONS.length, 18);
+test("RAC-2342: the Module keeps all 19 actions and the platform provider and producer identities", () => {
+  assert.equal(module.ARTIFACT_ACTIONS.length, 19);
   // RAC-1047 (PG-077): the id the actions are called by and the identity a version carries are two constants with one value each, pinned.
   assert.equal(module.ARTIFACTS_PROVIDER_ID, "system.artifacts");
   assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "Artifacts");

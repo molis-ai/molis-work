@@ -12,7 +12,7 @@ import { excerptSubjects, keepExcerpts, messageExcerpts, readExcerpts } from "./
 import { messageBody, messageSubjects } from "./subjects.js";
 
 export { ImError } from "../errors.js";
-export type ImDatabase = Pick<SqliteDatabase, "prepare" | "exec" | "transaction">;
+export type ImDatabase = Pick<SqliteDatabase, "prepare" | "exec" | "transaction" | "function">;
 export interface ImSession { id: string; member_id: string | null; expires_at: number }
 export interface ImIdentity {
   member(session: ImSession): ImMember | null;
@@ -228,10 +228,11 @@ function readThreadState(db: ImDatabase, roomId: string, threadId: string): ImTh
 /** Newest first, `size` at a time; the cursor is the last returned sequence. */
 function searchMessages(db: ImDatabase, roomId: string, query: string, before: number | null, size: number): ImSearchPage {
   if (!query.trim()) return { items: [], next_cursor: null };
+  const needle = query.toLowerCase();
   const rows = db.prepare(`SELECT m.id,m.sequence FROM im_messages m LEFT JOIN im_threads t ON t.id=m.thread_id
-    WHERE m.room_id=? AND m.deleted_at IS NULL AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0
-      OR EXISTS(SELECT 1 FROM im_message_excerpts e WHERE e.message_id=m.id AND instr(lower(e.text),lower(?))>0))
-    ORDER BY m.sequence DESC LIMIT ?`).all(roomId, before, before, query, query, query, size + 1) as { id: string; sequence: number }[];
+    WHERE m.room_id=? AND m.deleted_at IS NULL AND (? IS NULL OR m.sequence<?) AND (instr(im_lower(m.body),?)>0 OR instr(im_lower(t.title),?)>0
+      OR EXISTS(SELECT 1 FROM im_message_excerpts e WHERE e.message_id=m.id AND instr(im_lower(e.text),?)>0))
+    ORDER BY m.sequence DESC LIMIT ?`).all(roomId, before, before, needle, needle, needle, size + 1) as { id: string; sequence: number }[];
   const page = finishCursorPage(rows, size, last => String(last.sequence));
   return { items: page.items.map(row => readMessage(db, roomId, row.id)), next_cursor: page.next_cursor };
 }
@@ -465,6 +466,7 @@ function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId
 /** Identity/cookie/Origin/SSE lifecycle belongs to the shared server transport. */
 export function createImDomain({ db, identity, events }: ImDomainOptions) {
   createImSchema(db);
+  db.function("im_lower", (value: unknown) => (typeof value === "string" ? value.toLowerCase() : null));
   const requireSession = (session: ImSession | null): ImSession => {
     if (!session || session.expires_at <= Date.now()) throw new ImError("im.unauthenticated", "IM session missing or expired", 401, { text_key: "workbench.discussion.name-prompt" });
     return session;
@@ -650,10 +652,11 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     find(projectId: string, query: string | undefined, lines: number): DiscussionFound | undefined {
       const room = roomOf(projectId);
       if (!room) return undefined;
+      const needle = query?.toLowerCase() ?? null;
       const rows = db.prepare<unknown[], SaidRow & { more: number; last_at: string }>(`SELECT * FROM (SELECT said.*, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY sequence DESC) AS place, COUNT(*) OVER (PARTITION BY thread_id) - ? AS more,
           (SELECT created_at FROM im_messages newest WHERE newest.room_id = ? AND newest.thread_id IS said.thread_id AND newest.deleted_at IS NULL ORDER BY newest.sequence DESC LIMIT 1) AS last_at
-          FROM (${SAID}) said WHERE ? IS NULL OR instr(lower(text), lower(?)) > 0) WHERE place <= ? ORDER BY last_at DESC, sequence DESC`)
-        .all(lines, room.id, room.id, query ?? null, query ?? null, lines), topics = topicsOf(room.id), talks = new Map<string | null, DiscussionTalk>();
+          FROM (${SAID}) said WHERE ? IS NULL OR instr(im_lower(text), ?) > 0) WHERE place <= ? ORDER BY last_at DESC, sequence DESC`)
+        .all(lines, room.id, room.id, needle, needle, lines), topics = topicsOf(room.id), talks = new Map<string | null, DiscussionTalk>();
       for (const row of rows) {
         const talk = talks.get(row.thread_id);
         if (talk) talk.lines.push(lineOf(row, room.owner));

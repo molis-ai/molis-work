@@ -51,7 +51,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const makeNode = (selector: string) => {
     const node = Object.assign(new EventTarget(), {
       selector,
-      hidden: selector === "[data-browser-live]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
+      hidden: selector === "[data-browser-live]" || selector === "[data-browser-pages]" || selector === "[data-browser-sites]" || selector === "[data-search-picker]",
       disabled: false,
       checked: true,
       value: "",
@@ -144,6 +144,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
     },
     WebSocket: FakeWebSocket,
     ResizeObserver: class { observe() {} },
+    MutationObserver: class { observe() {} },
     molisWorkRequest: request,
     TextEncoder,
   });

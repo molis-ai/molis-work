@@ -96,7 +96,7 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
     const enqueue = schedule.enqueue.bind(schedule), attempts: Array<Parameters<typeof enqueue>[0]> = [];
     const failure = privateFailure(); let refuse = true;
     t.mock.method(schedule, "enqueue", async (input: Parameters<typeof enqueue>[0]) => {
-      if (input.kind === "memory.learn") { attempts.push(input); if (refuse) throw failure; }
+      if (input.kind === "memory.learn" && input.payload.source_kind !== "matter") { attempts.push(input); if (refuse) throw failure; }
       return enqueue(input);
     });
     const { service, store } = assistantServiceFor(f.ports);

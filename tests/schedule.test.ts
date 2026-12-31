@@ -78,6 +78,28 @@ test("125-4b turned off it waits for nothing; changed, it keeps what was left ou
   await assert.rejects(bench.item(task.id), refused("schedule.not_found", "schedule.error.task-missing"));
 });
 
+test("S-agent-undo each change to a task is taken back by its id, whole, and refused once the task changed or ran since", async t => {
+  const bench = await scheduleBench(t), revert = (change_id: string) => bench.call(scheduleActions.revert, { change_id });
+  const { item: task, change_id: made } = await bench.call<ScheduleWritten>(scheduleActions.create, { title: "周一简报", instructions: "写三句话。", repeat: weekly([1]) });
+  const renamed = await bench.call<ScheduleWritten>(scheduleActions.update, { task_id: task.id, title: "周会简报", repeat: weekly([2]) });
+  const off = await bench.call<{ change_id: string }>(scheduleActions.setEnabled, { id: task.id, enabled: false });
+  await assert.rejects(revert(renamed.change_id!), refused("schedule.conflict", "schedule.error.changed-since"));
+  await revert(off.change_id);
+  await revert(renamed.change_id!);
+  const { updated_at: _then, ...before } = task, { updated_at: _now, ...after } = await bench.item(task.id);
+  assert.deepEqual(after, before);
+  await assert.rejects(revert(off.change_id), refused("schedule.not_found", "schedule.error.change-gone"), "once");
+  await bench.call(scheduleActions.run, { id: task.id });
+  await assert.rejects(revert(made!), refused("schedule.conflict", "schedule.error.changed-since"), "one that ran is not taken back as new");
+  const ran = await bench.item(task.id), deleted = await bench.call<{ change_id: string }>(scheduleActions.remove, { id: task.id });
+  await revert(deleted.change_id);
+  const back = await bench.item(task.id);
+  assert.deepEqual([back.title, back.next_at, back.runs], [ran.title, ran.next_at, ran.runs], "with its runs and its next time");
+  const second = await bench.call<ScheduleWritten>(scheduleActions.create, { title: "另一件", instructions: "看一眼。", repeat: daily() });
+  await revert(second.change_id!);
+  assert.deepEqual((await bench.list()).items.map(item => item.id), [task.id]);
+});
+
 test("125-4b what cannot be a time is refused in words, and nothing is kept", async t => {
   const bench = await scheduleBench(t);
   for (const [input, key] of [
@@ -282,6 +304,21 @@ test("117-2 a task whose words are changed keeps its plugin where whoever change
   await change({ task_id: id, hand_to: { plugin_id: "coder" } });
   await bench.call(scheduleActions.remove, { id });
   assert.equal(world.hands.size, 0, "nobody is chosen for a task that is gone");
+});
+
+test("117-2 a card that is up, stopped or cannot be shown leaves the task and the plugin chosen for it as they were asked for, never one without the other", async t => {
+  const bench = await scheduleBench(t), { world } = bench, other = { ...CODER, plugin_id: "other", title: "Other" }, stop = new AbortController();
+  world.takers = [{ ...CODER, lets: true }, other];
+  const { id } = await bench.create({ repeat: daily(), hand_to: { plugin_id: "coder" } }), kept = async () => { const { title, hand_to } = await bench.item(id); return [title, hand_to?.plugin_id]; };
+  const change = (title: string, caller: object = {}) => bench.call<ScheduleWritten>(scheduleActions.update, { task_id: id, title, hand_to: { plugin_id: "other" } }, { ...AGENT, ...caller });
+  const seen: unknown[] = [];
+  world.letIt = async () => { seen.push(await kept()); stop.abort(); stop.signal.throwIfAborted(); return false; };
+  await assert.rejects(change("换人做", { signal: stop.signal, beforeEffect: async () => { stop.signal.throwIfAborted(); } }), { name: "AbortError" });
+  assert.deepEqual([seen, await kept()], [[["换人做", "other"]], ["换人做", "other"]]);
+  world.letIt = async () => { throw new ActionError("actions.unavailable", "No card can be shown", { text_key: "common.error.unavailable" }); };
+  assert.deepEqual([(await change("再换")).lets, await kept()], [false, ["再换", "other"]]);
+  const add = await bench.call<ScheduleWritten>(scheduleActions.create, { title: "另一件", instructions: "修好", repeat: daily(), hand_to: { plugin_id: "other" } }, AGENT);
+  assert.deepEqual([add.lets, add.item.hand_to], [false, { plugin_id: "other" }]);
 });
 
 test("117-2 a sentence that asks for a change names who makes it, of those who can now", async t => {

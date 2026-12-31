@@ -1,4 +1,4 @@
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   EVALUATION_RULES_REVISION,
   type EvaluationAnswer,
@@ -356,6 +356,13 @@ function evalBoardTasks(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCo
   return fits ? ok(rationale, pointers) : fail(rationale, pointers);
 }
 
+function evalLeftOpen(rule: EvaluationDeterministicRule, ctx: RuleEvaluationContext): RawVerdict {
+  const left = ctx.answer?.left_open;
+  if (left === undefined) return unknown(["evidence_missing"], words("workbench.evaluation.reason.conversation-unsaid"), []);
+  const rationale = words(left ? "workbench.evaluation.reason.conversation-stays" : "workbench.evaluation.reason.conversation-ends");
+  return left === rule.left_open ? ok(rationale, []) : fail(rationale, []);
+}
+
 function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return unknown(["unexposed"], words("workbench.evaluation.reason.unexposed"), []);
@@ -382,6 +389,7 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
       return ok(words("workbench.evaluation.reason.count-in-range", { count: matched.length }), ptrs());
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
+    case "conversation_left_open": return evalLeftOpen(rule, ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);
     case "evidence_text": {
@@ -559,7 +567,7 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
       ...(ctx.answer && !kept ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
   } catch (error) {
     if (ctx.caller.signal?.aborted) throw error;
-    return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: (error instanceof Error ? error.message : String(error)).slice(0, JUDGE_FAILURE_CHARS) });
+    return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: errorMessage(error).slice(0, JUDGE_FAILURE_CHARS) });
   }
   const judge = { ...judged.receipt, points: judged.points };
   const against = new Set(judged.points.filter(point => point.verdict === "not_met").map(point => point.point_id));

@@ -14,7 +14,7 @@ import { carriesVendorKey, createMemoryChanges, type MemoryWritesPorts } from ".
 import { candidateView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, saidInWork, toEntryMeta } from "./facts.js";
 import { createMemoryDuplicates } from "./mutations.js";
 import type { MemoryOperations } from "./operations.js";
-import { assertFormationFacts, autoOffText, drawnMeta, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
+import { assertFormationFacts, autoOffText, drawnMeta, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
 import { newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
@@ -76,7 +76,7 @@ async function settleByPolicy(
     candidate_expected_version: input.candidate_version ?? candidate?.version ?? 0 });
   const updated = await ports.backend.withCaller(caller).candidates.settleInto({ candidate_id,
     candidate_expected_version: mark.candidate_expected_version!, operation_id: mark.operation_id, ...optSignal(caller.signal),
-    target: { memory_id: entry.memory_id, expected_version: mark.expected_version!, change: { text, meta: toEntryMeta(meta, drawnMeta(entry.meta, { expires_at: meta.expires_at, check_first: input.check_first })) } },
+    target: { memory_id: entry.memory_id, expected_version: mark.expected_version!, change: { text, meta: toEntryMeta(meta, drawnMeta(entry.meta, { expires_at: meta.expires_at, check_first: input.check_first, matter: !!candidate && isMatter(candidate.meta) })) } },
     by: { by: "policy", policy: input.policy.policy, version: input.policy.version } });
   return { entry: updated, operation_id: mark.operation_id, candidate_id, before_version: mark.expected_version! };
 }
@@ -351,7 +351,8 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     const card = ports.cards.chosen(caller, input.card_id);
     const result = await saveMemory(ports, duplicates, caller, { ...input, card_id: card?.card_id ?? null }), memory = result.memory;
     // What was there already stays on its cards; one that was on none takes the one named now.
-    if (!card || !memory || result.outcome === "duplicate" && memory.cards.length) return result;
+    // An Agent whose words nobody checked only suggests, so it puts nothing the person has kept on a card.
+    if (!card || !memory || result.outcome === "duplicate" && (memory.cards.length || input.said !== undefined && !caller.person && !input.originals)) return result;
     ports.cards.file(caller.actor_id, card.card_id, [memory.memory_id]);
     return { ...result, memory: { ...memory, cards: [...new Set([...memory.cards, card.card_id])] } };
   };
@@ -398,6 +399,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     },
     change: changes.change,
     eraseAgain: changes.eraseAgain,
+    eraseMessages: changes.eraseMessages,
     undo: changes.undo,
     signal: (caller: MemoryCaller, report: MemorySignalReport) => reportSignal(ports, caller, report),
   };

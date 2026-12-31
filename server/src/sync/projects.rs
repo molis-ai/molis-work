@@ -229,6 +229,8 @@ pub(super) async fn project_response(
             .bind(&[team.access.space.as_str().into(),id.into()])?.first::<String>(Some("subject")).await?,
         "invite"|"transfer"|"designate"|"change" if team.level(&db,id,false).await? >= MANAGE || team.role=="OWNER" =>
             Some(crate::validation::string(&payload,"userId",200)?.to_owned()),
+        "reinstate" if team.role=="OWNER" => db.prepare("SELECT a.state->>'$.lead.userId' AS subject FROM team_project_access a JOIN team_live_projects p ON p.space=a.space AND p.project=a.project WHERE a.space=? AND a.project=?")
+            .bind(&[team.access.space.as_str().into(),id.into()])?.first::<String>(Some("subject")).await?,
         _=>None,
     };
     if let Some(target) = dependency.filter(|p| p != &team.access.user) {

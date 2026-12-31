@@ -7,7 +7,7 @@ import { openSide } from "./open.js";
 import type { OpenItem } from "./open-said.js";
 import { mountPast } from "./past.js";
 import { change, changeCards, forget, moveBack, restoreBatch, say, settle, store, takeBack } from "./store.js";
-import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, samePlaces, shortDay, tagOf, UNFILED } from "./words.js";
+import { act, activeAlwaysCount, ALWAYS_USAGE_NOTICE_AT, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, NAMING_CARD_ID, onCards, samePlaces, shortDay, tagOf, UNFILED } from "./words.js";
 
 interface PageState {
   category: string;
@@ -43,11 +43,13 @@ function lately(rows: readonly MemoryBoardRow[]): { live: MemoryBoardRow[]; idle
   return idle.length === rows.length ? { live: [...rows], idle: [] } : { live: rows.filter(row => !idle.includes(row)), idle };
 }
 
-function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean): string {
+export function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean, alwaysTotal = 0): string {
   const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
+  const always = live.filter(row => row.always), regular = live.filter(row => !row.always);
   const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
+  const alwaysGroup = always.length ? `<div class="memory-always-group" data-memory-always-group>${heading(say("workbench.memory-page.every-time"))}${alwaysTotal >= ALWAYS_USAGE_NOTICE_AT ? `<p class="memory-hint" data-memory-always-notice>${e(say("workbench.memory-page.always-usage-notice", { count: alwaysTotal }))}</p>` : ""}${list(always.map(draw))}</div>` : "";
   return `<section class="memory-card" data-memory-card="${e(id)}"><header><h2>${e(name)}</h2>${settings ? glyphAct(say("workbench.memory-page.card-settings", { card: name }), "settings", "card-settings", id, { className: "memory-quiet" }) : ""}</header>
-    ${live.length || !passing.length && away.length ? "" : passing.length ? "" : `<p class="memory-none">${e(say("workbench.memory-page.card-empty"))}</p>`}${live.length ? list(live.map(draw)) : ""}
+    ${live.length || passing.length || away.length ? "" : `<p class="memory-none">${e(say(id === NAMING_CARD_ID ? "workbench.memory-page.naming-empty" : "workbench.memory-page.card-empty"))}</p>`}${alwaysGroup}${regular.length ? list(regular.map(draw)) : ""}
     ${passing.length ? heading(say("workbench.memory-page.exceptions")) + list(passing.map(draw)) : ""}
     ${idle.length ? idleOpen ? `${heading(say("workbench.memory-page.idle-n", { count: idle.length }))}<p class="memory-hint">${e(say("workbench.memory-page.idle-hint"))}</p>${list(idle.map(row => `<li class="memory-row" data-memory-row="${e(row.memory_id)}"><button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(row.memory_id)}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(say("workbench.memory-page.last-looked", { date: shortDay(row.looked_at!) }))}</span></button>${act(say("workbench.memory-page.move-back"), "move-back", row.memory_id, { variant: "ghost" })}</li>`))}`
       : act(say("workbench.memory-page.idle-n", { count: idle.length }), "open-away", IDLE + id, { variant: "ghost", className: "memory-fold" }) : ""}
@@ -60,7 +62,7 @@ const found = (board: MemoryBoard, query: string) => { const words = query.trim(
 export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: AbortSignal): void {
   const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), adding: undefined, choosing: undefined };
   const surface = root.closest<HTMLElement>("[data-work-surface]") ?? root;
-  let front: string | undefined;
+  let front: string | undefined, picking: { rows: string[]; ticked?: Set<string> } | undefined;
   /** 「以前的对话」 stands where the memories stood, until the way back is taken. */
   let leavePast: (() => void) | undefined, shown = false;
   /** 「整理过的」 is open beside the page and asks there: a question is on screen once. */
@@ -86,9 +88,9 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
       : `<header class="memory-head"><h1>${e(say("workbench.memory-page.title"))}</h1></header><p class="memory-none" role="status">${e(say("workbench.memory-page.reading"))}</p><div class="memory-waiting" aria-hidden="true">${Array.from({ length: 7 }, () => renderSkeleton()).join("")}</div>`;
     if (state.query !== undefined) return `<header class="memory-head"><h1>${e(say("workbench.memory-page.find"))}</h1><div class="memory-tools">${act(say("workbench.memory-page.find-done"), "find-done", "", { variant: "ghost" })}</div></header>
       <input class="mw-input memory-find" type="search" data-memory-find autocomplete="off" aria-label="${e(say("workbench.memory-page.find-what"))}" value="${e(state.query)}"><div data-memory-found aria-live="polite">${results(board)}</div>`;
-    const here = category(board), rows = store.rows(), cards = cardsById(board);
-    const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true)).join("")
-      : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false);
+    const here = category(board), rows = store.rows(), cards = cardsById(board), alwaysTotal = activeAlwaysCount(rows, id => store.leaving(id));
+    const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true, alwaysTotal)).join("")
+      : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false, alwaysTotal);
     const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
     const adding = state.adding?.category_id === here?.category_id ? state.adding : undefined;
     const add = here ? adding ? `<form class="memory-add" data-memory-add><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required autocomplete="off" value="${e(adding.words.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
@@ -132,7 +134,10 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     if (!state.selected.size) state.choosing = undefined;
     root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
-    if (places && store.board) places.append(spacesPicker({ value: [], projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
+    if (places && store.board) {
+      if (!picking || picking.rows.length !== state.selected.size || picking.rows.some(id => !state.selected.has(id))) picking = { rows: [...state.selected] };
+      places.append(spacesPicker({ value: [], draft: picking, projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
+    } else picking = undefined;
     if (!held || held.isConnected) return;
     const again = mark ? [...root.querySelectorAll<HTMLElement>(`[data-memory-act="${mark}"]`)].find(one => one.dataset.memoryArg === arg) : undefined;
     (again ?? (row ? focusable(row) : undefined))?.focus({ preventScroll: true });
@@ -170,13 +175,13 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     const back = () => { leavePast?.(); leavePast = undefined; paint(); root.querySelector<HTMLElement>(`[data-memory-act="past"], [data-memory-find]`)?.focus(); };
     leavePast = mountPast(root, { query, back, openItem, ...(signal ? { signal } : {}) });
   };
-  const actions: Record<string, (arg: string) => void> = {
+  const actions: Record<string, (arg: string, button: HTMLElement) => void> = {
     "restore-batch": id => void restoreBatch(id),
     open: show, select, "take-back": id => void takeBack(id), reload: () => void store.load(), find, "find-done": findDone,
     "open-away": id => { state.opened.add(id); paint(); },
     "move-back": id => void moveBack(id),
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
-    keep: id => void settle(id, true), decline: id => void settle(id, false), tidied: () => openSide({ view: "tidied" }),
+    keep: (id, button) => void settle(id, true, button.dataset), decline: (id, button) => void settle(id, false, button.dataset), tidied: () => openSide({ view: "tidied" }),
     "card-settings": id => openSide({ view: "card", id }), "category-settings": id => openSide({ view: "category", id }),
     "add-card": () => {
       const here = store.board && category(store.board);
@@ -197,7 +202,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   root.addEventListener("click", event => {
     const target = event.target as Element, button = target.closest<HTMLElement>("[data-memory-act]");
     if (target.closest("[data-selection-clear]")) { state.selected.clear(); paint(); return; }
-    if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "");
+    if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "", button);
   }, { signal });
   const cardWords = (form: HTMLFormElement) => {
     const data = new FormData(form);

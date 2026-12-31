@@ -416,7 +416,7 @@ test("S-68 ATTN-OWNER-08 Feed's Inbox read chain and Goals' reconcile stay with 
     definitions: [subjectDefinition], handlers: [subjectAction],
   });
   t.after(stop);
-  const viewCaller: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["inbox:read"] };
+  const viewCaller: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["inbox:read", "feed:read"] };
   await assert.rejects(inbox.invoke(viewCaller, subjectDefinition, { subject_id: owned.entry_id }), { code: "feed.entry_not_found" });
   assert.equal(relatedReads, 0, "the owned alias never reaches the Goal material resolver");
   goals.projectOpened(DEMO_PROJECT_ID);

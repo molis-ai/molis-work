@@ -17,6 +17,7 @@ import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base"
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
 import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
+import { scheduledWorksOf } from "@molis-ai/molis-work-service-assistant";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   type OverviewInstallation, partitionIdsOnDisk, PartitionPlatformServices, partitionOverviewLibraries,
@@ -518,6 +519,7 @@ function pluginDisabled(state: PartitionHostState, pluginId: string, partitionId
   const manifest = manifestOf(state, pluginId);
   if (!manifest) return;
   const installId = installIdentity(manifest);
+  scheduledWorksOf.get(state.host.home)?.turnedOff(pluginId, partitionId);
   if (state.host.services) state.host.services.pluginDisabled(installId, partitionId);
   else forgetInstallationPlatformRecords(state.host.home, installId, partitionId, { dataGoes: false, installedElsewhere: true });
 }

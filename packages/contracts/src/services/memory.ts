@@ -229,6 +229,8 @@ export interface MemoryCandidate {
   hold_reason: string | null;
   /** An existing memory it would replace or merge into. */
   supersedes: string | null;
+  /** A formed correction may only apply to this original version. Shown to the person for review. */
+  fixed_target_version?: number;
   /** The card it goes on once accepted; null: unfiled, or on `new_card`. */
   card_id: string | null;
   /** The card the AI suggests with it, for none there fits: accepting the suggestion makes it. */
@@ -255,6 +257,8 @@ export interface MemoryChange {
   /** The memory is still there, but its stored record cannot be read. */
   text_unreadable?: true;
   by: MemoryActor;
+  /** At night, from what the person said over several rounds: the account of one matter. It belongs to no answer of the conversation. */
+  account?: true;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */
@@ -435,6 +439,8 @@ export interface MemoryChangeActionInput extends Omit<MemoryChangeRequest, "acti
 export interface MemoryChangeResult {
   memory: MemoryItem | null;
   change: MemoryChange;
+  /** Of an erase by the person: the accounts of the matter that told it too, forgotten with it. They may take those back for a minute. */
+  also_forgotten?: MemoryForgetting;
 }
 
 /** A forgetting the person can still take back until `until`. It is decided already: closing the app then leaves them forgotten. */
@@ -442,7 +448,11 @@ export interface MemoryForgetting { forget_id: string; memory_ids: string[]; unt
 
 export interface MemoryHistoryResponse { memory_id: string; pruned_through_version?: number; revisions: MemoryRevisionView[] }
 
-export interface MemoryCandidateDecision { candidate_id: string; expected_version?: number; text?: string }
+export interface MemoryCandidateDecision {
+  candidate_id: string; expected_version?: number; text?: string;
+  /** For a correction the person confirms both the suggestion and the original they saw. */
+  expected_target_version?: number;
+}
 
 /* ---- upkeep: pairs for the person, and the report of one pass (spec §6.4) ---- */
 
@@ -567,7 +577,7 @@ const itemSchema = { type: "object", properties: {
 const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text, title: text }, required: ["work_id", "title"] }] };
 const candidateSchema = { type: "object", properties: {
   candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
-  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, card_id: nullableText,
+  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, fixed_target_version: { type: "integer", minimum: 1 }, card_id: nullableText,
   new_card: { anyOf: [{ type: "null" }, { type: "object", properties: { category_id: text, name: text, keeps: text, open_when: text }, required: ["category_id", "name", "keeps", "open_when"] }] },
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },
   required: ["candidate_id", "version", "spaces", "character_id", "kind", "text", "applies", "basis", "why", "from", "work", "hold_reason", "supersedes", "card_id", "new_card", "state", "created_at", "memory_id"],
@@ -641,7 +651,9 @@ export const memoryActions = {
         required: ["kind", "id"] } }, required: ["text"] }),
     output_schema: { type: "object", properties: { outcome: { enum: ["written", "replaced", "duplicate", "candidate", "refused"] }, reason: text, applies_text: text,
       memory: { anyOf: [{ type: "null" }, itemSchema] }, candidate: { anyOf: [{ type: "null" }, candidateSchema] }, change_id: nullableText },
-      required: ["outcome", "reason", "applies_text", "memory", "candidate", "change_id"] } } } as ActionDefinition<MemoryWriteRequest, MemoryWriteResult>,
+      required: ["outcome", "reason", "applies_text", "memory", "candidate", "change_id"] },
+    // An Agent's is only suggested: nothing is remembered until the person accepts it, and they turn it down where they are asked.
+    nothing_to_undo: true } } as ActionDefinition<MemoryWriteRequest, MemoryWriteResult>,
   change: { capability_id: "memory.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Edit or disable a memory", description: "Change text, category or context, disable without deleting, re-enable, restore an earlier revision or, for the person only, change the spaces it is used in or have every round given it. Use memory.remove for deletion.",
     input_schema: inputSchemaFor<MemoryChangeActionInput>()({ type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "restore", "spaces", "always"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,
@@ -671,7 +683,7 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number; passage: string | string[] }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 },
       passage: { anyOf: [{ type: "string", minLength: 1, pattern: "\\S" }, { type: "array", minItems: 1, maxItems: 50, items: { type: "string", minLength: 1, pattern: "\\S" } }] } },
       required: ["memory_id", "passage"] }),
-    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
+    output_schema: { type: "object", properties: { also_forgotten: { type: "object", properties: { forget_id: { type: "string" }, memory_ids: { type: "array", items: { type: "string" } }, until: { type: "string" } }, required: ["forget_id", "memory_ids", "until"] }, memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
   history: { capability_id: "memory.history", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "View memory revisions", description: "Show the versions of a memory before and after each change.",
     input_schema: inputSchemaFor<{ memory_id: string }>()({ type: "object", properties: { memory_id: memoryId }, required: ["memory_id"] }),
@@ -686,8 +698,8 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ spaces?: MemorySpaces; work_id?: string }>()({ type: "object", properties: { spaces: spacesSchema, work_id: { type: "string", maxLength: 200 } } }),
     output_schema: { type: "object", properties: { candidates: { type: "array", items: candidateSchema } }, required: ["candidates"] } } } as ActionDefinition<{ spaces?: MemorySpaces; work_id?: string }, { candidates: MemoryCandidate[] }>,
   accept: { capability_id: "memory.candidates.accept", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
-    title: "Accept a memory suggestion", description: "Approve a pending suggestion, optionally after editing it. It takes effect immediately.",
-    input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
+    title: "Accept a memory suggestion", description: "Accept the suggestion as written or edit it first.",
+    input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 }, expected_target_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
     output_schema: { type: "object", properties: { candidate: candidateSchema, memory: { anyOf: [{ type: "null" }, itemSchema] } }, required: ["candidate", "memory"] } } } as ActionDefinition<MemoryCandidateDecision, { candidate: MemoryCandidate; memory: MemoryItem | null }>,
   discard: { capability_id: "memory.candidates.discard", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Decline a memory suggestion", description: "Decline a pending suggestion and suppress future suggestions with the same content.",
@@ -896,6 +908,11 @@ export interface MemoryCandidateRecord extends MemoryCandidate {
   formal_expires_at?: string | null;
   /** Kept as one that may have changed by the time it is used. */
   check_first?: true;
+  /**
+   * The account of a matter that took several rounds: the round each of `source_refs` was said in, which of them each paragraph rests on, and
+   * the one in which the person said how it ended. What keeps it checks these again.
+   */
+  matter?: { readonly rounds: readonly string[]; readonly paragraphs: readonly (readonly number[])[]; readonly ended: number };
   actor_id: string;
 }
 

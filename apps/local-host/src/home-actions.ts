@@ -11,7 +11,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, isWorkEventSource, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
 import { hostLog, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { functionsModelAvailable, parseRuleKey, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
+import { functionsModelAvailable, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { createProjectJudgments, type JudgmentUsePorts, type ProjectJudgments } from "./judgment-uses.js";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
@@ -559,31 +559,17 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
 
 export interface HomeDockHttpOptions { actions: BoundActionClient; invalidateWebView(): void }
 
-/** Retains the public URL; configuration and discovery use the same system actions as other callers. */
+/** Retains the public Home offer prepare/execute URLs over the shared system actions. */
 export async function handleHomeDockJudgmentHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   options: HomeDockHttpOptions): Promise<boolean> {
-  if (["/api/home/actions/choices", "/api/home/actions/prepare", "/api/home/actions/execute"].includes(url.pathname) && request.method === "POST") {
-    try {
-      const body: unknown = await readLocalWebBody(request);
-      const result = url.pathname.endsWith("/choices") ? await options.actions.invoke(homeActions.choices, body as { subject_kind?: string }) : url.pathname.endsWith("/execute")
-        ? await options.actions.invoke(homeActions.execute, body as HomeOfferExecutionInput)
-        : await options.actions.invoke(homeActions.offers, body as SubjectOffersInput);
-      if (url.pathname.endsWith("/execute")) options.invalidateWebView();
-      sendLocalWebJson(response, 200, result);
-    } catch (error) {
-      sendLocalWebRefusal(response, error);
-    }
-    return true;
-  }
-  if (url.pathname !== "/api/home/dock-judgment" || !["GET", "POST"].includes(request.method ?? "")) return false;
+  if (!["/api/home/actions/prepare", "/api/home/actions/execute"].includes(url.pathname) || request.method !== "POST") return false;
   try {
-    if (request.method === "POST") {
-      const functionKey = parseRuleKey(await readLocalWebBody(request));
-      if (functionKey === undefined) throw new ActionError("actions.input_invalid", "Expected a published function or an empty selection", { text_key: "workbench.home.error.choose-function" });
-      await options.actions.invoke(homeActions.writeJudgment, { function_key: functionKey });
-      options.invalidateWebView();
-    }
-    sendLocalWebJson(response, 200, await options.actions.invoke(homeActions.readJudgment, {}));
+    const body: unknown = await readLocalWebBody(request);
+    const result = url.pathname.endsWith("/execute")
+      ? await options.actions.invoke(homeActions.execute, body as HomeOfferExecutionInput)
+      : await options.actions.invoke(homeActions.offers, body as SubjectOffersInput);
+    if (url.pathname.endsWith("/execute")) options.invalidateWebView();
+    sendLocalWebJson(response, 200, result);
   } catch (error) {
     sendLocalWebRefusal(response, error);
   }

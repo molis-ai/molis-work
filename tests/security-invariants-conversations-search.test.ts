@@ -106,6 +106,30 @@ test("S-conversations-search what was said in 无痕 and the message a forgotten
   assert.deepEqual((await own.invoke(conversationActions.search, { query: "东门" })).conversations.map(one => one.conversation), [plain.session_id, quiet.session_id], "their own words are all theirs to find");
 });
 
+test("S-49 S-conversations-search the names of the conversations the person goes on with follow the search's rules, and no other way to the line tells one that was in 无痕", { timeout: 120_000 }, async t => {
+  const { f, send, from, mine } = await talks(t), project = f.project.project_id, asking = await send("上次放映会怎么定的"), incognito = { incognito: true, no_earlier: false };
+  const open = await send("给读书会找场地"), quiet = await send("要不要离职", { remembering: incognito }), later = await send("换个供应商"), alone = await send("从头想一件事", { remembering: { incognito: true, no_earlier: true } });
+  const own = await mine(), rules = "system.assistant.rules", works = [open, quiet, later];
+  for (const { work_id } of works) await own.invoke({ capability_id: "assistant.conversation.set-finished", provider_id: rules } as never, { work_id, finished: false } as never);
+  const names = async (asker: typeof asking, change: Partial<ActionCallContext> = {}) => ((await (await from(asker, project, { skill_round: { consumer: "assistant", named: [] }, ...change })).invoke({ capability_id: "assistant.background.read", provider_id: rules } as never, {} as never)) as { line: { resting: { subject: { id: string } }[] } }).line.resting.map(one => one.subject.id).sort();
+  assert.deepEqual(await names(asking), [open.work_id, later.work_id].sort());
+  assert.deepEqual(await names(alone), [], "one that is to use nothing from before is told none");
+  assert.deepEqual(await names(asking, { answers_plugins: [CODING] }), []);
+  // Made so afterwards, and turned off again: its name may be from then.
+  for (const on of [true, false]) {
+    assert.equal((await f.call(project, `/api/assistant/works/${later.work_id}/remembering`, { incognito: on })).status, 200);
+    assert.deepEqual(await names(asking), [open.work_id], String(on));
+  }
+  // The line itself, asked for a time as an Agent or an outside tool may, has no such name either, and says of none that it was left open.
+  const now = Date.now(), window = { from: new Date(now - 3_600_000).toISOString(), to: new Date(now + 3_600_000).toISOString(), now: new Date(now).toISOString() };
+  const titleOf = new Map((await own.invoke({ capability_id: "assistant.events", provider_id: rules } as never, window as never) as { events: { subject: { id: string }; title: string; left_open?: boolean }[] }).events.map(one => [one.subject.id, one]));
+  assert.deepEqual(works.map(({ work_id }) => titleOf.get(work_id)?.left_open), [true, true, true], "the person's own line tells them everything");
+  const seen = (await (await from(asking)).invoke({ capability_id: "assistant.events", provider_id: rules } as never, window as never) as { events: { subject: { id: string }; title: string; open: { title: string } | null; left_open?: boolean }[] }).events;
+  for (const { work_id } of [quiet, later]) { const one = seen.find(event => event.subject.id === work_id)!; assert.ok(one.title !== titleOf.get(work_id)!.title && one.open?.title !== titleOf.get(work_id)!.title, "its name is not told"); }
+  assert.equal(seen.find(event => event.subject.id === open.work_id)!.title, titleOf.get(open.work_id)!.title);
+  assert.ok(seen.every(event => event.left_open === undefined));
+});
+
 test("S-conversations-search a conversation that is to use nothing from before finds nothing; no plugin, outside tool or handed-on call reads here", { timeout: 120_000 }, async t => {
   const { f, send, from } = await talks(t), old = await send("东门几点开"), asking = await send("上次放映会怎么定的", { remembering: { incognito: true, no_earlier: true } }), other = await send("换个话题");
   const refused = async (change: Partial<ActionCallContext>, who = other) => { for (const ask of [(client: BoundActionClient) => search(client, { query: "东门" }), (client: BoundActionClient) => client.invoke(discussionActions.search, { query: "东门", project_ids: [f.other.project_id] }),

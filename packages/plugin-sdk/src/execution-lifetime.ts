@@ -299,12 +299,20 @@ export async function readBoundedBody(response: Pick<Response, "body">, maxBytes
   if (!reader) return new Uint8Array();
   const parts: Uint8Array[] = [];
   let size = 0;
+  let done = false;
   try {
     for (let part = await reader.read(); !part.done; part = await reader.read()) {
       size += part.value.byteLength;
       if (size > maxBytes) throw tooLarge();
       parts.push(part.value);
     }
-  } finally { void reader.cancel().catch(() => undefined); }
+    done = true;
+  } finally {
+    try {
+      if (!done) await reader.cancel().catch(() => undefined);
+    } finally {
+      reader.releaseLock();
+    }
+  }
   return Buffer.concat(parts, size);
 }

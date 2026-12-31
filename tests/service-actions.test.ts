@@ -354,7 +354,8 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
       const { phase } = await adapter.read(run.ref);
       return isTerminalAgentPhase(phase) ? phase : undefined;
     });
-    assert.equal(phase, decision === "approve" ? "completed" : "stopped");
+    // Told no, the round goes on without it: nothing more is sent.
+    assert.equal(phase, "completed");
     assert.deepEqual(delivered, [input, input]);
   }
 });

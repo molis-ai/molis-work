@@ -259,10 +259,8 @@ export async function readPendingReviews(store: WorkReadsStore, actorId: string,
   const rows = await host.reviews.readMany(pending.map(review => review.review_id));
   return rows.flatMap(row => {
     if (row.receipt?.status !== "pending") return [];
-    const { keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
-    const review = projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once);
-    if (lasts && !keep && once.approve.available && host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
-    return [review];
+    const { keep: _keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
+    return [projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once)];
   });
 }
 
@@ -365,7 +363,7 @@ function projectRoundView(
     }),
     phase: view?.phase ?? "unknown", turns, activity: withLateAnswers(presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials, view?.checks), round.run_id, late),
     ...(presentChecks(view?.checks) ?? {}),
-    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), ...(round.relations?.some(one => !one.answered) ? { relations: round.relations.flatMap(({ relation_id, answered }) => answered ? [] : [relation_id]) } : {}), awaiting_input: view?.awaiting_input ?? [],
+    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(view?.surface_wait ? { surface_wait: view.surface_wait } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), ...(round.relations?.some(one => !one.answered) ? { relations: round.relations.flatMap(({ relation_id, answered }) => answered ? [] : [relation_id]) } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}), ...(view?.stop_category === "no-progress" ? { stuck: true as const } : {}),
     ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
@@ -428,7 +426,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     pending_control: pendingAssistantControl(work, state),
     held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, terminal_hidden: work.terminal_hidden,
     character: storedCharacter(work.character),
-    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, arrangement: work.arrangement,
+    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
   };
   // An optional field is in the view only when the work has it.
   for (const key of Object.keys(optional) as Array<keyof typeof optional>) if (optional[key] !== undefined) Object.assign(view, { [key]: optional[key] });

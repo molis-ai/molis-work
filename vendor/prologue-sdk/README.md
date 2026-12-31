@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `aa92d8fc3c`（2026-12-28，旧对话按事情分段压缩）
+## 当前包 · 官方 main `1cb254fd16`（2026-12-30，等人的时候能随这一跑停下，浏览器能换宽度看）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,144,005 字节**，SHA-256 为 `f8ab13fab0481dad07dc0b66a7e90eaeb8cc2f28d5a3da7600209a305bc9f801`。官方提交为 `1cb254fd160de14476227ea76434493de1e4e887`，树为 `65fdc6cf2a0f74696d30f14c5fa2be11e8c5bf12`。用户于 2026-12-30 弹窗同意为 115-4 换这一次包。相对 `aa92d8fc3c` 多五个首父提交：
+
+- [#318](https://github.com/molis-ai/molis-prologue/pull/318)：动手前的钩子可以一直等人，这一跑停下就马上结束等待，工具不执行；浏览器多一个「按多宽看」的动作，换过之后之前看到的都作废；人正在用时，告诉模型再看一次。
+- [#315](https://github.com/molis-ai/molis-prologue/pull/315)、[#316](https://github.com/molis-ai/molis-prologue/pull/316)、[#317](https://github.com/molis-ai/molis-prologue/pull/317)：帮手提前继续、重试和取消都认原来那次派出；接着做的任务只收那一次的回报，步骤还给当初派出它的人，重启后也补得上。
+- [#314](https://github.com/molis-ai/molis-prologue/pull/314)：只动测试。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 249 个 Prologue 提交。上一份 `aa92d8fc3c` 包（2,141,487 字节）可按 Git blob `13bd84fb4880a74601af174b14b9affe8b8056bf` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `aa92d8fc3c`（2026-12-28，旧对话按事情分段压缩）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,141,487 字节**，SHA-256 为 `a019ec58d8dfe33eb3d0db7a2bd093bfcedb4c24ed408bf4f046bdd977a1f361`。官方提交为 `aa92d8fc3c0708bbbd38717e35d673857e654fe4`，树为 `107eface8ca6218c77f6470f33200ca825a53731`。用户于 2026-12-28 同意合入 #313 并换包。相对 `bbefe8b6b4` 多十二个首父提交：
 

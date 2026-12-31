@@ -2,11 +2,12 @@ export {
   MemoryService, applies, SIGNAL_THRESHOLD,
   type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts, type MemoryProposal, type MemoryLearned,
 } from "./service.js";
+export { TAKE_BACK_MS } from "./forget-soon.js";
 export { memoryDuplicateState } from "./mutations.js";
 export { type MemoryConversationState } from "./conversations.js";
 export { isUnreadableRow, memoryErrors } from "./support.js";
 export { purgeProjectMemories, type MemoryForgettingPhase } from "./forgetting.js";
-export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_ALWAYS, MEMORY_MAY_CHANGE, MEMORY_UPKEEP_RULE } from "./policy.js";
+export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, MEMORY_UPKEEP_RULE } from "./policy.js";
 export { type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "./cards.js";
 export { bindableSpaces, pluginReadsKind, reachesPlugin, spaceOf, switchesOf, usedIn, type MemoryReaderAccess, type MemoryReaderIdentity } from "./spaces.js";
 export {
@@ -14,10 +15,11 @@ export {
   savePreferenceLayer, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memorySettingOwner, decodePreferenceSetting,
 } from "./preferences.js";
 export { sameText, sameWords, looksLikeInstruction } from "./text.js";
-export { lastSaid, type MemoryInputIdentity, memoryInputSnapshots, memoryInputSource, readMemoryInputSource, saidAt } from "./sources.js";
+export { lastSaid, type MemoryInputIdentity, memoryInputSnapshots, typedIn, memoryInputSource, readMemoryInputSource, saidAt } from "./sources.js";
 export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
+export { prepareMatterAccounts, projectMatterAccounts, tonight, type MatterModelAccount, type MatterRound } from "./matters.js";
 export {
-  prepareMemoryExtraction, projectMemoryExtractionDrafts,
+  answered, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,
 } from "./formation.js";
 export {
@@ -27,4 +29,4 @@ export {
 export {
   openMemoryLedger, hasMemoryLedger, MEMORY_LEDGER_STORE, MEMORY_LEDGER_HOME_TABLES,
 } from "./storage/memory-ledger.js";
-export type { AssistantMemorySourceRef, AssistantMemoryLearningRequest, AssistantMemorySourceWork, AssistantMemorySourcePort, MemoryLearningRequest, AssistantMemoryBindingProjection } from "./assistant-sources.js";
+export type { AssistantMemorySourceRef, AssistantConversationRef, AssistantMemoryLearningRequest, AssistantMemorySourceWork, AssistantMemorySourcePort, MemoryLearningRequest, AssistantMemoryBindingProjection } from "./assistant-sources.js";

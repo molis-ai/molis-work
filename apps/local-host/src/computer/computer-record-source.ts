@@ -36,7 +36,7 @@ export const computerRecordActions = {
 } as const;
 
 const STEP_LABEL: Record<string, string> = { look: "workbench.computer-record.look", act: "workbench.computer-record.act", asked: "workbench.computer-record.ask", allowed: "workbench.computer-record.allowed", declined: "workbench.computer-record.declined", refused: "workbench.computer-record.refused", failed: "workbench.computer-record.failed", note: "workbench.computer-record.note" };
-const OUTCOME_LABEL: Record<string, string> = { completed: "workbench.computer-record.completed", failed: "workbench.computer-record.failed", stopped: "workbench.computer-record.stopped" };
+const OUTCOME_LABEL: Record<string, string> = { completed: "workbench.computer-record.completed", failed: "workbench.computer-record.failed", stopped: "workbench.computer-record.stopped", yielded: "workbench.computer-record.yielded" };
 const RECEIPT_STATE_LABEL: Record<string, string> = {
   completed: "workbench.computer-record.completed",
   failed: "workbench.computer-record.failed",

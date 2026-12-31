@@ -53,13 +53,14 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-row.is-away .memory-row__words{color:var(--muted)}
 .memory-group{margin:20px 0 6px;font-size:12px;font-weight:var(--weight-control);color:var(--muted)}
 .memory-list+.memory-group{margin-top:14px}
+.memory-always-group+.memory-list{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .memory-none,.memory-hint{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
 .memory-hint{font-size:12px}
 .memory-fold{margin-top:8px;color:var(--muted)}
 .memory-card+.memory-fold{margin-top:26px}
 .memory-keys{margin:40px 0 0;font-size:12px;color:var(--muted)}
 .memory-ask{margin-bottom:28px;padding:18px 20px;border-radius:var(--r-card);background:var(--wash)}
-.memory-ask__q{margin:0;font-weight:var(--weight-control);overflow-wrap:anywhere}
+.memory-ask__q{margin:0;white-space:pre-wrap;font-weight:var(--weight-control);overflow-wrap:anywhere}
 .memory-ask__why{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .memory-ask .memory-actions{margin-top:14px}
 .memory-ask__more{margin-inline-start:6px;font-size:12px;color:var(--muted)}

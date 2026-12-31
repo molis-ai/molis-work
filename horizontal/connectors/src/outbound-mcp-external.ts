@@ -496,7 +496,6 @@ export function createExternalMcpDirectory(options: { localHost: McpDirectoryHos
     },
   };
 }
-export type ExternalMcpDirectory = ReturnType<typeof createExternalMcpDirectory>;
 
 export interface ProjectMcpManagementPort {
   library(): Promise<AgentMcpLibrary | undefined>;

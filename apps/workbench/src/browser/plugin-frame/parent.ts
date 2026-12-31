@@ -34,7 +34,7 @@ import { intakeReceipts, type FrameStoragePeer } from "./intake-receipts.js";
 import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
 import { pageOutput } from "./page-output.js";
 import { focusPaneOf } from "./port-rpc.js";
-import { pageProjectReview, pageReviews } from "./review-permission.js";
+import { pageProjectReview, pageReviews } from "./framed-reviews.js";
 import { pagePlacement, pageSurfaceSlots } from "./surface-slot-parent.js";
 import { frameTerminal } from "./terminal.js";
 import { pageTransfer } from "./transfer.js";
@@ -303,7 +303,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     }
     if (message.type === "copy") { void copyFromPage(port, message, h.interactionGate.consume); return; }
     if (message.type === "announce") {
-      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true });
+      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true, hold: false });
       return;
     }
     dispatchFrameUiEffect(message, d);

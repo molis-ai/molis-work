@@ -88,6 +88,13 @@ export const activityLine = (item: AssistantActivity) => activityParts(item).joi
 export const stepName = (item: AssistantActivity) => capital(globalThis.t.text(display(item)[1])) + (item.target ? " " + item.target : "");
 export const stepIcon = (item: AssistantActivity) => display(item)[0];
 
+const SURFACE_WAIT = {
+  browser: { person: "workbench.assistant-process.wait-browser-person", pause: "workbench.assistant-process.wait-browser-pause", turn: "workbench.assistant-process.wait-browser-turn" },
+  desktop: { person: "workbench.assistant-process.wait-desktop-person", pause: "workbench.assistant-process.wait-desktop-pause", turn: "workbench.assistant-process.wait-desktop-turn" },
+} as const;
+/** What a round needs that the person or another round has, and that it goes on by itself; empty when it waits for neither. */
+export const surfaceWaitWords = (wait: Round["surface_wait"]): string => wait ? globalThis.t.text(SURFACE_WAIT[wait.surface][wait.for]) : "";
+
 export const createRetries = (input: { root: HTMLElement; setText: typeof setText }) => {
   let timer = 0;
   const line = (status: HTMLElement) => {

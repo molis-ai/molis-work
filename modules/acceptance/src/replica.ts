@@ -155,11 +155,6 @@ const collision = () => new ActionError("actions.conflict", "Acceptance historie
 const same = (a: unknown, b: unknown) => canonicalJsonText(a, "null") === canonicalJsonText(b, "null");
 const pick = (row: Record<string, unknown>, columns: readonly string[]): Row => Object.fromEntries(columns.map(column => [column, (row[column] ?? null) as Cell]));
 
-/** The key of one subject in one project: [project, journal, provider, kind, id], as the schema's marks write it. */
-export function acceptanceSyncKey(projectId: string, subject: { provider_id: string; subject: { kind: string; id: string } }): string {
-  return JSON.stringify([projectId, ACCEPTANCE_JOURNAL, subject.provider_id, subject.subject.kind, subject.subject.id]);
-}
-
 const CHECK_VERDICTS = new Set(["supports", "contradicts"]);
 const CHECK_GAPS = new Set(["evidence_missing", "evidence_stale", "wrong_object", "evidence_unreadable", "check_failed"]);
 const DECISIONS = new Set(["accepted", "returned"]);

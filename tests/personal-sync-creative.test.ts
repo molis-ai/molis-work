@@ -14,7 +14,8 @@ import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSele
 import { bindActionClient, type ActionCallContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';
-import { createBlueprintsService } from '@molis-ai/molis-work-service-blueprints';
+import { blueprintActions, type BlueprintDraftResult } from '@molis-ai/molis-work-contracts/services/blueprints';
+import { blueprintProvider } from '@molis-ai/molis-work-service-blueprints';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
 import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
@@ -170,9 +171,18 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   });
   const definitions = homeAgentDefinitions(source.home);
   definitions.prompts.save(promptKey, personalPrompt, allowedEditor(owner));
-  const blueprints = createBlueprintsService(source.home);
-  const scope = { actor_id: owner, project_id: null };
-  const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
+  const draftHandlers = (home: string) => {
+    const provider = blueprintProvider({ home, locale: () => 'en', access: async () => { throw new Error('unused'); }, packs: () => [], projectExists: async () => false, ensureProject: async () => {}, notify: () => {} });
+    const draftCaller = { actor_id: owner, project_id: null, audience: 'user', principal: { kind: 'human', entry: 'workbench' }, permissions: [], locale: 'en', beforeEffect: async () => {} } as never;
+    const save = provider.handlers.find(h => h.capability_id === blueprintActions.draftSave.capability_id)!;
+    const read = provider.handlers.find(h => h.capability_id === blueprintActions.draftRead.capability_id)!;
+    return {
+      saveDraft: (input: unknown) => save.handle(draftCaller, input) as Promise<BlueprintDraftResult>,
+      readDraft: (draftId: string) => read.handle(draftCaller, { draft_id: draftId }) as Promise<{ draft: BlueprintDraftResult['draft'] }>,
+    };
+  };
+  const blueprints = draftHandlers(source.home);
+  const draft = (await blueprints.saveDraft({ blueprint: configBlueprint, expected_revision: null })).draft;
   assert.equal(draft.source.kind, 'draft');
   const draftId = draft.source.draft_id;
   const functions = createFunctionsService({ home: source.home, provider: NO_JUDGE });
@@ -192,7 +202,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
       const prompt = homeAgentDefinitions(side.home).prompts.view(promptKey);
       const present = decisions.getByKey(rule.function_key);
       let blueprint = null;
-      try { blueprint = createBlueprintsService(side.home).readDraft(scope, draftId).blueprint.title; }
+      try { blueprint = (await draftHandlers(side.home).readDraft(draftId)).draft.blueprint.title; }
       catch (error) { assert.equal((error as { code?: string }).code, 'actions.missing'); }
       return [selected.selection, surfaces, prompt.user ? prompt.body : null, blueprint, present?.name ?? null, attention];
     } finally { skin.close(); decisions.close(); }
@@ -205,7 +215,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     definitions.prompts.save(promptKey, 'Recheck the saved facts.', allowedEditor(owner));
     // A large valid blueprint travels through the production chunk codec, across a part boundary.
     const title = { literal: 'Updated planning'.repeat(66_000) };
-    blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
+    await blueprints.saveDraft({ draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } });
     const decisions = createFunctionsService({ home: source.home, provider: NO_JUDGE });
     try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
     finally { decisions.close(); }

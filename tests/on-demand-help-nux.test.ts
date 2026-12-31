@@ -580,13 +580,8 @@ test("project-home computes starting from visible [data-first-run] rather than m
       messages: {
         "workbench.home.start.bring": "带进文件夹",
         "workbench.home.start.bring-why": "说明",
-        "workbench.home.start.bring-do": "选择",
-        "workbench.home.start.work": "开始做事",
-        "workbench.home.start.work-why": "说明",
-        "workbench.home.start.work-do": "去写",
         "workbench.home.start.plugins": "加插件",
         "workbench.home.start.plugins-why": "说明",
-        "workbench.home.start.plugins-do": "挑选",
         "workbench.home.empty": "空",
         "workbench.home.since": "上次来",
         "workbench.home.quiet": "暂无",
@@ -687,6 +682,8 @@ test("project-home computes starting from visible [data-first-run] rather than m
     realm.window = Object.assign(realm, {
       addEventListener() {},
       removeEventListener() {},
+      setInterval: () => 0,
+      clearInterval() {},
       molisShellStreams: new Map([[JSON.stringify(["molis-work-events", undefined, "/api/events"]), { readers: new Set(), rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]),
     });
     realm.globalThis = realm;

@@ -1,9 +1,12 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
 import { escapeHtml, icon, renderButton, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { say } from "./store.js";
 
 export const UNFILED = "unfiled";
+// R8: subtle usage notice threshold for "always reference" memories (step-116-4 §5.3); no hard cap is enforced.
+export const ALWAYS_USAGE_NOTICE_AT = 5;
+export const NAMING_CARD_ID = "system.assistant/conversation/naming";
 export const e = (value: unknown) => escapeHtml(value);
 /** A button of these pages: what it does is in `data-memory-act`, on what in `data-memory-arg`. */
 export const act = (label: string, name: string, arg = "", options: Partial<MwButtonOptions> = {}) =>
@@ -47,3 +50,21 @@ const STATE_REASONS: Record<string, string> = { person: "workbench.memory-page.a
 export const awayWords = (row: Pick<MemoryBoardRow, "state_reason">) => say(STATE_REASONS[row.state_reason ?? ""] ?? "workbench.memory-page.away-person");
 /** Past its day. It is given another day before anything else is done with it. */
 export const isOver = (row: Pick<MemoryBoardRow, "expires_at">) => !!row.expires_at && Date.parse(row.expires_at) <= Date.now();
+/** Active, non-expired, non-leaving memories marked "use every time" across the board. */
+export const activeAlwaysCount = (rows: readonly MemoryBoardRow[], leaving: (id: string) => unknown): number =>
+  rows.filter(row => row.state === "active" && row.always && !leaving(row.memory_id) && !isOver(row)).length;
+
+type Original = Pick<MemoryBoardRow, "text" | "version" | "state" | "expires_at">;
+
+/** Only a comparison the person can see offers an update. A formed suggestion cannot move to another version. */
+export function correctionWords(read: typeof globalThis.t.text, suggestion: Pick<MemoryCandidate, "text" | "fixed_target_version">, old: Original) {
+  const expired = suggestion.fixed_target_version !== undefined && suggestion.fixed_target_version !== old.version;
+  const past = isOver(old);
+  const canUpdate = !expired && !past;
+  return {
+    title: read(canUpdate ? "workbench.memory-page.ask-replace" : "workbench.memory-page.compare-original", { old: old.text, text: suggestion.text }),
+    note: expired ? read("workbench.memory.error.correction-expired") : past ? read("workbench.memory-page.away-expired")
+      : old.state === "disabled" ? read("workbench.memory-page.correction-away") : "",
+    canUpdate,
+  };
+}

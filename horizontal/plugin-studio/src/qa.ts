@@ -40,6 +40,8 @@ export interface StudioRequirementState extends StudioRequirement {
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
 export interface StudioQaState {
   readonly version: string | null;
+  /** Shown to the person with the last usable build after a failed attempt. */
+  readonly previous?: true;
   /** The look the person asked for, in their words; null while its pages are made of the workbench's component board, as they are unless asked. */
   readonly look: string | null;
   /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
@@ -52,8 +54,8 @@ export interface StudioQaState {
  * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
  * look of its own that nobody asked for.
  */
-export function studioQaVerdict({ version, requirements, drawn }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (version === null || drawn.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+export function studioQaVerdict({ version, requirements, drawn, previous }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (previous || version === null || drawn.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
   return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 

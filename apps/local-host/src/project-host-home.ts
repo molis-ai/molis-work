@@ -18,6 +18,7 @@ import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { isPersonalSpace, spaceName } from "./personal-space.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 
 /** The part of the Host the Home's services act through: its clients, its projects and its permission service. */
@@ -64,7 +65,7 @@ export function homeSearchHost(parts: HomeServicesParts): SearchHost {
       ? [...await parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => project.project_id)),
         ...parts.host().projects().map(project => project.project_id)] : null,
     catalogProjects: async () => parts.catalog.runner
-      ? parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: spaceName(project) }))) : [],
+      ? parts.catalog.runner({ homeDirectory: home }, catalog => visibleProjects(catalog.homeDirectory, catalog.listPartitions()).map(project => ({ project_id: project.project_id, title: spaceName(project) }))) : [],
     openPersonalSpace: async () => {
       const space = parts.catalog.runner ? await parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => isPersonalSpace(project))) : undefined;
       if (!space) return undefined;
@@ -80,7 +81,7 @@ export function homePlacementHost(parts: HomeServicesParts): PlacementHost {
   const { home, ownerContext } = parts;
   const reference = placementReference;
   return createPlacementHost({ homeDirectory: home, registry: parts.host().actionRegistry(),
-    projects: async () => parts.catalog.runner ? parts.catalog.runner({ homeDirectory: home }, catalog => catalog.listPartitions()) : null,
+    projects: async () => parts.catalog.runner ? parts.catalog.runner({ homeDirectory: home }, catalog => visibleProjects(catalog.homeDirectory, catalog.listPartitions())) : null,
     open: async project => { const value = reference(project); await parts.local.withProject(value, () => undefined); return value; },
     projectClient: value => parts.local.actionClient(value),
     ownerContext, permissions: () => parts.local.permissions?.service });

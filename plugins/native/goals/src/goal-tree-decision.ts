@@ -394,7 +394,6 @@ export function createGoalTreeDecisionApplication(ports: DecisionApplicationPort
     },
   };
 }
-export type GoalTreeDecisionApplication = ReturnType<typeof createGoalTreeDecisionApplication>;
 
 function nullableDialogueText(value: string | null | undefined): string | null {
   if (value == null) return null;

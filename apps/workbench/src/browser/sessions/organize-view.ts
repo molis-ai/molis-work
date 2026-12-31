@@ -3,7 +3,7 @@ import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-d
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Config, Journey, Reference, Taker } from "../onboarding/state.js";
 import { formatActivityTime, type PersonSessionHistoryOutput } from "./detail-view.js";
-import { sessionMark, sessionName } from "./list-view.js";
+import { sessionMark, sessionName } from "./mark.js";
 
 const t = globalThis.t;
 export type SessionConfig = Required<Pick<Config, "document_takers" | "ai_available" | "resume">> & { saved: { id: string } | null };

@@ -20,6 +20,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { boardGoal, goalObjective, goalOf, wholeGoalNote } from "./prologue-goal.js";
 import { WHOLE_GOAL } from "../run-prompts.js";
@@ -397,7 +398,7 @@ const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) 
 
 const optional = (value: unknown, holds: (value: never) => boolean) => value === undefined || holds(value as never), text = (value: unknown): value is string => typeof value === "string";
 /** A record of entries by call id, each as `holds` says. */
-const entries = (holds: (value: never) => boolean) => (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(one => holds(one as never));
+const entries = (holds: (value: never) => boolean) => (value: unknown) => isRecord(value) && Object.values(value).every(one => holds(one as never));
 const isFailure = (one: ToolFailureRecords[string] | null) => typeof one === "object" && one !== null && (one.reason === null || optional(one.reason, text)) && optional(one.code, text) && optional(one.kind, text)
   && optional(one.fields, (fields: NonNullable<ToolFailureRecords[string]["fields"]>) => Array.isArray(fields) && fields.every(field => text(field?.path) && text(field.rule)));
 const isSettledSteps = (steps: SettledStep[]) => Array.isArray(steps) && steps.every(step => text(step?.call_id) && text(step.settled?.at)

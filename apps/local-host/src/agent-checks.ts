@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { directoryReadOnly } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_CHECK_MOMENTS, type AgentCheckFolder, type AgentCheckInput, type AgentCheckRun, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { localizeActionErrorResponse, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -37,7 +38,7 @@ const check = { type: "object", required: ["display_name", "when", "command"], p
   steps: { enum: ["edit", "command", "all"] }, edge: { enum: ["start", "end"] }, matcher: text, timeout_ms: { type: "integer", minimum: 1 } } } as const;
 const write = { scope: "home", effect: "local_write" } as const;
 
-export const agentChecksActions = {
+const agentChecksActions = {
   read: door.define({ capability_id: "agent_checks.read", scope: "home", effect: "read", title: "读取检查与 Hooks",
     description: "读取一个项目文件夹里本人自己的检查、仓库带来的检查和它们上次的结果。", input_schema: { type: "object", properties: {} },
   }, async (entry, _input, caller) => { requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); return viewOf(entry); }),
@@ -55,6 +56,7 @@ export const agentChecksActions = {
     description: "本人当场跑一次这条检查，看它通不通。", input_schema: { type: "object", required: ["check"], properties: { check } },
   }, async (entry, input, caller): Promise<AgentCheckRun> => {
     await caller.beforeEffect(); await entry.page?.beforeEffect();
+    if (entry.chosen.read_only || entry.chosen.at.read_only) throw directoryReadOnly(entry.chosen.workspace_id);
     await entry.chosen.prepare?.();
     // Stopped with the request: the person pressed stop, or left the page they tried it from.
     return entry.desk.tryOnce(entry.chosen.at, input.check as AgentCheckInput, caller.signal);

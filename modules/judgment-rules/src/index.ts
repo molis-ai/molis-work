@@ -1,5 +1,5 @@
 export { functionsErrors, assertFunctionKey, assertOptionKey, suggestFunctionKey, hashChoiceConfig, hashFunctionConfig } from "./keys.js";
-export { FUNCTIONS_STORE_BASELINE, FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "./store-schema.js";
+export { FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "./store-schema.js";
 export { assertReadyToEvaluate, isReadyToEvaluate } from "./records.js";
 export type { RecordJudgmentInput, StoredJudgmentSlot } from "./judgments.js";
 export {

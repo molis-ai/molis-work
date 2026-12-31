@@ -28,6 +28,15 @@ interface Used { readonly item_id: string; readonly subject: ActionSubject; read
 /** `day`: the one on which that sitting began. Past midnight it is still the same evening. */
 interface Minute { readonly at: number; readonly day: string }
 
+/** Subjects held by a single active matter, counting distinct matters per subject (consistent with `relations.ts`). */
+function soleHolders(matters: readonly HabitMatter[]): Map<string, string> {
+  const by = new Map<string, Set<string>>();
+  for (const { item_id, things } of matters) for (const subject of things) {
+    const key = keyOf(subject), owners = by.get(key);
+    if (owners) owners.add(item_id); else by.set(key, new Set([item_id]));
+  }
+  return new Map([...by].flatMap(([key, owners]) => owners.size === 1 ? [[key, [...owners][0]!]] : []));
+}
 function minutesOf(views: readonly ObjectView[]): Minute[] {
   const stays: { readonly minutes: number[]; seconds: number }[] = [];
   for (const { at, seconds } of views) {
@@ -50,11 +59,15 @@ export function openedTogether(matters: readonly HabitMatter[], views: readonly 
     if (seen) seen.push(view); else surfaces.set(view.surface, [view]);
     byId.set(view.id, surfaces);
   }
-  const holders = new Map<string, number>();
-  for (const { things } of matters) for (const subject of things) holders.set(keyOf(subject), (holders.get(keyOf(subject)) ?? 0) + 1);
+  const sole = soleHolders(matters), seen = new Set<string>();
   // The records say on which page of which plugin it stood, not what kind of object it is: whoever tells of it asks its owner whether that is where it opens.
-  const used = matters.flatMap(({ item_id, things, itself }) => things.filter(subject => holders.get(keyOf(subject)) === 1 && !ignored(subject) && !(itself && keyOf(itself) === keyOf(subject))).flatMap(subject =>
-    [...byId.get(subject.id) ?? []].flatMap(([surface, seen]): Used[] => { const minutes = minutesOf(seen); return daysOf(minutes).size >= ON_DAYS ? [{ item_id, subject: { kind: subject.kind, id: subject.id }, surface, minutes }] : []; })));
+  const used = matters.flatMap(({ item_id, things, itself }) => things.filter(subject => {
+    const key = keyOf(subject);
+    if (sole.get(key) !== item_id || seen.has(key) || ignored(subject) || Boolean(itself && keyOf(itself) === key)) return false;
+    seen.add(key);
+    return true;
+  }).flatMap(subject =>
+    [...byId.get(subject.id) ?? []].flatMap(([surface, views]): Used[] => { const minutes = minutesOf(views); return daysOf(minutes).size >= ON_DAYS ? [{ item_id, subject: { kind: subject.kind, id: subject.id }, surface, minutes }] : []; })));
   return used.flatMap((one, at) => used.slice(at + 1).flatMap(other => one.item_id === other.item_id ? [] : pairOf(one, other)))
     .sort((one, other) => other.habit!.days - one.habit!.days || (one.at < other.at ? 1 : -1));
 }
@@ -116,10 +129,14 @@ export function goesAlong(matters: readonly HabitMatter[], { touches, missing }:
     halfHourOf.set(at, halfHours);
   }
   const gaps = missing.map(({ from, to }) => ({ from: from === undefined ? -Infinity : Date.parse(from), to: to === undefined ? Infinity : Date.parse(to) })), whole = ({ from, to }: Time): boolean => gaps.every(gap => gap.to < from || gap.from > to + WITHIN_MS);
-  const holders = new Map<string, number>(), today = Date.parse(now);
-  for (const { things } of matters) for (const subject of things) holders.set(keyOf(subject), (holders.get(keyOf(subject)) ?? 0) + 1);
+  const sole = soleHolders(matters), seen = new Set<string>(), today = Date.parse(now);
   const time = (at: number | undefined): string | null => at === undefined ? null : new Date(at).toISOString();
-  const things = matters.flatMap(({ item_id, things }) => things.flatMap(subject => holders.get(keyOf(subject)) === 1 && !ignored(subject) && changes.has(keyOf(subject)) ? [{ item_id, subject: { kind: subject.kind, id: subject.id }, key: keyOf(subject) }] : []));
+  const things = matters.flatMap(({ item_id, things }) => things.flatMap(subject => {
+    const key = keyOf(subject);
+    if (sole.get(key) !== item_id || seen.has(key) || ignored(subject) || !changes.has(key)) return [];
+    seen.add(key);
+    return [{ item_id, subject: { kind: subject.kind, id: subject.id }, key }];
+  }));
   return things.flatMap(first => {
     const times = timesOf(changes.get(first.key)!), last = times.at(-1)!, before = times.slice(0, -1).filter(whole).slice(-HABIT.times);
     if (before.length < least.times || today - last.to < WITHIN_MS || today - last.to > FRESH_MS || !gaps.every(gap => gap.to < last.from)) return [];

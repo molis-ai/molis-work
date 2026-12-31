@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { directoryReadOnly } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, standingCheckRuns, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -189,6 +190,8 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       return turn(at, caller, [check], change.on);
     },
     async tryOnce(at, input, signal) {
+      // A read-only folder is read, never executed in (S-directory-read-only).
+      if (at.read_only) throw directoryReadOnly(at.workspace_id);
       const check = checkOf("own", checkedInput(input));
       let files: string[] = [];
       if (check.when === "after-changes") {

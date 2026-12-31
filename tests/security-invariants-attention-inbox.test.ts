@@ -2,6 +2,7 @@ import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -652,7 +653,7 @@ test("RAC-807 (a)(e) an owner's own library: refused attention:write by the pers
   assert.ok(service, "a Host with a Home has its permission service");
   const personCaller = { principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id } as const;
   const { grantId } = await service.recordGrant(personCaller, { scope: { kind: "partition", partitionId: f.space.project_id },
-    subjectKey: pluginSubjectKey(f.owner.id), capability: PLUGIN_ATTENTION_WRITE_PERMISSION, origin: "explicit_grant", effect: "deny" });
+    subjectKey: pluginSubjectKey(f.owner.id), capability: capability.service(PLUGIN_ATTENTION_WRITE_PERMISSION), origin: "explicit_grant", effect: "deny" });
   assert.deepEqual((await partitionAttention(f)).entries, [], "(a) an owner the person refused attention:write is read nowhere");
   await service.revoke(personCaller, grantId);
   assert.deepEqual((await partitionAttention(f)).entries, [[entry.entry_id, "dismissed"]], "the refusal taken back, its entries and the handling read again");

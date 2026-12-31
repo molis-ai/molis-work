@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { sampleFirstScreen } from "../scripts/first-screen/http.mjs";
 import { comparisonRows, GATED_PAGES, registeredPaths, removedManifestRows, requestKey, SSE_FIRST_EVENT } from "../scripts/first-screen/manifest.mjs";
-import { CHECKER_SOURCES, firstScreenMeasurementKey, firstScreenProblems, firstScreenReportMatches, measureFirstScreenApart } from "../scripts/gates/first-screen.mjs";
+import { firstScreenProblems, measureFirstScreenApart } from "../scripts/gates/first-screen.mjs";
 import { parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
 
 const arrival = { id: "arrival-empty", path: "/" };
@@ -280,48 +279,6 @@ test("FSS-BG-02 Batch 100-2 page-asset-budgets.json parser validates every first
   assert.throws(() => parsePageAssetBudgets(JSON.stringify(missingPage)), /firstScreen\.chooser/);
   const unknownPage = { ...valid, firstScreen: { ...valid.firstScreen, "workbench-demo": { cold: 1, warm: 1 } } };
   assert.throws(() => parsePageAssetBudgets(JSON.stringify(unknownPage)), /unknown firstScreen page/);
-});
-
-test("FSS-BG-05 first-screen artifact cache keys depend on rows and validate cached measurements strictly", () => {
-  const rowsA = [row("/a")], rowsB = [row("/b")];
-  const keyA = firstScreenMeasurementKey(rowsA);
-  assert.match(keyA, /^[0-9a-f]{24}$/);
-  assert.notEqual(keyA, firstScreenMeasurementKey(rowsB));
-  const pages = {
-    ...measured(),
-    "workbench-demo/zh": { totals: { cold: 10, warm: 10 }, entries: { "/": { cold: 10, warm: 10 } } },
-    "workbench-demo/en": { totals: { cold: 10, warm: 10 }, entries: { "/": { cold: 10, warm: 10 } } },
-  };
-  const sha = "a".repeat(40);
-  assert.equal(firstScreenReportMatches({ sha, key: keyA, pages }, sha, keyA), true);
-  assert.equal(firstScreenReportMatches({ sha: "b".repeat(40), key: keyA, pages }, sha, keyA), false);
-  assert.equal(firstScreenReportMatches({ sha, key: "0".repeat(24), pages }, sha, keyA), false);
-  const missingDemo = { ...pages };
-  delete missingDemo["workbench-demo/en"];
-  assert.equal(firstScreenReportMatches({ sha, key: keyA, pages: missingDemo }, sha, keyA), false);
-
-  // Every runtime helper executed by first-screen.mjs (including seed.mjs) is hashed into the cache key.
-  const firstScreenDir = fileURLToPath(new URL("../scripts/first-screen", import.meta.url));
-  const checkerPaths = CHECKER_SOURCES.map(source => (source instanceof URL ? fileURLToPath(source) : source));
-  const executedHelpers = readdirSync(firstScreenDir)
-    .filter(name => name.endsWith(".mjs") && name !== "audit.mjs")
-    .sort();
-  assert.deepEqual(
-    checkerPaths.filter(file => file.startsWith(firstScreenDir)).map(file => basename(file)).sort(),
-    executedHelpers,
-    "every scripts/first-screen/*.mjs executed by the gate must be part of CHECKER_SOURCES",
-  );
-  const mutatedSeedKey = firstScreenMeasurementKey(rowsA, {
-    read: file => {
-      const target = file instanceof URL ? fileURLToPath(file) : file;
-      const bytes = readFileSync(file);
-      if (basename(target) === "seed.mjs") {
-        return Buffer.concat([bytes, Buffer.from("\n// changed seed\n")]);
-      }
-      return bytes;
-    },
-  });
-  assert.notEqual(mutatedSeedKey, keyA, "editing scripts/first-screen/seed.mjs must invalidate the measurement cache key");
 });
 
 // FSS-BG-05: each build is measured by the candidate's checker, in a process of its own. A build's Host installs process-wide state

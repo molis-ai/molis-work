@@ -285,3 +285,18 @@ test("S-mainline-own-line a work item that was taken out does not bring back wha
   await f.at(PERSONAL, "items/restore", { item_id });
   assert.deepEqual(f.rows(), []);
 });
+
+test("S-mainline-own-line unlinking a project clears its stale cross-project suggestions on the next check even when compared is false", { timeout: 180_000 }, async t => {
+  const f = await spaces(t, async () => OVERLAP), day = f.project.project_id;
+  await f.matter(PERSONAL, "Acceptance meeting", NEEDS);
+  await f.matter(day, "Screening area", BUSY);
+  await f.use({ join: day });
+  assert.equal((await f.check()).found, 1);
+  assert.equal(f.rows().length, 1);
+  await f.use({ project_id: day, project_enabled: false });
+  // Only one personal matter remains, so compared is false — stale suggestions from the unlinked project must still be cleared.
+  assert.deepEqual(await f.check(), { checked: 1, compared: false, found: 0, unread: [] });
+  assert.deepEqual(f.rows(), []);
+  await f.use({ join: day });
+  assert.deepEqual((await f.find()).relations, [], "rejoining after purge does not resurrect cleared suggestions");
+});

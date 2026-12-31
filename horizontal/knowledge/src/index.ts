@@ -77,7 +77,7 @@ import { pathPattern } from "./glob.js";
 import { knowledgeCardSource, type KnowledgeSource, type KnowledgeSourceState } from "./organize.js";
 import { afterLines, grepLines, lineAt, lineStarts, outlineOf, rangeOf, RELATED_POOL, relatedCards, relatedFirst } from "./text.js";
 
-export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess, type KnowledgeErrorCode } from "./context.js";
+export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess } from "./context.js";
 export { aiReadingAuthority, isKept, isOrPart } from "./ai-reading.js";
 export { grepLines, lineAt, lineStarts, outlineOf, rangeOf, PLAIN_SECTION_CHARS } from "./text.js";
 export { KnowledgeCards, KnowledgeOrganizer, knowledgeCatalog, knowledgeCutPieces, ORGANIZE_TEXT_CHARS, OUTLINE_MIN_CHARS, cardFor, cardOrganized, cardSeen, draftInput,
@@ -190,13 +190,6 @@ export class KnowledgeService {
       cards.push(snippet ? { ...hit, hint: cutHead(snippet, HINT_CHARS) } : hit);
     }
     return { status: found.status, cards: await this.activeResults(access, cards, views) };
-  }
-
-  /** Brings this project's sources in the search index current before listing cards. */
-  async catchUp(access: KnowledgeAccess): Promise<{ listing: boolean }> {
-    projectOf(access);
-    const found = await this.options.search(access, { query: "_", scope: "project", limit: 1 });
-    return { listing: found.sources.some(source => source.state === "indexing") };
   }
 
   /** What the project holds, newest first, as cards the caller may see; pieces kept from agents are not listed. */

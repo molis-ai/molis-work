@@ -7,7 +7,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, bindDirectoryListHandler, clockInstant, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
-import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaiting, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
 import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
 import { TodoOrganizer, createTodoOrganizeHandlers, todoOnboardingActions, todoOrganizeActions } from "./organize.js";
@@ -20,15 +20,17 @@ import { todoFlags, type TodoFlag } from "./views.js";
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
 
-type PublishedTodo = Pick<TodoItem, "title" | "notes" | "status" | "important" | "waiting" | "repeat" | "planned_date" | "due_date" | "due_time">;
+type PublishedTodo = Pick<TodoItem, "title" | "notes" | "status" | "important" | "repeat" | "planned_date" | "due_date" | "due_time"> & {
+  readonly waiting: Pick<TodoWaiting, "who" | "what" | "since" | "follow_up_on"> | null;
+};
 export const todoPublication = definePublishedKind<PublishedTodo>({
   kind: TODO_SUBJECT_KIND, artifact_type_id: "todo.item", title: "待办", title_text: { key: "todo.item.artifact" }, read: ["todo:read"], write: ["todo:write"],
 });
+/** Fixed versions and saved copies keep the person's words. The contact field and last nudge stay with the original. */
 const publishedTodo = ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time }: PublishedTodo): PublishedTodo =>
-  ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time });
-/** What a new to-do takes from a published one. When they were nudged stays behind; the repeat goes along whole, apart from this. */
-const asInput = ({ waiting, repeat: _repeat, ...rest }: PublishedTodo) => ({ ...rest,
-  waiting: waiting && { who: waiting.who, what: waiting.what, contact: waiting.contact, since: waiting.since, follow_up_on: waiting.follow_up_on } });
+  ({ title, notes, status, important,
+    waiting: waiting && { who: waiting.who, what: waiting.what, since: waiting.since, follow_up_on: waiting.follow_up_on },
+    repeat, planned_date, due_date, due_time });
 
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "task", ["todo:read"]);
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
@@ -228,8 +230,10 @@ export const todoActions = {
     object({ id, status: statusInput }, ["id", "status"]), statusChangedSchema, { invalidates: [], result_subject: resultSubject, result_view: { summary: "Updated to-do status", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/item/title" }, undo: undoChange }),
   archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取消归档待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
     object({ id, archived: { type: "boolean", title: "Archived", title_text: { key: "todo.field.archived" } } }, ["id", "archived"]), changedSchema, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
-  remove: define<{ deleted: true; id: string }>()("items.delete", "删除待办", "Permanently deletes a to-do and its change history. This can’t be undone.", "destructive",
-    object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics, removes_subject: true }),
+  remove: define<{ deleted: true; id: string; removal_id: string; title: string }>()("items.delete", "删除待办", "Delete a to-do with its change history. todo.items.restore puts it back within 30 days.", "local_write",
+    object({ id }, ["id"]), object({ deleted: { const: true }, id, removal_id: id, title: text }), { invalidates: deleteTopics, removes_subject: true, deletes: true, undo: { capability_id: "todo.items.restore", input: { removal_id: "removal_id" } } }),
+  restore: define<{ item: TodoItem }>()("items.restore", "恢复删除的待办", "Put back a deleted to-do as it was, with its change history, by the removal_id of its deletion.", "local_write",
+    object({ removal_id: { ...id, title: "Deletion to undo", title_text: { key: "todo.field.removal-id" } } }), object({ item: itemSchema }), { invalidates: [], result_subject: resultSubject }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量更新待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
     object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], result_subject: false, undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
@@ -240,7 +244,7 @@ export const todoActions = {
   dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "列出到期提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
     object(pageFields, []), pageOutput(object({ item: itemSchema, late: { type: "boolean" } }))),
   acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "确认提醒", "Dismisses the current due reminder without changing the to-do or its reminder time.", "local_write",
-    object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: { id: resultSubject.id } }),
+    object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: { id: resultSubject.id }, nothing_to_undo: true }),
   placementExport: described(defineObjectExportAction("todo.placement.export", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_READ),
     "Read a to-do with its history or a review batch for transfer to another personal space or project."),
   placementPut: described(onCommit(defineObjectPutAction("todo.placement.put", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),
@@ -312,7 +316,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     snapshot: (itemId, caller) => read(store => publishedTodo(store.get(itemId, todoAccess(caller)))),
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time, todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on, todo.repeat && recurrenceText(todo.repeat.rule)].filter(Boolean).join("\n") }),
     save: (snapshot, caller, copyId) => write(store => {
-      const { item } = store.create({ ...asInput(snapshot), request_id: "publish:" + copyId }, todoAccess(caller), null, snapshot.repeat);
+      const { repeat, ...input } = publishedTodo(snapshot);
+      const { item } = store.create({ ...input, request_id: "publish:" + copyId }, todoAccess(caller), null, repeat);
       return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
     }),
   });
@@ -346,7 +351,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     })),
     bindActionHandler(todoActions.status, (input, caller) => write(store => store.setStatus(input.id, input.status, todoAccess(caller)))),
     bindActionHandler(todoActions.archive, (input, caller) => write(store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
-    bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { store.delete(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id }; })),
+    bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { const { title } = store.get(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id, removal_id: store.delete(input.id, todoAccess(caller)), title }; })),
+    bindActionHandler(todoActions.restore, input => write(store => ({ item: store.restoreRemoved(input.removal_id) }))),
     bindActionHandler(todoActions.batch, (input, caller) => write(store => store.batch(input.ids, input.change, todoAccess(caller)))),
     bindActionHandler(todoActions.revert, (input, caller) => write(store => new TodoOrganizer(store).revert(input, todoAccess(caller)))),
     bindActionHandler(todoActions.link, (input, caller) => write(store => store.link(input.id, { add: input.add, remove_link_id: input.remove_link_id }, todoAccess(caller)))),
@@ -374,8 +380,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     ...createTodoDateHandlers({ complete: ports.complete, modelAvailability, now: ports.now }),
     ...createTodoNudgeHandlers({ read, write, complete: ports.complete, modelAvailability, access: todoAccess, today }),
     ...createTodoPresentationHandlers(read, today, {
-      create: async (input, caller) => (await write(store => store.create(input, todoAccess(caller)))).item.id,
-      markDone: (target, done, caller) => write(store => { if (done) store.setStatus(target, "done", todoAccess(caller)); else store.reopen(target, todoAccess(caller)); }),
+      create: (input, caller) => write(store => { const { item, change_id } = store.create(input, todoAccess(caller)); return { id: item.id, change_id }; }),
+      markDone: (target, done, caller) => write(store => done ? store.setStatus(target, "done", todoAccess(caller)).change_id : store.reopen(target, todoAccess(caller))),
     }),
     bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),

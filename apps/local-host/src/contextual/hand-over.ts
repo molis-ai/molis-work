@@ -28,7 +28,7 @@ type Place = ActionView & { action: { intake: PersonIntake } };
 /** An entry that takes a file and can be taken back now. The SDK checked the declaration; whether its queries and undo are offered is this moment's. */
 function takesFile(view: ActionView, views: readonly ActionView[]): view is Place {
   const { intake } = view.action;
-  return !!intake && !isDeliveredIntake(intake) && !!prepareQuery(view, views, "file") && view.availability.available && directEligible(view, views, new Set());
+  return !!intake && !isDeliveredIntake(intake) && !!prepareQuery(view, views, "file") && view.availability.available && directEligible(view, views, () => true);
 }
 
 /** `GET /api/contextual/places`, in the order the directory lists them. `nameOf` is the entry's name in the reader's language. */

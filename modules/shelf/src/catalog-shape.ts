@@ -25,6 +25,8 @@ export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes
   copy_hash: string;
   /** Local immutable copies displaced by a save from another baseline. */
   retained_paths?: string[];
+  /** The version an AI's edit replaced, for the person to take that edit back; let go with the next edit, or after a month. */
+  previous?: { relative_path: string; copy_hash: string; at: string };
   origin_realpath: string | null;
 }
 
@@ -93,6 +95,8 @@ function validItem(value: unknown): value is StoredItem {
     && typeof item.relative_path === "string" && typeof item.copy_hash === "string" && /^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
     && (item.retained_paths === undefined || (Array.isArray(item.retained_paths) && item.retained_paths.every((p: unknown) =>
       typeof p === "string" && p.startsWith("files/" + item.item_id + "/") && p.split("/").every(part => part && part !== "." && part !== ".."))))
+    && (item.previous === undefined || (isRecord(item.previous) && typeof item.previous.copy_hash === "string" && typeof item.previous.at === "string" && typeof item.previous.relative_path === "string"
+      && item.previous.relative_path.startsWith("files/" + item.item_id + "/") && item.previous.relative_path.split("/").every(part => part && part !== "." && part !== "..")))
     && (item.origin_realpath === null || typeof item.origin_realpath === "string")
     && (item.sensitive === undefined || typeof item.sensitive === "boolean")
     && (item.artifact_source === undefined || isUuid(item.artifact_source?.reference?.version_uuid))

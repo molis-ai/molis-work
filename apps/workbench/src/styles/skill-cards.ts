@@ -18,7 +18,7 @@ export const SKILL_CARD_STYLES = `
 .skill-face__foot { margin-block-start: auto; padding-top: 4px; flex-wrap: wrap; }
 .skill-face__foot :is(.mw-badge,.mw-status) { padding: 0; background: none; border: 0; box-shadow: none; }
 .skill-face__foot > svg { width: 15px; height: 15px; flex: none; }
-.skill-tile:is([aria-pressed=true],:has(input:checked)) :is(.skill-face__name,.skill-face__foot) { color: var(--accent); font-weight: var(--weight-title); }
+.skill-tile:is([aria-pressed=true],:has(input:checked)) :is(.skill-face__name,.skill-face__foot) { color: var(--accent-strong); font-weight: var(--weight-title); }
 .skill-strip { flex-wrap: wrap; min-width: 0; }
 .skill-strip > button, .skill-strip > button > span { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .skill-strip > button > svg { flex: none; }

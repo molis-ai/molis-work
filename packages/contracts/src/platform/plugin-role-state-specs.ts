@@ -260,7 +260,7 @@ export const SURFACE_SLOT_KINDS = ["plugin-slot", "conversation", "discussion", 
 export type SurfaceSlotKind = (typeof SURFACE_SLOT_KINDS)[number];
 
 /** The home page's own blocks: the sentences that open it, 「自你上次来」, the conversations with work left in them and the plugins' outlines. */
-export const HOME_PLATFORM_BLOCKS = ["lede", "since", "going", "outline"] as const;
+export const HOME_PLATFORM_BLOCKS = ["lede", "since", "going", "sessions", "outline"] as const;
 export type HomePlatformBlock = (typeof HOME_PLATFORM_BLOCKS)[number];
 
 export interface PresentationField {

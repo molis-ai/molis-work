@@ -1,6 +1,6 @@
 import type { AgentCheckFolder, AgentCheckRow, AgentCheckRun, AgentChecksChange, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { blankForm, checkFromForm, checksAddButton, formOf, renderChecksList, renderChecksUnread, type CheckForm, type ChecksScreen } from "../../../checks-view.js";
 import { toastFailure } from "../../browser-utils.js";
 
@@ -22,6 +22,8 @@ export function mount(root: HTMLElement): void {
   /** Where the keyboard was when what it was on could not be used for a moment: it goes back there. */
   let kept: string | undefined;
   let trying: AbortController | undefined;
+  const ime = createImeGuard();
+  ime.bind(root);
   /** What is being tried is kept, gone, or another command now: nobody waits for how it would have ended. */
   const dropTry = () => { trying?.abort(); trying = undefined; if (screen) screen.tried = undefined; };
   const route = (of = workspace) => prefix + PATH + (of === undefined ? "" : `?${new URLSearchParams({ workspace: of })}`);
@@ -109,7 +111,7 @@ export function mount(root: HTMLElement): void {
   const ids = () => new Set(screen?.view.checks.map(one => one.check_id));
 
   const tryOne = async (of: string) => {
-    if (!screen || screen.busy || trying) return;
+    if (!screen || screen.busy || trying || screen.view.folder.read_only) return;
     const check = of === "form" ? screen.form && checkFromForm(screen.form) : row(of);
     if (!check?.command) { screen.refused = uiText.text("workbench.checks.refusal.no-command"); draw(COMMAND); return; }
     const { display_name, when, command, pace, files, steps, edge, matcher, timeout_ms } = check, mine = trying = new AbortController(), at = workspace;
@@ -213,9 +215,13 @@ export function mount(root: HTMLElement): void {
     // The words stay in the field; drawing them again would only move the caret.
     if (name && screen?.form) written({ ...screen.form, [name]: field.value });
   });
-  root.addEventListener("submit", event => { event.preventDefault(); void save(); });
+  root.addEventListener("submit", event => { event.preventDefault(); if (ime.active()) return; void save(); });
   root.addEventListener("keydown", event => {
-    if (event.isComposing || !screen) return;
+    if (ime.isActive(event)) {
+      if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+      return;
+    }
+    if (!screen) return;
     if (event.key === "Escape" && screen.editing) { event.preventDefault(); event.stopPropagation(); close(true); return; }
     // A command is one line as a rule: Enter keeps it, and Shift+Enter begins another line.
     if (event.key === "Enter" && !event.shiftKey && (event.target as HTMLElement).matches(COMMAND)) { event.preventDefault(); void save(); return; }

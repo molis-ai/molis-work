@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertDirectLocalPerson, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
-import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryPack, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintLibraryPack, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { AdoptionExecution, assertCurrent, previewForReader, previewScene, type AdoptionProgress } from "./adopt.js";
 import { captureSpace, setupRow } from "./capture.js";
 import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
@@ -13,22 +13,6 @@ export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord,
 export type { AdoptionAccess, AdoptionProgress, ContentBinding, ContentOwner, SceneSnapshot, SettingsAccess };
 
 export type BlueprintDraftScope = Pick<ActionCallContext, "actor_id" | "project_id">;
-
-export interface BlueprintsService {
-  saveDraft(scope: BlueprintDraftScope, input: BlueprintDraftSaveInput, locale: string): BlueprintDraftResult;
-  readDraft(scope: BlueprintDraftScope, draftId: string): BlueprintDraftResult["draft"];
-  library(scope: BlueprintDraftScope, filter: BlueprintLibraryInput): Omit<BlueprintLibraryResult, "packs">;
-}
-
-/** Scoped blueprint draft & library service backed by the package-internal adoption store. */
-export function createBlueprintsService(home: string): BlueprintsService {
-  const store = new AdoptionStore(home);
-  return {
-    saveDraft: (scope, input, locale) => store.saveDraft(scope, input, locale),
-    readDraft: (scope, draftId) => store.draft(scope, draftId),
-    library: (scope, filter) => store.library(scope, filter),
-  };
-}
 
 /** Asked by whoever else turned a Skill on, before turning it off again: a scene that found it on wrote nothing, so the Skill's own record does not tell. */
 export const sceneUsesSkill = (home: string, scope: BlueprintDraftScope, skill: { readonly install_id: string; readonly skill_id: string; readonly revision: number }): boolean =>
@@ -100,6 +84,11 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       await caller.beforeEffect(); assertCurrent(caller);
       return store.saveDraft(caller, input, caller.locale ?? host.locale());
     }),
+    bindActionHandler(a.draftRestore, async ({ change }, caller) => {
+      await caller.beforeEffect(); assertCurrent(caller);
+      store.restoreDraft(caller, change);
+      return { restored: true as const };
+    }),
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
     bindActionHandler(a.setupCapture, async (_input, caller) => {
       assertAdopter(caller);
@@ -139,5 +128,5 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.remove, (input, caller) => undo("remove", caller, input)),
   ];
   return { provider: { provider_id: BLUEPRINTS_PROVIDER_ID, kind: "system", title: "Blueprint adoption", title_text: { owner: "workbench", key: "workbench.provider.blueprints" } },
-    definitions: [a.library, a.draftSave, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove, a.setupCapture, a.setupSave, a.setupRead, a.setupDelete], handlers };
+    definitions: [a.library, a.draftSave, a.draftRestore, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove, a.setupCapture, a.setupSave, a.setupRead, a.setupDelete], handlers };
 }

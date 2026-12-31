@@ -10,7 +10,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（D1/U9 终审覆写）：Shelf 不再挂插件壳（`plugins/native/shelf` 在 `44B` 删除、`always_on` 与 `dual_instance` 归零），所有内容与桌面热键/轮盘/拖放/剪贴板收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`），桌面端 Tauri Rust 仅切平台路由，免重写 ~3,150 行 M5 伴侣协议；W6（第 69 批）与 55-5 均在 `modules/shelf` 内演进。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（D1/U9 终审覆写）：Shelf 不再挂插件壳（`plugins/native/shelf` 在 `44B` 删除、`always_on` 与 `dual_instance` 归零），所有内容与桌面热键/轮盘/拖放/剪贴板收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`），桌面端 Tauri Rust 仅切平台路由，免重写 ~3,150 行 M5 伴侣协议；W6（第 69 批）与 55-5 均在 `modules/shelf` 内演进。
 
 ## 1. 用户原话与已定的事
 

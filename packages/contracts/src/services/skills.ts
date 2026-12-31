@@ -7,7 +7,7 @@ import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../mod
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 
 /*
- * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
+ * Making a Skill better (specs/archive/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
  * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
  * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
  * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a

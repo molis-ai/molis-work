@@ -23,6 +23,7 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/bank/define.ts](src/bank/define.ts) | Shared question format, recorded actions and scoring checks |
 | [src/words.ts](src/words.ts) | The one shape a stored reason has: a dictionary key and its arguments |
 | [src/bank/documents.ts](src/bank/documents.ts) | Documents and data (123-6). Seven questions cover counting, adding missing entries, checking versions, distinguishing an empty list from a failed lookup, and saying what a refused read leaves unknown. |
+| [src/bank/matters.ts](src/bank/matters.ts) | Multi-turn matters kept in memory (116-4). Eighteen questions cover keeping what failed alongside what worked across turns, keeping interleaved matters separate, and refusing to invent facts or retain incognito/unremembered items. |
 | [src/bank/memory.ts](src/bank/memory.ts) | Using memory (116-4). Twenty-one questions in rooms seeded with the person's memories, and the memories each cannot do without (`EVALUATION_BANK_NEEDS`). |
 | [src/bank/sources.ts](src/bank/sources.ts) | Sources and connections (124-7). Recorded lookups, attachments, changes to cited material, conversion, denied access and uncertain delivery. |
 | [src/bank/surfaces.ts](src/bank/surfaces.ts) | Arranging the home from a conversation (121-3). Three questions cover picking what matters from what is offered, saying that something is not offered, and changing only what was asked. |

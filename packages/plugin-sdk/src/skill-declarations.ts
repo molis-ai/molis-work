@@ -8,7 +8,7 @@ import { cutHead } from "./whole-units.js";
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
 const APPLIES_TO_WORDS = "assistant, both, or a scene name a plugin declares in its Manifest (such as coding)";
 
-// The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods`.
+// The checks a Skill declaration gets (specs/archive/skill-packs/contract-design.md §4.2), in Manifest `methods`.
 // `parsePluginManifest` is the caller; every problem names the Skill and, when there is one, the package file, so an author and
 // the install preview see the whole list at once.
 
@@ -128,7 +128,7 @@ function resourceProblems(skillId: string, resources: unknown): Array<{ path?: s
 
 // The files Manifest `methods` declare, read from a signed package's files: each Skill's body at `skills/<skill_id>/SKILL.md` and each
 // of its resources. A content package and a code package ship them the same way and are read by this one function
-// (specs/skill-packs/contract-design.md §4); which other files each package may hold is the caller's.
+// (specs/archive/skill-packs/contract-design.md §4); which other files each package may hold is the caller's.
 
 /** One Skill's body as the package ships it, read and checked against its declaration. */
 export interface PackagedSkillBody {
@@ -180,7 +180,7 @@ function bodyText(bytes: Uint8Array): string | { reason: string } {
 }
 
 // A SKILL.md's frontmatter turned into its Skill declaration, for author tools (CLI `pack` of a Skill pack) and Skills import
-// (specs/skill-packs/contract-design.md §4.1). The Host reads only the Manifest, never frontmatter.
+// (specs/archive/skill-packs/contract-design.md §4.1). The Host reads only the Manifest, never frontmatter.
 
 /** The head of a value written on the lines under its key: `|` or `>`, how it is indented and what becomes of its last line breaks. */
 const BLOCK = /^([|>])([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?$/u;

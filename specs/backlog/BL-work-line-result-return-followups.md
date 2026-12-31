@@ -4,7 +4,7 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-work-line-result-return-followups | 后台任务自动排队与 Agent 间自主协调。用户可在设置中调整全局并发上限，默认 999，满额后自动排队。子任务缺信息先问派出方。验收覆盖主 Agent 先回应用户、后台执行、结果主动汇报 | [主动助理 §7.5](../proactive-assistant/spec.md) · [事项线 §17](../work-line/spec.md) · [结果回流合同 §9、§10](../work-line/contract-design.md) | 部分实现 | 全局排队、补答和回流已在独立分支联调。DeepSeek 两种角色已各走通，首次回应和派发耗时仍有波动，尚未合并和本人验收 | [Prologue #264](https://github.com/molis-ai/molis-prologue/pull/264) 已合入上游，Work 按正式源码提交构建 SDK | 中 | 助理线 |
+| BL-work-line-result-return-followups | 后台任务自动排队与 Agent 间自主协调已合入主干；剩余两处合入后收尾（见文末「合入后还留着的」：① 插件创作台审阅子代理接入共用名额与统一派活工具名；② 子任务审批通过后单次工具执行与重新排队时序）及本人体验验收 | [主动助理 §7.5](../proactive-assistant/spec.md) · [事项线 §17](../work-line/spec.md) · [结果回流合同 §9、§10](../work-line/contract-design.md) | 部分实现 | 主体（全局排队、补答、回流与 Coding 停止语义）已合入主线；剩上述两项收尾与本人验收 | [Prologue #264](https://github.com/molis-ai/molis-prologue/pull/264) 已合入上游 | 中 | 助理线 |
 
 主 Agent 包括当前对话中的个人助理、用户直接选择的 Character 和 Coding 主会话。用户交办长任务后，可以立即继续对话，结果由原对话主动交付。
 

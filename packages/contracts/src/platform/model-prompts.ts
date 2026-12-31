@@ -56,7 +56,7 @@ export interface PromptDeclaration {
   readonly role_id?: string;
   /**
    * `instruction` only: the Skills whose bodies this call follows. The Host reads each from the catalog and sends it after the instructions,
-   * so the method a button runs and the one an Agent reads are one text (specs/prompt-governance/spec.md §3.14).
+   * so the method a button runs and the one an Agent reads are one text (specs/archive/prompt-governance/spec.md §3.14).
    */
   readonly skills?: readonly SkillRef[];
   /**

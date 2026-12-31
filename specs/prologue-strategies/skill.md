@@ -2,7 +2,7 @@
 
 > 2026-11-13 从 `specs/prologue-skill-strategy/spec.md` 并入本目录；正文保留，只改相对链接。
 
-状态：需求已整理（2026-10-21；2026-10-27 用户确定启用后默认自动选用、点名优先及仅手动选项，以及多 Skill 的部分失败与恢复规则）。第 41 批已实施 Molis 侧的选用（点名优先、自动／仅手动、依据、基础恢复，SKL-01/11 的 Molis 部分与 SKL-02 的替代口径）；**2026-11-19 / 11-20 [决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ② 已拍板助理自动技能 20 条硬截断与短别名映射修复（排入 91A）、上游 `SKILL.md` YAML Frontmatter 解析器与内联上下文通道（排入 62）、助理 `agent.skill` 完整阶段观测（排入 63 Piece 0）以及三段式目录触发与工具隔离回放评测（排入 89-3），当前尚未写码**；SKL-15/16 的完整策略与其余策略仍待逐项评审，按第 62 批收口。独立需求；包装、安装、信任与文件形状沿用 [skill-packs](../skill-packs/spec.md)，本 spec 只补“选哪份、怎么唤起、怎么组合、怎么证明有用”。
+状态：需求已整理（2026-10-21；2026-10-27 用户确定启用后默认自动选用、点名优先及仅手动选项，以及多 Skill 的部分失败与恢复规则）。第 41 批已实施 Molis 侧的选用（点名优先、自动／仅手动、依据、基础恢复，SKL-01/11 的 Molis 部分与 SKL-02 的替代口径）；**2026-11-19 / 11-20 [决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ② 已拍板助理自动技能 20 条硬截断与短别名映射修复（排入 91A）、上游 `SKILL.md` YAML Frontmatter 解析器与内联上下文通道（排入 62）、助理 `agent.skill` 完整阶段观测（排入 63 Piece 0）以及三段式目录触发与工具隔离回放评测（排入 89-3），当前尚未写码**；SKL-15/16 的完整策略与其余策略仍待逐项评审，按第 62 批收口。独立需求；包装、安装、信任与文件形状沿用 [skill-packs](../archive/skill-packs/spec.md)，本 spec 只补“选哪份、怎么唤起、怎么组合、怎么证明有用”。
 
 同系列：[Tool](tool.md) · [MCP](mcp.md) · [Context](context.md)。
 
@@ -13,7 +13,7 @@ Prologue 的 `skill/` 已经有：精确版本登记、`bounded` / `full-package
 但两边都停在“能点名一份方法”，没有走到“让正确的方法在正确的时机出现”：
 
 1. **选择只有开关。** `config.skill.autoSelect` 是全局布尔；打开后所有 `autoSelectable` 条目一起进目录，没有排序、短名单、任务适配或“为什么选它”。
-2. **元数据太薄。** `SkillCatalogEntry` 只有 `label`，没有 `description` / `when_to_use` / `when_not_to_use` / `applies_to`。Molis 的 [skill-packs](../skill-packs/spec.md) 已在 Manifest 侧补这些字段，但 Prologue 的 `SkillManifest` 与目录条目还没消费它们。
+2. **元数据太薄。** `SkillCatalogEntry` 只有 `label`，没有 `description` / `when_to_use` / `when_not_to_use` / `applies_to`。Molis 的 [skill-packs](../archive/skill-packs/spec.md) 已在 Manifest 侧补这些字段，但 Prologue 的 `SkillManifest` 与目录条目还没消费它们。
 3. **模型找不到方法。** 自动选用关着时，模型手上只有 `invoke-skill` 精确 id@version，没有“先找再选”的入口；Molis 的 [Agent Host](../../docs/horizontal/agent-host.md) 也明确写着“模型自动调用和派生方法尚未接通”。
 4. **没有组合。** 一份方法只能调工具，不能声明“先做 A 再做 B”或引用另一份方法；`bounded` 配方也只有工具步骤，没有方法步骤。
 5. **资源不是一等公民。** SDK 只有 `body`；`references/`、`scripts/`、`assets/` 目前靠 skill-packs 的包形状，没有 SDK 的按需读取与来源校验。
@@ -161,7 +161,7 @@ interface SkillCatalogEntry {
 | `packages/contracts` | `AgentSkillDeclaration` 对齐新字段；`skill-invoked` 事件；API 快照 | 不复制 Prologue 的类型 |
 | `packages/storage` | 复用调用记录/审计；不新增第二套方法账 | 不存正文副本 |
 
-Molis 的 [skill-packs](../skill-packs/spec.md) 继续拥有包形状、安装、文件披露与作者流程；本 spec 只把“选择/唤起/组合/观测”接到那套包上。两处冲突时以 skill-packs 的安装与信任规则为准。
+Molis 的 [skill-packs](../archive/skill-packs/spec.md) 继续拥有包形状、安装、文件披露与作者流程；本 spec 只把“选择/唤起/组合/观测”接到那套包上。两处冲突时以 skill-packs 的安装与信任规则为准。
 
 ## 6. 分期
 
@@ -212,7 +212,7 @@ Molis 的 [skill-packs](../skill-packs/spec.md) 继续拥有包形状、安装�
 
 ## 9. 参考
 
-- [skill-packs](../skill-packs/spec.md)：包形状、安装、渐进披露、作者与评测。
+- [skill-packs](../archive/skill-packs/spec.md)：包形状、安装、渐进披露、作者与评测。
 - [Agent Host](../../docs/horizontal/agent-host.md)：Molis 现有方法装配与 partial 边界。
 - [Prologue AI 手册](../../docs/platform/PROLOGUE-AI.md)：Skill 与 prompt/context/tool 的分层。
 - [Anthropic Skills 规范](https://mintlify.wiki/anthropics/skills/spec/overview)
@@ -272,7 +272,7 @@ Molis 的 [skill-packs](../skill-packs/spec.md) 继续拥有包形状、安装�
 
 ## 11. 开工前检查（第 41 批第 1 项，主会话 2026-11-14）
 
-按[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md#4-开工前检查)第 4 节与第 4.1 节。依据：本文、[技能包](../skill-packs/spec.md)、main `4417d2bcd3`。档位：独立片；类型：横向能力（主），兼产品线（助理、Coding）。
+按[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md#4-开工前检查)第 4 节与第 4.1 节。依据：本文、[技能包](../archive/skill-packs/spec.md)、main `4417d2bcd3`。档位：独立片；类型：横向能力（主），兼产品线（助理、Coding）。
 
 | # | 项 | 结论 |
 | --- | --- | --- |

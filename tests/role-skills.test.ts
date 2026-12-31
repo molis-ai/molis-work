@@ -42,7 +42,7 @@ import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
-// 127-3 (specs/prompt-governance/spec.md §3.14): a role carries the Skills it works with, and an instruction follows a Skill instead of
+// 127-3 (specs/archive/prompt-governance/spec.md §3.14): a role carries the Skills it works with, and an instruction follows a Skill instead of
 // copying it.
 
 const PACK = "242f7cad-0dfb-433e-9cec-78141a7051e4";

@@ -70,7 +70,7 @@ test("C-11 automatic.hold allows only the person directly or a person-initiated 
   const service = new ActionService(undefined, { pluginPermits: () => true });
   service.registerProvider(mainlineProvider(() => service, { homeDirectory: home, declarations: async () => [] }));
   const holdCaller = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ ...person, permissions: ["mainline:control"], ...more });
-  const until = "2026-12-31T12:00:00.000Z";
+  const until = new Date(Date.now() + 86_400_000).toISOString();
   assert.deepEqual(await service.invoke(holdCaller(), automaticActions.hold, { until }), { held_until: until }, "direct human may hold");
   assert.deepEqual(
     await service.invoke(holdCaller({ audience: "workflow", delegated_by: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", delegated_audience: "user" }), automaticActions.hold, { until: null }),

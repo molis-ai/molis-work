@@ -7,6 +7,7 @@
 ## Provides
 
 - **Desk, driver and rounds (`ComputerDesk`, `ComputerDriver`)**: manages desktop observation, OCR, window/zoom state, target binding and round leases over `@molis-ai/molis-work-contracts/services/computer` and `services/ui-surfaces`.
+- **One computer, a queue (Decision 138)**: rounds have it in the order they came. One that has done something else for a minute, its thinking and its waits for the person's answer not counted, gives way to the next. The person can let one go first (`ComputerDesk.first`) or have it do without (`ComputerDesk.skip`). While the person has the computer nothing changes hands.
 - **Policy and risk checks**: application tiers (`tierOf`), forbidden-app listings (`listVerifiableComputerApps`), self-approval/landing/capture/window-text refusals, and the model-free part of irreversibility judgement (`preAssessDesktopAction`, `isDesktopRiskWithdrawalError`). Never acts on Molis Work itself or transfers files into/out of a Home (`C-03`, `S-25`).
 - **Native helper connection and records (`HelperConnection`, `ComputerRecords`)**: drives the native helper over `NativeHelperConnection` (`packages/host-base`) and records observations and actions per round.
 

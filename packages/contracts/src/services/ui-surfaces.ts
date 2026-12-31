@@ -72,6 +72,12 @@ export type HostSurfaceRoundEnd = "completed" | "failed" | "stopped";
  */
 export type HostSurfaceWait = "person" | "pause" | "turn";
 
+/**
+ * What a round is at between its looks: `doing`, a step of its is under way; `asking`, one waits for an answer of the person's; `thinking`, its
+ * last one is over and the model has not come with the next.
+ */
+export type HostSurfaceStep = "doing" | "asking" | "thinking";
+
 /** Trusted, in-process control fixed to one original round. Object identity also identifies its exact driver lease. */
 export interface HostSurfaceContext {
   readonly session_id: string | null;
@@ -153,6 +159,8 @@ export interface HostSurfaceDriver {
   declined?(context: HostSurfaceContext): boolean;
   /** Which way this round's steps go now: to something else, or back here. Between two steps it stands as at the last. */
   turned?(context: HostSurfaceContext, elsewhere: boolean): void;
+  /** What this round is at now, wherever its steps go. Told each time it is something else. */
+  step?(context: HostSurfaceContext, now: HostSurfaceStep): void;
   /**
    * This round waits, from now until the returned function is called, and hears when the answer to `waitsFor` may be another. A pause that runs
    * out is not told: it is asked again by the clock.

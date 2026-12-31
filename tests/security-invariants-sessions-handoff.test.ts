@@ -90,6 +90,8 @@ test("another tool goes on in a session of its own, told the person's words, wha
   assert.equal(await starts(), 1);
   assert.equal(JSON.parse(await readFile(path.join(user, "thread.json"), "utf8")).items[0].content[0].text, done.message, "sent as shown");
   assert.equal((await s.service.control.read({ session_key: done.target!.id }, PERSON)).controllable, true, "the new session can be followed from here");
+  await s.service.discoveryRun({}, PERSON); await s.service.waitForDiscoveryIdle();
+  assert.equal((await s.service.list({ view: "all" }, PERSON)).sessions.find(row => row.session_key === done.target!.id)!.title?.trim(), "Fit it at 320 px too.", "read again, it keeps the title of its task");
   await allow(false);
   for (let i = 0; i < 100 && await stat(file).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 20));
   await assert.rejects(stat(path.dirname(file)), { code: "ENOENT" }, "and the copy goes with the read scope it came from");

@@ -22,12 +22,22 @@ export function createNightlyCalls(ledger: Notes & Pick<MemoryLedgerPort, "trans
   const last = (actorId: string) => ledger.prefsNote(actorId, PROFILE, LAST) as Row | null;
   const tonight = (actorId: string): Row => { const night = formatLocalDate(now(), timeZone), row = last(actorId); return row?.night === night ? row : { night, calls: 0, summing: 0 }; };
   const save = (actorId: string, row: Row) => ledger.savePrefsNote(actorId, PROFILE, LAST, row);
+  const hasRoom = (actorId: string, what: NightlyAsk): boolean => {
+    const row = tonight(actorId), most = nightlyMost(ledger, actorId), others = row.calls - row.summing;
+    return most === null || (row.calls < most && (what === "sum-up" || others < most - Math.floor(most / 2)));
+  };
   return {
     last: (actorId: string): MemoryNightCalls | null => { const row = last(actorId); if (!row) return null; const { summing: _summing, accounts: _accounts, ...said } = row; return said; },
+    /** Checks nightly room atomically without consuming a call; when full, records `put_off` in the same transaction and returns false. */
+    checkRoom: (actorId: string, what: NightlyAsk): boolean => ledger.transaction(() => {
+      if (hasRoom(actorId, what)) return true;
+      save(actorId, { ...tonight(actorId), put_off: true, ...(what === "account" ? { accounts: true as const } : {}) });
+      return false;
+    }),
     /** Takes one more question for tonight. False: the person allows no more of them. What they press for themselves is none of these. */
     take: (actorId: string, what: NightlyAsk): boolean => ledger.transaction(() => {
-      const { failed: _failed, ...row } = tonight(actorId), most = nightlyMost(ledger, actorId), others = row.calls - row.summing;
-      if (most !== null && (row.calls >= most || what !== "sum-up" && others >= most - Math.floor(most / 2))) { save(actorId, { ...tonight(actorId), put_off: true, ...(what === "account" ? { accounts: true as const } : {}) }); return false; }
+      if (!hasRoom(actorId, what)) { save(actorId, { ...tonight(actorId), put_off: true, ...(what === "account" ? { accounts: true as const } : {}) }); return false; }
+      const { failed: _failed, ...row } = tonight(actorId);
       save(actorId, { ...row, calls: row.calls + 1, summing: row.summing + (what === "sum-up" ? 1 : 0) });
       return true;
     }),

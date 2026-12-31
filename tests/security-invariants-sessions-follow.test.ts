@@ -371,3 +371,185 @@ test("a Codex thread is news turn by turn, and stops when its last turn has an e
   await s.round();
   assert.equal(stopped(), false, "a turn its record says goes on has not stopped, however quiet");
 });
+
+test("P2-7②: unauthorized non-personal historyRead refuses before follows.catchUp (zero file open, zero news written)", async t => {
+  const s = await setup(t);
+  const AI: ActionCallContext = { ...PERSON, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" } };
+  await s.said("one", "Before");
+  await s.find();
+  await s.follow();
+  s.later(60_000);
+  await s.said("one", "Unread");
+  const { session_key } = await s.row("one");
+  s.opened.length = 0;
+
+  // project_ai_read is OFF: refuse before any catchUp disk read or session_news write.
+  await assert.rejects(s.service().historyRead({ session_key }, AI), { code: "sessions.project_ai_read_off" });
+  assert.deepEqual([s.opened, await s.news("one"), s.heard.length], [[], [0, false], 0]);
+
+  // Turn project_ai_read ON for web, then ask from another project: still zero catchUp disk read or news write.
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  await assert.rejects(s.service().historyRead({ session_key }, { ...AI, project_id: "other" }), { code: "sessions.project_ai_read_off" });
+  assert.deepEqual([s.opened, await s.news("one"), s.heard.length], [[], [0, false], 0]);
+});
+
+test("C-09 (P1-14): in-flight follow read aborts on skip, attribution change, scope narrowing, folder unlink, and project purge", async t => {
+  let gate: Promise<void> | undefined, reading = () => {}, linked = true;
+  const s = await setup(t, base => ({
+    projects: { read: async op => op({
+      projects: [{ project_id: "web", display_name: "Riverside" }, { project_id: "other", display_name: "Other" }],
+      bindings: [],
+      directories: linked ? [{ workspace_id: "ws", canonical_path: base.files ? "" : "", realpath_verified: true, display_name: "web", project_ids: ["web"], person_project_ids: ["web"], created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" }] : [],
+    }) },
+    files: { ...base.files, open: async (from, relative, signal, start) => {
+      if (gate) {
+        reading();
+        await new Promise<void>(resolve => {
+          const done = () => resolve();
+          signal.addEventListener("abort", done, { once: true });
+          void gate!.then(done);
+        });
+        if (signal.aborted) throw signal.reason;
+      }
+      return base.files.open(from, relative, signal, start);
+    } },
+  }));
+  // Patch the real canonical_path into the project snapshot by filing the session explicitly and using scope mode checks too.
+  await s.said("one", "Initial");
+  await s.find();
+  const { session_key } = await s.row("one");
+  await s.service().attributionSet({ session_key, decision: { kind: "project", project_id: "web" } }, PERSON);
+  await s.follow();
+
+  const during = async (change: () => Promise<unknown>) => {
+    s.later(60_000);
+    await s.said("one", `News-${randomUUID()}`);
+    await s.find();
+    let open = () => {};
+    const began = new Promise<void>(resolve => { reading = resolve; });
+    gate = new Promise(resolve => { open = resolve; });
+    const round = s.service().follows.check();
+    await began;
+    await change();
+    gate = undefined;
+    open();
+    await round;
+  };
+
+  // 1. skip(true) -> skip(false) while readOne is in flight: aborted read must not write news.
+  await during(async () => {
+    await s.service().follows.skip({ session_key, skipped: true }, PERSON);
+    await s.service().follows.skip({ session_key, skipped: false }, PERSON);
+  });
+  assert.deepEqual([await s.news("one"), s.heard.filter(h => h.added > 0).length], [[0, false], 0], "skip(true)->skip(false) aborts in-flight readOne");
+
+  // 2. attributionSet(other) -> attributionSet(web) while readOne is in flight: aborted read must not write news.
+  await during(async () => {
+    await s.service().attributionSet({ session_key, decision: { kind: "project", project_id: "other" } }, PERSON);
+    await s.service().attributionSet({ session_key, decision: { kind: "project", project_id: "web" } }, PERSON);
+  });
+  assert.deepEqual([await s.news("one"), s.heard.filter(h => h.added > 0).length], [[0, false], 0], "attribution change aborts in-flight readOne");
+
+  // 3. scopeSet narrowing (linked_projects while folder unlinked) then re-widening while readOne is in flight.
+  linked = false;
+  await during(async () => {
+    await s.service().scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] }, PERSON);
+    await s.service().scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+  });
+  assert.equal(s.heard.filter(h => h.added > 0).length, 0, "scope narrowing aborts in-flight readOne");
+
+  // 4. purgeProject while readOne is in flight: aborts read, writes nothing, cleans up stopping state so re-following works.
+  await s.find();
+  const afterKey = (await s.row("one")).session_key;
+  await s.service().attributionSet({ session_key: afterKey, decision: { kind: "project", project_id: "web" } }, PERSON);
+  await during(async () => { s.service().purgeProject("web"); });
+  assert.equal(s.heard.filter(h => h.added > 0).length, 0, "purgeProject aborts in-flight readOne");
+  assert.equal((await s.service().follows.read({}, PERSON)).following, false);
+  // Re-following after purge succeeds cleanly (no leaked stopping entry).
+  assert.equal((await s.follow()).following, true);
+});
+
+test("P1-19: seen() clears unread within the 60s discovery window, and empty Codex readNews preserves since cursor", async t => {
+  // Part 1: seen() within 60s window clears new_count without waiting for a discovery tick.
+  const s = await setup(t);
+  await s.follow();
+  s.later(60_000);
+  await s.said("one", "First");
+  await s.round();
+  assert.deepEqual(await s.news("one"), [1, true]);
+  const { session_key } = await s.row("one");
+  // Append a second message 1s later (within the 60s window) without calling s.find() or advancing 60s.
+  s.later(1_000);
+  await s.said("one", "Second");
+  const last = (await s.service().historyRead({ session_key }, PERSON)).entries.at(-1)!;
+  await s.service().follows.seen({ session_key, position: last.position }, PERSON);
+  assert.deepEqual(await s.news("one"), [0, false], "seen() immediately catches up and clears unread within 60s");
+  await s.round();
+  assert.deepEqual(await s.news("one"), [0, false], "next round does not recount already-seen entries");
+
+  // Part 2: Codex readNews with empty entries does NOT persist cursor: "" (preserves { since } filtering).
+  type Entry = CodexThreadReadResponse["entries"][number];
+  const entry = (position: string, at: string, text = "x"): Entry => ({ position, role: "tool", at, text, truncated: false });
+  const oldHistory: Entry[] = [entry("old:1", "2026-12-29T00:00:00.000Z", "ancient")];
+  let liveEntries: Entry[] = [];
+  let updated = "2026-12-30T05:00:00Z";
+  const asked: unknown[] = [];
+  const c = await setup(t, () => ({ protocols: {
+    codexThreadList: async () => ({ threads: [{ id: "empty-thread", title: "Empty", cwd: "/tmp", updated_at: updated, activity: "idle", parent_thread_id: null }], next_cursor: null }),
+    codexThreadRead: async (_root, _id, _signal, from) => {
+      asked.push(from);
+      // Without `{ since }` or `{ position }`, a full read returns pre-since history.
+      if (!from) return { entries: [...oldHistory, ...liveEntries], activity: "idle", reached: "start" };
+      if ("since" in from) return { entries: liveEntries.filter(e => e.at !== null && e.at > from.since), activity: "idle", reached: "from" };
+      const idx = liveEntries.findIndex(e => e.position === from.position);
+      return { entries: idx >= 0 ? liveEntries.slice(idx) : [...oldHistory, ...liveEntries], activity: "idle", reached: idx >= 0 ? "from" : "start" };
+    },
+  } }), ["codex"]);
+  const { session_key: codexKey } = await c.row("empty-thread");
+  await c.service().attributionSet({ session_key: codexKey, decision: { kind: "project", project_id: "web" } }, PERSON);
+  await c.follow();
+  assert.deepEqual(await c.news("empty-thread"), [0, false]);
+  // Next round with still-empty new entries must keep passing `{ since }`, never `undefined` or `{ position: "" }`.
+  updated = "2026-12-30T06:06:00Z";
+  c.later(5 * 60_000);
+  await c.round();
+  assert.deepEqual(await c.news("empty-thread"), [0, false], "old pre-since history must not be pulled as new");
+  assert.ok(asked.length >= 2 && asked.every(from => typeof from === "object" && from !== null && "since" in from), `expected every empty read to preserve { since }, got ${JSON.stringify(asked)}`);
+  // Once a real new entry arrives after `since`, it is counted and advances the position cursor.
+  liveEntries = [entry("t2:a", "2026-12-30T06:12:00.000Z", "fresh")];
+  updated = "2026-12-30T06:12:00Z";
+  c.later(5 * 60_000);
+  await c.round();
+  assert.deepEqual(await c.news("empty-thread"), [1, true]);
+  updated = "2026-12-30T06:18:00Z";
+  c.later(5 * 60_000);
+  await c.round();
+  assert.deepEqual(asked.at(-1), { position: "t2:a" });
+});
+
+test("P2-7④: turning on follow with 0 new messages populates board told tool name without firing onNews", async t => {
+  const told: Array<{ ref: { session_key: string }; news: { tool: string; new_count: number } }> = [];
+  const s = await setup(t, () => ({
+    board: {
+      ready: async () => ({
+        put: async () => true,
+        remove: async () => {},
+        state: async () => {},
+        tell: async (ref: { session_key: string }, news: { tool: string; new_count: number }) => { told.push({ ref, news }); },
+      }) as never,
+      plugins: async () => [],
+    },
+  }));
+  await s.service().pins.connect();
+  await s.said("idle", "Already said");
+  await s.find();
+  const { session_key } = await s.row("idle");
+  await s.follow();
+  assert.equal(s.heard.length, 0, "initial 0-message follow must not emit onNews");
+  assert.ok(told.some(one => one.ref.session_key === session_key && one.news.tool === "Claude Code" && one.news.new_count === 0), `expected board.tell to populate tool name on 0-message follow, got ${JSON.stringify(told)}`);
+
+  told.length = 0;
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  await s.service().follows.assertAwaitable(session_key, "web");
+  assert.ok(told.some(one => one.ref.session_key === session_key && one.news.tool === "Claude Code" && one.news.new_count === 0), "assertAwaitable also ensures board told tool name is populated");
+});

@@ -181,10 +181,12 @@ function candidatesCapability(
       ...(input.text !== undefined ? { text: input.text } : {}), ...(input.origin !== undefined ? { origin: input.origin } : {}),
       ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
     promote: input => call(async bound => memoryView(await bound.candidates.promote(await candidate(bound, input), { policy: input.policy, version: input.version }, mutation(input), {
-      ...(input.origin !== undefined ? { origin: input.origin } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
+      ...(input.origin !== undefined ? { origin: input.origin } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) })),
+      input.meta ? { target: { meta: input.meta } } : undefined),
     settleInto: input => call(async bound => memoryView(await bound.candidates.merge({ scope: input.scope, owner: input.owner, ref: await candidate(bound, input) }, {
       ref: await formal(bound, { ...input, memory_id: input.target.memory_id }), expectedVersion: input.target.expected_version, change: change(input.target.change),
-    }, input.by, mutation({ ...input, expected_version: input.candidate_expected_version })))),
+    }, input.by, mutation({ ...input, expected_version: input.candidate_expected_version }))),
+      input.target.change.meta ? { target: { meta: input.target.change.meta } } : undefined),
     // Giving a suggestion up, or letting it lapse, leaves a tombstone with no body; the App's own ledger says which it was.
     close: input => call(async bound => { await bound.memory.remove(await candidate(bound, input), mutation(input)); }),
   };

@@ -195,14 +195,15 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   // deleted, and no longer used in a space they clear.
   if (managing) return { allowed: narrowing(target) || [target?.meta, ...target?.changing ?? []].every(meta => !meta?.applies_when?.spaces || meta.applies_when.spaces.some(space => state.owner.prefsIn(space).enabled)) };
   if (!prefs.enabled || !mayUse && caller.person !== true) return deny;
-  if (operation === "promote") return { allowed: forms && prefs.learn_from_work && prefs.auto };
+  if (operation === "promote" && (!forms || !prefs.learn_from_work || !prefs.auto)) return deny;
   if (erasing && operation === "save") return { allowed: true };
   // Switching a memory off only narrows its use: allowed while forming is off (user 2026-11-12); marked by the memory owner's code only.
-  if (operation === "accept" || !forms && !(operation === "save" && caller.change === "disable")) return deny;
-  // A direct write or class change names what it stores (`target`): a plugin stores only in its own namespace, and only what it could read back.
+  if (operation !== "promote" && (operation === "accept" || !forms && !(operation === "save" && caller.change === "disable"))) return deny;
+  // A direct write, promotion or class change names what it stores (`target`): a plugin stores only in its own namespace, and only what it could read back.
+  const stored = target?.meta ?? (operation === "promote" ? target?.changing?.[0] : undefined);
   const ownNamespaceRequired = caller.consumer === "plugin" && operation === "save";
-  if (target?.meta && caller.person !== true && ((ownNamespaceRequired || Boolean(target.meta.namespace)) && target.meta.namespace !== caller.plugin_id
-    || Boolean(caller.plugin_id) && !pluginReadsKind(target.meta.kind, target.meta.applies_when?.spaces ?? [], here))) return deny;
+  if (stored && caller.person !== true && ((ownNamespaceRequired || Boolean(stored.namespace)) && stored.namespace !== caller.plugin_id
+    || Boolean(caller.plugin_id) && !pluginReadsKind(stored.kind, stored.applies_when?.spaces ?? [], here))) return deny;
   return { allowed: true };
 }
 

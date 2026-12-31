@@ -577,10 +577,16 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   assert.equal(await f.page.evaluate(`document.querySelectorAll(${JSON.stringify(ask)}).length`), 1);
   const keep = ask + ' [data-memory-act="keep"]', other = f.row(meeting.memory_id) + " .memory-row__check";
   await f.page.click(other);
+  const tick = `[data-memory-places] [data-memory-tick="${f.other.project_id}"]`;
+  await f.page.click('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]');
+  await f.page.click('[data-memory-places] [data-memory-arg="projects"]');
+  await f.page.click(tick);
   await edit(short.memory_id, "记得附地址");
   await f.page.click(keep);
   await compare(ask, "记得附地址", notice);
   assert.equal(await f.page.evaluate(`${f.at(other)}.getAttribute("aria-checked")`), "true");
+  assert.equal(await f.page.evaluate(`${f.at(tick)}?.getAttribute("aria-pressed")`), "true");
+  assert.deepEqual((await f.stored()).find(row => row.memory_id === meeting.memory_id)!.spaces, [f.project.project_id]);
   await f.page.click(keep);
   await compare(ask, meeting.text, move);
   await f.page.click('[data-memory-act="tidied"]');

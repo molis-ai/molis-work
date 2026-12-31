@@ -975,7 +975,7 @@
     "workbench.capability-library.system-memory--memory-batch-change.title": "選択したメモリを一括変更",
     "workbench.capability-library.system-memory--memory-batch-change.description": "選択したメモリを無効にするか忘れます。結果は選択順に表示し、再試行では元の操作だけを続けます。",
     "workbench.capability-library.system-memory--memory-candidates-accept.title": "メモリの提案を採用",
-    "workbench.capability-library.system-memory--memory-candidates-accept.description": "必要に応じて編集し、承認待ちの提案を採用します。すぐに有効になります。",
+    "workbench.capability-library.system-memory--memory-candidates-accept.description": "提案は採用前に編集できます。",
     "workbench.capability-library.system-memory--memory-candidates-discard.title": "メモリの提案を却下",
     "workbench.capability-library.system-memory--memory-candidates-discard.description": "確認待ちのメモリ提案を却下し、同じ内容の提案を今後表示しないようにします。",
     "workbench.capability-library.system-memory--memory-candidates-list.title": "確認待ちのメモリ提案を表示",

@@ -62,7 +62,7 @@ const found = (board: MemoryBoard, query: string) => { const words = query.trim(
 export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: AbortSignal): void {
   const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), adding: undefined, choosing: undefined };
   const surface = root.closest<HTMLElement>("[data-work-surface]") ?? root;
-  let front: string | undefined;
+  let front: string | undefined, picking: { rows: string[]; ticked?: Set<string> } | undefined;
   /** 「以前的对话」 stands where the memories stood, until the way back is taken. */
   let leavePast: (() => void) | undefined, shown = false;
   /** 「整理过的」 is open beside the page and asks there: a question is on screen once. */
@@ -134,7 +134,10 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     if (!state.selected.size) state.choosing = undefined;
     root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
-    if (places && store.board) places.append(spacesPicker({ value: [], projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
+    if (places && store.board) {
+      if (!picking || picking.rows.length !== state.selected.size || picking.rows.some(id => !state.selected.has(id))) picking = { rows: [...state.selected] };
+      places.append(spacesPicker({ value: [], draft: picking, projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
+    } else picking = undefined;
     if (!held || held.isConnected) return;
     const again = mark ? [...root.querySelectorAll<HTMLElement>(`[data-memory-act="${mark}"]`)].find(one => one.dataset.memoryArg === arg) : undefined;
     (again ?? (row ? focusable(row) : undefined))?.focus({ preventScroll: true });

@@ -180,7 +180,8 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
 }
 
 /** The original belongs only to the person's management view, not the shared work or its model context. */
-function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCandidate, target: string, project: string): HTMLElement {
+function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCandidate, target: string, project: string,
+  originals: Map<string, Promise<{ item: MemoryItem }>>): HTMLElement {
   const { kit, readText, session, api, reload, host } = options;
   let card = kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: candidate.text, sub: readText("workbench.memory-page.reading") });
   const here = () => card.isConnected && !session.signal.aborted && session.curId === candidate.work_id;
@@ -212,11 +213,14 @@ function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCand
       }
     }
   };
-  async function readOriginal() {
+  async function readOriginal(batch?: typeof originals) {
     const before = card;
     let old: MemoryItem | undefined, failure = "";
-    try { ({ item: old } = await molisWorkRequest<{ item: MemoryItem }>(address("/api/memory/items/" + encodeURIComponent(target)), { signal: session.signal })); }
-    catch (error) { failure = molisWorkRequest.text(error); }
+    try {
+      const reading = batch?.get(target) ?? molisWorkRequest<{ item: MemoryItem }>(address("/api/memory/items/" + encodeURIComponent(target)), { signal: session.signal });
+      batch?.set(target, reading);
+      old = (await reading).item;
+    } catch (error) { failure = molisWorkRequest.text(error); }
     if (card !== before || !here() || card.dataset.memoryDecision) return;
     const review = old && correctionWords(readText, candidate, old), actions: HTMLElement[] = [];
     if (!old) actions.push(kit.sideAct(readText("workbench.memory-page.read-again"), candidate.text, readOriginal, false, "secondary"));
@@ -229,7 +233,7 @@ function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCand
     if (title) { title.translate = false; title.style.whiteSpace = "pre-wrap"; }
     before.replaceWith(card);
   }
-  void readOriginal();
+  void readOriginal(originals);
   return card;
 }
 
@@ -255,10 +259,12 @@ export function createSidePath(options: SidePathOptions) {
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"), actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
       // A sibling repaint must not offer the same decision while its answer or refresh is pending.
       const pending = suggestions.some(c => c.supersedes) ? [...node.querySelectorAll<HTMLElement>("[data-memory-decision]")] : [];
+      // Share only the first read of the same original in this view. A retry always reads it anew.
+      const originals = new Map<string, Promise<{ item: MemoryItem }>>();
       suggestions.forEach((candidate) => {
         if (candidate.supersedes) {
           cards.push(pending.find(card => card.dataset.memoryDecision === candidate.candidate_id)
-            ?? correctionCard(options, candidate, candidate.supersedes, work!.scope.project_id));
+            ?? correctionCard(options, candidate, candidate.supersedes, work!.scope.project_id, originals));
           return;
         }
         const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); await reload(); if (path === "/accept") host.showToast?.(readText("workbench.memory-page.kept-now")); };

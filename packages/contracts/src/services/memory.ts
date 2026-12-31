@@ -696,7 +696,7 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ spaces?: MemorySpaces; work_id?: string }>()({ type: "object", properties: { spaces: spacesSchema, work_id: { type: "string", maxLength: 200 } } }),
     output_schema: { type: "object", properties: { candidates: { type: "array", items: candidateSchema } }, required: ["candidates"] } } } as ActionDefinition<{ spaces?: MemorySpaces; work_id?: string }, { candidates: MemoryCandidate[] }>,
   accept: { capability_id: "memory.candidates.accept", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
-    title: "Accept a memory suggestion", description: "Approve a pending suggestion, optionally after editing it. It takes effect immediately.",
+    title: "Accept a memory suggestion", description: "Accept the suggestion as written or edit it first.",
     input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 }, expected_target_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
     output_schema: { type: "object", properties: { candidate: candidateSchema, memory: { anyOf: [{ type: "null" }, itemSchema] } }, required: ["candidate", "memory"] } } } as ActionDefinition<MemoryCandidateDecision, { candidate: MemoryCandidate; memory: MemoryItem | null }>,
   discard: { capability_id: "memory.candidates.discard", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],

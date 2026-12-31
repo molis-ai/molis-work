@@ -965,7 +965,7 @@
     "workbench.capability-library.system-memory--memory-batch-change.title": "批量修改选中的记忆",
     "workbench.capability-library.system-memory--memory-batch-change.description": "停用或遗忘选中的记忆，按选择顺序返回结果；重试只继续原操作。",
     "workbench.capability-library.system-memory--memory-candidates-accept.title": "采纳记忆建议",
-    "workbench.capability-library.system-memory--memory-candidates-accept.description": "可以先编辑建议。认可后，记忆立即生效。",
+    "workbench.capability-library.system-memory--memory-candidates-accept.description": "可直接采纳，也可先修改建议。",
     "workbench.capability-library.system-memory--memory-candidates-discard.title": "忽略记忆建议",
     "workbench.capability-library.system-memory--memory-candidates-discard.description": "拒绝一条待确认的记忆建议；相同内容后续不再重复提示。",
     "workbench.capability-library.system-memory--memory-candidates-list.title": "查看待确认的记忆建议",

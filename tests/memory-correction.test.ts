@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMemoryCandidate } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryBoard, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryItem, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -13,8 +13,8 @@ async function fixture(t: TestContext) {
   const { host, web, createProject } = await openTestHome(t), { project_id } = await createProject("河岸放映会");
   const first = (await web.post<MemoryWriteResult>("/api/memory/items", { text: original, kind: "convention", spaces: [project_id] })).memory!;
   const author = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "assistant" as const, current_scene: "assistant" as const, work: { work_id: "one", title: "写通知" } };
-  const propose = (text: string, supersedes?: string) => memoryHostFor(host)!.service.propose(author,
-    { text, kind: "convention", basis: "inferred", why: "提过两次", from: "work", supersedes });
+  const propose = (text: string, supersedes?: string, character_id?: string) => memoryHostFor(host)!.service.propose(author,
+    { text, kind: "convention", basis: "inferred", why: "提过两次", from: "work", supersedes, character_id });
   const proposed = await propose(suggestion, first.memory_id), other = await propose("入口靠右");
   const board = () => web.get<MemoryBoard>("/api/memory/board");
   const edit = (text: string) => web.post("/api/memory/change", { action: "update", memory_id: first.memory_id, expected_version: first.version, text });
@@ -58,27 +58,30 @@ test("the memory page confirms only the original the person saw, including while
 
 test("only the changed suggestion asks again in the Assistant; a saved correction stays disabled and retries only refresh", async t => {
   const f = await fixture(t), readText = pageText("zh");
+  const alternative = await f.propose("周四开会", f.first.memory_id);
   const pending = async () => (await f.web.get<{ candidates: AssistantMemoryCandidate[] }>("/api/assistant/memory-candidates")).candidates;
   const view = { memory_candidates: await pending() }, proposed = view.memory_candidates.find(one => one.candidate_id === f.proposed.candidate_id)!;
   assert.equal(proposed.supersedes, f.first.memory_id);
   assert.ok(!JSON.stringify(view).includes(original));
 
   const base = "/projects/" + f.project_id + "/api/", decisions: number[] = [];
+  let reads = 0;
   const request = Object.assign(async (url: string) => {
+    reads++;
     assert.equal(url, base + "memory/items/" + f.first.memory_id);
     return f.web.get(url);
   }, { text: (error: Error) => error.message });
   const { createSidePath } = browserModule("assistant/render", { t: { text: readText }, window: {}, molisWorkRequest: request });
   type Card = { title: string; actions?: { run(): Promise<void> }[] };
-  const ready = Promise.withResolvers<void>();
+  let ready = Promise.withResolvers<void>();
   let missRefresh = false;
   let cards: Card[] = [];
   const kit = {
     sideAct: (_label: string, _name: string, run: () => Promise<void>) => ({ run }),
     card: (input: Card) => ({
       ...input, dataset: {}, querySelector: () => null, querySelectorAll: () => input.actions,
-      get isConnected() { return cards.includes(this); },
-      replaceWith(next: Card) { cards[cards.indexOf(this)] = next; ready.resolve(); },
+      get isConnected(): boolean { return cards.includes(this); },
+      replaceWith(next: Card) { cards[cards.indexOf(this)] = next; if (cards.every(one => one.actions)) ready.resolve(); },
     }),
     keepFocus: (_node: unknown, paint: () => void) => paint(), stack: (items: Card[]) => items,
     paintBlock: (_node: unknown, _label: string, _icon: string, items: Card[]) => { cards = items; },
@@ -99,7 +102,10 @@ test("only the changed suggestion asks again in the Assistant; a saved correctio
   });
   panel.renderAttention(work);
   await ready.promise;
-  const at = view.memory_candidates.indexOf(proposed), other = cards[1 - at];
+  assert.equal(reads, 1);
+  const at = view.memory_candidates.indexOf(proposed), others = () => cards.filter((_, index) => index !== at);
+  const unchanged = others();
+  assert.ok(unchanged.some(card => card.title === readText("workbench.memory-page.ask-replace", { old: original, text: alternative.text })));
   const accept = (old: string) => {
     assert.equal(cards[at]!.title, readText("workbench.memory-page.ask-replace", { old, text: suggestion }));
     return cards[at]!.actions![0]!.run();
@@ -108,29 +114,37 @@ test("only the changed suggestion asks again in the Assistant; a saved correctio
   await f.web.post("/api/memory/change", { action: "disable", memory_id: f.first.memory_id });
   await assert.rejects(accept(original), { code: "memory.conflict" });
   assert.equal((await f.board()).rows[0]!.text, later);
-  assert.equal(cards[1 - at], other);
+  assert.equal(reads, 2);
+  others().forEach((card, index) => assert.equal(card, unchanged[index]));
   missRefresh = true;
   await accept(later);
   const saved = (await f.board()).rows[0]!;
   assert.deepEqual([saved.text, saved.state], [suggestion, "disabled"]);
   assert.equal(cards[at]!.actions!.length, 1);
+  ready = Promise.withResolvers<void>();
   await cards[at]!.actions![0]!.run();
+  await ready.promise;
+  assert.ok(cards.some(card => card.title === readText("workbench.memory-page.ask-replace", { old: suggestion, text: alternative.text })));
   assert.deepEqual(decisions, [1, 3]);
-  assert.deepEqual(view.memory_candidates.map(one => one.candidate_id), [f.other.candidate_id]);
+  assert.deepEqual(view.memory_candidates.map(one => one.candidate_id), [f.other.candidate_id, alternative.candidate_id]);
 });
 
-test("accepting just the words respects a retention date the person set or removed later", async t => {
-  const f = await fixture(t), expires = new Date(Date.now() + 7 * 86_400_000).toISOString();
+test("accepting just the words keeps the current limits, including a role and expiry the person removed", async t => {
+  const f = await fixture(t), { memory_id, spaces } = f.first, writer = { id: "writer", title: "文案" };
+  const expires = new Date(Date.now() + 7 * 86_400_000).toISOString(), applies = { task: "写通知", plugin_ids: ["pages"] };
+  const saved = [];
   for (const expires_at of [expires, null]) {
-    const proposal = expires_at ? f.proposed : await f.propose("周五开会", f.first.memory_id);
-    await f.web.post("/api/memory/change", { action: "update", memory_id: f.first.memory_id, text: later, expires_at });
+    const proposal = expires_at ? f.proposed : await f.propose("周五开会", memory_id, writer.id);
+    await f.web.post("/api/memory/change", { action: "spaces", memory_id, spaces, character: expires_at ? writer : null });
+    await f.web.post("/api/memory/change", { action: "update", memory_id, text: later, expires_at, applies });
     const before = (await f.board()).rows[0]!;
-    assert.equal(before.expires_at, expires_at);
+    assert.deepEqual([before.expires_at, before.character], [expires_at, expires_at ? writer : null]);
     await f.web.post("/api/memory/candidates/" + proposal.candidate_id + "/accept",
       { expected_version: proposal.version, expected_target_version: before.version });
-    const after = (await f.board()).rows[0]!;
-    assert.deepEqual([after.text, after.expires_at], [proposal.text, expires_at]);
+    const { item } = await f.web.get<{ item: MemoryItem }>("/api/memory/items/" + memory_id);
+    saved.push([item.text, item.expires_at, item.character_id, item.applies, item.spaces]);
   }
+  assert.deepEqual(saved, [[suggestion, expires, writer.id, applies, spaces], ["周五开会", null, null, applies, spaces]]);
 });
 
 test("an automatic correction still shows both texts when its original changed but no longer offers an update", () => {

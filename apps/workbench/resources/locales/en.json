@@ -1061,7 +1061,7 @@
     "workbench.capability-library.system-memory--memory-batch-change.title": "Change selected memories",
     "workbench.capability-library.system-memory--memory-batch-change.description": "Disable or forget selected memories. Return results in selection order and continue only the original operation on retry.",
     "workbench.capability-library.system-memory--memory-candidates-accept.title": "Accept a memory suggestion",
-    "workbench.capability-library.system-memory--memory-candidates-accept.description": "Approve a pending suggestion, optionally after editing it. It takes effect immediately.",
+    "workbench.capability-library.system-memory--memory-candidates-accept.description": "Accept the suggestion as written or edit it first.",
     "workbench.capability-library.system-memory--memory-candidates-discard.title": "Decline a memory suggestion",
     "workbench.capability-library.system-memory--memory-candidates-discard.description": "Decline a pending memory suggestion and suppress future suggestions with the same content.",
     "workbench.capability-library.system-memory--memory-candidates-list.title": "List memory suggestions awaiting approval",

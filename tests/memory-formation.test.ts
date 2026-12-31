@@ -179,6 +179,7 @@ test("MEM-FORM cross-kind correction and dynamic task retain one frozen canonica
   assert.equal(accepted.memory!.memory_id, target.memory_id);
   assert.equal(accepted.memory!.version, target.version + 1);
   assert.equal(accepted.memory!.kind, "convention");
+  assert.deepEqual(accepted.memory!.applies, { task: "发布说明" });
   assert.equal((await env.raw(person).list()).length, 1);
 });
 

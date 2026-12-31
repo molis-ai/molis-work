@@ -29,7 +29,7 @@ interface Declared { readonly capability_id: string; readonly operation?: string
   readonly kind?: string; readonly effect?: string; readonly audiences?: readonly string[]; readonly input_type?: string; readonly input_schema?: Schema; readonly output_schema?: Schema; readonly result_view?: ActionResultView } }
 type Control = "text" | "long" | "number" | "whole" | "switch" | "choice" | "date" | "datetime";
 
-const LONG_TEXT = 300, COLUMNS = 6, ROWS = 100;
+const LONG_TEXT = 300, ROWS = 100;
 /** How a long answer is asked for a part at a time: the page asks for the next part itself, so nobody is asked to fill it in. */
 const PAGING: ReadonlySet<string> = new Set(Object.keys(PAGE_REQUEST_PROPERTIES));
 /** What a schema says apart from "or nothing". */
@@ -121,7 +121,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
     if (!some.length) return renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
     if (!entries.length) return some.filter(isScalar).map(item => renderObjectRow({ name: shown("", item, schema) })).join("");
     const known = schema?.properties ?? {}, keys = [...new Set([...Object.keys(known), ...entries.flatMap(entry => Object.keys(entry))])];
-    const flat = readable(keys.filter(key => entries.some(entry => isScalar(entry[key]))), worded(schema)).slice(0, COLUMNS), deep = keys.filter(key => entries.some(entry => Array.isArray(entry[key])));
+    const flat = readable(keys.filter(key => entries.some(entry => isScalar(entry[key]))), worded(schema)), deep = keys.filter(key => entries.some(entry => Array.isArray(entry[key])));
     if (deep.length) return entries.map(entry => `<h3>${escapeHtml(flat.filter(([key]) => isScalar(entry[key])).map(([key]) => shown(key, entry[key], known[key])).join(" · "))}</h3>`
       + deep.map(key => Array.isArray(entry[key]) ? listView(entry[key], known[key]?.items, Infinity) : "").join("")).join("");
     return renderTable({ head: flat.map(([, name]) => name), rows: entries.map(entry => flat.map(([key]) => isScalar(entry[key]) ? shown(key, entry[key], known[key]) : "")) });

@@ -202,12 +202,12 @@ test("S-agent-works S-15 what a plugin has an AI do is done without the project'
   }
   // Nor does the Assistant read them for it by an action, or the person's conversations in other AI tools.
   const work = { work_id: "w", scope: { kind: "project", project_id: w.project.project_id } } as never as Parameters<typeof assistantActionContext>[0], rows = await w.client.discover({ ...w.by, permissions: ["workspace:read", "sessions:history"] });
-  const offered = (opened_by?: string) => assistantActionRows(rows, { ...assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }) }, new Set(), w.host.permissions!.service).filter(row => row.action.permissions.some(one => ["workspace:read", "sessions:history"].includes(one))).flatMap(row => row.action.permissions);
+  const offered = (opened_by?: string) => assistantActionRows(rows, { ...assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }) }, w.host.permissions!.service).filter(row => row.action.permissions.some(one => ["workspace:read", "sessions:history"].includes(one))).flatMap(row => row.action.permissions);
   assert.deepEqual([...new Set(offered())].sort(), ["sessions:history", "workspace:read"], "the person's own conversation has both");
   assert.deepEqual(offered(DESK), []);
   assert.deepEqual([...new Set(offered(SHOP))], ["workspace:read"]);
   // Nor does it use the person's connected accounts for it: search the web with one, read their mail or write from it.
-  const accounts = (opened_by?: string) => assistantActionRows(every, assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }), new Set(), w.host.permissions!.service).filter(row => row.action.permissions.includes("connections:use")).map(row => row.capability_id);
+  const accounts = (opened_by?: string) => assistantActionRows(every, assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }), w.host.permissions!.service).filter(row => row.action.permissions.includes("connections:use")).map(row => row.capability_id);
   const every = await w.client.discover({ ...w.by, permissions: [...LOCAL_OWNER_PERMISSIONS] });
   assert.ok(accounts().includes("connectors.web_search.query"), "the person's own conversation has them");
   assert.ok(accounts().includes("artifacts.import.external"), "saving a document out of one among them");

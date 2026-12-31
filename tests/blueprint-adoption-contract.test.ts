@@ -70,8 +70,8 @@ test("SPC-C03/SPC-C07: draft and saved-setup actions wrap the Blueprint body and
 
   assertActionInput(draftRead.action.input_schema, { draft_id: source.draft_id });
   const draft = { draft: { source, blueprint: body, locale: "en" } };
-  assert.equal(validateResult(draftSave)(draft), true);
-  assert.equal(validateResult(draftSave)({ ...draft, previous: draft.draft, warnings: [{ path: "$.parts[0]", reason: "incomplete" }] }), true);
+  assert.equal(validateResult(draftSave)({ ...draft, undo: { draft_id: source.draft_id, revision: 1 } }), true);
+  assert.equal(validateResult(draftSave)({ ...draft, undo: { draft_id: source.draft_id, revision: 2, previous: draft.draft }, warnings: [{ path: "$.parts[0]", reason: "incomplete" }] }), true);
   assert.equal(validateResult(draftRead)(draft), true);
   assert.equal(validateResult(draftRead)({ draft: { ...draft.draft, source: { kind: "package", plugin_id: "scene" } } }), false);
   // What a person saved from their own space says neither what it is for nor a first task; it may say how its panes stand.

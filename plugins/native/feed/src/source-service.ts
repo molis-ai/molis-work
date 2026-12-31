@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PluginConnectorSourceClient, SourceValues } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedApplication } from "./application.js";
 import { feedErrors } from "./contract/feed.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import { accountSyncKind, journalReason } from "./helpers.js";
-import { MAX_FEED_INTERVAL_MINUTES, type AddFeedAccountSourceInput, type ConfigureFeedSourceScheduleInput, type FeedSourceRegistration, type UpdateFeedSourceInput } from "./page-schema.js";
+import { MAX_FEED_INTERVAL_MINUTES, type AddFeedAccountSourceInput, type ConfigureFeedSourceScheduleInput, type FeedSourceBefore, type FeedSourceMade, type FeedSourceRegistration, type UpdateFeedSourceInput } from "./page-schema.js";
 import type { FeedSourceCatalogView, FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
 import { syncPublicSource } from "./source-sync.js";
 import { checkedQuery, sameHttpsUrl, type FeedSourcePorts, type FeedSourceSyncInput, type FeedSourceSyncResult } from "./source-sync-support.js";
@@ -75,6 +76,14 @@ async function normalizeRegistration(input: Exclude<FeedSourceRegistration, { ki
 const historyDeleted = (source: FeedSourceRecord): boolean =>
   (source.config._molis_work_lifecycle as { history_decision?: unknown } | undefined)?.history_decision === "delete_local_history";
 
+type FeedSourceAdded = { source: FeedSourceRecord; registered: boolean; made?: FeedSourceMade };
+
+/** What a change of this source can replace, as `restore` takes it back. */
+export function sourceBefore({ name, description, config, status, enabled, schedule, cursor, last_sync_at, last_outcome, last_error_code }: FeedSourceRecord): FeedSourceBefore {
+  return { name, description, scope: typeof config.scope === "string" ? config.scope : null, values: (config.input as Record<string, string> | undefined) ?? null,
+    status, enabled, schedule, cursor: cursor ?? null, last_sync_at, last_outcome, last_error_code };
+}
+
 export class FeedSourceService {
   readonly feed: FeedApplication;
   constructor(readonly ports: FeedSourcePorts, readonly projectId: string, private readonly now: () => Date = () => new Date()) {
@@ -90,7 +99,7 @@ export class FeedSourceService {
     }
   }
 
-  async register(input: FeedSourceRegistration): Promise<{ source: FeedSourceRecord; registered: boolean }> {
+  async register(input: FeedSourceRegistration): Promise<FeedSourceAdded> {
     const connector = this.ports.sourcePull?.connector;
     const follows = (integrationId: string, field: string, url: string) => this.feed.sources.stored(this.projectId).some(source => source.definition_id === integrationId
       && [source.config.values, source.config.input].some(values => sameHttpsUrl((values as SourceValues | undefined)?.[field] ?? "", url)));
@@ -115,12 +124,12 @@ export class FeedSourceService {
     return this.registered(source, existing, journalReason("feed.journal.source-registered"));
   }
 
-  addAccount(input: Required<AddFeedAccountSourceInput>): Promise<{ source: FeedSourceRecord; registered: boolean }> {
+  addAccount(input: Required<AddFeedAccountSourceInput>): Promise<FeedSourceAdded> {
     const write = () => this.registerAccount(input);
     return this.ports.commit ? this.ports.commit(write) : Promise.resolve(this.ports.transaction(write));
   }
 
-  private registerAccount(input: Required<AddFeedAccountSourceInput>): { source: FeedSourceRecord; registered: boolean } {
+  private registerAccount(input: Required<AddFeedAccountSourceInput>): FeedSourceAdded {
     const name = input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("Source name is empty", { key: "feed.error.source-name-required" });
     const existing = this.feed.sources.registration(this.projectId, source =>
@@ -145,7 +154,8 @@ export class FeedSourceService {
     return source;
   }
 
-  async update(sourceId: string, input: UpdateFeedSourceInput): Promise<FeedSourceRecord> {
+  /** `replaced` is told what the source was right before the change, inside its write. */
+  async update(sourceId: string, input: UpdateFeedSourceInput, replaced?: (before: FeedSourceBefore) => void): Promise<FeedSourceRecord> {
     const current = this.activeSource(sourceId);
     let changed: Awaited<ReturnType<typeof normalizeRegistration>> | undefined;
     let scope = input.scope?.trim();
@@ -159,18 +169,68 @@ export class FeedSourceService {
       }
       changed = await normalizeRegistration({ kind: "configured", integration_id: entry.integration_id, values: { ...original, ...input.values } }, connector);
     }
-    if (checkScope) {
-      const vocabulary = this.ports.sourcePull?.vocabulary;
-      const options = entry?.presentation ? (await vocabulary?.presentation(entry.presentation, {}))?.scope_options : undefined;
-      if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", { key: "feed.stage-ui.source-presentation-unavailable" });
-      scope = scope?.replace(/\s+/gu, " ").toLowerCase() || options[0]!.value;
-      if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", { key: "feed.sources.choose-scope" });
-    }
-    const write = () => this.updateSource(current, { ...input, scope }, changed);
+    if (checkScope) scope = await this.checkedScope(entry?.presentation, scope);
+    const write = () => this.updateSource(current, { ...input, scope }, changed, replaced);
     return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
   }
 
-  private updateSource(current: FeedSourceRecord, input: UpdateFeedSourceInput, changed?: Awaited<ReturnType<typeof normalizeRegistration>>) {
+  private async checkedScope(presentation: string | undefined, asked: string | undefined): Promise<string> {
+    const vocabulary = this.ports.sourcePull?.vocabulary;
+    const options = presentation ? (await vocabulary?.presentation(presentation, {}))?.scope_options : undefined;
+    if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", { key: "feed.stage-ui.source-presentation-unavailable" });
+    const scope = asked?.replace(/\s+/gu, " ").toLowerCase() || options[0]!.value;
+    if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", { key: "feed.sources.choose-scope" });
+    return scope;
+  }
+
+  /** Another source of this service already reads what these fields name. */
+  private assertFree(source: FeedSourceRecord, changed: Awaited<ReturnType<typeof normalizeRegistration>>): void {
+    if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== source.source_id && changed.matches(row.config))) {
+      throw feedErrors.source_idempotency_conflict("Source already exists", { key: "feed.error.source-exists" });
+    }
+  }
+
+  /** The source while it is still as the change at `updatedAt` left it; a pull since then counts as a change too. */
+  private unchangedSource(sourceId: string, updatedAt: string): FeedSourceRecord {
+    const source = this.activeSource(sourceId);
+    if (source.updated_at !== updatedAt) throw feedErrors.revision_conflict("Source changed after the change being undone", { key: "feed.error.undo-changed" });
+    return source;
+  }
+
+  /** Undoes one change of a source's settings, plan or pause. Fields that come back are checked as when they are first given. */
+  async restore(sourceId: string, updatedAt: string, before: FeedSourceBefore): Promise<FeedSourceRecord> {
+    const current = this.unchangedSource(sourceId, updatedAt), connector = this.ports.sourcePull?.connector;
+    const moved = before.values && !isDeepStrictEqual(before.values, current.config.input)
+      ? await normalizeRegistration({ kind: "configured", integration_id: current.definition_id!, values: before.values }, connector) : undefined;
+    if (before.scope !== null && before.scope !== current.config.scope && current.sync_kind === "gmail") {
+      await this.checkedScope((await connector?.catalog())?.find(item => item.integration_id === current.definition_id)?.presentation, before.scope);
+    }
+    const write = () => {
+      const source = this.unchangedSource(sourceId, updatedAt);
+      if (moved) this.assertFree(source, moved);
+      const { scope: _scope, ...config } = moved?.config ?? source.config, { scope, values: _values, ...kept } = before;
+      const restored = this.feed.sources.upsert({ ...source, ...kept, config: { ...config, ...(scope === null ? {} : { scope }) }, updated_at: this.now().toISOString() });
+      this.ports.appendEvent(this.projectId, sourceId, "feed_source.configuration_updated", journalReason("feed.journal.source-change-undone"));
+      return restored;
+    };
+    return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
+  }
+
+  /** Undoes adding a source nothing has come of: it goes as a deleted one that keeps its history does, so adding it again finds it as it was. */
+  async discard(sourceId: string, made: FeedSourceMade): Promise<FeedSourceRecord> {
+    const write = () => {
+      this.unchangedSource(sourceId, made.updated_at);
+      const rules = this.feed.outRules.forSource(this.projectId, sourceId);
+      if (rules.some(rule => rule.updated_at > made.updated_at)) throw feedErrors.revision_conflict("A capture rule was made for the source since", { key: "feed.error.undo-changed" });
+      if (made.former !== null) for (const rule of rules) {
+        this.feed.outRules.saveUpdate({ ...rule, match: { ...rule.match, source_id: made.former }, revision: randomUUID(), updated_at: this.now().toISOString() });
+      }
+      return this.feed.sources.retire(this.projectId, sourceId, "retain_history");
+    };
+    return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
+  }
+
+  private updateSource(current: FeedSourceRecord, input: UpdateFeedSourceInput, changed?: Awaited<ReturnType<typeof normalizeRegistration>>, replaced?: (before: FeedSourceBefore) => void) {
     const sourceId = current.source_id, source = this.activeSource(sourceId);
     const now = this.now().toISOString();
     const name = input.name == null ? source.name : input.name.trim();
@@ -180,9 +240,7 @@ export class FeedSourceService {
     let config = { ...source.config };
     let cursor = source.cursor, moved = false;
     if (changed) {
-      if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
-        throw feedErrors.source_idempotency_conflict("Source already exists", { key: "feed.error.source-exists" });
-      }
+      this.assertFree(source, changed);
       // The settings form sends the address along with a new name: only another address starts over.
       moved = !changed.matches(source.config);
       config = changed.config;
@@ -194,6 +252,7 @@ export class FeedSourceService {
       ...(moved ? { last_sync_at: null, last_outcome: null } : {}), updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
+    replaced?.(sourceBefore(source));
     return updated;
   }
 
@@ -252,16 +311,16 @@ export class FeedSourceService {
   }
 
   /** A source just added. `former` is the same one deleted with its history: the person's capture rules for it go on with this one. */
-  private registered(source: FeedSourceRecord, former: FeedSourceRecord | null, added: string): { source: FeedSourceRecord; registered: boolean } {
+  private registered(source: FeedSourceRecord, former: FeedSourceRecord | null, added: string): FeedSourceAdded {
     if (former) for (const rule of this.feed.outRules.forSource(this.projectId, former.source_id)) {
       this.feed.outRules.saveUpdate({ ...rule, match: { ...rule.match, source_id: source.source_id }, revision: randomUUID(), updated_at: source.updated_at });
     }
     this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", former ? journalReason("feed.journal.re-added-fresh") : added);
-    return { source, registered: true };
+    return { source, registered: true, made: { updated_at: source.updated_at, former: former?.source_id ?? null } };
   }
 
   /** A source deleted with its history kept, added again: it carries on with that history. */
-  private revive(stored: FeedSourceRecord): { source: FeedSourceRecord; registered: boolean } {
+  private revive(stored: FeedSourceRecord): FeedSourceAdded {
     const { _molis_work_lifecycle: _deleted, ...config } = stored.config;
     const source = this.feed.sources.upsert({
       ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString(),
@@ -269,7 +328,7 @@ export class FeedSourceService {
       ...(stored.sync_kind !== "public_source" ? { last_sync_at: null, last_outcome: null } : {}),
     });
     this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason("feed.journal.re-added-kept"));
-    return { source, registered: true };
+    return { source, registered: true, made: { updated_at: source.updated_at, former: null } };
   }
 
   private activeSource(sourceId: string): FeedSourceRecord {

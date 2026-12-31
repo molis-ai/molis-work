@@ -6,7 +6,7 @@ import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, usesOptions } from "../pagination.js";
 import type { FormOption, FormQuestion, FormQuestionInput, FormRecord } from "../contract.js";
 import {
-  ask, formPath, formTitle, hasUnsaved, make,
+  ask, clearTrial, formPath, formTitle, hasUnsaved, make,
   pagePath, paintStatus, publishContext, showFailure, showNote, textCell,
   type DirectoryEntry, type FormAnswer, type FormFailure, type FormList, type FormPage,
 } from "./status.js";
@@ -199,8 +199,7 @@ const resetEditing = (page: FormPage) => {
   page.saveError = null;
   page.savePromise = null;
   page.editorSeq += 1;
-  page.dirty = false;
-  page.submitCall = null;
+  clearTrial(page);
   page.resultsSeq += 1;
 };
 
@@ -238,7 +237,7 @@ export const fillEditor = (page: FormPage, record: FormRecord, createdVersion?: 
   window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
   paintStatus(page, record);
-  renderPreview(page, record);
+  if (page.tab === "preview") renderPreview(page, record);
   page.rows.markSelected(record.id);
   if (switching) { page.draft?.resume(); window.molisFit?.(page.aiPrompt); }
 };
@@ -369,9 +368,9 @@ export const rereadForm = async (page: FormPage): Promise<boolean> => {
   const seq = page.editorSeq;
   if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
   if (!page.sel || page.editorSeq !== seq) return false;
-  const id = page.sel.id, edits = page.editRev;
+  const id = page.sel.id, edits = page.editRev, answers = page.answerRev;
   const payload = await page.request<FormAnswer>("GET", formPath(id));
-  if (page.sel?.id !== id || page.editRev !== edits || page.editorSeq !== seq) return false;
+  if (page.sel?.id !== id || page.editRev !== edits || page.answerRev !== answers || page.editorSeq !== seq) return false;
   fillEditor(page, payload.form);
   await loadList(page);
   if (page.tab === "results") await loadResults(page);

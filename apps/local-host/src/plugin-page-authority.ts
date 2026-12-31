@@ -253,14 +253,16 @@ function resolvePageBindingRoute(
   const surfaceSlot = contextHeaderOnly && Boolean(page.project_id && page.selection?.surfaceSlotSource)
     && request.method === "POST" && pathname === "/api/contextual/surface-slot";
   const reviewChoice = contextHeaderOnly && Boolean(page.project_id)
-    && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
-      || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission", "/api/agent/reviews/workspace-tier"].includes(pathname));
+    && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery"].includes(pathname)
+      || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/workspace-tier"].includes(pathname));
   // The platform's network menu beside a conversation (115-2): the page keeps a place for it and never sees or sends these.
   const networkChoice = contextHeaderOnly && Boolean(page.project_id) && (request.method === "GET" || request.method === "POST") && pathname === "/api/agent/network";
   // The platform's card about a folder's checks after a round (115-3, S-42): the same, and only about a conversation of this page's plugin (`?session=`).
   const checksChoice = contextHeaderOnly && Boolean(page.project_id) && (request.method === "GET" || request.method === "POST") && pathname === "/api/agent/checks" && url.searchParams.has("session");
+  // The platform's card about the page or the computer a round waits for or did without (115-4): the same, by the round.
+  const surfaceChoice = contextHeaderOnly && Boolean(page.project_id) && (request.method === "GET" || request.method === "POST") && pathname === "/api/agent/surface" && url.searchParams.has("session");
   const allowed = contextual !== undefined
-    ? contextChoice || draftChoice || workspaceChoice || reviewChoice || networkChoice || checksChoice || slotChoice || installChoice || surfaceSlot
+    ? contextChoice || draftChoice || workspaceChoice || reviewChoice || networkChoice || checksChoice || surfaceChoice || slotChoice || installChoice || surfaceSlot
     : Boolean(realtime || runStream || runPicture || boardStream || route || invalidate || directory || action || files || checkOnly || objectRead || artifactVersions || artifactFrameBlock || stageFrameBlock || stageFrameAssets);
   if (!allowed) throw refused();
   const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;

@@ -223,6 +223,8 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   const original = "回答本周的上线情况\n" + "请检查统计口径。\n".repeat(45) + "原始记录的末句";
   const user = "document.querySelector('[data-assistant-thread] .assistant-msg--user')";
   const thread = "document.querySelector('[data-assistant-thread]')";
+  // The project has nothing in it yet: its input stands in the middle of the page, and the first words go with the method that sets a space up (decision 147).
+  await waitFor("document.body.hasAttribute('data-home-start')");
   await putInput(browser, original);
   await browser.click("[data-assistant-composer] [data-composer-send]");
   await waitFor(`${CURRENT_WORK} && document.querySelector('[data-assistant-thread] [data-round]')`, 20_000);
@@ -259,7 +261,9 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   const parsed = await evaluate<number[]>("window.parsed");
   assert.ok(parsed.length >= 5 && Math.max(...parsed) < prelude.length / 10, JSON.stringify(parsed));
   assert.deepEqual(paths.slice(at).filter(p => p.endsWith(path) || p.endsWith(path + "/surfaces")), []);
-  assert.equal(await evaluate("document.querySelectorAll('[data-assistant-thread] .mw-process__step').length"), 0);
+  const word = pageText("zh");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-assistant-thread] .mw-process__step')].map(step => [step.dataset.readingKey, step.querySelector(':scope > span').textContent])"),
+    [["skills", word("workbench.assistant-process.used", { skills: word("workbench.skill.space-setup.name") })]], "the method the page added is said once, and the words arriving add no step");
   assert.deepEqual(await evaluate("window.errors"), []);
   await browser.reloadPage();
   await waitFor(`${answer}?.textContent.includes("最新的核验记录来自值班表。")`);

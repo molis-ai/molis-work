@@ -11,6 +11,8 @@ export const scheduleErrors = defineErrorCodes("schedule", {
   /** The title, the words, the time or the repeat rule cannot be used, or the request does not suit what it is about. */
   invalid: "invalid",
   not_found: "not_found",
+  /** The task changed since the change that is to be taken back. */
+  conflict: "conflict",
 });
 
 export type ScheduleReader = Pick<PluginDatabaseReader, "get" | "all">;

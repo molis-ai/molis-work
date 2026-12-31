@@ -282,7 +282,8 @@ export async function startAuthority(
     ...(starterContext ? { turn_context: starterContext } : {}),
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
-      ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
+      ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) }
+      : conversation && record && starter && manifest?.permissions.some(({ permission }) => permission === AGENT_SIDE_PANEL_PERMISSION) ? { sidePanelOff: true as const } : {}),
     ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation) ? { nobody_there: true as const } : {}), ...behind,
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,
@@ -391,7 +392,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
     });
     // What the person can take back runs without asking them, as with the Assistant; not in a round held to less than that, nor where nobody was there to have it done.
     const store = localHost.assistantStore, changes = session && store && !narrowed && !wasSetOffByItself(forWork.pieces_of_work)
-      ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, () => store().confirmAlways(LOCAL_PERSON_ACTOR_ID)) : undefined;
+      ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, view => store().policies.runsUnasked(view, roundPrincipal, runtime.project_id)) : undefined;
     const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
     const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {
       caller?.assertActive(); signal?.throwIfAborted(); memorySelection?.assert_current();

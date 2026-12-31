@@ -25,7 +25,8 @@ async function pageEntries(browsers: BrowserHost, conversations: BrowserConversa
   return Promise.all(browsers.pagesOf(projectId).map(async page => {
     const { title: conversation_title = "", ...of } = page.conversation === null ? {} : await named(conversations, projectId, page.conversation) ?? {}, { url, title } = page.snapshot();
     return { conversation_id: page.conversation, ...of, conversation_title, url, title,
-      control: page.controlMode, away: page.away, half_filled: page.halfFilled, seen_at: page.usedAt };
+      // Free for the person while its round is at something else, as the line under the page says.
+      control: page.controlMode === "assistant" && !page.worked ? "person" : page.controlMode, away: page.away, half_filled: page.halfFilled, seen_at: page.usedAt };
   }));
 }
 

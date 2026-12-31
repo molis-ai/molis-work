@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { artifactsActions, createArtifactActionHandlers, importArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_ACTION_PERMISSIONS, artifactsActions, createArtifactActionHandlers, importArtifactDocument, type ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { LocalProjectDatabase, openProjectVersionStores, versionBodyContent, type ProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
@@ -127,6 +127,35 @@ test("a document a workflow imported can be re-imported by the person after the 
   const versions = artifacts.query.listArtifactVersions("p", first.artifact_id);
   assert.deepEqual(versions.map(version => [version.owner_actor_id, version.created_by]), [[person, "workflow-events"], [person, person], [person, "claude-code"]]);
   assert.deepEqual(h.db.prepare("SELECT owner_actor_id FROM artifacts WHERE artifact_id = ? AND visibility = 'library'").all(first.artifact_id), [{ owner_actor_id: person }]);
+});
+
+test("an import is taken back by the person while it is the newest version and nothing links to it", async () => {
+  const h = harness(), artifacts = h.open(person), at = { actor_id: person, scope: { kind: "personal" as const, id: "p" } };
+  createContextLedgerSchema(h.db as unknown as Parameters<typeof createContextLedgerSchema>[0]);
+  const ledger = createContextLedger(h.db as unknown as Parameters<typeof createContextLedger>[0], { authorize: () => true });
+  let content = "first draft";
+  const actions = new ActionService();
+  actions.registerProvider({ provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: "成果", kind: "plugin", project_id: "p" }, definitions: ARTIFACT_ACTIONS,
+    handlers: createArtifactActionHandlers({ projectId: "p", artifacts, ledger: ledger.query, importSources: () => ({}),
+      importDocument: input => importArtifactDocument(input, importPorts(artifacts, "assistant", () => content)), openProjectReference: async () => { throw new Error("n/a"); } }) });
+  const caller = { actor_id: person, audience: "user" as const, principal: simulatedPrincipal("user", person), project_id: "p", permissions: ARTIFACT_ACTION_PERMISSIONS };
+  const run = async () => await actions.invoke(caller, artifactsActions.importExternal, { source: "notion", url: "https://notion.so/x" }) as ArtifactImportResult;
+  const discard = (version_uuid: string) => actions.invoke(caller, artifactsActions.discardImport, { version_uuid });
+  const state = (version_uuid: string) => artifacts.query.getArtifactVersion("p", { version_uuid })!.lifecycle_state;
+
+  const first = await run();
+  assert.deepEqual([first.made_version_uuid, (await run()).made_version_uuid], [first.version_uuid, undefined], "an import that reused a version made none");
+  await discard(first.version_uuid);
+  assert.equal(state(first.version_uuid), "archived");
+  const again = await run();
+  assert.notEqual(again.made_version_uuid, undefined, "the same document can be imported again");
+  content = "second draft";
+  const newest = await run();
+  await assert.rejects(discard(again.version_uuid), { code: "artifacts.import_changed" });
+  ledger.commands.put(at, { key: "goal.input:G1", type: "goal.input", cause: "reason", source: { module: "plugins", plugin_id: "goals", object_type: "goal", id: "G1", version: null, scope: at.scope },
+    target: { module: "artifacts", id: newest.version_uuid, version: null, scope: at.scope } });
+  await assert.rejects(discard(newest.version_uuid), { code: "artifacts.import_changed" });
+  assert.deepEqual([state(again.version_uuid), state(newest.version_uuid)], ["active", "active"]);
 });
 
 test("a document imported before the Home named its owner is re-imported by the person", async () => {

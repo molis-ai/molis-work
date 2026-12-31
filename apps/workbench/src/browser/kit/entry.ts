@@ -82,7 +82,7 @@ const PAGE_STYLES = `
 .kit-records > .mw-disclosure > summary { min-height: 46px; font-weight: var(--weight-control); color: var(--ink); }
 .kit-records > .mw-disclosure > summary::before { order: 1; margin-inline-start: auto; }
 .kit-detail summary:hover { color: var(--accent-strong); }
-.kit-detail > .kit-server { gap: 10px; margin-top: 16px; }
+.kit-detail > .kit-server { gap: 10px; }
 .kit-server .kit-source { gap: 10px; font-size: 13px; }
 .kit-server .mw-status { font: inherit; color: var(--ink-soft); }
 .kit-server-now { display: grid; gap: 16px; justify-items: start; min-width: 0; margin-block: 8px; }
@@ -99,15 +99,25 @@ const PAGE_STYLES = `
 .kit-records .kit-sec > :not(h4) { grid-column: 2; color: var(--ink-soft); }
 @container kit (min-width: 621px) {
   .kit-facts .mw-facts { grid-template-columns: minmax(80px, 22%) minmax(0, 1fr); gap: 6px 8px; align-items: baseline; }
-  /* Keep the connection summary near the server names without moving its trigger on expansion. */
-  .kit-detail > .kit-server { margin-top: clamp(16px, calc(var(--settings-view-h, 100dvh) * .38 - 164px), 220px); }
 }
 @media (pointer: coarse) { .kit-detail summary, .kit-settings .skill-segments label { min-height: 44px; } }
 .kit-row .kit-code { display: block; max-width: 100%; font-size: 11px; flex: 1 0 100%; }
 .kit-loadout { gap: 16px; margin: 0 0 24px; }
-.kit-recipient { display: grid; gap: 5px; min-width: 106px; color: var(--ink); overflow-wrap: anywhere; }
+.kit-loadout.kit-assignment { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding: 16px; margin-bottom: 16px; border-radius: var(--r-card, 12px); background: var(--surface-soft); }
+.kit-assignment .skill-strip { grid-column: 1 / -1; }
+.kit-assignment .kit-chips { justify-content: flex-end; }
+.kit-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kit-recipient { display: grid; gap: 4px; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
 .kit-recipient small { color: var(--muted); font-size: 12px; }
 .kit-recipient strong { font-size: 16px; }
+.kit-assignment [data-kit-act=inherit] { margin-inline-end: 8px; }
+@container kit (max-width: 460px) {
+  .kit-assignment:has([data-kit-act=inherit]) {
+    grid-template-columns: minmax(0,1fr);
+    & .kit-recipient { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+    & [data-kit-act=inherit] { margin-inline-end: auto; }
+  }
+}
 @container kit (max-width: 620px) {
   .kit-detail .mw-list-detail__trail { max-width: 100%; }
   .kit-skill-use .mw-toggle { padding-inline: 9px; }

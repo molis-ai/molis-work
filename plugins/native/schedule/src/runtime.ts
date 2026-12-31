@@ -4,8 +4,8 @@ import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/servic
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { dateArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { nextAt, SCHEDULE_PLUGIN_ID, type ScheduleReader } from "./shared.js";
-import { beginRun, deleteTask, endRun, getRun, getTask, latestRuns, listTasks, unfinishedRuns, type RunEnd, type ScheduleProblem, type ScheduleRun, type ScheduleTask } from "./store.js";
+import { nextAt, SCHEDULE_PLUGIN_ID, type ScheduleHand, type ScheduleReader } from "./shared.js";
+import { beginRun, deleteTask, endRun, getRun, getTask, keepChange, latestRuns, listTasks, mustTask, unfinishedRuns, type RunEnd, type ScheduleProblem, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** What a call or a due time lets Schedule do: it is asked right before every write and every call out (C-09). */
 export interface ScheduleAuthority { readonly signal: AbortSignal; beforeEffect(): Promise<void>; assertCurrent(): void }
@@ -184,11 +184,17 @@ export class ScheduleRuntime {
     return this.services.actions!.invoke(action, input, { signal: authority.signal, beforeEffect: () => authority.beforeEffect(), assert_authority_current: () => authority.assertCurrent() });
   }
 
-  /** Deleted, with its runs and what was said about it. */
-  async remove(id: string, authority: Pick<ScheduleAuthority, "beforeEffect">): Promise<void> {
-    await this.write(authority, (tx, touched) => { touched(id); deleteTask(tx, id); });
+  /** Deleted, with its runs and what was said about it. What it was is kept a while, to be put back by the id answered. */
+  async remove(id: string, authority: Pick<ScheduleAuthority, "beforeEffect">, hand_to: ScheduleHand | null = null): Promise<string> {
+    const change_id = await this.write(authority, (tx, touched) => {
+      const kept = keepChange(tx, { task_id: id, before: mustTask(tx, id), after: null, hand_to }, new Date(this.now()).toISOString());
+      touched(id);
+      deleteTask(tx, id);
+      return kept;
+    });
     // It is deleted, also when taking down what was said does not work.
     await this.services.notifications!.settle({ id }).catch(() => undefined);
+    return change_id;
   }
 
   #underWay(run: ScheduleRun): boolean { return this.#opening.has(JSON.stringify([run.timer_id, run.due_at])); }

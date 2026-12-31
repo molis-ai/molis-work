@@ -223,6 +223,16 @@ test("in a real Chrome a phone's screen is what the round is told of a page wide
   assert.equal(page.personActs("down"), true);
   for (let waited = 0; page.snapshot().viewport.width !== 1000 && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual([page.snapshot().viewport.width, page.personActs("up"), page.personActs("down")], [1000, true, false]);
+  // A picture's page is its whole address: two views told apart only after the path are not one page before and after.
+  const shots: (string | undefined)[] = [];
+  await performSurface(driver, { what: "viewport", width: 1280, mobile: false }, round);
+  for (const hash of ["#/signup", "#/settings", "#/signup"]) {
+    await page.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+    for (let waited = 0; !page.snapshot().url.endsWith(hash) && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 20));
+    shots.push(page.shot?.page);
+  }
+  assert.ok(shots[0] && shots[0] === shots[2] && shots[0] !== shots[1], shots.join());
+  await page.layOut(null);
   // A place read off the page before it was laid out anew is no longer that place.
   await page.evaluate("scrollTo(0, 0)");
   const before = place(await look(), "Top");

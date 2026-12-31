@@ -182,11 +182,15 @@ export async function applyCards(body: MemoryCardChange, done?: string, undo?: M
 export const changeCards = (body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult | undefined> => applyCards(body, done, undo).catch(error => { failed(error); return undefined; });
 
 /** Answers one of what waits: kept, or not wanted. */
-export async function settle(id: string, keep: boolean): Promise<void> {
+export async function settle(id: string, keep: boolean, seen: DOMStringMap): Promise<void> {
   const candidate: MemoryCandidate | undefined = board?.waiting?.find(one => one.candidate_id === id);
   if (!candidate) return;
+  // A newer board can arrive before the old button is replaced. Use only the comparison on that button.
+  const expected_version = Number(seen.memoryVersion), expected_target_version = Number(seen.memoryTargetVersion);
+  const correcting = keep && !!candidate.supersedes;
+  if (!expected_version || correcting && !expected_target_version) return store.load();
   try {
-    await send(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${keep ? "accept" : "discard"}`, { expected_version: candidate.version });
+    await send(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${keep ? "accept" : "discard"}`, { expected_version, ...(correcting ? { expected_target_version } : {}) });
     if (board?.waiting) board = { ...board, waiting: board.waiting.filter(one => one.candidate_id !== candidate.candidate_id) };
     changed();
   } catch (error) { failed(error); }

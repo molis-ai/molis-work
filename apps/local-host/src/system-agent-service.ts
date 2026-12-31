@@ -153,6 +153,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // (specs/archive/side-panel P5, specs/computer-use).
         surfaces: {
           driverFor: (owner, conversation) => browserSurfacesFor(localHost)?.driverFor(owner, conversation) ?? null,
+          browserOff: () => browserSurfacesFor(localHost)?.off?.() ?? false,
           personPage: owner => browserSurfacesFor(localHost)?.personPage?.(owner) ?? null,
           conversationOver: async (owner, conversation) => { await browserSurfacesFor(localHost)?.conversationOver?.(owner, conversation); },
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,
@@ -164,7 +165,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           const chosen = store ? configuredRunModel(storageHome, store, selection) : null;
           return prologueModelConfiguration(chosen);
         }),
-        // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
+        // Answers and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {
           const service = localHost.permissions?.service;
           if (!service) throw new ActionError("actions.unavailable", "Permission service required to start Agent service", { text_key: "common.error.unavailable" });

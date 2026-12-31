@@ -63,8 +63,11 @@ export interface BrowserPageState {
   /** The page asked for a file; the person picks one in the panel (the assistant uses its own upload action). */
   readonly file_chooser: { readonly id: string; readonly multiple: boolean } | null;
   readonly downloads: readonly BrowserDownload[];
-  /** Who uses the page: the session of its round, and the plugin whose AI that is. */
-  readonly control: { readonly mode: BrowserControlMode; readonly work_id: string | null; readonly plugin_id?: string; readonly activity: BrowserAssistantActivity | null };
+  /**
+   * Who uses the page: the session of its round, and the plugin whose AI that is. `elsewhere`: that round is at something else for now, and what
+   * the person does here meanwhile is no takeover; with `person`, they do, and the round goes on here afterwards.
+   */
+  readonly control: { readonly mode: BrowserControlMode; readonly work_id: string | null; readonly plugin_id?: string; readonly activity: BrowserAssistantActivity | null; readonly elsewhere?: true };
   /** Why the page cannot be shown: structured code and parameters rendered by the UI dictionary. */
   readonly problem: BrowserPageProblem | null;
   /** The browser in use, e.g. "Google Chrome"; null when none was found. */

@@ -140,6 +140,9 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
 
   await until(async () => (await service.read(workId)).work.state === "completed", "the later round's end");
   await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "another window has already had a reply");
+  const question = t.mock.method(service.continuations, "waiting", async () => [next.run_id!]);
+  await assert.rejects(goOn(next.run_id!), code("assistant.stale"), "a completed round can still be waiting for an answer");
+  question.mock.restore();
   assert.equal((await goOn(next.run_id!)).outcome, "started");
   assert.equal((await service.read(workId)).rounds.length, rounds + 2);
 

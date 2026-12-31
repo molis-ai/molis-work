@@ -278,7 +278,7 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
   }
 });
 
-test("S-27 ASC-25 ASC-34 P2-8: pure draft saves do not conflict wait checks, while real work or grant changes still refuse that look", async t => {
+test("S-27 ASC-25 ASC-34: work or grants changing while a wait is checked refuse only that look; what was taken back is refused at the next", async t => {
   const f = await connectionFixture(t), listed = JSON.stringify(["connectors.connections.read", "system.connectors"]), other = JSON.stringify(["connectors.records.read", "system.connectors"]);
   // Typing a draft or question draft during wait check must not trigger spurious actions.conflict (preventing CHECKER_TOO_MANY_UNKNOWNS).
   for (const [what, change] of Object.entries({

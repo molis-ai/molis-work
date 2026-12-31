@@ -11,8 +11,9 @@ import { accountTransition } from "./account-transition.js";
 import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
+import { questionReferences } from "./reference-search.js";
 import type { FrameScope } from "./plugin-frame/types.js";
-import { subscribeShellEvents } from "./shell-event-stream.js";
+import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
 
 export type AssistantSubtaskRequest = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 
@@ -194,18 +195,8 @@ export function assistantSubtaskSource(ports: { api: AssistantSubtaskRequest; dr
 
 async function subscribeAssistantEvents(_target: string, invalidate: () => void, signal: AbortSignal): Promise<() => void> {
   if (signal.aborted) throw new DOMException("View closed", "AbortError");
-  let lost = false;
-  const stream = subscribeShellEvents({
-    frame(frame) {
-      if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "assistant") || (frame.kind === "attention" && frame.partition_id === null)) {
-        invalidate();
-      }
-    },
-    status(state) {
-      if (state === "lost") lost = true;
-      else if (state === "open" && lost) { lost = false; invalidate(); }
-    },
-  });
+  const stream = subscribeShellEvents(platformChangeReader("assistant", invalidate,
+    frame => frame.kind === "attention" && frame.partition_id === null));
   const stop = () => { signal.removeEventListener("abort", stop); stream.close(); };
   signal.addEventListener("abort", stop, { once: true });
   return stop;
@@ -228,15 +219,14 @@ export function installAssistantSubtasks({ mountPluginClient }: { mountPluginCli
     const assert = () => { if (input.signal.aborted || !root.isConnected) throw new DOMException("View closed", "AbortError"); };
     const drafts = pageDraftStore("molis-plugin-page:native-assistant:" + base + ":drafts", assert);
     const reviews = assistantSubtaskReviews({ mountPluginClient, api, work: input.reviews, refresh: () => { void handle.refresh(); } });
+    const references = questionReferences(path => base.replace(/\/api\/assistant$/, path));
     const questions = createSubtaskQuestions({ drafts, text: subtaskText,
       render: (question: AgentPendingQuestion & { html?: string }) => question.html,
       refresh: target => { if (current === target) page.handle?.refresh(); },
       draft: (target, binding, question: AgentPendingQuestion & { shared_draft?: true }) =>
         question.shared_draft ? assistantWorkQuestionDraft(api, target, binding, question) : undefined,
-      interaction: (root, options) => input.interaction(root, { references: async (source, query) => {
-        const found = await molisWorkRequest<{ candidates: Array<{ kind: string; id: string; label: string; plugin_title: string }> }>(base.replace(/\/assistant$/, "/search/references"), { body: { kinds: source.split(","), query } });
-        return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };
-      }, ...options }) });
+      interaction: (root, options) => input.interaction(root, { references, ...options }),
+    });
     const kept = assistantSubtaskSource({ api, drafts, page, details(target, binding, view) {
       const { conversation: { child: { child_run }, messages, questions: asked }, part } = view;
       const visible = (prior: string) => {

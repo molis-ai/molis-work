@@ -1,6 +1,6 @@
 {
-  "revision": "547e3f288038875bf9ca5a8f1745068cc2a9b632",
-  "generatedAt": "2026-12-31T17:36:11Z",
+  "revision": "1c3ab9dc7cd8ceeab01bdfe8ef77f19c77a99972",
+  "generatedAt": "2026-12-31T17:43:01Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 6,
@@ -9159,7 +9159,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/547e3f288038875bf9ca5a8f1745068cc2a9b632/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1c3ab9dc7cd8ceeab01bdfe8ef77f19c77a99972/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10154,10 +10154,6 @@
       "title": "122-4b · 新对话自己进它所属的已有事项（决定 151）"
     },
     {
-      "number": 4805,
-      "title": "测试修复 · 弹窗提交时单独核对首页的会话读取"
-    },
-    {
       "number": 4816,
       "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
     },
@@ -10178,10 +10174,6 @@
       "title": "外部连接失败各说各的原因，只有登录失效才让人重新登录"
     },
     {
-      "number": 4854,
-      "title": "测试：暂停「自动」的用例不再用写死的截止时间，过了那天就必红"
-    },
-    {
       "number": 4855,
       "title": "安装外来插件时说明：插件之间没有完全隔开"
     },
@@ -10200,6 +10192,10 @@
     {
       "number": 4861,
       "title": "修正项目技能目录的返回提示，消除预装插件和工作台资源超额"
+    },
+    {
+      "number": 4863,
+      "title": "round-openings：修 main 上红着的助理压缩用例（第一段事情太短被并段）"
     }
   ]
 }

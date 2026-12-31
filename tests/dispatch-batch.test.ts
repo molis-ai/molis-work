@@ -931,15 +931,32 @@ test("the person stops the round that handed a role its part, and what it waits 
   await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May all the same");
   await staysWaiting(w);
   assert.deepEqual([(await w.rounds()).length, w.answers, w.failures], [1, [], []]);
-  // Nobody goes on to answer it, so it is the person's: on the plugin's page, and told of once.
+  // Nobody goes on to answer it, so it is the person's: on the plugin's page, and told of. The same once the app was closed and opened.
   assert.deepEqual(await asks(), ["Which May?"]);
   const { part_id } = (await w.parts())[0]!;
   await until(() => w.told.get(part_id)?.what === "asks", "the person told of it");
-  assert.equal(w.toldEver.filter(([id]) => id === part_id).length, 1);
+  await w.restart();
+  await until(async () => (await asks()).length, "it with the person still");
+  await staysWaiting(w);
+  assert.deepEqual([(await w.rounds()).length, w.answers, w.failures], [1, [], []]);
   const [part] = await w.subtasks().list(ref), [question] = (await w.adapter.read(part!.child_run!)).awaiting_input;
   await w.subtasks().command!(ref, part_id, { kind: "answer", child_run: part!.child_run!, request_id: "says", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "This year's" }, { actor_id: OWNER.actor_id, original_text: "This year's", execution: {} });
   await until(async () => (await w.rounds())[1]?.ended_at, "the round with what May brings");
   assert.deepEqual([await asks(), w.told.has(part_id), (await w.rounds()).length, w.failures], [[], false, 2, []]);
+});
+
+test("the conversation may start no round for what a role asks, and the person gives it up with nothing at work: the question is theirs, and they are told", { timeout: 60_000 }, async t => {
+  const { w, ref, words, asks } = await asksUnheard(t);
+  w.letStart(false);
+  words.resolve();
+  await w.ended(ref);
+  await until(async () => (await wait(w))?.continuation?.state === "eligible", "the wait over with the question");
+  assert.deepEqual(await asks(), [], "it would go on with that once it may");
+  assert.equal(await w.dispatches.stopOwn(await w.dispatches.own(ref.session_id), ref.run_id, { beforeEffect: async () => {}, assertCurrent: () => {} }), true);
+  assert.deepEqual(await asks(), ["Which May?"]);
+  const { part_id } = (await w.parts())[0]!;
+  await until(() => w.told.get(part_id)?.what === "asks", "the person told of it");
+  assert.equal((await w.rounds()).length, 1);
 });
 
 test("the person speaks after they stopped the round that handed a role its part: what that asks is theirs no more while their round is at work, which is told of it", { timeout: 60_000 }, async t => {

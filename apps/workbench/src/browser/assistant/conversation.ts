@@ -711,7 +711,9 @@ export function createConversation(options: Options) {
       catch (error) { showWorkError(work.work_id, error); }
     });
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
-    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
+    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image),
+      // The browser beside the page is this project's: a conversation of another one's has its page there.
+      undefined, live && work.state === "running" && work.scope.project_id === document.body.dataset.projectId ? () => { document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } })); } : undefined);
     for (const one of taken) put(one);
     slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;

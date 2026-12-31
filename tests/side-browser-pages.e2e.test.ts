@@ -137,6 +137,17 @@ test("the side panel's browser follows the conversation in front, shows its page
   await at("/signup");
   assert.equal(await ui.evaluate("document.activeElement.dataset.browserAction"), "back");
   assert.match(String(await ui.evaluate("document.querySelector('[data-browser-address]').value")), /\/signup$/u);
+  // The key beside the address goes there too. It leaves the focus where it is: WebKit gives a pressed button none, and without any the key would be gone before it is let go.
+  await ui.click("[data-browser-address]");
+  await ui.command("Input.insertText", { text: `${origin}/hotel` }, ui.sessionId);
+  const go = await ui.evaluate("(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector('.side-browser-go').getBoundingClientRect())") as { x: number; y: number };
+  const mouse = (type: string) => ui.command("Input.dispatchMouseEvent", { type, ...go, button: "left", clickCount: 1 }, ui.sessionId);
+  await mouse("mousePressed");
+  assert.equal(await ui.evaluate("document.activeElement.matches('[data-browser-address]')"), true);
+  await mouse("mouseReleased");
+  await at("/hotel");
+  await ui.click("[data-browser-action=back]");
+  await at("/signup");
   // An address they began and left for the button is given up: they went somewhere else.
   await pages(null).navigate(`${origin}/hotel`); await at("/hotel");
   await ui.click("[data-browser-address]");

@@ -263,8 +263,8 @@ function columnsUndone({ file }: Library, { databases }: PluginManifest): Rehear
   if (!declared || !existsSync(file)) return [];
   const has = Object.fromEntries(Object.entries(readSqliteStore(file, db => describeSqliteSchema(db).tables)).map(([name, shape]) => [fold(name), shape]));
   return Object.entries(describeSqliteBaseline(declared).tables).flatMap(([table, { columns }]): RehearsedFinding[] => {
-    const here = has[fold(table)]?.columns ?? columns, named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
-    const fields = [...wanted].filter(name => !named.has(name)).concat(here.flatMap(({ name, notnull, default: fallback, pk }) => !wanted.has(name) && notnull && fallback === null && !pk ? [name] : []));
+    const here = has[fold(table)]?.columns ?? columns, named = new Set(here.map(({ name }) => fold(name))), wanted = new Set(columns.map(({ name }) => fold(name)));
+    const fields = columns.flatMap(({ name }) => named.has(fold(name)) ? [] : [name]).concat(here.flatMap(({ name, notnull, default: fallback, pk }) => !wanted.has(fold(name)) && notnull && fallback === null && !pk ? [name] : []));
     return fields.length ? [{ code: "columns-undone", table, fields }] : [];
   });
 }
@@ -310,15 +310,23 @@ function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSch
  */
 function takeOneOut(library: Library, before: Library, hops: readonly RowMove[], { databases }: PluginManifest): { readonly out: readonly TakenOut[]; readonly stuck: readonly string[] } {
   const had = rowsOf(before), old = new Set([...had.tables, ...hops.map(({ from }) => from)].map(fold)), declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {}, stuck: string[] = [], used = new Set<string | number>();
-  return { stuck, out: onLibrary(library.file, db => Object.entries(declared).flatMap(([table, { columns }]) => {
-    const key = onlyKey(columns);
-    if (!key || old.has(fold(table)) || !hasTable(db, table)) return [];
-    const ids = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => (row as { id: string | number }).id).filter(one => had.ids.has(one)), id = ids.find(one => !used.has(one));
-    if (!ids.length) return [];
-    if (id === undefined) { stuck.push(table); return []; }
-    used.add(id);
-    try { db.transaction(() => takeOut(db, declared, { table, key, id })).immediate(); return [{ table, key, id }]; } catch { stuck.push(table); return []; }
-  })) };
+  return { stuck, out: onLibrary(library.file, db => {
+    const made = Object.entries(declared).flatMap(([table, { columns }]) => {
+      const key = onlyKey(columns);
+      if (!key || old.has(fold(table)) || !hasTable(db, table)) return [];
+      const ids = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => (row as { id: string | number }).id).filter(one => had.ids.has(one));
+      return ids.length ? [{ table, key, ids }] : [];
+    });
+    // The one with the fewest to choose from chooses first, and each takes one that nothing refers to where there is one.
+    return made.sort((one, other) => one.ids.length - other.ids.length).flatMap(({ table, key, ids }) => {
+      const held = new Set(Object.entries(declared).flatMap(([child, { foreign_keys }]) => foreign_keys.filter(({ table: to }) => fold(to) === fold(table) && hasTable(db, child))
+        .flatMap(({ from }) => db.prepare(`SELECT DISTINCT ${quoted(from)} AS id FROM ${quoted(child)}`).all().map(row => (row as { id: string | number }).id))));
+      const free = ids.filter(one => !used.has(one)), id = free.find(one => !held.has(one)) ?? free[0];
+      if (id === undefined) { stuck.push(table); return []; }
+      used.add(id);
+      try { db.transaction(() => takeOut(db, declared, { table, key, id })).immediate(); return [{ table, key, id }]; } catch { stuck.push(table); return []; }
+    });
+  }) };
 }
 
 /** Entries that were in a list and are not, by the ids of what was taken out. */

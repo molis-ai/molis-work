@@ -86,6 +86,7 @@ test("what a sound version does at a start of its own is not held against it", {
   await sound("an index of words made anew", { schema: more("words (entry TEXT PRIMARY KEY, words TEXT NOT NULL)"), start: at(`tx.run("DELETE FROM words"); tx.run("INSERT INTO words (entry, words) SELECT id, lower(title) FROM entries");`) });
   await sound("ids in another case", { schema: V2, table: "entries_2", partition: { moved: [{ ...ONCE, key: "ID" }] }, start: moves().replace('"key":"id"', '"key":"ID"') });
   await sound("tables of other makes", { schema: `${V2}; CREATE TABLE IF NOT EXISTS log (at TEXT, what TEXT); CREATE TABLE IF NOT EXISTS tags (entry TEXT, tag TEXT, PRIMARY KEY (entry, tag)) WITHOUT ROWID`, table: "entries_2", partition: { moved: [ONCE] }, start: moves() });
+  await sound("one row of its own under an id that an entry has too", { schema: `${V2}; CREATE TABLE IF NOT EXISTS prefs (ID TEXT PRIMARY KEY CHECK (id = 'r1'), currency TEXT NOT NULL)`, table: "entries_2", partition: { moved: [ONCE] }, start: `${moves()} ${at(`tx.run("INSERT OR IGNORE INTO prefs (id, currency) VALUES ('r1', 'JPY')");`)}` });
   // It reads the lines of each entry as it starts, which its foreign key lets it rely on.
   const lines = `CREATE TABLE IF NOT EXISTS lines_2 (id TEXT PRIMARY KEY, entry TEXT NOT NULL REFERENCES entries_2(id))`;
   await sound("lines under their entry", { schema: `${V2}; ${lines}`, table: "entries_2", partition: { moved: [ONCE] }, start: `${moves()} ${at(`tx.run("INSERT OR IGNORE INTO lines_2 (id, entry) SELECT id, id FROM entries_2");`)}

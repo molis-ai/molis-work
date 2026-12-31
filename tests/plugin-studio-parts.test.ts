@@ -95,6 +95,21 @@ test("a page that draws its own controls is not done until the person asked for 
   await drafts.build(build_uuid);
   assert.deepEqual([passed(), state().drawn], ["met", []]);
 
+  // A letter the plugin writes is no page of its own, and neither is what the code says of itself.
+  const letter = join(drafts.folders(build_uuid).draft, "src", "letter.ts"), entry = join(drafts.folders(build_uuid).draft, "src", "index.ts"), server = readFileSync(entry, "utf8");
+  writeFileSync(letter, 'export const letter = (rows: string) => `<table style="color: #333"><tr><td>${rows}</td></tr></table>`;\n');
+  writeFileSync(entry, `import { letter } from "./letter.js";\nexport const sent = letter("one");\n${server}`);
+  written('/* not a <button>, and no <table> */ renderButton({ label: "https://example.test" }) // nor a <select>\n  ');
+  assert.equal((await drafts.build(build_uuid)).ok, true);
+  assert.deepEqual([passed(), state().drawn], ["met", []]);
+  // The same table, drawn on the page, is.
+  writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), 'import { letter } from "./letter.js";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = letter("one"); };\n');
+  await drafts.build(build_uuid);
+  assert.deepEqual([passed(), state().drawn.map(line => line.split(" ").slice(0, 2).join(" "))], ["continue", ["src/letter.ts:1 <table>:", "src/letter.ts:1 color:"]]);
+  writeFileSync(entry, server);
+  written('renderButton({ label: "+" })');
+  await drafts.build(build_uuid);
+
   // A figure has its look only with its group of styles, which the Manifest asks for.
   const { draft: folder } = drafts.folders(build_uuid), client = join(folder, "src", "client.ts"), manifest = join(folder, "manifest.json"), declared = readFileSync(manifest, "utf8");
   writeFileSync(client, readFileSync(client, "utf8").replaceAll("renderButton", "renderFigure").replace("label:", "value:"));

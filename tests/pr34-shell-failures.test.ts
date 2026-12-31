@@ -822,6 +822,14 @@ test("package-install maps plugin.upgrade_required to live keys and preserves ca
     async () => {
       throw Object.assign(new Error("no id detail"), { code: "plugin.package_invalid" });
     },
+    // Keeping what they try: the sheet for it is read and the press fails; then the read fails.
+    async () => ({ name: "Expenses", target: { installation_generation: "one" } }),
+    async () => {
+      throw Object.assign(new Error("raw keep detail"), { code: "plugin.execution_failed" });
+    },
+    async () => {
+      throw Object.assign(new Error("raw read detail"), { code: "actions.unavailable" });
+    },
   ];
   let idx = 0;
   const { realm, readText } = makeRealm(document, () => replies[idx++]!());
@@ -882,6 +890,17 @@ test("package-install maps plugin.upgrade_required to live keys and preserves ca
   await flush();
   const thirdFailure = surface.querySelector('.install-sheet__result[data-tone="bad"] > p')!;
   assert.equal(thirdFailure.querySelector("[data-molis-call-id]"), null);
+
+  const keep = "5f0c7a52-1f6b-4b0e-9a55-3f6d0f6a7c11", said = () => [surface.querySelector('.install-sheet__result[data-tone="bad"] > h3')!.textContent, surface.querySelector('.install-sheet__result[data-tone="bad"] > p')!.textContent];
+  send({ type: "package-install-open", id: 4, target: { keep } });
+  await flush();
+  surface.querySelector('[data-framed-control="keep"]')!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
+  await flush();
+  const notKept = readText("workbench.package-install-card.not-kept");
+  assert.deepEqual(said(), [notKept, readText("workbench.package-install-card.still-on-trial")], "nothing was being installed, and what they try is as it was");
+  send({ type: "package-install-open", id: 5, target: { keep } });
+  await flush();
+  assert.deepEqual(said(), [notKept, readText("common.error.unavailable")]);
 });
 
 test("pane-clones surfaces non-abort artifact fragment failure with callId and retry", async () => {

@@ -156,7 +156,7 @@ test("what another plugin does is stopped by its own stop while its round has ye
 test("a stop that fails while the round has yet to take up what its part asks gives nothing up: the round keeps its step, is told the question and can be stopped later", { timeout: 60_000 }, async t => {
   const later = Promise.withResolvers<string>();
   t.after(() => later.resolve("Too late."));
-  const { w, run, of, words, control, stands, asBefore } = await takesUpQuestion(t, [body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }), body => boardReport(said(body), "figures", "blocked", "The month is missing."), () => later.promise]);
+  const { w, run, of, words, control, asBefore } = await takesUpQuestion(t, [body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }), body => boardReport(said(body), "figures", "blocked", "The month is missing."), () => later.promise]);
   const stop = w.adapter.control.bind(w.adapter);
   w.adapter.control = async () => { throw new Error("not written"); };
   await assert.rejects(w.dispatches.stopOwn(of, run.run_id, control), /not written/u);

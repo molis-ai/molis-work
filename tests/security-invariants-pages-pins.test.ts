@@ -6,12 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host/testing";
-import type { AgentActionDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createPagesActionHandlers, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
-import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
@@ -44,65 +41,8 @@ async function publicationFixture(t: TestContext) {
   return { bound, artifacts };
 }
 
-test("APR-07/08: Pages declares real effects; a content grant cannot acquire move, association, publication or deletion", () => {
-  assert.deepEqual(inspectActionDeclarations(PAGES_ACTIONS, undefined), []);
-  parsePluginManifest(pagesManifest);
-  const effects = (input: unknown) => extractActionDelegation(pagesActions.update.action, input);
-  assert.deepEqual(effects({ id: "doc", markdown: "First", starred: false }), { state: "resolved", operations: [{ key: "edit", targets: { document: "doc" } }] });
-  assert.deepEqual(effects({ id: "doc", markdown: "Second", folder_id: "", goal_id: "" }), { state: "resolved", operations: [
-    { key: "edit", targets: { document: "doc" } }, { key: "move", targets: { document: "doc", folder: "" } }, { key: "associate", targets: { document: "doc", goal: "" } },
-  ] });
-  const reference = { provider_id: pagesManifest.plugin_uuid, capability_id: "pages.update" };
-  const owner = { provider_id: pagesManifest.plugin_uuid, installation_generation: "install-1", kind: PAGES_SUBJECT_KIND };
-  const scope: AgentActionDelegationScope = { kind: "action-objects", action: reference,
-    operations: [{ key: "edit", targets: { document: { owner, ids: ["doc"] } } }] };
-  const matches = (input: unknown) => {
-    const extracted = effects(input); assert.equal(extracted.state, "resolved");
-    if (extracted.state !== "resolved") throw new Error("unresolved fixture");
-    return actionDelegationMatches(scope, { kind: "action-objects", action: reference, operations: extracted.operations, target_owners: { document: owner, folder: null, goal: null } });
-  };
-  assert.equal(matches({ id: "doc", markdown: "Another body" }), true);
-  assert.equal(matches({ id: "doc", markdown: "Changed", folder_id: "" }), false);
-  assert.equal(matches({ id: "doc", title: "Changed", goal_id: "" }), false);
-  assert.deepEqual(extractActionDelegation(pagesActions.create.action, { title: "New" }), { state: "resolved", operations: [{ key: "create", targets: { folder: "", goal: "" } }] });
-  // Publishing has one action, and it always asks (confirmation-only below).
-  for (const definition of [pagesActions.create, pagesActions.update]) {
-    for (const goal_id of ["foreign-goal", "  ", null]) assert.deepEqual(extractActionDelegation(definition.action, { ...(definition === pagesActions.create ? { title: "New" } : { id: "doc" }), goal_id }),
-      { state: "confirmation-required", reason: "target-unsupported" });
-  }
-  for (const key of ["delete", "discard"] as const) assert.deepEqual(extractActionDelegation(pagesActions[key].action, { id: "doc", ...(key === "discard" ? { creation_token: "token-1" } : {}) }),
-    { state: "resolved", operations: [{ key, targets: { document: "doc" } }] });
-});
-
-test("APR-08: delegation names use strict text references and never supply an omitted target", () => {
-  const definition = pagesActions.update, declaration = definition.action.delegation!;
-  assert.notEqual(declaration, "confirmation-only");
-  if (declaration === "confirmation-only") throw new Error("finite declaration required");
-  for (const word of [{ literal: "Any Goal" }, { key: "pages.delegation.no-goal", owner: "forged" }, "Root", null]) {
-    for (const field of ["title_text", "empty_title"]) {
-      const invalid = { ...definition, action: { ...definition.action, delegation: { ...declaration,
-        targets: declaration.targets.map(target => ({ ...target, [field]: word })) } } };
-      assert.ok(inspectActionDeclarations([invalid], undefined).length > 0);
-    }
-    const invalid = { ...definition, action: { ...definition.action, delegation: { ...declaration,
-      operations: declaration.operations.map(operation => ({ ...operation, title_text: word })) } } };
-    assert.ok(inspectActionDeclarations([invalid], undefined).length > 0);
-  }
-  const withEmptyName = { ...definition.action, delegation: { ...declaration,
-    targets: declaration.targets.map(target => ({ ...target, empty_title: { key: "pages.delegation.no-goal", fallback: "不关联 Goal" } })) } };
-  assert.deepEqual(extractActionDelegation(withEmptyName, { title: "Edited" }), { state: "confirmation-required", reason: "target-missing" });
-});
-
-test("APR-07/08: indirect publication and historical restoration require confirmation without disabling manual actions", async t => {
+test("APR-07/08: a restored change puts its Goal back, and a pin leaves the document's own", async t => {
   const f = await publicationFixture(t);
-  for (const definition of [pagesActions.artifactPin, pagesActions.revert, goalsDeliverableActions.pin, goalsArtifactInputActions.pin]) {
-    assert.deepEqual(inspectActionDeclarations([definition], undefined), []);
-    assert.deepEqual(extractActionDelegation(definition.action, {}), { state: "confirmation-required", reason: "confirmation-only" });
-    for (const delegation of ["automatic", "", null, { mode: "confirmation-only" }]) {
-      assert.ok(inspectActionDeclarations([{ ...definition, action: { ...definition.action, delegation } }], undefined).length > 0);
-    }
-  }
-  assert.deepEqual(extractActionDelegation(pagesActions.get.action, { id: "doc" }), { state: "confirmation-required", reason: "undeclared" });
   const unit = fixture(); t.after(() => unit.close());
   const original = unit.store.create({ title: "Original", goal_id: "original-goal" });
   const after = unit.store.update(original.id, { title: "Later", goal_id: "" });

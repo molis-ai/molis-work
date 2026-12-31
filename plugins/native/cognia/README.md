@@ -10,6 +10,8 @@ Knowledge workspace for each partition (the personal space or a project) Cognia 
 
 Each partition's library is `<partition>/libraries/<plugin_uuid>.db` (`databases.partition` is `COGNIA_DATABASE`). Materials preserve paths, original bytes, Markdown, frontmatter, common title/tags/aliases and every changed version. Source/path pairs are unique. Import previews expire after 30 minutes; cancelled previews do not add materials. Repeated commits and draft saves are idempotent. Conflicting previews require a fresh preview. Deleting source files does not delete imported materials.
 
+Each change of the library answers with an `undo_id`. `cognia_undos` keeps for 30 days, on this device only, the records it touched as they were (a material by its version); `cognia.restore` puts them back together, or refuses when any of them changed since.
+
 Limits: 1,000 entries / 32 MB per batch, UTF-8 text up to 2 MB, attachments up to 8 MB. Hidden/cache directories and symlinks are skipped. Unsupported formats and read failures appear in the receipt. Images/PDF/audio/video are retained as attachments, without OCR or extraction. Downloads use attachment disposition and never execute HTML or SVG.
 
 Search supports full text, domain and source filters. Internal links resolve within their own source; ambiguity stays visible. Source versions referenced by knowledge remain readable after reimport. Directly entered materials and domains are persisted in the same store.

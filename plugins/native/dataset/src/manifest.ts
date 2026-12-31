@@ -60,6 +60,13 @@ const DATASET_SCHEMA = `
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  -- What the last write of a table replaced, or the whole of a deleted one, to take exactly that write back. This device's own: it is not synced.
+  CREATE TABLE dataset_undos (
+    dataset_id TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    kept_at INTEGER NOT NULL,
+    body_json TEXT NOT NULL
+  );
 `;
 
 /**
@@ -83,6 +90,8 @@ const ACTION_TEXT = {
   "dataset.edit": ["dataset.cap.edit.title", "dataset.cap.edit.description"],
   "dataset.rows.append": ["dataset.cap.rows-append.title", "dataset.cap.rows-append.description"],
   "dataset.delete": ["dataset.cap.delete.title", "dataset.cap.delete.description"],
+  "dataset.restore": ["dataset.cap.restore.title", "dataset.cap.restore.description"],
+  "dataset.snapshot.discard": ["dataset.cap.snapshot-discard.title", "dataset.cap.snapshot-discard.description"],
   "dataset.columns.add": ["dataset.cap.columns-add.title", "dataset.cap.columns-add.description"],
   "dataset.columns.ai": ["dataset.cap.columns-ai.title", "dataset.cap.columns-ai.description"],
   "dataset.import": ["dataset.cap.import.title", "dataset.cap.import.description"],

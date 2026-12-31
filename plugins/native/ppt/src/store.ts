@@ -88,6 +88,13 @@ const PPT_SCHEMA = `
     removed_at INTEGER NOT NULL,
     PRIMARY KEY (presentation_id, slide_id)
   );
+  -- What the last write of a deck replaced, or the whole of a deleted one, to take exactly that write back. This device's own: it is not synced.
+  CREATE TABLE presentation_undos (
+    presentation_id TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    kept_at INTEGER NOT NULL,
+    body_json TEXT NOT NULL
+  );
 `;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row names
@@ -151,6 +158,12 @@ type PptRow = {
   version: number;
 };
 
+/** How long a write can be taken back, and a deleted deck is kept. */
+const UNDO_KEPT_MS = 30 * 24 * 60 * 60_000;
+
+/** The deck as it was, with the pictures that write took out (a deletion: all of them). `made`: the write made the deck. */
+type KeptUndo = { readonly made: true } | { readonly before: PptRow; readonly pictures: readonly (PptPicture & { readonly id: string })[]; readonly deleted?: true };
+
 const DEFAULT_PRIMARY = "#5e6ad2";
 const DEFAULT_BACKGROUND = "#fcfcfb";
 const DEFAULT_TEXT = "#292a2e";
@@ -174,6 +187,9 @@ export interface PptStores {
 /** One partition's decks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class PptStore {
   constructor(private readonly db: PptSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}, private readonly changed?: (id: string) => void) {}
+
+  /** The version this call's write made of a deck, which `restore` takes back. A call answered again, or one that changed nothing, has none. */
+  readonly wrote = new Map<string, number>();
 
   recording(changed: (id: string) => void): PptStore {
     return new PptStore(this.db, this.partition, this.atomically, this.release, changed);
@@ -337,17 +353,48 @@ export class PptStore {
   private remove(id: string): boolean {
     this.db.run("DELETE FROM presentation_pictures WHERE presentation_id = ?", [id]);
     this.db.run("DELETE FROM presentation_removed_slides WHERE presentation_id = ?", [id]);
+    this.db.run("DELETE FROM presentation_undos WHERE presentation_id = ?", [id]);
     return this.db.run("DELETE FROM presentations WHERE id = ?", [id]).changes === 1;
   }
 
-  delete(id: string, discardVersion?: number): void {
-    this.atomically(() => {
+  private keepUndo(id: string, version: number, body: KeptUndo): void {
+    this.db.run("DELETE FROM presentation_undos WHERE kept_at < ?", [Date.now() - UNDO_KEPT_MS]);
+    this.db.run("INSERT OR REPLACE INTO presentation_undos (presentation_id, version, kept_at, body_json) VALUES (?, ?, ?, ?)", [id, version, Date.now(), JSON.stringify(body)]);
+    this.wrote.set(id, version);
+  }
+
+  /**
+   * Takes back the write that made `version`, a deletion included, while nothing was written since. A deck that write made is deleted; without
+   * a version only that is done.
+   */
+  restore(id: string, asked?: number): PptRecord | undefined {
+    return this.atomically(() => {
+      const stored = this.db.get("SELECT version FROM presentations WHERE id = ?", [id]), version = asked ?? Number(stored?.version ?? 0);
+      const kept = this.db.get("SELECT body_json FROM presentation_undos WHERE presentation_id = ? AND version = ?", [id, version]);
+      const body = kept && JSON.parse(String(kept.body_json)) as KeptUndo;
+      if (!body || asked === undefined && !("made" in body) || ("deleted" in body ? stored : stored?.version !== version)) throw pptErrors.conflict("The presentation changed after that write", { key: "ppt.error.undo-changed" });
+      if ("made" in body) { this.delete(id, version); return undefined; }
+      const before = fromRow(body.before, this.partition), next = version + 1;
+      for (const { id: picture, ...bytes } of body.pictures) this.keepPicture(id, picture, bytes);
+      if (body.deleted) this.write({ ...before, version: next }, true);
+      else this.write({ ...before, slides: stampItems(this.get(id).slides, before.slides, next, sameSlide), updated_at: new Date().toISOString(), version: next }, false);
+      this.db.run("DELETE FROM presentation_undos WHERE presentation_id = ?", [id]);
+      return this.get(id);
+    });
+  }
+
+  /** Deletes a deck and answers the version its deletion is taken back by. */
+  delete(id: string, discardVersion?: number): number {
+    return this.atomically(() => {
       const current = this.get(id);
       if (discardVersion !== undefined && current.version !== discardVersion) {
         throw pptErrors.conflict("Cannot discard a changed presentation", { key: "ppt.error.discard-changed" });
       }
+      const version = current.version + 1, before = this.rows("SELECT * FROM presentations WHERE id = ?", [id])[0]!, pictures = this.pictures(id);
       this.remove(id);
+      this.keepUndo(id, version, { before, pictures, deleted: true });
       this.changed?.(id);
+      return version;
     });
   }
 
@@ -415,7 +462,11 @@ export class PptStore {
 
   /** A deck made from an outline another plugin hands over; one delivery makes one deck. */
   receive(requestId: string, title: string, slides: readonly PptSlideInput[]): PptRecord {
-    return this.once("receive", requestId, { title, slides }, () => this.update(this.create({ title }).id, { slides }));
+    return this.once("receive", requestId, { title, slides }, () => {
+      const deck = this.update(this.create({ title }).id, { slides });
+      this.keepUndo(deck.id, deck.version, { made: true });
+      return deck;
+    });
   }
 
   private once(operation: string, key: string | undefined, input: unknown, make: () => PptRecord): PptRecord {
@@ -433,15 +484,19 @@ export class PptStore {
     if (insert) {
       this.db.run("INSERT INTO presentations (id, title, description, color_primary, color_background, color_text, slides_json, updated_at, version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [record.id, ...body, record.created_at]);
+      this.keepUndo(record.id, record.version, { made: true });
       this.changed?.(record.id);
       return;
     }
+    const before = this.rows("SELECT * FROM presentations WHERE id = ?", [record.id])[0]!;
     const result = this.db.run("UPDATE presentations SET title = ?, description = ?, color_primary = ?, color_background = ?, color_text = ?, slides_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [...body, record.id, expectedVersion]);
     if (result.changes !== 1) throw pptErrors.conflict("Presentation changed before saving", { key: "ppt.error.conflict" });
     // A picture lives as long as a slide shows it.
-    this.db.run("DELETE FROM presentation_pictures WHERE presentation_id = ? AND id NOT IN (SELECT value FROM json_each(?))",
-      [record.id, JSON.stringify(record.slides.flatMap(({ image }) => image ? [image.id] : []))]);
+    const unseen = "FROM presentation_pictures WHERE presentation_id = ? AND id NOT IN (SELECT value FROM json_each(?))";
+    const shown = [record.id, JSON.stringify(record.slides.flatMap(({ image }) => image ? [image.id] : []))];
+    this.keepUndo(record.id, record.version, { before, pictures: this.db.all(`SELECT id, media_type, data ${unseen}`, shown) as unknown as (PptPicture & { id: string })[] });
+    this.db.run(`DELETE ${unseen}`, shown);
     this.changed?.(record.id);
   }
 }

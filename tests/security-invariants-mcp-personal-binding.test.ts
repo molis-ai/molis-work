@@ -71,7 +71,7 @@ test("S-mcp-personal-binding a client the person has not answered is refused in 
   assert.equal(decision.verdict === "prompt" && decision.promptKey, PERSONAL_CLIENT_PROMPT_KEY);
   for (const effect of ["read", "destructive"] as const) {
     const action = held.service.check({ scope: PERSONAL, subject: { kind: "mcp_client", clientId: CLIENT }, caller: callerIn("conv-1"),
-      capability: capability.mcpAction(read.provider.provider_id, read.capability_id), effect });
+      capability: capability.actionOf(read.provider.provider_id, read.capability_id), effect });
     assert.equal(action.verdict === "deny" && action.floorId, "C-09", "no individual action can be enabled while the switch is off");
   }
   assert.deepEqual(allowed(held, callerIn("conv-1")), [], "nothing in the personal space is discovered before the person answers");
@@ -377,7 +377,7 @@ test("S-mcp-personal-binding settings list and revoke an individual conversation
   const h = await openTestHome(t), held = h.host.permissions!;
   const query = { scopeKey: "partition:personal", subjectKey: clientSubjectKey(CLIENT) } as const;
   const reader = settingsReader("personal"), person = settingsPerson("personal");
-  await held.service.recordGrant(person, { scope: PERSONAL, subjectKey: query.subjectKey, capability: capability.mcpAction("fixture", "fixture.read"), origin: "explicit_grant" });
+  await held.service.recordGrant(person, { scope: PERSONAL, subjectKey: query.subjectKey, capability: capability.actionOf("fixture", "fixture.read"), origin: "explicit_grant" });
   for (const session of ["first", "second"]) {
     held.personalRequests.ask(CLIENT, session);
     await h.web.post("/api/settings/mcp/personal-access", { client_id: CLIENT, answer: "conversation", conversation_id: session });
@@ -405,10 +405,9 @@ test("S-mcp-personal-binding settings list and revoke an individual conversation
   assert.equal(entry.lifetime, "conversation");
   assert.ok(entry.reason?.includes("first"));
   assert.ok(entry.title.length && !entry.title.includes(capability.clientUse));
-  assert.deepEqual(entry.scope, [capability.clientUse]);
-  assert.deepEqual(entry.changes, ["revoke"]);
-  const revoked = await h.web.post<AuthorizationEntry>(path, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" });
-  assert.equal(revoked.status, "revoked");
+  assert.deepEqual([entry.scope, entry.answers, entry.removable], [[], [], true]);
+  const revoked = await h.web.post<{ entry: AuthorizationEntry | null }>(path, { owner: entry.owner, id: entry.id, expected: entry.expected, answer: null });
+  assert.equal(revoked.entry, null);
   assert.ok(!(await list()).entries.some(row => row.id === first.grantId));
   assert.deepEqual(allowed(held, callerIn("first")), []);
   assert.deepEqual(allowed(held, callerIn("second")), ["fixture.read"]);

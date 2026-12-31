@@ -88,6 +88,6 @@ test("S-49 a new conversation is put in the open item it belongs to, says so wit
 test("a work item that takes too long to say its name holds up no naming", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: PERSON, scope: "p-1", project_ref: { project_id: "p-1" }, origin: null, title: "邀请函" } as never), started = Date.now();
   const own = ownMatter(work.work_id, { store, actorId: PERSON, now: () => new Date(), person: async () => ({ discover: async () => [], invoke: () => new Promise(() => {}) }), remembering: () => ({ incognito: false }), refused: () => false, keptFromAi: () => false });
-  await assert.rejects(own.open());
+  await assert.rejects(own.open(), { name: "TimeoutError" });
   assert.ok(Date.now() - started < 15_000);
 });

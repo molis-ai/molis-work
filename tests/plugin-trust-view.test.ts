@@ -415,9 +415,9 @@ test("every package from elsewhere says plugins are not fully separated, whateve
     "asks for much": { ...plain, permissions: [{ permission: "model:invoke", reason: "Sum up", fresh: false }], local_access: { files: true, network: true, reason: "Sync" } },
     replaces: { ...plain, replacing: true },
     "joins another space": { ...plain, already_installed: true, installed_elsewhere: true },
-    "a page's word that it is on trial": { ...plain, trial: { state: "starts" } },
+    "a page's word that it is on trial": { ...plain, trial: { state: "starts", renews: false } },
   };
-  const own: PackageInstallSheet = { ...plain, trial: { state: "starts" }, own_work: true };
+  const own: PackageInstallSheet = { ...plain, trial: { state: "starts", renews: false }, own_work: true };
   const view = (sheet: PackageInstallSheet) => ({ stage: "review" as const, sheet, step: 0, note: "", busy: false, answered: false });
   const key = "workbench.plugins.install.not-fully-separated";
   installHostUiText();

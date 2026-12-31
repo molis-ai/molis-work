@@ -322,7 +322,8 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const held = state.actionReviews.get(origin.session)?.forEffect(effect);
       return held && stepVersion(held.view, subject.name, JSON.parse(subject.input), held.control.accountSelection?.account) === given.version ? given : undefined;
     },
-    keepAnswers(pending, answers, actor_id) { if (pending.origin?.run) state.laterSteps.keep(pending.origin.run, answers, actor_id); },
+    keepAnswers(pending, answers, actor_id, boundary) { if (pending.origin?.run) state.laterSteps.keep(pending.origin.run, answers, actor_id, boundary); },
+    dropAnswers(pending, answers) { if (pending.origin?.run) state.laterSteps.drop(pending.origin.run, answers?.map(answer => answer.step_id)); },
     async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
     async approvalAuthority(pending, owner) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);

@@ -4,11 +4,17 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, bindActionHandler, defineArtifactPreviewAction, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, readsWithout, tellsOf, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, bindActionHandler, defineArtifactPreviewAction, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, readsWithout, setOffByItself, tellsOf, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ALL_PLUGINS_SUBJECT_KEY, capability, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore, LOCAL_OWNER_PERMISSIONS, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { DatabaseSync } from "node:sqlite";
+import { scheduledRoundReport, startAuthority, stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
+import { actionPermission } from "../apps/local-host/dist/permission-host.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
@@ -357,4 +363,141 @@ test("an issue that was handed in comes through a stop of the Host before its ro
   const action = bindActionClient(again.host.actionClient(w.project.reference), () => w.by);
   const { runs, issues } = await until("it to be settled", async () => { const now = await action.invoke(issueActions.read, {}) as IssuesView; return !now.runs.some(one => one.state === "writing") && now; });
   assert.deepEqual([runs, issues.items.map(line => [line.brief_id, line.opening])], [[], [[run.run_id, "The gate is closed."]]]);
+});
+
+test("P1-9B P1-10 P1-11: briefing report authority enforces live for_plugins reach & hands_in.over, personal-space denies after restart, and owner readsBy + pluginContext revocations", async () => {
+  const OWNER = "11111111-1111-4111-8111-111111111111", OTHER = "22222222-2222-4222-8222-222222222222";
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  const heldPerms = new Set<string>([PLUGIN_CONNECTIONS_PERMISSION, WORK_RECORDS_READ_PERMISSION]);
+  const service = testPermissionService({
+    host: {
+      enabled: () => true,
+      holdsPermission: (subject, _scope, permission) => subject.kind === "plugin" && subject.pluginUuid === OWNER && heldPerms.has(permission),
+      pathFloor: () => undefined,
+    },
+  });
+  const local = Object.assign(new LocalHost({
+    runtimeFactory: { open: () => ({}), close: () => {} },
+    pluginPermits: actionPermission(() => service),
+  }), { permissions: { service } });
+  const project = { project_id: "proj-brief", storage_key: "memory:proj-brief" };
+  const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => service);
+  let otherEnabled = true, reportWrites = 0;
+  const reportDef: ActionDefinition = { capability_id: "brief.report.submit", operation: "command", action: {
+    title: "Submit report", description: "Submit", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object", properties: { text: { type: "string" } } }, output_schema: { type: "object" },
+  } };
+  local.actionRegistry(project).registerProvider({
+    provider: { provider_id: OWNER, title: "Owner", kind: "plugin", plugin_id: OWNER, plugin_install_id: "inst-owner", project_id: project.project_id },
+    definitions: [reportDef], handlers: [{ ...reportDef, handle: () => { reportWrites++; return { kept: true }; } }],
+  });
+  const ownerCaller = {
+    plugin_id: OWNER, install_id: "inst-owner", assertActive: () => {},
+    declaration: { manifest: { plugin_uuid: OWNER, permissions: [{ permission: PLUGIN_CONNECTIONS_PERMISSION, reason: "read" }, { permission: WORK_RECORDS_READ_PERMISSION, reason: "read" }] } },
+  } as never;
+
+  // Grant owner connections:use + work_records:read.
+  await service.recordGrant(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${OWNER}`, capability: capability.service(PLUGIN_CONNECTIONS_PERMISSION), origin: "explicit_grant", source: "install_consent" });
+  await service.recordGrant(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${OWNER}`, capability: capability.service(WORK_RECORDS_READ_PERMISSION), origin: "explicit_grant", source: "install_consent" });
+
+  const hostWithReach = Object.assign(local, {
+    currentProjectPluginReach: () => (id: string) => id === OTHER ? otherEnabled : true,
+    projectPluginReach: async () => (id: string) => id === OTHER ? otherEnabled : true,
+    assistantStore: () => store,
+  }) as unknown as Parameters<typeof scheduledRoundReport>[0];
+
+  // P1-9B: disabling a for_plugins plugin mid-run blocks report.submit with zero DB write even when shared is empty.
+  const report1 = await scheduledRoundReport(hostWithReach, "prologue", ownerCaller, project, { action: reportDef.capability_id }, { plugins: [OTHER], without: [] });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Brief", scope: project.project_id, project_ref: project, origin: null });
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "sess-brief", scheduled_by: OWNER, opened_with: { plugins: [OTHER] }, hands_in: report1.reads_by } as never);
+  const bound1 = await report1.bind({ session_id: "sess-brief" });
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [OTHER], project.project_id, report1.reads_by), true);
+  otherEnabled = false;
+  assert.equal(report1.takenBack(), true);
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [OTHER], project.project_id, report1.reads_by), false);
+  await assert.rejects(bound1.submit({ text: "blocked" }, new AbortController().signal), { code: "actions.forbidden" });
+  assert.equal(reportWrites, 0, "disabling for_plugins plugin mid-run must prevent report DB write");
+
+  // Re-enabling after store.endHandIns set hands_in.over=true still blocks report.submit.
+  store.endHandIns(LOCAL_PERSON_ACTOR_ID, project.project_id, OTHER);
+  otherEnabled = true;
+  await assert.rejects(bound1.submit({ text: "still blocked" }, new AbortController().signal), { code: "actions.forbidden" });
+  assert.equal(reportWrites, 0, "hands_in.over=true must remain permanently blocked even after re-enable");
+
+  // P1-11: revoking owner's connections:use or toggling pluginContext off->on (per-plugin or ALL_PLUGINS_SUBJECT_KEY) invalidates report.
+  const report2 = await scheduledRoundReport(hostWithReach, "prologue", ownerCaller, project, { action: reportDef.capability_id }, { plugins: [], without: [] });
+  assert.equal(report2.takenBack(), false);
+  await service.patchToggle(me, { scope: { kind: "home" }, subjectKey: ALL_PLUGINS_SUBJECT_KEY, capability: capability.pluginContext, enabled: false });
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [], project.project_id, report2.reads_by), false);
+  await service.patchToggle(me, { scope: { kind: "home" }, subjectKey: ALL_PLUGINS_SUBJECT_KEY, capability: capability.pluginContext, enabled: true });
+  assert.equal(report2.takenBack(), true, "C-09: toggling global pluginContext off->on must keep takenBack true");
+
+  const report3 = await scheduledRoundReport(hostWithReach, "prologue", ownerCaller, project, { action: reportDef.capability_id }, { plugins: [], without: [] });
+  await service.patchToggle(me, { scope: { kind: "home" }, subjectKey: `plugin:${OWNER}`, capability: capability.pluginContext, enabled: false });
+  await service.patchToggle(me, { scope: { kind: "home" }, subjectKey: `plugin:${OWNER}`, capability: capability.pluginContext, enabled: true });
+  assert.equal(report3.takenBack(), true, "C-09: toggling per-plugin pluginContext off->on must keep takenBack true");
+
+  const connGrant = service.listGrantsSync({ subjectKey: `plugin:${OWNER}`, capabilityPrefix: capability.service(PLUGIN_CONNECTIONS_PERMISSION), effect: "allow" })[0]!;
+  await service.revoke(me, connGrant.grantId);
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [], project.project_id, report3.reads_by), false, "owner connections:use revocation must invalidate stillReadsBy");
+
+  // P1-10: personal space "all projects" with newly added space:use:P = deny fails stillReadsBy after restart.
+  const personalRef = { project_id: PERSONAL_SPACE_PROJECT_ID, storage_key: "memory:personal" };
+  const personalScope = { kind: "partition" as const, partitionId: PERSONAL_SPACE_PROJECT_ID };
+  const personalSpaceSubject = `space:${PERSONAL_SPACE_PROJECT_ID}`;
+  await service.recordGrant(me, { scope: personalScope, subjectKey: personalSpaceSubject, capability: "space:cross", origin: "explicit_grant", source: "ui_toggle" });
+  await service.recordGrant(me, { scope: personalScope, subjectKey: personalSpaceSubject, capability: "space:use:all", origin: "explicit_grant", source: "ui_toggle" });
+  await service.setAnswer(me, { scope: personalScope, subjectKey: personalSpaceSubject, capability: "space:use:proj-a", answer: "deny" });
+  const personalReport = await scheduledRoundReport(hostWithReach, "prologue", ownerCaller, personalRef, { action: reportDef.capability_id }, { plugins: [], without: [] });
+  assert.deepEqual(personalReport.reads_by.denies, ["space:use:proj-a"]);
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [], PERSONAL_SPACE_PROJECT_ID, personalReport.reads_by), true);
+  // Untick project B (simulating post-restart stillReadsBy while space:cross & space:use:all remain allow).
+  await service.setAnswer(me, { scope: personalScope, subjectKey: personalSpaceSubject, capability: "space:use:proj-b", answer: "deny" });
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [], PERSONAL_SPACE_PROJECT_ID, personalReport.reads_by), false, "newly unticked project in personal-space all-projects mode must fail stillReadsBy");
+  await local.close();
+});
+
+test("P0-1: startAuthority omits asks_person for unattended BY_ITSELF rounds so deletes:true is refused even with default:local_write = allow", async () => {
+  const PLUGIN = "33333333-3333-4333-8333-333333333333";
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "proj-unattended" };
+  const service = testPermissionService();
+  const local = Object.assign(new LocalHost({
+    runtimeFactory: { open: () => ({}), close: () => {} },
+    pluginPermits: actionPermission(() => service),
+  }), { permissions: { service } });
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: "agents", capability: capability.byDefault("local_write"), answer: "allow" });
+  const project = { project_id: "proj-unattended", storage_key: "memory:proj-unattended" };
+  const seenAsks: Array<boolean | undefined> = [];
+  const removeDef: ActionDefinition = { capability_id: "todo.items.remove", operation: "command", action: {
+    title: "Remove", description: "Remove", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
+    deletes: true, undo: { capability_id: "todo.items.restore", input: { id: "id" } },
+    input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } },
+  } };
+  const restoreDef: ActionDefinition = { capability_id: "todo.items.restore", operation: "command", action: {
+    title: "Restore", description: "Restore", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object" },
+  } };
+  local.actionRegistry(project).registerProvider({
+    provider: { provider_id: "44444444-4444-4444-8444-444444444444", title: "Todo", kind: "plugin", plugin_id: "44444444-4444-4444-8444-444444444444", project_id: project.project_id },
+    definitions: [removeDef, restoreDef],
+    handlers: [removeDef, restoreDef].map(def => ({ ...def, availability: (caller: ActionCallContext) => { seenAsks.push(caller.asks_person); return { available: true as const }; }, handle: () => ({ id: "1", title: "T" }) })),
+  });
+  const runtime = { project_id: project.project_id, store: { path: project.storage_key, db: new DatabaseSync(":memory:") } } as never;
+  const opts = { localHost: local, workspaceFor: async () => [] } as never;
+  const caller = {
+    plugin_id: PLUGIN, install_id: "inst-p", assertActive: () => {},
+    declaration: { manifest: { plugin_uuid: PLUGIN, permissions: [] } },
+  } as never;
+
+  const unattended = await startAuthority(runtime, PLUGIN, opts, caller, { pieces_of_work: setOffByItself(undefined) });
+  const unattendedViews = await (await unattended.actions!("prologue", {})).discover();
+  assert.ok(seenAsks.every(value => value === undefined), "unattended BY_ITSELF round must never set asks_person: true");
+  assert.equal(unattendedViews.some(view => view.capability_id === removeDef.capability_id), false, "unattended BY_ITSELF round must not be offered deletes:true even with default:local_write = allow");
+
+  seenAsks.length = 0;
+  const interactive = await startAuthority(runtime, PLUGIN, opts, caller, {});
+  const interactiveViews = await (await interactive.actions!("prologue", {})).discover();
+  assert.ok(seenAsks.some(value => value === true), "interactive round sets asks_person: true");
+  assert.equal(interactiveViews.some(view => view.capability_id === removeDef.capability_id), true, "interactive round is offered deletes:true");
+  await local.close();
 });

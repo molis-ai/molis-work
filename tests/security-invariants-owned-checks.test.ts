@@ -278,10 +278,30 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
   }
 });
 
-test("S-27 ASC-25 ASC-34: work or grants changing while a wait is checked refuse only that look; what was taken back is refused at the next", async t => {
+test("S-27 ASC-25 ASC-34 P2-8: pure draft saves do not conflict wait checks, while real work or grant changes still refuse that look", async t => {
   const f = await connectionFixture(t), listed = JSON.stringify(["connectors.connections.read", "system.connectors"]), other = JSON.stringify(["connectors.records.read", "system.connectors"]);
-  const changes = {
+  // Typing a draft or question draft during wait check must not trigger spurious actions.conflict (preventing CHECKER_TOO_MANY_UNKNOWNS).
+  for (const [what, change] of Object.entries({
     draft: () => { f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { draft: "本人正在打字" }, false); },
+    "question draft": () => { f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { question_drafts: { q1: { a: "1" } } }, false); },
+  })) {
+    const original = f.home.host.actionClient.bind(f.home.host);
+    let changed = false;
+    const during = t.mock.method(f.home.host, "actionClient", (...args: Parameters<typeof original>) => {
+      const client = original(...args);
+      if (args[0].project_id !== f.scope.project_id) return client;
+      return { ...client, discoverOne: async (...args: Parameters<typeof client.discoverOne>) => {
+        const view = await client.discoverOne(...args);
+        if (!changed && args[0].runtime_session_id === f.scope.session_id) { changed = true; change(); }
+        return view;
+      } };
+    });
+    try { await f.checker.authorize(f.scope, f.params); } finally { during.mock.restore(); }
+    assert.ok(changed, `${what} changed during authorize without causing conflict`);
+  }
+
+  const changes = {
+    "work state": () => { f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { title: "新标题" }, false); },
     "another grant": () => { f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, other, false); },
     "this grant": () => { f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, listed, false); },
   };

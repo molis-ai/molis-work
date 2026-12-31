@@ -3,7 +3,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
-import { formPath, make, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
+import { formPath, make, markTrial, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
 
 const uiText = globalThis.t;
 
@@ -109,22 +109,27 @@ export const collectAnswers = (container: Element) => {
 export const missingRequired = (questions: readonly FormQuestion[], answers: Record<string, string>) =>
   questions.find((question) => question.required && !String(answers[question.id] || "").trim());
 
-/** One round of filling. Keep unconfirmed IDs only here, including replies lost without a recovery hint. */
+// Compare as the store does. Keep the original answers for display and submission.
+const answerKey = (answers: Record<string, string>) =>
+  JSON.stringify(answers, (_, value: unknown) => typeof value === "string" ? value.trim() : value);
+
+/** Per respondent, keep the request ID until acknowledged. Null means already accepted. */
 export const answerSheet = (page: FormPage, record: FormRecord, fields: HTMLElement, source: "preview" | "fill") => {
   const questions = record.questions || [];
   buildFields(fields, questions);
-  const pending = new Map<string, string>();
+  const receipts = new Map<string, string | null>();
   return {
     questions,
     async submit(answers: Record<string, string>) {
-      // Match the store's comparison of each answer. Neither the payload nor a later edit is trimmed.
-      const key = JSON.stringify(answers, (_, value: unknown) => typeof value === "string" ? value.trim() : value);
-      const request_id = pending.get(key) ?? crypto.randomUUID();
-      pending.set(key, request_id);
-      await page.request("POST", formPath(record.id, "/submit"), { answers, request_id, source }, page.host.scope.signal);
-      pending.delete(key);
-      const now = collectAnswers(fields);
-      return Object.keys(answers).some(id => answers[id] !== now[id]);
+      const key = answerKey(answers);
+      const request_id = receipts.get(key);
+      if (request_id !== null) {
+        const id = request_id ?? crypto.randomUUID();
+        receipts.set(key, id);
+        await page.request("POST", formPath(record.id, "/submit"), { answers, request_id: id, source }, page.host.scope.signal);
+        receipts.set(key, null);
+      }
+      return answerKey(collectAnswers(fields)) !== key;
     },
   };
 };
@@ -308,6 +313,8 @@ export const submitPreview = (page: FormPage) => {
   const answers = collectAnswers(page.previewEl);
   const missing = missingRequired(trial.questions, answers);
   if (missing) return showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required");
+  // Even an optional blank answer is a choice that a pending refresh must keep.
+  markTrial(page);
   const current = () => page.trial === trial && !page.host.scope.signal.aborted;
   return page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
     if (!current()) return;

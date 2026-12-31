@@ -338,6 +338,8 @@ for (const source of ["preview", "fill"] as const) test(`Form ${source}: a recei
     if (sent.length === 1) throw new Error("reply lost");
     if (sent.length === 2) throw new DOMException("interrupted", "AbortError");
     if (sent.length === 3) await receipt.promise;
+    if (sent.length === 4) type("周四");
+    if (sent.length === 5) type(answers.words + "\n");
     return { submission };
   });
   await open();
@@ -381,6 +383,9 @@ for (const source of ["preview", "fill"] as const) test(`Form ${source}: a recei
   const unsaved = () => JSON.parse(bench.getAttribute("data-assistant-context")!).unsaved;
   if (trial) assert.equal(unsaved(), true);
   await submit(revised);
+  assert.equal(sheet.querySelector("textarea")?.value, "周四");
+  await submit(first);
+  assert.equal(sent.length, 4, "reverting to an acknowledged answer ends this round without another write");
   if (trial) {
     assert.equal(unsaved(), undefined);
     assert.equal(sheet.querySelector("textarea"), null);
@@ -393,9 +398,19 @@ for (const source of ["preview", "fill"] as const) test(`Form ${source}: a recei
   }
   await submit(revised);
   assert.equal(sent.length, 5);
+  assert.equal(sheet.querySelector("textarea"), null, "outer whitespace alone does not leave an unsubmitted change");
   const stored = store.listSubmissions(form.id);
   assert.ok(stored.every(row => row.source === source));
   assert.deepEqual(stored.map(row => row.answers.words).sort(), [first, "周二", revised, revised].sort());
+  if (trial) {
+    await click("[data-form-tab=preview]");
+    const reload = click("[data-form-reload]");
+    sheet.fire("submit");
+    await reload;
+    await settle();
+    assert.equal(sent[5], "", "an optional blank answer pressed during reload is submitted too");
+    assert.equal(store.analyze(form.id).submission_count, 5);
+  }
 });
 
 test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> and preserve untouched CRLF lines on unrelated saves", async t => {

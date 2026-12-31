@@ -238,6 +238,10 @@ export const ask = (page: FormPage, message: string, okLabel: string, run?: () =
   return page.host.confirmBox(dialog, ok, run);
 };
 
+export const markTrial = (page: FormPage) => {
+  if (++page.answerRev === 1) publishContext(page);
+};
+
 export const clearTrial = (page: FormPage) => {
   page.trial = undefined;
   page.answerRev = 0;

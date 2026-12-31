@@ -74,12 +74,12 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_requirements (
-    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL,
+    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL, via TEXT NOT NULL, capability_id TEXT,
     PRIMARY KEY (build_uuid, requirement_id)
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_qa_records (
     record_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL,
-    evidence TEXT NOT NULL, carried_from TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
+    evidence TEXT NOT NULL, carried_from TEXT, verification TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id);
   CREATE TABLE IF NOT EXISTS plugin_studio_person_records (
@@ -93,6 +93,10 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_builds_of ON plugin_studio_builds (build_uuid, kept_id)`,
 };
+
+export function withStudioDatabase<T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2]): T {
+  return withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, work);
+}
 
 export interface StudioDraft {
   readonly build_uuid: string;
@@ -135,17 +139,13 @@ const beforeWrite = async (call?: WriteCall) => {
 };
 
 /** The plugin one of the person's drafts makes, by the draft's ID; null for anything that is no draft of theirs. */
-export const studioDraftPlugin = (home: string, buildUuid: string): string | null => (withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db =>
+export const studioDraftPlugin = (home: string, buildUuid: string): string | null => (withStudioDatabase(home, db =>
   db.reader.prepare("SELECT plugin_uuid FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) as { plugin_uuid: string } | undefined)?.plugin_uuid ?? null;
 
 /** The person's drafts: rows only through `home.db`'s one entry, files only under the Studio's owner folder in the personal partition. */
 export class StudioDrafts {
   /** `partitionRoot` is the personal partition's canonical root, resolved by the Host (the partition's owner is modules/projects). */
   constructor(private readonly home: string, private readonly partitionRoot: () => string, private readonly now: () => Date = () => new Date()) {}
-
-  private db<T>(fn: Parameters<typeof withHomeDatabase<T>>[2]): T {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, fn);
-  }
 
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string; kept: string } {
@@ -172,7 +172,7 @@ export class StudioDrafts {
       }
       checkCall(call);
       await call?.beforeEffect?.();
-      this.db(db => {
+      withStudioDatabase(this.home, db => {
         checkCall(call);
         db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
           .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at);
@@ -186,15 +186,15 @@ export class StudioDrafts {
 
   /** What the draft goes by; its plugin's own name is its Manifest's. */
   rename(buildUuid: string, title: string): void {
-    this.db(db => db.writer.prepare("UPDATE plugin_studio_drafts SET title = ? WHERE build_uuid = ?").run(title.trim(), buildUuid));
+    withStudioDatabase(this.home, db => db.writer.prepare("UPDATE plugin_studio_drafts SET title = ? WHERE build_uuid = ?").run(title.trim(), buildUuid));
   }
 
   list(): StudioDraft[] {
-    return this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
+    return withStudioDatabase(this.home, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
   }
 
   get(buildUuid: string): StudioDraft {
-    const found = this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
+    const found = withStudioDatabase(this.home, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
     if (!found) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     return row(found);
   }
@@ -289,7 +289,7 @@ export class StudioDrafts {
     }
     const manifest = parseJson<{ actions?: { capability_id?: unknown }[]; ui?: { views?: { view_id?: unknown }[] } } | null>(readFileOrNull(join(made.build, PLUGIN_PACKAGE_FILES.manifest)), null);
     const names = (list: readonly unknown[] | undefined) => JSON.stringify((Array.isArray(list) ? list : []).filter(name => typeof name === "string"));
-    this.db(({ writer }) => {
+    withStudioDatabase(this.home, ({ writer }) => {
       const last = writer.prepare("SELECT version FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC LIMIT 1").get(buildUuid) as { version: string } | undefined;
       if (last?.version === made.version) return;
       writer.prepare(`INSERT INTO plugin_studio_builds (build_uuid, version, words, views, actions, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6
@@ -301,7 +301,7 @@ export class StudioDrafts {
   /** The draft's builds that worked, the latest first. */
   builds(buildUuid: string): StudioKeptBuild[] {
     const { build_uuid } = this.get(buildUuid);
-    return (this.db(({ reader }) => reader.prepare("SELECT kept_id, version, words, views, actions, created_at FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC").all(build_uuid)) as KeptRow[])
+    return (withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT kept_id, version, words, views, actions, created_at FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC").all(build_uuid)) as KeptRow[])
       .map(({ views, actions, kept_id, version, words, created_at }) => ({ kept_id, version, words, created_at, views: JSON.parse(views) as string[], actions: JSON.parse(actions) as string[] }));
   }
 
@@ -336,6 +336,21 @@ export class StudioDrafts {
     }
   }
 
+  /** Reuse action-only checks solely across a change confined to the page bundle. */
+  onlyPageChanged(buildUuid: string, from: string): boolean {
+    const before = this.keptBuild(buildUuid, from).build, after = this.folders(buildUuid).build;
+    const files = (root: string) => {
+      const report = parseJson<StudioBuildResult | null>(readFileOrNull(join(root, "build-result.json")), null);
+      return report?.outputs.filter(file => file !== PLUGIN_PACKAGE_FILES.client && file !== PLUGIN_PACKAGE_FILES.style).sort();
+    };
+    const a = files(before), b = files(after);
+    return !!a?.length && a.length === b?.length && a.every((file, index) => {
+      if (file !== b[index]) return false;
+      const text = readFileOrNull(join(before, file));
+      return text !== null && text === readFileOrNull(join(after, file));
+    });
+  }
+
   /** The team may check only the latest attempt. The person can still use the last good build while a later attempt is broken. */
   output(buildUuid: string, purpose: "work" | "use") {
     let { build } = this.folders(buildUuid);
@@ -368,19 +383,19 @@ export class StudioDrafts {
   }
 
   private exists(buildUuid: string): boolean {
-    return this.db(db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
+    return withStudioDatabase(this.home, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 
   /** The draft's conversation with the Studio's builder, once its first round started one. */
   session(buildUuid: string): string | null {
-    const found = this.db(db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
+    const found = withStudioDatabase(this.home, db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
       { session_id: string } | undefined;
     return found?.session_id ?? null;
   }
 
   /** Records the conversation a draft's first round started; a draft deleted meanwhile keeps none. */
   rememberSession(buildUuid: string, sessionId: string): void {
-    this.db(db => db.writer.prepare(
+    withStudioDatabase(this.home, db => db.writer.prepare(
       "INSERT INTO plugin_studio_sessions (build_uuid, session_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?) ON CONFLICT(build_uuid) DO NOTHING",
     ).run(buildUuid, sessionId, this.now().toISOString(), buildUuid));
   }
@@ -389,7 +404,7 @@ export class StudioDrafts {
   async remove(buildUuid: string, call?: WriteCall): Promise<{ removed: boolean }> {
     checkCall(call);
     await call?.beforeEffect?.();
-    const result = this.db(db => {
+    const result = withStudioDatabase(this.home, db => {
       checkCall(call);
       for (const table of ["plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);

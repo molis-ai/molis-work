@@ -67,7 +67,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .plugin-st
 .pr-activity { margin: 24px 0 8px; }
 .pr-activity > .mw-toggle:not([aria-pressed=true]) { color: var(--muted); }
 .pr-acts.pr-compose { margin: 0 0 16px; }
-.pr-acts.pr-compose > button.mw-btn { justify-content: flex-start; width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--line-strong); padding-inline: 12px; font-weight: var(--weight-body); }
+.pr-acts.pr-compose > button.mw-btn { justify-content: flex-start; width: 100%; min-width: 0; border-color: var(--line-strong); padding-inline: 12px; font-weight: var(--weight-body); }
 .pr-compose > button > span { overflow: hidden; text-overflow: ellipsis; }
 .pr-events { margin-top: 16px; font-size: 13px; color: var(--muted); }
 .pr-events > p { display: flex; align-items: center; gap: 8px; }
@@ -129,9 +129,7 @@ body .git-file-tools [data-git-side]:disabled { color: var(--muted); background:
   .git-item[data-kind=diff] .git-path { min-width: max-content; }
 }
 @media (pointer: coarse) {
-  .pr-back, .pr-fold, .pr-line, .pr-file > button, .pr-rest, .git-pager > button, .git-pager > .mw-btn--icon-only { min-height: 44px; min-width: 44px; }
+  .pr-back, .pr-fold, .pr-line, .pr-file > button, .pr-rest { min-height: 44px; min-width: 44px; }
   .pr-toolbar :is(.pr-views, .pr-comments, .pr-status) { gap: 2px; }
-  .git-pager .mw-btn--icon-only { width: 44px; }
-  .pr-acts.pr-compose > button.mw-btn { min-height: 44px; }
 }
 `;

@@ -2,11 +2,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { assertSecretStoreWritable, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, databaseStamp, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorHost, type OAuthReturn } from "./connector-host.js";
 import {
   assertConnectorAuthorizationPending, AUTHORIZATION_TTL_MS, beginConnectorAuthorization, checkConnectorSetupSubmission,
-  connectorAuthorizationPending, connectorBrokerOrigin, connectorProductAuth, expireConnectorAuthorizations, finishConnectorAuthorization,
+  connectorAuthorizationPending, connectorAuthorizationsOpen, connectorBrokerOrigin, connectorProductAuth, expireConnectorAuthorizations, finishConnectorAuthorization,
   matchesCallback, oauthCallbackOrigin, pendingConnectorAuthorizations,
 } from "./oauth-authorization.js";
 import { oauthAuthorizationUrl, oauthDeviceRequest, oauthSecretRequired, oauthTokenRequest, requestedMethod } from "./oauth-declarations.js";
@@ -380,13 +380,22 @@ export interface ConnectorTimers {
   }): () => void;
 }
 
-/** Registers periodic RFC 8628 device-authorization polling on the Host's timer registry. */
+/**
+ * Registers periodic RFC 8628 device-authorization polling on the Host's timer registry. Once a look found no sign-in open, nothing is read
+ * until the database was written again, by this process or another: almost every tick of a day is one of those.
+ */
 export function registerConnectorDevicePolling(home: string, periodic: ConnectorTimers): void {
   const inFlight = new Map<string, Promise<unknown>>();
-  const stopping = new AbortController();
+  const stopping = new AbortController(), database = homeSqlitePath(home, "home");
+  let noneOpenAt: string | undefined;
   periodic.every({ id: "connector-device-authorization", title: { key: "workbench.periodic-tasks.connector-device-authorization" }, owner: "connectors", intervalMs: 2000,
     run: () => runWithMolisWorkHome(home, async () => {
       if (stopping.signal.aborted) return;
+      // Taken before the look, so a sign-in that starts during it is seen at the next tick.
+      const written = databaseStamp(database).join("\0");
+      if (written === noneOpenAt) return;
+      if (!connectorAuthorizationsOpen(home)) { noneOpenAt = written; return; }
+      noneOpenAt = undefined;
       expireConnectorAuthorizations(home);
       for (const request of pendingConnectorAuthorizations(home)) {
         const ui = readConnectorAuthorizationPresentation(home, request.id);

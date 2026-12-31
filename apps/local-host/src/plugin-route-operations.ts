@@ -1,7 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionInputSubject, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contributionPolicies, HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -17,6 +17,7 @@ import { offeredOriginalFile } from "./material-entry.js";
 import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { withPluginInteraction } from "./plugin-callers.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
+import { namedThingChanged } from "./memory/named-things.js";
 import { partitionObjectsChanged } from "./partition-platform-services.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runRefreshAction } from "./shell-events.js";
@@ -48,16 +49,26 @@ export function settledInvalidation(manifest: PluginManifest, capability_id: str
  * here; its plugin still can, where it writes (`services.ui.invalidate`).
  */
 export function settledChange(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { readonly subject: ActionSubject; readonly gone?: true; readonly revision?: string } | undefined {
-  const definition = manifest.actions?.find(item => item.capability_id === capability_id);
-  if (definition?.operation !== "command" || definition.action.effect === "read") return undefined;
-  const { removes_subject, input_subject, result_subject, subject_kinds: [kind] } = definition.action;
+  const action = settledCommand(manifest, capability_id);
+  if (!action) return undefined;
+  const { removes_subject, input_subject, result_subject, subject_kinds: [kind] } = action;
   if (removes_subject) {
     const id = actionDotPathValue(input, input_subject?.id ?? "id");
     return kind !== undefined && typeof id === "string" && id ? { subject: { kind, id }, gone: true } : undefined;
   }
-  const made = result_subject && actionResultSubject(definition.action, input, output);
+  const made = result_subject && actionResultSubject(action, input, output);
   // Named without a version: a snapshot of it, a run started from it, or nothing to change left it as it was.
   return made && made.revision !== null ? { subject: made.subject, revision: made.revision } : undefined;
+}
+function settledCommand(manifest: PluginManifest, capability_id: string) {
+  const definition = manifest.actions?.find(item => item.capability_id === capability_id);
+  return definition?.operation === "command" && definition.action.effect !== "read" ? definition.action : undefined;
+}
+/** The object such a command was about and that is still there, whether or not it says that it changed it. */
+function settledSubject(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): ActionSubject | undefined {
+  const action = settledCommand(manifest, capability_id);
+  if (!action || action.removes_subject) return undefined;
+  return (action.result_subject === false ? undefined : actionResultSubject(action, input, output)?.subject) ?? actionInputSubject(action, input) ?? undefined;
 }
 
 export function settledPluginRefresh(home: string, pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
@@ -65,9 +76,12 @@ export function settledPluginRefresh(home: string, pages: PluginPageAuthority, c
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
   const settled = live && !observation.aborted && settledInvalidation(live.manifest, action.capability_id, observation.input, observation.result);
   if (settled) pages.events.invalidate(live.owner, settled.target, commandFromPluginPage(caller, action.plugin.uuid)?.origin_page, settled.onlyIfChanged);
+  if (!live || action.plugin.partition === null) return;
   // What was changed stays changed when whoever asked is gone by the time it ends.
-  const changed = live && action.plugin.partition !== null && settledChange(live.manifest, action.capability_id, observation.input, observation.result);
-  if (changed) partitionObjectsChanged(home, action.plugin.partition!, action.plugin.uuid, [changed.subject], caller, changed);
+  const called = [live.manifest, action.capability_id, observation.input, observation.result] as const, changed = settledChange(...called), about = settledSubject(...called);
+  if (changed) partitionObjectsChanged(home, action.plugin.partition, action.plugin.uuid, [changed.subject], caller, changed);
+  // It is asked what it is called now, so that it need not say what was changed.
+  if (about) namedThingChanged(home, { by: action.plugin.uuid, project_id: action.plugin.partition, ...about }, caller);
 }
 
 /**

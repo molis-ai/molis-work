@@ -174,6 +174,21 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
   await frame.click(openFile("a.txt"));
   await at("a.txt", "1 / 4");
   assert.deepEqual(await frame.evaluate("[-1, 1].map(step => document.querySelector(`[data-git-step=\"${step}\"]`).disabled)"), [true, false]);
+  for (const touch of [true, false]) {
+    const input = { enabled: touch, maxTouchPoints: 1 };
+    await browser.command("Emulation.setTouchEmulationEnabled", input, browser.sessionId);
+    await frame.frameCommand("Emulation.setTouchEmulationEnabled", input);
+    await frame.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const sizes = await frame.evaluate<[number, number, number][]>(`Array.from(document.querySelectorAll('[data-git-pager] button'), button => {
+      const { width, height } = button.getBoundingClientRect();
+      return [width, height, button.clientHeight];
+    })`);
+    assert.equal(sizes.length, 3, "previous, position and next");
+    for (const [width, height, face] of sizes) {
+      assert.equal(touch ? face : height, 28, `wide Git pager, touch=${touch}`);
+      if (touch) assert.ok(Math.min(width, height) >= 44, `pager target ${width} × ${height}`);
+    }
+  }
   await frame.click('[data-git-step="1"]');
   await at("b.txt", "2 / 4");
   // The directory marks the file that is read now; one opened from it has a tab, which goes with the reading.

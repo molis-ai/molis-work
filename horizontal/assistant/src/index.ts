@@ -16,11 +16,15 @@ export {
   ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULES_PROVIDER, ASSISTANT_TASK_TABLE_ACTION,
   acceptanceSubjectOf, assistantBackgroundTasks, assistantLineRegistration, assistantLineSource, assistantRelatedAction,
   assistantRelatedRegistration, assistantThreadActions, assistantThreadRegistration, personTaskTable, registerAssistantRuleActions,
-  type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource,
+  type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource, type ToldNames,
 } from "./assistant-line-actions.js";
 export { assistantCandidate, assistantMemorySourcePort } from "./assistant-memory-bridge.js";
+export { incognitoOnce, rememberingOf } from "./assistant-remembering.js";
 export { newsWaits } from "./assistant-notices.js";
 export type { HostCardInput } from "./assistant-offers.js";
+export type { LookEvent } from "./assistant-inputs.js";
+export { createProactiveLooks, type KeptSuggestion, type LookReads, type ProactiveLooks } from "./assistant-proactive-looks.js";
+export { ProactiveGate, forgetProactiveProject, offerSaidKey, type ProactiveAnswer, type ProactiveAsk, type ProactiveLook, type StoredSuggestion } from "./assistant-proactive.js";
 export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } from "./assistant-present.js";
 export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purge.js";
 export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";
@@ -35,7 +39,7 @@ export { assistantSearchAction, assistantSearchRegistration } from "./assistant-
 export type { AssistantWorkTitler } from "./assistant-send.js";
 export { callingWork,
   ASSISTANT_WORK_KIND, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
-  sessionRef, workPartition, workReference, type AssistantHostParts,
+  sessionRef, workPartition, workReference, type AssistantHostParts, type AssistantSendCaller,
 } from "./assistant-service-shared.js";
 export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";
 export { assistantSettingActions, assistantSettingOwner, assistantSettingsProvider } from "./assistant-setting-records.js";

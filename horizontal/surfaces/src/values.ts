@@ -1,5 +1,5 @@
 import { isSubjectReader, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type PresentationObject, type PresentationValueItem, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PRESENTATION_SUBJECTS_AT_ONCE, type PresentationObject, type PresentationValueItem, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { readFailureReason, subjectKey, viewRef, type SurfaceComposePorts, type SurfacePlugin } from "./ports.js";
@@ -86,7 +86,7 @@ function makeBatches(candidates: readonly ValueCandidate[]): Batch[] {
     let batches = byAction.get(candidate.action);
     if (!batches) { batches = []; byAction.set(candidate.action, batches); }
     const { fields } = candidate;
-    let batch = batches.find(group => group.subjects.length < 50
+    let batch = batches.find(group => group.subjects.length < PRESENTATION_SUBJECTS_AT_ONCE
       && new Set([...group.fields, ...fields]).size <= 32);
     if (!batch) {
       batch = { action: candidate.action, subjects: [], fields: new Set() };

@@ -126,6 +126,8 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await click('[data-form-new]');await idle();const id=read().forms[0]!.id;
   assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"),false);
   await input('[data-form-title]','实际问卷');await saved();
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-form-add-question]'), el =>
+    matchMedia('(pointer: coarse)').matches ? el.clientHeight : el.offsetHeight)`), Array(6).fill(28));
   // Each question is created by the real editor, including stable option IDs.
   for(const type of ['text','singleChoice','multiChoice','dropdown','rating','date']){
     await click(`[data-form-add-question="${type}"]`);await idle();

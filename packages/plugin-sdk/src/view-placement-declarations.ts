@@ -1,6 +1,6 @@
 import { textRefProblems } from "./ui/text-lookup.js";
 import { isNonBlankText as words, isRecord } from "./json-value.js";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { stageOpeningView, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_RAILS, type UiIconDeclaration, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ICON_NAMES } from "./ui/html.js";
 import { isSafePackagedSvgPath } from "./ui/svg-sanitize.js";
@@ -240,7 +240,7 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
  * other view that says `stage_data` would never be read, so the Manifest is refused instead (T-133).
  */
 export function stageDataPlacementProblems(views: readonly UiViewDeclaration[]): string[] {
-  const opening = views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+  const opening = stageOpeningView({ ui: { views } });
   return views.filter(view => (view.stage_data !== undefined || view.stage_surfaces !== undefined) && view !== opening && (view.slot === "stage" || view.slot === "navigator"))
     .map(view => `View ${view.view_id} ${view.stage_data !== undefined ? "stage_data" : "stage_surfaces"} is only allowed on the stage-opening view (${opening?.view_id ?? "none"})`);
 }

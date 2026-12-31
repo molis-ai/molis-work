@@ -275,6 +275,22 @@ test("Session view and clear include what was learned in the session: long-term 
   assert.ok((await service.changes(person("changes"), { spaces: ["*"] })).some(change => change.memory_id === learned.memory_id && change.kind === "removed"));
 });
 
+test("116-4: clearing a conversation takes along what was summed up at night from something learned in it", async t => {
+  const sourceSession = (ref: { event_id: string }) => ref.event_id.startsWith("session:") ? ref.event_id.split(":")[1] : undefined, originals = originalMemorySources(["project-a"]);
+  const f = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port, sourceSession }), service = await f.open(), who = await binding(f);
+  const said = originals.add(`session:${who.session_id}:said`, "周报先写风险"), write = async (text: string, sources?: [typeof said]) => (await service.write(person(text), { spaces: ["project-a"], text, kind: "preference" }, sources ? { sources } : { originals: [text] })).memory!.memory_id;
+  const learned = await write("周报先写风险", [said]), others = [await write("日报先写卡在哪"), await write("汇总先写缺什么")];
+  const { category_id } = (await service.changeCards(person("category"), { action: "add-category", name: "写作", keeps: "怎么写", open_when: "写东西时" })).categories.find(one => one.name === "写作")!;
+  const card = (await service.changeCards(person("card"), { action: "add-card", category_id, name: "汇报", keeps: "汇报怎么写", open_when: "写汇报时" })).id!;
+  await service.changeCards(person("file"), { action: "file", id: card, memory_ids: [learned, ...others] });
+  assert.equal((await service.upkeep(person("night"), { patterns: async data => ({ file: [], new_cards: [], patterns: [{ kind: "preference", text: "汇报先写哪里有问题，再写进度。", rests_on: data.memories.map(one => one.id) }] }) })).patterns, 1);
+  const pattern = (await service.list(person("list"))).items.find(one => one.pattern)!.memory_id;
+  assert.deepEqual(new Set(await service.sessionClear.noted(who)), new Set([learned, pattern]));
+  const result = await service.sessionClear.clear(who);
+  assert.equal(result.complete, true, JSON.stringify(result));
+  assert.deepEqual(new Set((await service.list(person("after"))).items.map(one => one.memory_id)), new Set(others));
+});
+
 for (const kind of ["memory", "memory-candidate"] as const)
 test(`MEM-09 MEM-18 Session clear resumes a source-linked ${kind} after physical removal fails and the Home reopens`, async t => {
   const sourceSession = (ref: { event_id: string }) => ref.event_id.split(":")[1];

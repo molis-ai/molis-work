@@ -58,6 +58,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-conflict__title svg{width:var(--icon-md);height:var(--icon-md);color:var(--tone-attention)}
 .wb-conflict__pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .wb-conflict__pair>*{min-width:0;overflow-wrap:anywhere}
+.wb-conflict__pair p{white-space:pre-wrap}
 .wb-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .wb-actions--end{justify-content:flex-end;width:100%}
 .wb-edit{display:grid;gap:8px;max-width:60ch}

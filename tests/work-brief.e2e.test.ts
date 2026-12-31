@@ -331,15 +331,18 @@ test("a refresh that lands during a press or under open Help keeps the Work Brie
     const [a, b] = edits;
     assert.ok(a && b && version);
     await action.invoke(workBriefActions.save, { request_id: "proposal", draft: {
-      claims: version.claims.map(({ claim_id, text }) => ({ claim_id, text: claim_id === a.claim_id || claim_id === b.claim_id ? "Draft wording" : text })),
+      claims: version.claims.map(({ claim_id, text }) => ({ claim_id, text: claim_id === a.claim_id || claim_id === b.claim_id ? "Arrives on Friday before noon" : text })),
     } });
     const take = `[data-wb-value="theirs:${a.claim_id}"]`, keep = `[data-wb-value="mine:${b.claim_id}"]`;
     await frame.click(take);
     await frame.click(keep);
     await frame.evaluate(`document.querySelector('${keep}').focus()`);
-    const change = () => action.invoke(workBriefActions.edit, { brief_id: briefId, claim_id: a.claim_id, text: "Arrives on Friday" });
+    const text = "Arrives on Friday\nbefore noon";
+    const change = () => action.invoke(workBriefActions.edit, { brief_id: briefId, claim_id: a.claim_id, text });
     await change();
-    await frame.waitFor("document.querySelector('.wb-claims').innerText.includes('Arrives on Friday')");
+    const pair = `[...document.querySelector('${take}').closest('.wb-conflict').querySelectorAll('.wb-conflict__pair p')].map(p => p.innerText)`;
+    await frame.waitFor(`(${pair})[0] === ${JSON.stringify(text)}`);
+    assert.deepEqual(await frame.evaluate(pair), [text, "Arrives on Friday before noon"]);
     assert.ok(await frame.evaluate(`document.activeElement?.matches('${keep}[aria-pressed=true]')`));
 
     // Even saving the same words again invalidates the previous choice and a press begun on that edit.
@@ -355,6 +358,6 @@ test("a refresh that lands during a press or under open Help keeps the Work Brie
     await frame.waitFor("!document.querySelector('[data-wb-act=resolve]')");
     const after = await action.invoke(workBriefActions.get, { brief_id: briefId });
     assert.equal(after.proposal, null);
-    assert.deepEqual([a, b].map(edit => after.version!.claims.find(claim => claim.claim_id === edit.claim_id)?.text), ["Arrives on Friday", b.text]);
+    assert.deepEqual([a, b].map(edit => after.version!.claims.find(claim => claim.claim_id === edit.claim_id)?.text), [text, b.text]);
   } finally { await browser.close(); }
 });

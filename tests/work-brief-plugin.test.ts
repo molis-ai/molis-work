@@ -1600,6 +1600,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     console,
   });
   vm.runInContext(pageTextScript("zh", "work-brief"), wbCtx);
+  let readGate = Promise.resolve();
   const wbHost = {
     root: rootNode,
     projectTitle: () => "简报项目",
@@ -1619,6 +1620,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     invokeAction: async (actionRef: { capability_id: string }, input: unknown) => {
       const def = actionMap.get(actionRef.capability_id);
       assert.ok(def, `unexpected action ${actionRef.capability_id}`);
+      if (def === workBriefActions.get) await readGate;
       return call(def, input);
     },
     readRefusal: () => null,
@@ -1636,7 +1638,8 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "the scheduled issues come first");
   assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
 
-  const open = (id: string) => openRecordSlot.fn!({ kind: "brief", id, reason: "link" }, new AbortController().signal);
+  const open = (id: string, reason: "link" | "restore" = "link") =>
+    openRecordSlot.fn!({ kind: "brief", id, reason }, new AbortController().signal);
   const select = (itemId: string | null, quiet = false) =>
     rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   const click = (wbAct: string, wbValue: string) => {
@@ -1693,17 +1696,31 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   const brief_id = topic.brief.brief_id, claim_id = topic.version!.claims[0]!.claim_id;
   await call(workBriefActions.edit, { brief_id, claim_id, text: "My update" });
   await call(workBriefActions.save, { brief_id, request_id: once(), draft: { claims: [{ claim_id, text: "New draft" }] } });
-  const selected = (pressed: boolean) => bodyHtml.split("<button ").some(button =>
-    button.includes(`data-wb-value="mine:${claim_id}"`) && button.includes(`aria-pressed="${pressed}"`));
+  const button = (attribute: string) => bodyHtml.match(/<button [^>]+>/gu)?.find(tag => tag.includes(attribute));
+  const selected = (pressed: boolean) => Boolean(button(`data-wb-value="mine:${claim_id}"`)?.includes(`aria-pressed="${pressed}"`));
   assert.ok(await open(brief_id) && selected(false));
   click("pick", `mine:${claim_id}`);
   await waitUntil(() => selected(true), "kept my wording");
+  assert.equal(await open(brief_id), true);
+  assert.equal(await open(copy.brief.brief_id, "restore"), false);
+  assert.equal(confirmCalls.length, 2, "an automatic restore does not interrupt the review");
   confirmAnswer = false;
-  select(null);
-  await waitUntil(() => confirmCalls.length === 3, "ask before dropping choices");
+  assert.equal(await open(copy.brief.brief_id), false);
+  assert.equal(confirmCalls.length, 3);
+  assert.equal(unreadableEvents.length, 1, "cancelling is not a missing brief");
   assert.ok(selected(true));
+
   confirmAnswer = true;
-  select(null);
-  await waitUntil(() => confirmCalls.length === 4 && bodyHtml.includes('data-wb-act="main"'), "left for scheduled briefs");
+  const gate = Promise.withResolvers<void>();
+  readGate = gate.promise;
+  const opening = open("missing-brief-id");
+  const merge = () => button('data-wb-act="resolve"');
+  await waitUntil(() => Boolean(merge()?.includes("disabled")), "cannot merge while switching");
+  assert.equal(await open(copy.brief.brief_id), false, "one switch at a time");
+  gate.resolve();
+  assert.equal(await opening, false);
+  assert.ok(selected(true) && merge() && !merge()!.includes("disabled"), "can still merge here after a failed switch");
+  click("issues", "");
+  await waitUntil(() => confirmCalls.length === 5 && bodyHtml.includes('data-wb-act="main"'), "left for scheduled briefs");
   assert.ok(await open(brief_id) && selected(false));
 });

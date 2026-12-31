@@ -52,7 +52,7 @@ export interface BriefPageState {
   picks: Map<string, ProposalPick>;
   /** What the last refresh reported, until the page is left or refreshed again. */
   delta: { changed: boolean; version: number; changes: BriefChange[] } | null;
-  busy: "" | "refresh" | "write";
+  busy: "" | "refresh" | "write" | "open";
 }
 
 export interface BriefPage {

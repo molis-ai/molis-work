@@ -138,19 +138,35 @@ function reviewPicks(state: BriefPageState, head: BriefView): BriefPageState["pi
 }
 
 /** Read the saved brief first. The comparison and any open historical version follow under the same read lifetime. */
-async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
+async function loadHead(page: BriefPage, options: { open?: string | null; quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
   const { state } = page, signal = options.signal ?? page.scope.signal;
   if (signal.aborted || page.scope.signal.aborted) return false;
-  const request = ++state.headRead;
+  const request = ++state.headRead, briefId = options.open === undefined ? state.briefId : options.open;
   const current = () => !signal.aborted && !page.scope.signal.aborted && request === state.headRead;
   const read = async (input: Record<string, unknown>) => {
     try { return await page.call<BriefView>("work-brief.briefs.get", input); }
-    finally { if (options.signal && current() && (state.editing || state.busy)) await page.whenIdle(signal); }
+    finally { if (options.open === undefined && options.signal && current() && (state.editing || state.busy)) await page.whenIdle(signal); }
   };
-  if (!options.quiet) { state.error = null; state.loading = true; page.render(); }
+  const opening = options.open !== undefined;
+  if (!opening && !options.quiet) { state.error = null; state.loading = true; page.render(); }
   try {
-    const head = await read(state.briefId ? { brief_id: state.briefId } : {});
+    let head = await read(briefId ? { brief_id: briefId } : {});
     if (!current()) return false;
+    const comparison = head.brief && head.version?.base_version
+      ? { brief_id: head.brief.brief_id, version: head.version.version, compare_with: head.version.base_version } : null;
+    // A switch changes the controls and their target together, only once the new brief and comparison are readable.
+    if (opening) {
+      if (briefId && head.brief?.brief_id !== briefId) return false;
+      if (comparison) {
+        head = { ...head, changes: (await read(comparison)).changes ?? [] };
+        if (!current()) return false;
+      }
+      state.mode = "brief";
+      if (state.briefId !== briefId) {
+        state.historyRead++;
+        Object.assign(state, { briefId, old: null, pop: "", editing: "", delta: null, history: null });
+      }
+    }
     if (options.finishWrite) state.busy = "";
     if (state.old && (!head.version || state.old.brief?.brief_id !== head.brief?.brief_id)) state.old = null;
     if (state.delta && state.delta.version !== head.brief?.current_version) state.delta = null;
@@ -162,9 +178,9 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     state.loading = false;
     page.render();
     if (!head.brief || !head.version) return Boolean(head.brief || !state.briefId);
-    const brief_id = head.brief.brief_id, base = head.version.base_version;
-    if (base) {
-      const compared = await read({ brief_id, version: head.version.version, compare_with: base });
+    const brief_id = head.brief.brief_id;
+    if (comparison && !opening) {
+      const compared = await read(comparison);
       if (!current()) return false;
       state.head = { ...head, changes: compared.changes ?? [] };
       if (!state.editing && !state.busy) page.render();
@@ -181,6 +197,10 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     return true;
   } catch (error) {
     if (!current()) return false;
+    if (opening) {
+      if (!isAbort(error) && codeOf(error) !== "work_brief.not_found") page.failure(error);
+      return false;
+    }
     state.loading = false;
     if (isAbort(error)) { page.render(); return false; }
     // A failed reread after a write must offer a retry before enabling the old controls.
@@ -194,12 +214,13 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
 
 async function refreshView(page: BriefPage, issues: IssuesPart, { signal, target }: RefreshEvent): Promise<void> {
   if (target?.topics && !target.topics.some(topic => topic === "self" || topic === `view:${WORK_BRIEF_VIEW_ID}`)) return;
-  // While a sentence is being changed nothing is drawn over it: leaving it reads everything again.
+  // A switch can change which brief the refresh belongs to. Check the target once the page is settled.
+  await page.whenIdle(signal);
+  if (signal.aborted) return;
   if (page.state.mode === "issues") { if (!issues.editing()) await issues.load({ signal }); return; }
   const briefId = page.state.briefId ?? page.state.head?.brief?.brief_id;
   if (target?.subjects && !target.subjects.some(subject => subject.kind === BRIEF_KIND && (!briefId || subject.id === briefId))) return;
-  await page.whenIdle(signal);
-  if (!signal.aborted) await loadHead(page, { quiet: Boolean(page.state.head), signal });
+  await loadHead(page, { quiet: Boolean(page.state.head), signal });
 }
 
 /** What is on the page: the markup last drawn, and the shell's place for each object of another plugin. */
@@ -248,6 +269,7 @@ function watchRows(page: BriefPage, panel: HTMLElement, popup: HTMLElement) {
 function draw(page: BriefPage, drawn: Drawn, issues: IssuesPart): void {
   if (page.scope.signal.aborted || page.state.mode === "issues" && issues.editing()) return;
   const { state, body } = page, { placed } = drawn;
+  body.inert = state.busy === "open";
   // The two have nothing in common to keep, and the reading index belongs to the brief alone.
   if (drawn.mode !== state.mode) { drawn.outline?.destroy(); body.innerHTML = ""; Object.assign(drawn, { mode: state.mode, markup: "", outline: undefined, rows: undefined }); }
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
@@ -354,19 +376,6 @@ async function refresh(page: BriefPage): Promise<void> {
     throw error;
   }
   await rereadQuiet(page);
-}
-
-/** Open a specific brief (topic brief or 111-2 saved copy), or return to the partition's home brief (`null`). */
-async function openBrief(page: BriefPage, briefId: string | null, signal?: AbortSignal): Promise<boolean> {
-  const { state } = page;
-  const nextId = briefId && briefId.trim() ? briefId.trim() : null;
-  state.mode = "brief";
-  if (state.briefId !== nextId) {
-    state.historyRead++;
-    Object.assign(state, { briefId: nextId, old: null, pop: "", editing: "", delta: null, history: null, error: null });
-  }
-  const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
-  return Boolean(loaded && (!nextId || page.state.head?.brief?.brief_id === nextId));
 }
 
 async function openVersion(page: BriefPage, version: number): Promise<void> {
@@ -504,15 +513,41 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   let issues: IssuesPart | undefined;
   const page = briefPage(host, view => { if (issues) draw(view, drawn, issues); });
   if (!page) return;
-  const scheduled = issues = issuesPart(page, () => openBrief(page, null));
-  /** An issue, one that was not written and a rhythm are named by the ids Work Brief gave them; any other id is one of the other briefs. */
-  const openAny = async (id: string | null, signal?: AbortSignal): Promise<boolean> => {
-    if (id !== null && !/^(?:issue|rhythm)-/u.test(id)) return openBrief(page, id, signal);
-    Object.assign(page.state, { mode: "issues", old: null, pop: "", editing: "", busy: "" });
-    page.render();
-    return scheduled.load({ ...(signal ? { signal } : {}), ...(id === null ? {} : { show: id }) });
-  };
+  const scheduled = issues = issuesPart(page, () => loadHead(page, { open: null }));
   const { scope, body, state } = page;
+  /** The header, the directory and links all leave the same editor and proposal behind. */
+  const openAny = async (id: string | null, quiet = false, signal = scope.signal): Promise<boolean> => {
+    if (signal.aborted || scope.signal.aborted || state.busy) return false;
+    const current = state.mode === "issues" ? scheduled.state.shown : state.briefId ?? state.head?.brief?.brief_id;
+    const same = id === null ? state.mode === "issues" : current === id;
+    const editing = Boolean(state.editing) || [...state.picks.values()].some(pick => pick.take);
+    if ((quiet || same) && (editing || state.pop)) return same;
+    state.busy = "open";
+    try {
+      if (editing && !await host.confirm?.({
+        title: uiText.text("work-brief.leave.confirm-title"),
+        body: uiText.text("work-brief.leave.confirm-body"),
+        confirmLabel: uiText.text("work-brief.leave.confirm-action"),
+        cancelLabel: uiText.text("work-brief.claim.cancel"),
+        tone: "danger",
+      })) return false;
+      if (signal.aborted || scope.signal.aborted) return false;
+      page.render();
+      const scheduledItem = id === null || /^(?:issue|rhythm)-/u.test(id);
+      const shown = scheduledItem ? await scheduled.load({ signal, ...(id === null ? {} : { show: id }) }) : await loadHead(page, { open: id, signal });
+      if (signal.aborted || scope.signal.aborted) return false;
+      if (shown && scheduledItem) {
+        state.headRead++;
+        Object.assign(state, { mode: "issues", head: null, old: null, pop: "", editing: "" });
+        state.picks.clear();
+      }
+      if (id && !shown) notifyUnreadable(id);
+      return shown;
+    } finally {
+      state.busy = "";
+      page.render();
+    }
+  };
   // Not quiet: a check that cannot read says so, with its own retry, rather than leaving the old view as if checked.
   page.recheck = () => state.mode === "issues" ? scheduled.load() : loadHead(page, { finishWrite: true });
   scope.listen(body, "click", event => {
@@ -521,7 +556,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     if (button && body.contains(button)) {
       if (button.matches("button[type=submit]")) return;
       event.preventDefault();
-      if (button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled) return;
+      if (state.busy === "open" || button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled) return;
       const action = button.dataset.wbAct ?? "", value = button.dataset.wbValue ?? "";
       page.run(() => action === "issues" ? openAny(null) : state.mode === "issues" ? scheduled.act(action, value) : onAct(page, action, value));
       return;
@@ -536,7 +571,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   ime.bind(document, scope.signal);
   scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Escape" || ime.isActive(key) || (!state.pop && (state.old || !state.editing))) return;
+    if (state.busy === "open" || key.key !== "Escape" || ime.isActive(key) || (!state.pop && (state.old || !state.editing))) return;
     key.preventDefault();
     closeLayer(page);
   });
@@ -555,12 +590,9 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
     }
   };
-  const unbindRecord = host.onOpenRecord?.(async (request, recordSignal) => {
-    const id = typeof request.id === "string" && request.id.trim() ? request.id.trim() : null;
-    if (!id) return false;
-    const shown = await openAny(id, recordSignal);
-    if (!shown && !recordSignal?.aborted && !scope.signal.aborted) notifyUnreadable(id);
-    return shown;
+  const unbindRecord = host.onOpenRecord?.((request, signal) => {
+    const id = request.id?.trim();
+    return id ? openAny(id, request.reason === "restore", signal) : false;
   });
   if (unbindRecord) scope.own(unbindRecord);
   if (typeof page.root.addEventListener === "function") {
@@ -568,34 +600,8 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown }>).detail;
       if (!detail || (detail.itemId !== null && typeof detail.itemId !== "string")) return;
       event.preventDefault();
-      if (state.busy) return;
-      const nextId = typeof detail.itemId === "string" && detail.itemId.trim() ? detail.itemId.trim() : null;
-      const quiet = detail.quiet === true;
-      const currentId = state.mode === "issues" ? scheduled.state.shown : state.briefId ?? state.head?.brief?.brief_id ?? null;
-      const same = nextId === null ? state.mode === "issues" : currentId === nextId;
-      const editing = Boolean(state.editing) || [...state.picks.values()].some(pick => pick.take);
-      const activeLayer = editing || Boolean(state.pop);
-      if ((quiet || same) && activeLayer) return;
-      page.run(async () => {
-        if (editing) {
-          const leave = host.confirm
-            ? await host.confirm({
-              title: uiText.text("work-brief.leave.confirm-title"),
-              body: uiText.text("work-brief.leave.confirm-body"),
-              confirmLabel: uiText.text("work-brief.leave.confirm-action"),
-              cancelLabel: uiText.text("work-brief.claim.cancel"),
-              tone: "danger",
-            })
-            : false;
-          if (!leave || scope.signal.aborted || state.busy) return;
-        }
-        const shown = await openAny(nextId);
-        // The issues page keeps the last brief in memory. Respect the person's explicit choice to leave it behind.
-        if (shown && editing && state.mode === "issues") {
-          for (const pick of state.picks.values()) delete pick.take;
-        }
-        if (nextId && !shown && !scope.signal.aborted) notifyUnreadable(nextId);
-      });
+      const id = detail.itemId?.trim() || null;
+      page.run(() => openAny(id, detail.quiet === true));
     });
   }
   // Opening the page reads what is saved and nothing else: no model, no refresh of the sources, no task (WBR-24).

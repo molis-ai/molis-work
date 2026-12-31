@@ -177,7 +177,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-steps>h2,.wi-earlier>h2{margin-bottom:6px!important}
 .wi :is(.wi-step,.wi-main) small{flex:1;min-width:0;color:var(--muted);font-size:13px}
 .wi-step svg{width:12px;height:12px;align-self:center;color:var(--muted)}
-.wi-day{flex:none;width:84px;color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wi-day{flex:none;min-width:84px;color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .wi-kind{flex:none;width:52px;color:var(--muted);font-size:13px}
 .wi-opening{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wi-opening svg{width:13px;height:13px;margin-inline-end:7px;vertical-align:-2px}
@@ -198,7 +198,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-reads ul{display:block}
 .wi-reads label{min-height:44px}
 .wi-wide,.wi-chip--add span{display:none}
-.wi-day{width:64px}
+.wi-day{min-width:64px}
 .wi-item{gap:10px}
 .wi-begin .wi-note{margin-inline-start:0}
 .wi :is(.wi-step,.wi-main){flex-wrap:wrap;gap:2px 10px}

@@ -1,7 +1,7 @@
 import type {
   EvaluationExpectationResult, EvaluationMade, EvaluationRoundDetail, EvaluationRoundQuestion, EvaluationRoundScope, EvaluationRoundView, EvaluationRunView, EvaluationTally, EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EVALUATION_BANK, EVALUATION_BANK_EXPECTATION_TEXTS, EVALUATION_BANK_TITLES } from "@molis-ai/molis-work-service-evaluation";
+import { EVALUATION_BANK, EVALUATION_BANK_EXPECTATION_TEXTS, EVALUATION_BANK_TITLES } from "../../horizontal/evaluation/dist/bank/index.js";
 
 /** Results of the Studio's eight questions as a page reads them: one to try, one wrong, one nobody could judge and five right. */
 
@@ -10,12 +10,12 @@ const BANK = EVALUATION_BANK.filter(sample => sample.set_id === "studio");
 export const studioId = (id: string) => `bank.studio.${id}`;
 export const madePlugin = (id: string) => `5b1f0c1e-1143-4b1d-9e10-0000000000${(BANK.findIndex(sample => sample.sample_id === studioId(id)) + 10).toString(16)}`;
 
-export type StudioOutcome = "passed" | "to_try" | "wrong_check" | "wrong_plugin" | "wrong_both" | "unfinished" | "no_answer" | "decided";
+export type StudioOutcome = "passed" | "to_try" | "wrong_check" | "wrong_plugin" | "wrong_both" | "not_used" | "unfinished" | "no_answer" | "decided";
 const words = (name: string) => ({ owner: "workbench", key: `workbench.evaluation.reason.${name}` });
 
 export function studioRun(id: string, outcome: StudioOutcome, run_id = `run-${id}`): EvaluationRunView {
   const sample = BANK.find(one => one.sample_id === studioId(id))!;
-  const failed = { passed: [], to_try: [], decided: [], no_answer: [], wrong_check: ["check-3"], wrong_plugin: ["made"], wrong_both: ["made", "answer"], unfinished: ["check-1"] }[outcome] as readonly string[];
+  const failed = { passed: [], to_try: [], decided: [], no_answer: [], not_used: ["check-2"], wrong_check: ["check-3"], wrong_plugin: ["made"], wrong_both: ["made", "answer"], unfinished: ["check-1"] }[outcome] as readonly string[];
   const verdictOf = (expectation_id: string): EvaluationVerdict => outcome === "no_answer" ? "unknown" : failed.includes(expectation_id) ? "failed" : (outcome === "to_try" || outcome === "decided") && expectation_id === "check-1" ? "unknown" : "passed";
   const reason = (expectation_id: string) => outcome === "no_answer" ? words("not-answered") : expectation_id !== "check-1" ? words("not-observed") : words(outcome === "unfinished" ? "plugin-unfinished" : outcome === "to_try" ? "plugin-to-try" : "plugin-made");
   const expectation_results = sample.expectations.map(({ expectation_id, stage, source }): EvaluationExpectationResult => ({ expectation_id, stage, source, rule_id: expectation_id, rule_version: "1", automated_verdict: verdictOf(expectation_id),
@@ -32,7 +32,7 @@ export function studioRun(id: string, outcome: StudioOutcome, run_id = `run-${id
     unknown_reasons: outcome === "no_answer" ? ["not_answered"] : trial ? ["needs_trial"] : [], failed_stages: [], coverage_limitations: [],
     observed_conditions: { platform_versions: [], models: [], skills: [], plugins: [], record_count: 0, source_classes: [] }, funnel: { execution_basis: "owner_work", presented: 0, viewed: 0, selected: 0, executed: 0, completed: 0, adopted: 0, modified_after_adoption: 0, undone_or_reworked: 0 },
     usage: NO_COST, expectation_results, human_reviews: [], evaluated_at: "2026-12-29T08:30:00.000Z", duration_ms: 1,
-    ...(outcome === "no_answer" ? {} : { answer: { reply: "好了。", steps: [], board: [], ended: "finished", took_ms: 14_000, ...(outcome === "unfinished" ? { reply: "" } : {}), made } }) } as EvaluationRunView;
+    ...(outcome === "no_answer" ? {} : { answer: { reply: "好了。", steps: outcome === "unfinished" || outcome === "not_used" ? [] : [{ action: "plugin.run", provider_id: madePlugin(id), made: true, change: false, outcome: "succeeded" }], board: [], ended: "finished", took_ms: 14_000, ...(outcome === "unfinished" ? { reply: "" } : {}), made } }) } as EvaluationRunView;
 }
 
 const tallyOf = (verdicts: readonly (EvaluationVerdict | null)[]): EvaluationTally => ({ total: verdicts.length, passed: verdicts.filter(one => one === "passed").length, failed: verdicts.filter(one => one === "failed").length, unknown: verdicts.filter(one => one === "unknown").length });

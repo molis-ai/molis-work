@@ -366,7 +366,7 @@ test("114-3b the plugins a round had made stand in one list with each result and
   assert.match(await text(), /制作插件[^]*通过 5\/8 题\s*1 题需要试用，1 题未通过，1 题无法判定[^]*DeepSeek · 平均每题 26 分钟，返工 1 次/u);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("[data-ev-item]")].map(item => item.dataset.evItem)`), ["weekly", "lending", "outing", "units", "expenses", "travel", "bills", "medicine"].map(studioId), "what needs a look comes first");
   assert.equal(await rowOf("weekly"), "每周周报草稿 插件已制作完成。以下 2 项无法在评测中验证，需要你试用后判定： 每周五 17:00 自动生成草稿 点击「复制」后，内容能粘贴到其他应用 安装插件 需要试用");
-  assert.equal(await rowOf("lending"), "器材借还与催还 未达到要求：插件只新增了一条待办。 未通过");
+  assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：只有小冯未归还麦克风，新增 1 条待办。 未通过");
   assert.equal(await rowOf("units"), "单位换算 通过");
   // The set is not among those the sentence above the page's own button offers: it has its own.
   await page.click('[data-ev-pick="scope"]');
@@ -381,9 +381,11 @@ test("114-3b the plugins a round had made stand in one list with each result and
 test("114-3b a plugin only the person can check goes to the ordinary install sheet, and is decided in its own row once it is there", { timeout: 120_000 }, async t => {
   const rounds = [studioRound("r1", STUDIO_RESULTS)], before = await studioPage(t, rounds, STUDIO_RESULTS);
   await before.page.click("[data-ev-install]");
-  await before.page.wait("location.pathname === '/settings/plugins'");
-  // The page there takes the package up and checks it as any other; this one is not a real one, so it says so.
-  await before.page.wait("document.readyState === 'complete' && sessionStorage.getItem('molis-work:kit-package') === null");
+  // The page there takes the package up and checks it as any other. A question asked of the page being left is asked again of the next one.
+  for (let left = 10; ; left--) {
+    try { await before.page.wait("location.pathname === '/settings/plugins' && document.readyState === 'complete' && sessionStorage.getItem('molis-work:kit-package') === null"); break; }
+    catch (error) { if (!left || !/navigated or closed/u.test(String((error as Error).message))) throw error; }
+  }
   await before.open();
   await before.page.wait("document.querySelector('[data-ev-decide]')");
   assert.match(await before.rowOf("weekly"), /安装插件 判为通过 判为未通过/u, "handed over, it can be decided wherever it was installed");
@@ -396,14 +398,16 @@ test("114-3b a plugin only the person can check goes to the ordinary install she
 });
 
 test("114-3b why a question did not pass names what was wrong and the right result; one done again by itself takes the place of its old result", { timeout: 120_000 }, async t => {
-  const old = [studioRun("units", "wrong_plugin"), studioRun("expenses", "wrong_both"), studioRun("medicine", "unfinished"), studioRun("weekly", "decided"), studioRun("outing", "no_answer")], again = studioRun("outing", "passed", "run-outing-2");
+  const old = [studioRun("units", "wrong_plugin"), studioRun("expenses", "wrong_both"), studioRun("medicine", "unfinished"), studioRun("weekly", "decided"), studioRun("outing", "no_answer"), studioRun("bills", "not_used"), studioRun("travel", "no_answer")], again = studioRun("outing", "passed", "run-outing-2");
   const { rowOf, text } = await studioPage(t, [studioRound("r2", [again], { scope: { kind: "set", set_id: "studio", sample_ids: [studioId("outing")] }, started_at: "2026-12-30T08:05:00.000Z" }), studioRound("r1", old)], [...old, again]);
   assert.equal(await rowOf("units"), "单位换算 插件返回的结果不正确。正确结果：5 公里约为 3.107 英里，3 斤约为 3.307 磅。 未通过");
   assert.equal(await rowOf("expenses"), "报销记录 插件和助理给出的结果都不正确。正确结果：共 10 笔，合计 3,084.50 元。 未通过");
   assert.equal(await rowOf("medicine"), "药品有效期 插件未制作完成，仍有要求未通过或未验证。 快到期的排在最前面 能改到期日 未通过");
   assert.equal(await rowOf("weekly"), "每周周报草稿 由你判定。 通过");
   assert.equal(await rowOf("outing"), "周末出游排序 通过");
-  assert.match(await text(), /通过 2\/5 题\s*3 题未通过/u);
+  assert.equal(await rowOf("bills"), "合租水电费分摊 助理没有使用该插件。 未通过");
+  assert.equal(await rowOf("travel"), "出差申请核对 评测过程出错，本题未完成。 重新评测此题 无法判定");
+  assert.match(await text(), /通过 2\/7 题\s*4 题未通过，1 题无法判定/u);
 });
 
 test("114-3b while it runs the page says which question is under way and for how long, keeps the last result and can stop it", { timeout: 120_000 }, async t => {

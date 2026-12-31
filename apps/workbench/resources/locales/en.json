@@ -3228,7 +3228,7 @@
     "workbench.settings-evaluation.apart-not-handed": "The install sheet could not be opened. Try again.",
     "workbench.settings-evaluation.apart-by-you": "Graded by you.",
     "workbench.settings-evaluation.apart-again": "Run this question again",
-    "workbench.settings-evaluation.apart-check-missed": "Requirement not met: {check}.",
+    "workbench.settings-evaluation.apart-action-wrong": "The plugin did not do the right thing. Correct result: {right}.",
     "workbench.settings-evaluation.apart-plugin-wrong": "The plugin returned a wrong result. Correct result: {right}.",
     "workbench.settings-evaluation.apart-answer-wrong": "The assistant’s answer is wrong. Correct result: {right}.",
     "workbench.settings-evaluation.apart-both-wrong": "Both the plugin and the assistant gave a wrong result. Correct result: {right}.",
@@ -3457,7 +3457,7 @@
     "workbench.evaluation.reason.needs-person": "This criterion is only described in words, so a person has to check it.",
     "workbench.evaluation.reason.evidence-required": "This would have passed, but the expectation requires evidence that can be checked, and the matching records have no usable snapshot or resolvable reference.",
     "workbench.evaluation.reason.awaiting-person": "Waiting for a person to review it against the guidance: {guidance}",
-    "workbench.evaluation.reason.not-answered": "This question couldn’t be done.",
+    "workbench.evaluation.reason.not-answered": "An error interrupted the evaluation, so this question was not finished.",
     "workbench.evaluation.limit.no-confirmed-work": "No work confirmed as completed by its owner was read this time. Only deliveries with a record count as completed.",
     "workbench.evaluation.limit.pinned-missing": {
       "plural_arg": "count",

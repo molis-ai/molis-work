@@ -80,12 +80,12 @@ function reasonOf({ question, run }: ApartResult & { readonly run: EvaluationRun
   if (run.effective_verdict !== "failed") return esc(words(run.expectation_results.find(result => result.effective_verdict === "unknown")));
   const made = run.answer?.made, unmet = made?.ended === "unfinished" ? made.requirements.filter(({ result }) => result !== "passed") : [];
   if (made && (!made.installed || made.ended === "unfinished")) return `${esc(words(missed[0]))}${listOf(unmet.map(({ statement }) => statement))}`;
-  const check = missed.find(result => result.source === "deterministic"), checked = check && texts[check.expectation_id];
-  if (check) return esc(checked ? readText("workbench.settings-evaluation.apart-check-missed", { check: globalThis.say.text(checked) }) : words(check));
+  if (made && !run.answer!.steps.some(step => step.made)) return esc(readText("workbench.evaluation.reason.plugin-not-used"));
   const right = texts.answer ?? texts.made;
   if (!right) return esc(words(missed[0]));
   const said = { right: globalThis.say.text(right) };
-  return esc(missing("made") && missing("answer") ? readText("workbench.settings-evaluation.apart-both-wrong", said)
+  // What is left of the fixed checks is what the plugin did, such as how many to-dos it added.
+  return esc(missed.some(result => result.source === "deterministic") ? readText("workbench.settings-evaluation.apart-action-wrong", said) : missing("made") && missing("answer") ? readText("workbench.settings-evaluation.apart-both-wrong", said)
     : missing("made") ? readText("workbench.settings-evaluation.apart-plugin-wrong", said) : readText("workbench.settings-evaluation.apart-answer-wrong", said));
 }
 

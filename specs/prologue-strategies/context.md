@@ -193,7 +193,7 @@ Molis 的 [Agent Host](../../docs/horizontal/agent-host.md) 已有“Prompt 分�
 ## 9. 参考
 
 - [context-program](../context-program/spec.md)：情境动作与上下文总纲。
-- [ai-development-handbook](../ai-development-handbook/spec.md)：prompt / Skill / context / tool 的分层。
+- [ai-development-handbook](../archive/ai-development-handbook/spec.md)：prompt / Skill / context / tool 的分层。
 - [Agent Host](../../docs/horizontal/agent-host.md)：Molis 的 Prompt 分层、材料与压缩。
 - [Prologue AI 手册](../../docs/platform/PROLOGUE-AI.md)：上下文写法与评测。
 - [Claude Code memory](https://code.claude.com/docs/en/memory)

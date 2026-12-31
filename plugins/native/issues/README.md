@@ -45,7 +45,7 @@ Single-source English rules live in `methods/issues-naming.md` (referenced via `
 
 ## Development requirements
 
-- Owns: the schema, business queries and atomic writes of personal issues; the page; twelve actions (five CRUD, four for capture drafts, one organize-again suggestion, one undo, one search); the naming prompt and the assistant method.
+- Owns: the schema, business queries and atomic writes of personal issues; the page; thirteen actions (five CRUD, four for capture drafts, one organize-again suggestion, one undo, one search, and one object reader `issues.subject.read`); the naming prompt and the assistant method.
 - Does not own: installation, database connection, grants, model choice and connection (it uses the Host's text model through `services.model`), project or team workflows; the side panel, the key combination and the status dot belong to the Workbench shell.
 - Public entry: `@molis-ai/molis-work-plugin-issues`; contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (action declarations and route binding, sync content, page parts and the shared failure view).

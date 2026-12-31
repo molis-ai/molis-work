@@ -4,9 +4,10 @@ Cloudflare Worker implementing the hosted sync endpoint (D1 + R2) for Molis Work
 
 ## Run locally
 
+`apps/sync-worker/` is a Rust/WASM Cloudflare Worker (`Cargo.toml`, `name = "molis-work-sync"`; it has no `package.json` and is not a pnpm workspace package). Build and run it locally with:
+
 ```bash
-pnpm --filter @molis-ai/molis-work-app-sync-worker typecheck
-pnpm --filter @molis-ai/molis-work-app-sync-worker build
+node apps/sync-worker/build.mjs
 npx wrangler dev --config apps/sync-worker/wrangler.jsonc
 ```
 
@@ -34,7 +35,9 @@ Local runs use Wrangler's isolated D1/R2 emulation; never point local tests at p
 ## Verification
 
 ```bash
-node --test apps/sync-worker/test.mjs
+node --test apps/sync-worker/test.mjs apps/sync-worker/*.test.mjs
 ```
+
+(Runs `test.mjs` plus the 18 `*.test.mjs` domain/protocol suites in `apps/sync-worker/`.)
 
 For contract rules and replication invariants, see [modules/sync-replication/README.md](../../modules/sync-replication/README.md), [docs/system/PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md), and [docs/SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md).

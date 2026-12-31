@@ -56,10 +56,10 @@ node --import tsx --test --test-name-pattern='onboarding' tests/web.test.ts
 
 当前源码 `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml --bin molis-work-desktop` 通过，以 `/tmp/molis-onboarding-native-20260924/Molis Work QA.app` 测试壳连接 4173 隔离 Home；不是发布安装包验收。旧 embedded runtime 缺少 plugin-sdk，未修改旧产物，使用无旧资源的当前源码开发壳。
 
-- 新 Home 首次显示新清单；macOS 单文件与文件夹选择器通过；退出重开后恢复原批次。无模型导入并采用，Pages 原文/路径/版本可读。见 [native-imported-source.png](review/native-imported-source.png)。自动化 AX 表单提交点击未触发，键盘提交通过，不据此宣称该鼠标操作通过。
-- 项目菜单 → 管理项目 → 新建项目进入同一流程。授权超时 fixture 恢复后提示重新连接并保留内容，见 [native-oauth-expired.png](review/native-oauth-expired.png)。
+- 新 Home 首次显示新清单；macOS 单文件与文件夹选择器通过；退出重开后恢复原批次。无模型导入并采用，Pages 原文/路径/版本可读。原截图 `review/native-imported-source.png` 保留在 Git 历史 `a45ddf09fc`。自动化 AX 表单提交点击未触发，键盘提交通过，不据此宣称该鼠标操作通过。
+- 项目菜单 → 管理项目 → 新建项目进入同一流程。授权超时 fixture 恢复后提示重新连接并保留内容，原截图 `review/native-oauth-expired.png` 保留在 Git 历史 `a45ddf09fc`。
 - 在 QA Home 配置用户已批准应用的公共 Client ID；原生“连接 Google”确实打开系统 Chrome 的官方账号页。选择现有账号后，在 Google 未验证应用提示选择“返回到安全网页”，未绕过提示或授予新权限。
-- 浏览器回到绑定批次的 desktop=1 回调页；原生轮询结束等待、保留 Gmail 选择、显示失败提示并允许重试。见 [native-provider-return.png](review/native-provider-return.png)。正向授权交换由真实 web 流程证明，原生仅实测打开与拒绝返回，未重复正向授权。
+- 浏览器回到绑定批次的 desktop=1 回调页；原生轮询结束等待、保留 Gmail 选择、显示失败提示并允许重试。原截图 `review/native-provider-return.png` 保留在 Git 历史 `a45ddf09fc`。正向授权交换由真实 web 流程证明，原生仅实测打开与拒绝返回，未重复正向授权。
 - QA 应用和 4173 后端已退出，避免占用正常桌面端口。
 
 ## 设计与其他真实模型证据

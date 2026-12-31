@@ -194,7 +194,7 @@ export function pluginInstallPerson(caller: Parameters<ActionHandlerBinding["han
 }
 
 /**
- * Importing Skills declares `scope: "home"` (specs/skill-packs/contract-design.md §6, §8):
+ * Importing Skills declares `scope: "home"` (specs/archive/skill-packs/contract-design.md §6, §8):
  * absence of `project_id` resolves to `PERSONAL_SPACE_PROJECT_ID`, while keeping direct-human authorization intact.
  */
 function skillImportPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): { project_id: string; actor_id: string } {

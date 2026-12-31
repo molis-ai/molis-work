@@ -6,7 +6,7 @@ The risk overview, the detail view and the side-panel record share one on-demand
 
 It records a project's risks as its own object: the overview groups them by status, and the detail shows the description, impact × likelihood, the response, the linked objects and the progress. When a review is due, Schedule has the Assistant open an ordinary conversation about the risk; the risk page shows how it stands, its reply and the way to it. Other plugins cite a risk (a Goal's concern writes `cited_subjects`; Work Brief reads `risk.list` and the reader) and do not copy its content.
 
-Package name: `@molis-ai/molis-work-plugin-risk`. It is an internal workspace package and one plugin in each project's Plugin Runtime (`createRiskPlugin()`, the factory declared by `registration` in `src/registration.ts`; the page entry is the `workbench` export of the same file). The Host does not wire it by hand. For requirements see [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md); for the design see [implementation.md](../../../specs/risk-plugin/implementation.md).
+Package name: `@molis-ai/molis-work-plugin-risk`. It is an internal workspace package and one plugin in each project's Plugin Runtime (`createRiskPlugin()`, the factory declared by `registration` in `src/registration.ts`; the page entry is the `workbench` export of the same file). The Host does not wire it by hand. For requirements see [specs/archive/risk-plugin/spec.md](../../../specs/archive/risk-plugin/spec.md); for the design see [implementation.md](../../../specs/archive/risk-plugin/implementation.md).
 
 ## Where to read the code
 

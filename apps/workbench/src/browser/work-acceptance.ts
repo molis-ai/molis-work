@@ -180,7 +180,10 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
   const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
   const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
-  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, uiOf(open), formKey(), drawn, drawnForm); };
+  // A task or event card can learn of another delivery while the column still shows this one.
+  let displayed: KnownAcceptance | undefined;
+  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), formKey(), drawn, drawnForm); };
+  const drawLatest = () => { displayed = open ? known.get(open) : undefined; draw(); };
   const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
   const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
   /** Opens the block on a deliverable already read. */
@@ -190,11 +193,11 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       if (left) words.set(formKey(), left.value);
       // What was let go here and not attached yet is held once for the whole block: it does not wait behind another deliverable.
       if (open && uiOf(open).attaching) forms.set(open, { ...uiOf(open), attaching: null });
-      openSeq++; open = key; draw();
+      openSeq++; open = key; drawLatest();
       const written = words.get(formKey()), back = field();
       words.delete(formKey());
       if (back && written !== undefined) back.value = written;
-    } else draw();
+    } else drawLatest();
     reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
     (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-switch]"))?.focus();
@@ -202,12 +205,12 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   /** The block came into sight. After a reload it goes back to the deliverable it was on; only which one is kept, never its words. */
   const shown = (asked?: AcceptanceTarget | null) => {
     if (asked) { try { sessionStorage.setItem(kept, JSON.stringify(asked)); } catch { /* A full or closed store: the next reload starts without it. */ } return; }
-    if (open) { void read(known.get(open)!.target).then(() => { draw(); paintSlots(); }, () => undefined); return; }
+    if (open) { void read(known.get(open)!.target).then(() => { drawLatest(); paintSlots(); }, () => undefined); return; }
     let target: AcceptanceTarget | null = null;
     try { target = JSON.parse(sessionStorage.getItem(kept) ?? "null") as AcceptanceTarget | null; } catch { /* Not readable: nothing to go back to. */ }
     if (!target?.subject) { side({ close: true }); return; }
     const session = openSeq, key = acceptanceKey(target);
-    void read(target).then(() => { if (openSeq === session) { openSeq++; open = key; draw(); } }, error => {
+    void read(target).then(() => { if (openSeq === session) { openSeq++; open = key; drawLatest(); } }, error => {
       if (openSeq !== session) return;
       drawn = ""; column.innerHTML = `<p class="mw-alert mw-alert--danger" role="alert"></p>`;
       request.show(column.firstElementChild as HTMLElement, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"));
@@ -220,7 +223,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
   const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
-    const targetKey = open, now = targetKey ? known.get(targetKey) : undefined;
+    const targetKey = open, now = displayed;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
     forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
     try {
@@ -231,7 +234,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       await read(now.target).catch(() => undefined);
       forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
     }
-    if (open === targetKey) draw();
+    if (open === targetKey) drawLatest();
     paintSlots();
   };
   bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, post, openObject);
@@ -264,7 +267,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     },
     refresh() {
       const now = open ? known.get(open) : undefined, ui = uiOf(open);
-      if (now && column.checkVisibility?.() && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
+      if (now && column.checkVisibility?.() && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { drawLatest(); paintSlots(); }, () => undefined);
     },
   };
 }

@@ -1110,19 +1110,31 @@ test("a discussion refresh removes only messages known to be gone and keeps the 
   assert.equal(edit.readOnly, true);
   await messagesEl.querySelector(".mw-disc-edit")!.dispatch("submit");
   assert.equal(edit.isConnected, true, "a removed message cannot be submitted");
+  page = messagePage(2, ["second"]);
+  await room.refreshMessages();
+  page = messagePage(2, ["updated after undo"]);
+  await room.refreshMessages();
+  assert.equal(bodyTextOf("m-2"), "updated after undo");
+  assert.equal(edit.value, "still writing");
   room.readFailed({ status: 403 });
   assert.equal(edit.isConnected, false);
 });
 
-test("a failed earlier page no longer needs a retry once a refresh reaches the beginning", async () => {
+for (const denied of [false, true]) test("a failed earlier page after a refresh reached the beginning: " + (denied ? "lost access" : "offline"), async () => {
   const earlier = Promise.withResolvers<Page>();
   let page = messagePage(2, ["last"], true);
   const { room, state, bodyTextOf } = await openMessageRoom((before) => before === 2 ? earlier.promise : page);
   const pending = room.loadOlder();
   page = messagePage(2, ["last"]);
   await room.refreshMessages();
-  earlier.reject(new Error("offline"));
+  earlier.reject(denied ? { status: 403 } : new Error("offline"));
   await pending;
+  if (denied) {
+    assert.equal(state.booted, false);
+    assert.equal(state.messages.length, 0);
+    assert.equal(bodyTextOf("m-2"), undefined);
+    return;
+  }
   assert.equal(bodyTextOf("m-2"), "last");
   assert.equal(state.error, "");
   assert.equal(state.moreFailed, false);

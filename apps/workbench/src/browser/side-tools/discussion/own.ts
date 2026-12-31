@@ -52,6 +52,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
         if (from !== conversationKey(state) || field.value === original) return mine.close();
         // Leave just the person's changed field to copy. No message, attachments or save action.
         const focused = document.activeElement === field;
+        mine.id = ""; // An undo can bring back the same id as a separate row.
         row.replaceWith(form);
         field.readOnly = true;
         status.textContent = t.text("workbench.discussion.message-unavailable");

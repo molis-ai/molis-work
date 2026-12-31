@@ -287,8 +287,9 @@ function paintStream(
     paintNext(node, msg, state, (thread, id, act) => actions.follow(thread, id, act, msg.id));
     paintMatter(node, msg.id);
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
-    const above = node.previousElementSibling;
-    if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
+    let above = node.previousElementSibling;
+    while (above?.matches("[data-discussion-unread]") || above?.matches(".mw-disc-edit")) above = above.previousElementSibling;
+    if (!old || above !== prev) {
       if (prev) prev.after(node);
       else scrollEl.prepend(node);
     }

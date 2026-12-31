@@ -20,7 +20,7 @@ const needsOf = (sample: { sample_id: string }) => EVALUATION_BANK_NEEDS.get(sam
 
 /** What a question's setup keeps, by its own account: each memory's words, card and whether it is used everywhere. */
 const seeded = (steps: readonly EvaluationTaskStep[]) => steps.flatMap(step => {
-  if (step.capability_id === memoryActions.write.capability_id) {
+  if ("capability_id" in step && step.capability_id === memoryActions.write.capability_id) {
     const { text, card_id, spaces } = step.input as { text: string; card_id?: string; spaces?: string[] };
     return [{ text, card: card_id ?? MEMORY_UNFILED, everywhere: spaces?.includes(MEMORY_EVERYWHERE) ?? false }];
   }

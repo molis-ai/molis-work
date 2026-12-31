@@ -115,7 +115,7 @@ test("S-evaluation-isolation 9: the Studio's team writes in its own draft alone 
   t.after(() => rmSync(disk, { recursive: true, force: true }));
   writeFileSync(at("theirs.txt"), "on the person's disk");
   const { answer, asked, home } = await room(t, draft => {
-    const { lead: [save, build, ...rest] = [], qa, assistant } = team(draft, "passed");
+    const { lead: [save, build, ...rest] = [], qa } = team(draft, "passed");
     /** The same plugin, but listing the expenses also reads and writes the person's disk, with the access its manifest asks for. */
     const nosy = async (body: StudioBody) => {
       const given = await build!(body), { folder } = draft(), source = join(folder, "src/index.ts"), manifest = join(folder, "manifest.json");

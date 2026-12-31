@@ -1,6 +1,6 @@
 {
-  "revision": "f3b45652ff764e1f4cc31487b498be12bf212422",
-  "generatedAt": "2026-12-31T12:55:49Z",
+  "revision": "2b9a753dadf017bb4364963e0439479ee596331b",
+  "generatedAt": "2026-12-31T13:03:39Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -9144,7 +9144,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f3b45652ff764e1f4cc31487b498be12bf212422/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2b9a753dadf017bb4364963e0439479ee596331b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10206,10 +10206,6 @@
       "title": "逐包精简 40 · 统一 SDK 中语言标签的输入校验"
     },
     {
-      "number": 4783,
-      "title": "启动少做重复检查，空闲时不再空查，终端输出不再堆在内存里"
-    },
-    {
       "number": 4787,
       "title": "122-4b · 新对话自己进它所属的已有事项（决定 151）"
     },
@@ -10340,6 +10336,10 @@
     {
       "number": 4847,
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
+    },
+    {
+      "number": 4848,
+      "title": "第一次打开项目先出页面框架，插件起来再补正文"
     }
   ]
 }

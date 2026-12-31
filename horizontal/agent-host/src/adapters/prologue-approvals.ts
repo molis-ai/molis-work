@@ -1,11 +1,12 @@
-import { savedRefusal, type ExactPermission } from "./prologue-refusals.js";
+import { savedRefusal } from "./prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentReviewDocument, AgentDelegationActionChoice, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewDocument, AgentReviewKind, AgentReviewLaterAnswer, AgentReviewLaterStep, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewPermission } from "../review-decisions.js";
+import type { GivenAnswer } from "./prologue-later-steps.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
@@ -46,6 +47,11 @@ export interface ProloguePendingPort {
   document(pending: ProloguePending): Promise<AgentReviewDocument>;
   /** Synchronous tail: preserve refusal-only summaries, never publish stale live details after an await. */
   finalPresentation?(pending: ProloguePending, document: AgentReviewDocument): AgentReviewDocument;
+  /** The steps further on in the same reply that do the same to something else, for the person to answer on this one's card (decision 143 ③). */
+  later?(pending: ProloguePending, permission: ReviewPermission | undefined): Promise<readonly AgentReviewLaterStep[]>;
+  /** What the person answered to this one on the card of an earlier step, while it is still exactly what that card listed. */
+  answered?(pending: ProloguePending): GivenAnswer | undefined;
+  keepAnswers?(pending: ProloguePending, answers: readonly AgentReviewLaterAnswer[], actor_id: string): void;
   reference(pending: ProloguePending): Promise<ReviewReference>;
   /** Persistent original-owner authority, independent of the completed start request. */
   approvalAuthority(pending: ProloguePending, owner: MirrorPendingInput["owner"]): Promise<PrologueApprovalControl>;
@@ -60,12 +66,11 @@ export interface ProloguePendingPort {
 
 type PrologueApprovalControl = AgentActionReviewControl & {
   beforeAnswer?(): void;
-  delegationChoice?(): AgentDelegationActionChoice | undefined;
-  exactPermission?(): ExactPermission | undefined;
   /** What a decision here allows, from the original proposal (105-1a). */
   readonly permission?: ReviewPermission;
-  readonly workSelection?: boolean;
-  readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void; /** It did not answer: what is left is the person's to answer. */ toPerson?(): void };
+  /** The person does not allow this at all (`AgentReviewQueue.refusal`): it is answered no without them. */
+  readonly refused?: Extract<ReviewDecisionSource, { kind: "policy" }>;
+  readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void; /** It did not answer: what is left is the person's to answer. */ toPerson?(): void };
 };
 
 interface PrologueApprovalBridgeOptions {
@@ -86,6 +91,9 @@ interface MirrorPendingInput {
   document: AgentReviewDocument;
   reference: ReviewReference;
   approval: PrologueApprovalControl;
+  later?: readonly AgentReviewLaterStep[];
+  /** The person answered it already: their answer is given to it, and it is put to nobody. */
+  answered?: boolean;
 }
 
 export class PrologueApprovalBridge {
@@ -145,6 +153,8 @@ export class PrologueApprovalBridge {
     if (previousRef && (previousRef.kind !== input.pending.ref.kind || previousRef.revision !== input.pending.ref.revision)) {
       throw agentErrors.pending_unknown("Cannot rebind a review to another pending revision", { key: "common.error.invalid" });
     }
+    // Announced once more it lists what it listed the first time.
+    const known = this.#queue.get(reviewId), later = known ? known.later : input.later;
     const request = this.#queue.request({
       review_id: reviewId,
       reference: input.reference,
@@ -154,7 +164,8 @@ export class PrologueApprovalBridge {
       kind: input.kind,
       document: input.document,
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
-    }, undefined, undefined, input.approval.automatic !== undefined);
+      ...(later?.length ? { later } : {}),
+    }, undefined, undefined, input.answered || (input.approval.automatic ?? input.approval.refused) !== undefined);
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
       const { approval } = input;
@@ -169,8 +180,7 @@ export class PrologueApprovalBridge {
           this.#queue.cancel(request.review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
           return false;
         };
-      }, assertApprovalCurrent: approval.assertCurrent, beforeApprovalEffect: approval.beforeEffect, delegationChoice: approval.delegationChoice,
-      exactPermission: approval.exactPermission, permission: approval.permission });
+      }, assertApprovalCurrent: approval.assertCurrent, beforeApprovalEffect: approval.beforeEffect, permission: approval.permission });
       this.#pendingByReview.set(request.review_id, pendingRef);
     }
     return request;
@@ -201,6 +211,10 @@ export class PrologueApprovalBridge {
       let approval: PrologueApprovalControl;
       try { approval = await this.#pendings.approvalAuthority(pending, input.owner); }
       catch (error) { approval = { assertCurrent: () => { throw error; }, beforeEffect: () => { throw error; } }; }
+      // What the person does not allow at all since then goes before what they said to it on that card.
+      const given = this.#pendings.answered?.(pending), answered = approval.refused ? undefined : given;
+      // Listing the others is a convenience: whatever keeps them from being read leaves this one to be asked about by itself.
+      const later = answered || approval.refused || approval.automatic ? undefined : await this.#pendings.later?.(pending, approval.permission).catch(() => undefined);
       // Reading the document and its authority can outlive the original waiter. Do not recreate a pending card after
       // cancellation already removed it; the execution owner's synchronous check is immediately before publication.
       if (!this.#pendings.canAnswer(pending.ref)) {
@@ -216,8 +230,19 @@ export class PrologueApprovalBridge {
         document: this.#pendings.finalPresentation?.(pending, document) ?? document,
         reference,
         approval,
+        ...(later ? { later } : {}),
+        ...(answered ? { answered: true } : {}),
     });
-    if (approval.automatic) {
+    if (answered) {
+      const { decision, remember, actor_id } = answered;
+      try { await this.#queue.respond({ review_id: request.review_id, version: request.reference.version, decision, actor_id, ...(remember ? { remember } : {}) }); }
+      catch { this.#queue.awaitPerson(request.review_id); /* It could not be given: it is the person's to answer again. */ }
+      return request;
+    }
+    if (approval.refused) {
+      try { await this.#queue.respondAutomatically(request, approval.refused, () => {}, undefined, "reject"); return request; }
+      catch { this.#queue.awaitPerson(request.review_id); /* The refusal could not be saved: what is left is the person's to answer. */ }
+    } else if (approval.automatic) {
       try { await this.#queue.respondAutomatically(request, approval.automatic.source, approval.automatic.assertCurrent, approval.automatic.beforeEffect); }
       catch { approval.automatic.toPerson?.(); /* An uncommitted automatic decision leaves the original wait for the person. */ }
       this.#queue.awaitPerson(request.review_id);
@@ -267,7 +292,7 @@ export class PrologueApprovalBridge {
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
+    const standing = input.decision === "approve" && source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.action-rule", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("The round can no longer use the standing permission", { key: "workbench.agent-review.authority-ended" });
     let receipt: AgentReviewReceipt;
@@ -287,6 +312,7 @@ export class PrologueApprovalBridge {
       recorded = true;
       assertCurrent();
       if (input.decision === "approve") this.#queue.consumeApproval(input.review_id);
+      if (input.later) this.#pendings.keepAnswers?.(pending, input.later, input.actor_id);
       const result = await commit.effect(() => this.#pendings.answer(pendingRef, {
         kind: "effect-approval", answer: input.decision === "approve" ? "allow" : "deny",
       }, () => {
@@ -294,13 +320,13 @@ export class PrologueApprovalBridge {
         if (input.decision === "approve") {
           requireSynchronous(approval?.beforeAnswer?.());
           if (hold) { hold.activate(); activated = true; }
-          else if (receipt.source?.kind === "delegation" || receipt.source?.kind === "policy" && receipt.source.owner === "agent.reversible") {
+          else if (receipt.source?.kind === "policy" && receipt.source.owner === "agent.reversible") {
             if (!approval?.automatic) throw agentErrors.review_not_permitted("The original automatic permission is unavailable", { key: "workbench.agent-review.authority-ended" });
             approval.automatic.activate();
           }
         }
       }));
-      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && !approval?.permission?.mcp && receipt.source?.kind === "person") {
+      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && !approval?.permission?.mcp && !approval?.permission?.action && receipt.source?.kind === "person") {
         try {
           if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("The original app permission is unavailable", { key: "workbench.agent-review.authority-ended" });
           this.#assertOpen(); commit.assertCurrent();

@@ -42,6 +42,8 @@ const ACTION_TEXT = {
   "jelly.fragment.offers": ["jelly.cap.fragment-offers.title", "jelly.cap.fragment-offers.description"],
   "jelly.note.delete": ["jelly.cap.note-delete.title", "jelly.cap.note-delete.description"],
   "jelly.restore": ["jelly.cap.restore.title", "jelly.cap.restore.description"],
+  "jelly.revert": ["jelly.cap.revert.title", "jelly.cap.revert.description"],
+  "jelly.content.discard": ["jelly.cap.content-discard.title", "jelly.cap.content-discard.description"],
   "jelly.search.entries": ["jelly.cap.search-entries.title", "jelly.cap.search-entries.description"],
   "jelly.item.subject.read": ["jelly.cap.item-subject-read.title", "jelly.cap.item-subject-read.description"],
   "jelly.note.subject.read": ["jelly.cap.note-subject-read.title", "jelly.cap.note-subject-read.description"],

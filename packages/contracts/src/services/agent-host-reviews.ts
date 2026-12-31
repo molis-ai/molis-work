@@ -228,7 +228,17 @@ export interface AgentReviewRequest {
   kind: AgentReviewKind;
   document: AgentReviewDocument;
   requested_at: string;
+  /** The same action, asked for again further on in the same reply: the person answers them all on this card (decision 143 ③). */
+  later?: readonly AgentReviewLaterStep[];
 }
+
+/** A later step that does the same to something else. `version` is what exactly it would do, and by which action. */
+export interface AgentReviewLaterStep { readonly step_id: string; readonly version: string; readonly document: AgentToolOperationReviewDocument }
+
+/** The person's answer to one of them. It goes for that step as it was shown, when its turn comes; one that is anything else by then is asked about by itself. */
+export interface AgentReviewLaterAnswer { readonly step_id: string; readonly version: string; readonly decision: "approve" | "reject"; readonly remember?: "permanent" }
+export const AGENT_REVIEW_LATER_SCHEMA = { type: "array", maxItems: 500, items: { type: "object", required: ["step_id", "version", "decision"], properties: {
+  step_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, remember: { const: "permanent" } } } } as const;
 
 export const AGENT_REVIEW_REMEMBER = ["permanent", "files", "conversation"] as const;
 export type AgentReviewRemember = typeof AGENT_REVIEW_REMEMBER[number];
@@ -251,6 +261,8 @@ export interface AgentReviewDecisionInput {
   lifespan?: "permanent" | "once";
   /** The folder the person picked on a card that offers some (`AgentToolOperationReviewDocument.folders`). */
   folder?: string;
+  /** The answers to what the card lists beside its own (`AgentReviewRequest.later`): each of those, or none, which leaves them to their own turn. */
+  later?: readonly AgentReviewLaterAnswer[];
 }
 
 /** One submission of a person's choices on several reviews (105-1b). The person and the one-time key come from the protected entry. */
@@ -309,8 +321,6 @@ export interface AgentReviewRow {
   /** Present when the queue read or committed the original immutable decision. */
   decision?: ReviewDecisionReference;
   decisions: AgentReviewDecisions;
-  /** The Host can offer a choice for later rounds from this exact live proposal. This does not approve it. */
-  work_permission_available?: true;
 }
 
 /** What the kind's reconcile action answered about the place an uncertain operation was to change (`PluginReviewReconcileAnswer`). */

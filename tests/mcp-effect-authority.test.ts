@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionReferenceOfGrant } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionDefinition, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
@@ -31,7 +31,7 @@ function facts(home: string, projectId: string, formId: string) {
 /** The single actions a client holds an allow or a deny for, as the permission service stores them now. */
 const heldActions = async (host: Parameters<typeof clientGrants>[0], clientId: string) => new Map((await clientGrants(host, clientId))
   .flatMap(row => {
-    const action = mcpActionReference(row.capability);
+    const action = actionReferenceOfGrant(row.capability);
     return action ? [[action.capability_id, row.effect] as const] : [];
   }));
 

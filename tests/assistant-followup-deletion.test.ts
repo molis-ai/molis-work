@@ -58,7 +58,7 @@ for (const stage of ["state", "materials", "runtime", "started"] as const) {
     const barrier = async () => { if (barrierUsed || time.now().getTime() < dueAt) return;
       barrierUsed = true; entered.resolve(); await release.promise; };
     const service = new AssistantService(store, { personalSpace, host: async () => host,
-      authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
+      authority: async work => ({ ...assistantRoundActions(local, work), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
       projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC", due: clock.port }, "web-user", time.now);
     t.after(async () => { release.resolve(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
@@ -99,7 +99,7 @@ test("W2-18-FOLLOWUP-DELETE-02 the store refuses a stale callback after deletion
     store.followUps.save("web-user", edited);
     assert.equal(store.followUps.save("web-user", { ...original, enabled: false }, original), false);
     assert.deepEqual(store.followUps.list("web-user"), [edited]);
-    store.followUps.remove("web-user", original.followup_id);
+    store.followUps.remove("web-user", original.followup_id, "2026-10-13T11:00:00.000Z");
     assert.equal(store.followUps.save("web-user", { ...original, enabled: false }, original), false);
     assert.deepEqual(store.followUps.list("web-user"), []);
   } finally { db.close(); }
@@ -117,7 +117,7 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+    authority: async work => assistantRoundActions(local, work), projectTitle: async () => "Project" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let accepted = false, refused = 0;
   const start = host.start.bind(host);

@@ -24,9 +24,13 @@ export interface ShelfGarbageCollectionResult {
 interface ShelfGcFrame { relative: string; after: string | null }
 type ListingCursor<E extends { name: string }> = { entries: readonly E[]; index: number };
 
+/** How long the version an AI's edit replaced stays for the person to put back. */
+const PREVIOUS_KEPT_MS = 30 * 86_400_000;
+
 /** What the shelf still reads: each row's current copy and the displaced ones it keeps, and what a run under way started from. */
 function pathsToKeep(catalog: CatalogFile, root: string): string[] {
-  return [...catalog.items.flatMap(item => [item.relative_path, ...(item.retained_paths ?? [])]), ...pathsInUse(root)].filter(Boolean);
+  const back = ({ previous }: CatalogFile["items"][number]) => previous && Date.now() - Date.parse(previous.at) < PREVIOUS_KEPT_MS ? [previous.relative_path] : [];
+  return [...catalog.items.flatMap(item => [item.relative_path, ...(item.retained_paths ?? []), ...back(item)]), ...pathsInUse(root)].filter(Boolean);
 }
 
 function isUnsafeOwnerFileError(error: unknown): boolean {

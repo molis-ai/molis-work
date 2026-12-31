@@ -54,7 +54,8 @@ function inboxJudgments(over: Service & { slot?: InboxJudgmentSlot | null; entry
   const service = judgmentService(INBOX_NEXT_USE_ID, over), events: JudgmentRecord[] = [], saved: Array<Pick<InboxJudgmentSlot, "rule" | "enabled">> = [];
   let slot = over.slot === undefined ? { rule: RULE, enabled: true, revision: "r1" } : over.slot;
   const ports = createInboxJudgments({ projectId: PROJECT, judgments: service.client,
-    slot: { get: () => slot, save: async (from, next) => { await from.beforeEffect(); saved.push(next); slot = { ...next, revision: `r${saved.length + 1}` }; } },
+    slot: { get: () => slot, save: async (from, next) => { await from.beforeEffect(); const before = slot; saved.push(next); slot = { ...next, revision: `r${saved.length + 1}` }; return { before, revision: slot.revision }; },
+      restore: async (_from, change) => { slot = change.before; } },
     entry: over.entry ?? (() => entry()), entries: () => [], content: over.content ?? (async () => { throw new Error("these entries point at no Feed item"); }),
     recordEvent: async (_caller, judgment) => { events.push(judgment); } });
   return { ...ports, ...service, events, saved, use: (next: InboxJudgmentSlot | null) => { slot = next; } };
@@ -106,7 +107,7 @@ test("FI-1 RAC-482 Inbox uses only a rule that fits, and turning it off keeps wh
   await assert.rejects(async () => await runtime.writeJudgment("unknown-rule", caller), { code: "actions.binding_invalid", text_key: "inbox.error.rule-required" });
   await assert.rejects(async () => await inboxJudgments({ slot: null, fits: false }).writeJudgment("rule-a", caller), { code: "actions.judgment_incompatible" });
   assert.deepEqual(runtime.saved, []);
-  assert.deepEqual(await runtime.writeJudgment("rule-a", caller), { function_key: "rule-a" });
+  assert.deepEqual(await runtime.writeJudgment("rule-a", caller), { function_key: "rule-a", change: { before: null, revision: "r2" } }, "and what it was before, to go back to");
   await runtime.writeJudgment(null, caller);
   assert.deepEqual(runtime.saved, [{ rule: RULE, enabled: true }, { rule: RULE, enabled: false }]);
   const none = inboxJudgments({ slot: null });

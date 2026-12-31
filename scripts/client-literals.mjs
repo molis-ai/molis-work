@@ -3,15 +3,35 @@ import ts from 'typescript';
 import { transformSync } from 'esbuild';
 import { isMainScript } from './script-paths.mjs';
 
+// Each piece comes from one static part of an ordinary template. Tags can observe
+// the boundaries, and escapes make cooked and source offsets differ.
+function collectFragments(token, fragments) {
+  const template = ts.isTemplateSpan(token.parent) ? token.parent.parent : token.parent;
+  if (!ts.isTemplateExpression(template) || ts.isTaggedTemplateExpression(template.parent)
+    || token.rawText !== token.text) return;
+  let start = token.getStart() + 1; // skip the backtick or the closing brace
+  for (const piece of token.text.split(/(?=\n|<| [a-z]+[=-])/)) {
+    if (piece.length > 5) {
+      const positions = fragments.get(piece) ?? [];
+      positions.push(start);
+      fragments.set(piece, positions);
+    }
+    start += piece.length;
+  }
+}
+
 /** Replace repeated values and public property names inside one scope. A computed key
  * leaves the receiver, access order and spelling intact. __proto__ in an object literal
  * is a prototype setter, so it must never become a computed key. */
 function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, valueLiteral }) {
   const groups = new Map();
+  const packaged = ts.isSourceFile(scope);
+  const fragments = new Map();
   function collect(node) {
     // Keep small self-contained IIFEs (including shared controls) independent of their enclosing page.
     if (members && ts.isCallExpression(node) && ts.isParenthesizedExpression(node.expression)
       && ts.isFunctionLike(node.expression.expression) && node.getWidth() < 2048) return;
+    if (byBytes && members && ts.isTemplateLiteralToken(node)) collectFragments(node, fragments);
     const access = members && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name);
     const property = members && ts.isPropertyAssignment(node)
       && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text !== '__proto__';
@@ -38,14 +58,22 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     declarations.push(name + '=' + value);
     return name;
   };
-  // Share the namespace of distinct dotted strings. Only value expressions can
-  // become a concatenation. Property names and directives must stay literal.
+  // Packaged modules are installed locally. Price a prefix reference as a
+  // two-byte identifier and '+', and its declaration as name, quotes and syntax.
+  // Pages keep the larger margin for transfer compression.
+  const referenceCost = packaged ? 3 : 5;
+  const prefixOverhead = packaged ? 7 : 12;
+  const prefixOf = value => {
+    const dot = value.lastIndexOf('.');
+    const end = dot < 0 && packaged ? value.lastIndexOf('-') : dot;
+    return value.slice(0, end + 1);
+  };
+  // Only value expressions can become a concatenation. Property names and directives stay literal.
   const prefixes = new Map();
   if (byBytes && members && sharePrefixes) {
     for (const [value, uses] of groups) {
-      const end = value.lastIndexOf('.') + 1;
-      if (end < 10 || end === value.length || !uses.every(use => use.value)) continue;
-      const prefix = value.slice(0, end);
+      const prefix = prefixOf(value);
+      if (prefix.length < 2 * referenceCost || prefix === value || !uses.every(use => use.value)) continue;
       prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
     }
   }
@@ -54,11 +82,14 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
   const ordered = [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   for (const [value, uses] of ordered) {
     let literal = JSON.stringify(value);
-    const prefix = value.slice(0, value.lastIndexOf('.') + 1);
+    const prefix = prefixOf(value);
     const count = prefixes.get(prefix) ?? 0;
-    if (count * (prefix.length - 5) > prefix.length + 12 && uses.every(use => use.value)) {
+    let literalCost = Buffer.byteLength(literal);
+    if (count * (prefix.length - referenceCost) > prefix.length + prefixOverhead && uses.every(use => use.value)) {
       if (!shared.has(prefix)) shared.set(prefix, binding(JSON.stringify(prefix)));
-      literal = shared.get(prefix) + '+' + JSON.stringify(value.slice(prefix.length));
+      const suffix = JSON.stringify(value.slice(prefix.length));
+      literal = shared.get(prefix) + '+' + suffix;
+      literalCost = packaged ? referenceCost + Buffer.byteLength(suffix) : Buffer.byteLength(literal);
       if (uses.length === 1) {
         edits.push({ start: uses[0].start, end: uses[0].end, text: '(' + literal + ')' });
         continue;
@@ -66,14 +97,22 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     }
     if (uses.length < (byBytes ? 2 : 3)) continue;
     // Two bytes for the minified binding, and brackets when used as a property.
-    const saved = uses.reduce((n, use) => n + use.end - use.start - (use.value ? 2 : 4), -Buffer.byteLength(literal) - 5);
+    const saved = uses.reduce((n, use) => n + use.end - use.start - (use.value ? 2 : 4), -literalCost - 5);
     // Marginal wins add names and usually grow the gzip representation.
-    if (byBytes && saved <= 6) continue;
+    if (byBytes && saved <= 2) continue;
     const name = binding(literal);
     for (const use of uses) {
       // A quoted string may have touched an adjacent keyword such as return or in.
       edits.push({ start: use.start, end: use.end, text: use.value ? ' ' + name + ' ' : '[' + name + ']' });
     }
+  }
+  for (const [piece, positions] of fragments) {
+    if (positions.length < 2) continue;
+    const literal = JSON.stringify(piece);
+    // Price the reference as a two-byte binding inside a template interpolation.
+    if (positions.length * (Buffer.byteLength(piece) - 5) <= Buffer.byteLength(literal) + 7) continue;
+    const text = '${' + binding(literal) + '}';
+    for (const start of positions) edits.push({ start, end: start + piece.length, text });
   }
   if (!declarations.length) return;
   let position = ts.isSourceFile(scope) ? 0 : scope.getStart() + 1;
@@ -116,7 +155,7 @@ export function poolModuleLiterals(file, result, valueLiteral) {
   edits.push(result);
   // Local parameters let esbuild shorten repeated references. Keep the module in
   // its own scope so declarations like "const String" can still shadow a builtin.
-  const builtins = ['Math', 'Object', 'JSON', 'Array', 'String', 'Number', 'Promise', 'encodeURIComponent']
+  const builtins = ['globalThis', 'Math', 'Object', 'JSON', 'Array', 'String', 'Number', 'Promise', 'encodeURIComponent']
     .filter(name => names.has(name)).join(',');
   const factory = '(()=>{' + applyEdits(file.text, edits) + '\n})()';
   return 'export default ' + (builtins ? `((${builtins})=>${factory})(${builtins})` : factory) + ';';

@@ -5,7 +5,7 @@ import { CallToolResultSchema, ReadResourceResultSchema } from "@modelcontextpro
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { type ActionCallContext, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpWaits } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
-import { type CallPrincipal, capability, mcpActionReference, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { type CallPrincipal, capability, actionReferenceOfGrant, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { McpClientError } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, connectorMcpProviderId, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
@@ -312,7 +312,7 @@ const reachesMcpSessions = (cap: string) => cap === EXTERNAL_MCP_PERMISSION
 export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
   if (event.capability === capability.mcpTrustAnnotations && event.scopeKey !== "home") return undefined;
   const clientAction = event.subjectKey.startsWith("mcp_client:") && event.capability.startsWith("action:");
-  const action = clientAction ? mcpActionReference(event.capability) : undefined;
+  const action = clientAction ? actionReferenceOfGrant(event.capability) : undefined;
   if (clientAction ? !action?.capability_id.startsWith(CONNECTOR_MCP_CAPABILITY_PREFIX) : !reachesMcpSessions(event.capability)) return undefined;
   if (event.capability === capability.spaceCross) return () => true;
   if (event.capability.startsWith("space:use:")) {

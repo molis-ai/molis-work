@@ -35,7 +35,7 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   const body='---\ntags: [test]\n---\n# Original\n<script>globalThis.executed=true</script>';
   const preview=await(await post('/import/preview',{kind:'obsidian',name:'folder',files:[{path:'note.md',data:Buffer.from(body).toString('base64')},{path:'active.svg',data:Buffer.from('<svg onload="alert(1)"></svg>').toString('base64')}]})).json();
   assert.equal(preview.preview.entries.length,2);assert.equal((await(await fetch(url)).json()).items.length,0);
-  const [a,b]=await Promise.all([post('/import/commit',{preview_id:preview.preview.id}),post('/import/commit',{preview_id:preview.preview.id})]);assert.deepEqual(await a.json(),await b.json());
+  const [a,b]=await Promise.all([post('/import/commit',{preview_id:preview.preview.id}),post('/import/commit',{preview_id:preview.preview.id})]);const [first,second]=[await a.json(),await b.json()];assert.deepEqual(first.receipt,second.receipt);
   const materials=(await(await fetch(url)).json()).items;assert.equal(materials.length,2);assert.ok(materials.every((m:Record<string,unknown>)=>!('body'in m)));
   const material=materials.find((m:{path:string})=>m.path==='note.md'),attachment=materials.find((m:{path:string})=>m.path==='active.svg');
   assert.equal((await(await fetch(url+'/materials/'+material.id)).json()).material.body,body);

@@ -25,7 +25,6 @@ const PLACED_WORD = {
 } as const;
 const CONTEXT_WORD = {
   who: "workbench.work-line.context-who",
-  way: "workbench.work-line.context-way",
   carry: "workbench.work-line.context-carry",
   place: "workbench.work-line.context-place",
 } as const;
@@ -511,7 +510,7 @@ export function renderDoneWhenCard(): string {
  */
 export function renderContextCard(): string {
   const row = (id: keyof typeof CONTEXT_WORD) => `<div class="info-context-row" data-context-row="${id}" hidden><dt>${uiText(CONTEXT_WORD[id])}</dt><dd data-context-value></dd></div>`;
-  return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}<div class="info-context-row" data-context-role hidden><dt>${uiText("workbench.assistant-island.role")}</dt><dd></dd></div>${row("way")}${row("carry")}${row("place")}</dl></section>`;
+  return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}<div class="info-context-row" data-context-role hidden><dt>${uiText("workbench.assistant-island.role")}</dt><dd></dd></div>${row("carry")}${row("place")}</dl></section>`;
 }
 
 /**

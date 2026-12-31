@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { openedMatters } from "./fixtures/matters-page.js";
@@ -73,7 +74,8 @@ test("117-5 turned on in the settings over an open project, it looks as they are
   await waitFor("document.querySelector('[data-proactive-body] [data-proactive=on]')?.checkVisibility()");
   await click("[data-proactive-body] [data-proactive=on]");
   await waitFor("document.querySelectorAll('[data-proactive-body] [data-proactive^=\"kind:\"]').length === 9");
-  const look = () => f.localHost!.assistantStore!().list(LOCAL_PERSON_ACTOR_ID, { archived: "any" }).find(work => work.look)?.work_id;
+  // No page is told its id but the one that lists what runs by itself: it is read where it is kept.
+  const look = () => { const db = new DatabaseSync(join(f.homeDirectory, "home", "home.db"), { readOnly: true }); try { return (db.prepare("SELECT work_id FROM assistant_looks").get() as { work_id: string } | undefined)?.work_id; } finally { db.close(); } };
   assert.equal(look(), undefined, "while the settings are in front, the person has not come back to the project");
   await click("[data-cover-close]");
   await waitFor("document.querySelector('[data-work-state]')?.title.includes('1 条建议')");

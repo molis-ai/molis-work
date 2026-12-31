@@ -324,8 +324,9 @@ export function createSessionHandoff(options: Options) {
     draw();
     changed();
     paneEl.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    if (id) return; // The reader just requested both the handoff and control state.
     void refresh();
-    if (state.unread && !id) void load();
+    if (state.unread) void load();
     offer();
   }
   /** What to carry is picked out once the form is on show, which it is only where no handoff stands. */

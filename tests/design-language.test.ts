@@ -10,7 +10,7 @@ import { withPageText } from "./fixtures/page-text.js";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";
 
-// The design language the board opens with (specs/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」; DESIGN「Colors → Pairing」,
+// The design language the board opens with (specs/archive/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」; DESIGN「Colors → Pairing」,
 // 「Layout → Zones」,「Motion」): what each colour means, which change gets which motion, and a board whose index is read by chapter.
 // What the page does with the specimens (the find field, the measured contrast, the three motions) is in board-design-language.e2e.test.ts.
 

@@ -14,6 +14,8 @@ const home = process.env.HOME, note = (name, text) => fs.appendFileSync(path.joi
 const say = o => process.stdout.write(JSON.stringify(o) + "\\n");
 // Like the real tools, a command gets a process group of its own.
 const work = () => { const c = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" }); note("commands", String(c.pid)); return c; };
+// What an Agent hands over stands among other words: its line that begins with "DO " says what to do.
+const asked = text => /^DO (.+)$/m.exec(text)?.[1] ?? text;
 const lines = on => require("node:readline").createInterface({ input: process.stdin }).on("line", l => on(JSON.parse(l)));
 note("starts", JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), nested: process.env.CLAUDECODE ?? null, launch: process.env.NODE_OPTIONS ?? null }));`;
 const CLAUDE = `#!${process.execPath}
@@ -26,7 +28,7 @@ const keep = o => fs.appendFileSync(file, JSON.stringify({ sessionId: id, cwd: p
 const end = (extra = {}) => { if (!extra.is_error) keep({ type: "assistant", message: { role: "assistant", content: "Done." } }); say({ type: "result", subtype: "success", is_error: false, session_id: id, ...extra }); };
 lines(m => {
   if (m.type === "user") {
-    const text = m.message.content;
+    const text = asked(m.message.content);
     if (text === "crash") process.exit(3);
     holdExit = text === "hold exit";
     keep({ type: "user", uuid: m.uuid, message: m.message });
@@ -64,7 +66,7 @@ lines(m => {
   if (m.method === "thread/resume") return fs.existsSync(path.join(home, "taken")) ? say({ jsonrpc: "2.0", id: m.id, error: { code: -32600, message: "thread t already has an active writer" } }) : reply(m.id, { thread: { id: "t" } });
   if (m.method === "turn/start" || m.method === "turn/steer") {
     if (m.method === "turn/start") { turn = "turn-" + ++n; reply(m.id, { turn: { id: turn, status: "inProgress" } }); } else reply(m.id, { turnId: turn });
-    const t = read(), item = { type: "userMessage", id: "i" + t.items.length, clientId: m.params.clientUserMessageId, content: m.params.input }, text = m.params.input[0].text;
+    const t = read(), item = { type: "userMessage", id: "i" + t.items.length, clientId: m.params.clientUserMessageId, content: m.params.input }, text = asked(m.params.input[0].text);
     t.items.push(item); fs.writeFileSync(file, JSON.stringify(t));
     tell("item/started", { item });
     if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });

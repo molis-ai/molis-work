@@ -6,7 +6,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../../plugin-specials-demotion/spec.md) + [统一工作分区](../../unified-partition-plugins/spec.md)）**：按[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `planning-methods` 在 `44B` 从 `plugins/content/` 迁入纯平台 `packages/system-skills/`；② 自写 Skill 保持双层——个人全局技能（Home 层；用户 2026-12-11 裁定，推翻 R22 的设置规则，个人空间也有自己的启用设置）+ 项目专属分区技能（R22）；③ 能力包与技能场景候选继续基于 `#2248` 实时读取当前分区有效插件场景。
+> **2026-11-22 架构校准（[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../../unified-partition-plugins/spec.md)）**：按[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `planning-methods` 在 `44B` 从 `plugins/content/` 迁入纯平台 `packages/system-skills/`；② 自写 Skill 保持双层——个人全局技能（Home 层；用户 2026-12-11 裁定，推翻 R22 的设置规则，个人空间也有自己的启用设置）+ 项目专属分区技能（R22）；③ 能力包与技能场景候选继续基于 `#2248` 实时读取当前分区有效插件场景。
 
 ## 1. 问题
 
@@ -245,7 +245,7 @@
 
 ## 13. 关联
 
-- [技能包](../../skill-packs/spec.md)与[合同稿](../../skill-packs/contract-design.md)（第 08 批）
+- [技能包](../skill-packs/spec.md)与[合同稿](../skill-packs/contract-design.md)（第 08 批）
 - [第 09 批](../../post-anticorruption-roadmap/reference/batches/09.md)
 - [action-architecture](../../action-architecture/spec.md) §3（动作目录、MCP 工具是动作的呈现）
 - [Prologue Skill](../../prologue-strategies/skill.md)、[Tool](../../prologue-strategies/tool.md)、[MCP](../../prologue-strategies/mcp.md) 策略（第 62 批收口）

@@ -75,10 +75,44 @@ type ClientMessage =
   | { type: "resize"; panelId: string; cols: number; rows: number }
   | { type: "kill"; panelId: string };
 
-type PageSocketState = { access: PageTerminalAccess; panels: Set<string>; sending: Promise<void> };
+type PageSocketState = { access: PageTerminalAccess; panels: Set<string>; sending: Promise<void>; /** Characters waiting in `sending`. */ queued: number };
 
-function send(socket: WebSocket, value: unknown): void {
-  if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(value));
+/** How far a page may fall behind what a terminal prints before the program waits for it, and how long before the page is let go instead: it connects again by itself and is given the kept end. */
+const PAGE_BEHIND_MAX = 4 * 1024 * 1024;
+const PAGE_BEHIND_MS = 5_000;
+
+/** Holds a terminal's program while a page has not taken what it printed, so that neither the page nor the Host piles it up. */
+function slowPages(host: () => MolisWorkPtyHost, queued: (socket: WebSocket) => number) {
+  const behind = new Map<WebSocket, { readonly panels: Set<string>; readonly giveUp: ReturnType<typeof setTimeout> }>();
+  const waiting = (socket: WebSocket) => socket.readyState === socket.OPEN ? socket.bufferedAmount + queued(socket) : 0;
+  const caughtUp = (socket: WebSocket) => {
+    const held = behind.get(socket);
+    if (!held || waiting(socket) > PAGE_BEHIND_MAX / 4) return;
+    clearTimeout(held.giveUp);
+    behind.delete(socket);
+    for (const panelId of held.panels) if (![...behind.values()].some(other => other.panels.has(panelId))) host().resume(panelId);
+  };
+  return {
+    caughtUp,
+    /** After something was put on its way to `socket`. */
+    sent(socket: WebSocket, panelId: string) {
+      if (waiting(socket) <= PAGE_BEHIND_MAX) return;
+      let held = behind.get(socket);
+      if (!held) {
+        const giveUp = setTimeout(() => { socket.terminate(); }, PAGE_BEHIND_MS);
+        giveUp.unref();
+        behind.set(socket, held = { panels: new Set(), giveUp });
+        socket.once("close", () => { caughtUp(socket); });
+      }
+      if (held.panels.has(panelId)) return;
+      held.panels.add(panelId);
+      host().pause(panelId);
+    },
+  };
+}
+
+function send(socket: WebSocket, value: unknown, done?: () => void): void {
+  if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(value), done);
 }
 
 function rawToString(raw: RawData): string {
@@ -137,7 +171,7 @@ function attachPtyConnection(
       if (!authed) {
         if (message.type === "page-auth" && typeof message.pageId === "string") {
           pageAccess = ownership.connect(message.pageId);
-          pageSockets.set(ws, { access: pageAccess, panels: new Set(), sending: Promise.resolve() });
+          pageSockets.set(ws, { access: pageAccess, panels: new Set(), sending: Promise.resolve(), queued: 0 });
           authed = true; send(ws, { type: "ready" }); return;
         }
         if (message.type !== "auth" || !bindAuthority(message.token)) {
@@ -225,17 +259,24 @@ export function attachMolisWorkPtySocket(
   const pageSockets = new Map<WebSocket, PageSocketState>();
   const ownership = pageTerminalOwnership(homeDirectory);
   const spawnHome = resolveConfiguredHome(homeDirectory);
-  const broadcast = (panelId: string, value: unknown, exit = false): Promise<void>[] => {
-    for (const socket of sockets) send(socket, value);
+  const pace = slowPages(() => host, socket => pageSockets.get(socket)?.queued ?? 0);
+  const deliver = (socket: WebSocket, panelId: string, value: unknown) => {
+    send(socket, value, () => { pace.caughtUp(socket); });
+    pace.sent(socket, panelId);
+  };
+  const broadcast = (panelId: string, value: unknown, size = 0, exit = false): Promise<void>[] => {
+    for (const socket of sockets) deliver(socket, panelId, value);
     const deliveries: Promise<void>[] = [];
     for (const [socket, page] of pageSockets) if (page.panels.has(panelId)) {
+      page.queued += size;
       const next = page.sending.then(async () => {
-        await page.access.assertPanel(panelId);
-        send(socket, value);
+        try { await page.access.assertPanel(panelId); } finally { page.queued -= size; }
+        deliver(socket, panelId, value);
         if (exit) page.panels.delete(panelId);
       }).catch(() => { pageSockets.delete(socket); socket.close(); });
       page.sending = next;
       deliveries.push(next);
+      pace.sent(socket, panelId);
     }
     return deliveries;
   };
@@ -257,7 +298,7 @@ export function attachMolisWorkPtySocket(
       activePanels.delete(panelId);
       super.kill(panelId);
       // Runtime Host suppresses the later process exit after an explicit kill.
-      const deliveries = wasAlive ? broadcast(panelId, { type: "exit", panelId, exitCode: -1, signal: 15 }, true) : [];
+      const deliveries = wasAlive ? broadcast(panelId, { type: "exit", panelId, exitCode: -1, signal: 15 }, 0, true) : [];
       releaseExitedOwner(panelId, ending, deliveries);
     }
     override killAll() {
@@ -267,11 +308,11 @@ export function attachMolisWorkPtySocket(
     }
   }
   const host = new RecordedPtyHost({
-    onData: (panelId, data) => { void broadcast(panelId, { type: "data", panelId, data }); },
+    onData: (panelId, data) => { void broadcast(panelId, { type: "data", panelId, data }, data.length); },
     onExit: (panelId, exit) => {
       const ending = ownership.ownerOf(panelId);
       activePanels.delete(panelId);
-      const deliveries = broadcast(panelId, { type: "exit", panelId, exitCode: exit.exitCode, signal: exit.signal }, true);
+      const deliveries = broadcast(panelId, { type: "exit", panelId, exitCode: exit.exitCode, signal: exit.signal }, 0, true);
       releaseExitedOwner(panelId, ending, deliveries);
     },
   });

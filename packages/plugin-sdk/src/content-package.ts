@@ -52,7 +52,7 @@ export function parsePluginPackageManifest(input: unknown): PluginPackagePayload
   return input as PluginManifest;
 }
 
-// The package a plugin with only declarations is installed from (`CONTENT_PACKAGE_FILES`, specs/skill-packs/contract-design.md §3).
+// The package a plugin with only declarations is installed from (`CONTENT_PACKAGE_FILES`, specs/archive/skill-packs/contract-design.md §3).
 
 /** The checked Manifest and declared content. Skill resources stay in the package files. */
 export interface ContentPackage {
@@ -220,7 +220,7 @@ export function blobFromBytes(bytes: Uint8Array): BlobSource {
   return { info: { size: bytes.byteLength }, async *stream() { yield bytes; } };
 }
 
-// A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
+// A Skills folder made into a content package (specs/archive/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
 // from the author's folder and what the Host's Skills import packs from a local Agent's Skills folder, so both make the same package.
 // The caller reads the files (no link, nothing outside the folder); this module only turns bytes into a package and checks it.
 

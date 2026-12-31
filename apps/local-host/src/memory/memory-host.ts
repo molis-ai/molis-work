@@ -183,6 +183,8 @@ function memoryBackgroundWork(input: {
       caller: { ...person, signal },
       signal,
       beforeDispatch,
+      ...(callContext ? { asked: true as const } : {}),
+      ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}),
     });
   };
   /** The runtime's queue hangs tasks on a session: upkeep has its own, made once and kept in the ledger. */
@@ -222,6 +224,8 @@ function memoryBackgroundWork(input: {
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),
         ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
       logMemoryLearning(outcome);
+      const { schedule } = ports.agentHost.adapter(RUNTIME), next = tonight(task.session_id, new Date());
+      if (outcome.put_off && !schedule?.find(next.key)) await schedule?.enqueue({ ...next, session_id: task.session_id, kind: LEARN_KIND, payload: task.payload, max_attempts: 2 });
       if (outcome.learned.length) told.get(task.key)?.();
       told.delete(task.key);
     } catch (error) {
@@ -391,6 +395,7 @@ function memoryActionBindings(input: {
       return call.accept(caller(context), params.candidate_id, params).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.discard, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.discard(caller(context), params.candidate_id, params.expected_version); }),
+    bindActionHandler(memoryActions.firstWaiting, async (_params, context) => forCall(context).firstWaiting(caller(context))),
     bindActionHandler(memoryActions.changes, async (params, context) => ({ changes: await forCall(context).changes(caller(context), params) })),
     bindActionHandler(memoryActions.undo, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.undo(caller(context), params.change_id); }),
     bindActionHandler(memoryActions.readers, (params, context) => readMemoryReaders(permissions, readersSpace(params.scope, context.project_id), context)),

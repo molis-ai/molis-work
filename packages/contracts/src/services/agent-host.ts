@@ -76,7 +76,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
-  AgentHandoutInput, AgentHandoutOriginal, AgentChosenTaker, AgentHandoutPermit,
+  AgentHandoutInput, AgentHandoutOriginal, AgentChosenTaker, AgentHandoutPermit, AgentToolPermit,
   AgentReportRange,
   AgentMemoryListing,
   AgentMemoryTools,

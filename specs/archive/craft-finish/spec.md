@@ -1,5 +1,7 @@
 # 工作室质感收尾（Craft finish）
 
+> 归档（2026-12-19）：判定为**已被取代**。按决定 107（`3C #29`）归档；现行界面工艺、控件手感与布局规则以 [`docs/design/DESIGN.md`](../../../docs/design/DESIGN.md) 与 [全产品体验打磨](../../product-experience-polish/spec.md) 为准。
+
 状态：现行规范（2026-10-01 合入后梳理确认）。界面设计规范，AGENTS.md 与 DESIGN.md 引用；视觉层已由 Soft Workbench 升级继承。本文是四轮迭代的记录，后一轮推翻前一轮：现行布局以第四轮与 `DESIGN.md` 为准，第一至三轮只作历史，其中的「改动文件」不再对应现行代码。
 
 ## 背景与目标

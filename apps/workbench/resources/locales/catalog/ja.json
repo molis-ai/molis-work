@@ -46,6 +46,8 @@
     "workbench.catalog.assistant-mixed.share": "把 review 结论同步给 product team",
     "workbench.catalog.assistant.interviews": "トライアルのインタビューをまとめる",
     "workbench.catalog.assistant-mixed.interviews": "汇总 trial interviews",
+    "workbench.catalog.assistant.tool-limit": "申込 API に制限を追加",
+    "workbench.catalog.assistant.tool-export": "申込表の書き出しの文字化けを修正",
     "workbench.catalog.assistant.acceptance": "初回インポートで最も時間がかかった箇所を3つ挙げ、それぞれに利用者の言葉を1つ添えて",
     "workbench.catalog.assistant-mixed.acceptance": "列出 first import 卡住最久的三处，每处带一句 tester 的原话",
     "workbench.catalog.assistant.survey": "アンケートから初回インポートの問題を整理",

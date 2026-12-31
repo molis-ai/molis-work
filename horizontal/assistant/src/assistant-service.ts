@@ -192,8 +192,8 @@ abstract class AssistantRuntimeOperations {
     const work = workId ? this.store.get(this.actorId, workId) : undefined;
     if (work && (work.executor.kind === "plugin" || work.reply_target || work.delegated_by)) return [];
     // Who takes work first: asking wakes a plugin, and its roles are there from then on.
-    const takers = await this.ports.takers?.list(work ? workPartition(work) : (await this.partitionOf(page)).project_id, true) ?? [];
-    return nameableRoles(await this.characters(workId, page), { plugin_id: ASSISTANT_PLUGIN_ID, takers });
+    const space = work ? workPartition(work) : (await this.partitionOf(page)).project_id, takers = await this.ports.takers?.list(space, true) ?? [];
+    return nameableRoles(await this.characters(workId, page), { plugin_id: ASSISTANT_PLUGIN_ID, takers, tools: await this.ports.outside?.list(space) ?? [] });
   }
 }
 
@@ -467,7 +467,7 @@ function wireAssistantCollaborators(
     answer: (...args) => service.outcomes.answer(...args),
     givenText: (...args) => materials.givenText(...args),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
-    ...(ports.takers ? { takers: ports.takers } : {}), watch: (work, run) => continuations.watch(work, run),
+    ...(ports.takers ? { takers: ports.takers } : {}), ...(ports.outside ? { outside: ports.outside } : {}), pluginTitle: id => ports.pluginTitle?.(id) ?? undefined, watch: (work, run) => continuations.watch(work, run),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
     replyOf: async (work, attempt) => {
       const round = (await service.reads.assistantPart(work)).rounds.find(one => one.run_id === attempt);
@@ -506,7 +506,7 @@ function wireAssistantCollaborators(
   const reads = new AssistantWorkReads(store, ports, actorId, now, { citedMaterials: (...a) => host.citedMaterials(...a), startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
   const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { replyLanguage: locale => host.replyLanguage(locale), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), keepRemembering: (...a) => memory.keepRemembering(...a), notice: (...a) => notices.notice(...a), continuations, delegations });
-  const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, parentOf: work => delegations.parentOf(work), given: (work, at) => delegations.given(work, at), executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
+  const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, parentOf: work => delegations.parentOf(work), given: (work, at) => delegations.given(work, at), inTool: (work, key) => delegations.inTool(work, key), executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), inLine: work => delegations.inLine(work), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });

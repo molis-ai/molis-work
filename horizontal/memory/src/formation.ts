@@ -15,8 +15,9 @@ import { sameSuggestion } from "./candidates.js";
 import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
-import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, newMemoryClassification, quotesOf } from "./policy.js";
+import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, isPattern, newMemoryClassification, quotesOf } from "./policy.js";
 import { lookedId, matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
+import type { MemoryNightlyApi } from "./nightly.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, pluginReadsKind, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
@@ -53,9 +54,9 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
   let room = MOST_DESTINATIONS - slots.length - snapshot.existing.length;
   for (const located of snapshot.existing) {
     // Unclassified memories remain readable, but are not silently assigned a new class by an automatic correction. The account of a matter is
-    // written anew from the person's messages, at night (`matterSlots`), and by nothing one round says.
+    // written anew from the person's messages, at night (`matterSlots`), and a pattern from what it rests on: neither by what one round says.
     const { meta } = located.entry;
-    if (!meta.classification || !accounts && isMatter(meta)) continue;
+    if (!meta.classification || isPattern(meta) || !accounts && isMatter(meta)) continue;
     // Each may be corrected as the kind it is; into another kind, the latest ones, as far as there is room.
     const others = place.kinds.filter(kind => kind !== meta.kind), turns = others.length <= room;
     if (turns) room -= others.length;
@@ -151,7 +152,8 @@ export interface MemoryLearned {
   text: string; outcome: MemoryWriteResult["outcome"] | "skipped"; reason: string;
   candidate_id: string | null; memory_id: string | null;
 }
-export interface MemoryLearningResult { learned: MemoryLearned[]; formation: AgentMemoryFormationResult; recording_error?: { code: string } }
+/** `put_off`: the person allows no more questions tonight, and this one waits for the next. */
+export interface MemoryLearningResult { learned: MemoryLearned[]; formation: AgentMemoryFormationResult; recording_error?: { code: string }; put_off?: true }
 
 interface LearningPorts {
   backend: MemoryBackendPort;
@@ -160,6 +162,7 @@ interface LearningPorts {
   cards: MemoryCardsApi;
   preferences: MemoryPreferencesApi;
   conversations: MemoryConversationsApi;
+  nightly: MemoryNightlyApi;
   access: MemoryReaderAccess;
   operations: {
     caller(caller: MemoryCaller): MemoryCaller;
@@ -244,6 +247,8 @@ export function createMemoryLearning(ports: LearningPorts) {
       && !(caller.session_id && ports.conversations.clearedAt(caller.actor_id, caller.session_id) >= source.occurred_at_ms);
   const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source => mayDrawOn(caller)(source) && !DO_NOT_REMEMBER.test(source.text));
 
+  /** Nothing, where the person has the nightly tidying off. */
+  const againFrom = (caller: MemoryCaller, rounds: readonly MatterRound[]) => ports.preferences.tidiesIn(caller.actor_id, [spaceOf(caller)]) ? matterMessages(caller, rounds, mayDrawOn(caller)) : [];
   const skipped = async (caller: MemoryCaller): Promise<MemoryLearningResult> => ({ learned: [], formation: await ports.backend.withCaller(caller).candidates.form({
     operation_id: caller.operation_id!, trigger: "none", ...optSignal(caller.signal) }) });
 
@@ -257,7 +262,7 @@ export function createMemoryLearning(ports: LearningPorts) {
     const backend = ports.backend.withCaller(caller), originals = portion.own, refs = originals.map(({ event_id, version }) => ({ event_id, version }));
     const all = await snapshot(caller), mark = ports.operations.begin(caller, key, { kind: "form" });
     // What was noted from one of its rounds may turn out to be of the same matter, and is then told with it.
-    const noted = !matters ? [] : all.existing.filter(({ entry, meta }) => meta.kind === "experience" && !isMatter(entry.meta)
+    const noted = !matters ? [] : all.existing.filter(({ entry, meta }) => meta.kind === "experience" && !isMatter(entry.meta) && !isPattern(entry.meta)
       && ports.ledger.sources(caller.actor_id, entry.memory_id).some(ref => refs.some(one => one.event_id === ref.event_id)));
     const snap = matters ? { ...all, existing: [...matters.accounts.map(one => one.memory), ...noted] } : all;
     const slots = matters ? matterSlots(caller, all, matters, noted, mark.at) : formationSlots(caller, snap, mark.at);
@@ -365,11 +370,11 @@ export function createMemoryLearning(ports: LearningPorts) {
       return together(results);
     },
     /** What may be drawn on once more of what the person said in this conversation (`matterMessages`). */
-    matterMessages: (caller: MemoryCaller, rounds: readonly MatterRound[]) => matterMessages(caller, rounds, mayDrawOn(caller)),
+    matterMessages: againFrom,
     /** One look at one conversation: at most one request to the model, and none while there is nothing new in it (`matters.ts`). */
     account: async (caller: MemoryCaller, rounds: readonly MatterRound[]): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
-      const messages = matterMessages(caller, rounds, mayDrawOn(caller));
+      const messages = againFrom(caller, rounds);
       const id = lookedId(spaceOf(caller), caller.session_id ?? ""), looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
       if (!last || !caller.session_id) return skipped(caller);
       caller = { ...caller, said_at: new Date(messages[0]!.occurred_at_ms).toISOString() };
@@ -380,7 +385,9 @@ export function createMemoryLearning(ports: LearningPorts) {
       if (!worthAccounting(material, looked)) return skipped(caller);
       const own = [...material.fresh, ...material.accounts.flatMap(one => one.messages)].sort((a, b) => a.occurred_at_ms - b.occurred_at_ms).map(({ run_id: _run, ...source }) => source);
       await ports.bindFormationSources?.(own.map(({ event_id, version }) => ({ event_id, version })));
+      if (!ports.nightly.take(caller.actor_id, "account")) return { ...await skipped(caller), put_off: true };
       const result = await learnPortion(caller, { own, earlier: [] }, "form", { oneOf: false, overtaken: false, matters: material });
+      if (!answered(result.formation) && result.formation.outcome !== "skipped") ports.nightly.failed(caller.actor_id, result.formation);
       // Answered, it is not asked again about the same words, whatever became of the answer.
       if (answered(result.formation) && !result.recording_error) saveTask(ports.ledger, "tidy", caller.actor_id, id, { fingerprint: String(last.occurred_at_ms) }, new Date(nowMs()).toISOString());
       return result;

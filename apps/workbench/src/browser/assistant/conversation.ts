@@ -9,7 +9,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { keptSince, notedLine, notedUnder } from "../memory/noted.js";
+import { notedLines, notedUnder } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
@@ -18,6 +18,7 @@ import type { createReview } from "./review.js";
 import { asksForMore, mountReviewGroup } from "./review-group.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import { surfaceWaitWords } from "./process.js";
+import { inTool, toolParts } from "./tool-parts.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
@@ -180,6 +181,8 @@ function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, s
 }
 
 interface Options {
+  /** What the night added, under the latest answer. */
+  nightly: Pick<ReturnType<typeof import("../memory/night-line.js").nightLine>, "under">;
   paintJump: (state: "following" | "detached") => void;
   reaskQuestion: (work: AssistantWork, run_id: string, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
@@ -550,8 +553,8 @@ export function createConversation(options: Options) {
   const mountedReviews = new WeakMap<HTMLElement, ReturnType<typeof reviews.mountWorkReview>>();
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
-    // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again.
-    const asks = review.delegated_from?.work_id;
+    // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again. What another tool asks is decided here.
+    const from = review.delegated_from?.work_id, asks = session.view?.delegated?.some(one => one.work_id === from && inTool(one)) ? undefined : from;
     if (!mounted) {
       mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
         const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
@@ -589,7 +592,9 @@ export function createConversation(options: Options) {
     for (const question of asked) { const card = keyed(parent, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, runOf(question), question); put(card); }
   };
   /** What the person has to say to what works below this conversation, at its end: it stays where it is whatever this conversation goes on with. */
-  const putBelow = (parent: HTMLElement, work: AssistantWork | null, put: Put) => putQuestions(parent, work!, work ? session.view?.delegated_questions ?? [] : [], question => question.delegated_from!.run_id, put);
+  const putTools = toolParts({ session, api, host, readText, adoptView, showWorkError, removed: removeReview });
+  const putBelow = (parent: HTMLElement, work: AssistantWork | null, put: Put) => { putTools(parent, work, put); putAsked(parent, work, put); };
+  const putAsked = (parent: HTMLElement, work: AssistantWork | null, put: Put) => putQuestions(parent, work!, work ? session.view?.delegated_questions ?? [] : [], question => question.delegated_from!.run_id, put);
   const sayOfWrite = async (card: HTMLElement, work: AssistantWork, action: string) => {
     const row = card.querySelector<HTMLElement>(".assistant-card-actions")!, press = (busy: boolean) => { row.ariaBusy = String(busy); for (const one of row.querySelectorAll("button")) one.ariaDisabled = String(busy); };
     if (row.ariaBusy === "true") return;
@@ -630,9 +635,12 @@ export function createConversation(options: Options) {
   /** What was kept since the person last spoke, under the latest answer only. */
   const notedOf = (round: Round): string => {
     const view = session.view;
-    if (!view?.memory_changes?.length) return "";
+    if (!view) return "";
     const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
-    return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
+    if (under?.id !== round.run_id) return "";
+    // Stopped, the person says it differently: what the night added waits for an answer that stands.
+    const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, under.since) : [];
+    return notedLines([...view.memory_changes ?? [], ...night], under.since, { project_id: view.work.scope.project_id, title: session.project?.title });
   };
   /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 151). */
   const putInOf = (round: Round): string => {

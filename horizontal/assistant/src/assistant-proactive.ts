@@ -50,8 +50,8 @@ export function forgetProactiveProject(db: DatabaseSync, project: string): void 
 }
 
 /**
- * The one gate for work the Assistant begins with nobody asking (decision 141; 117-7 and 120-4 go through it too): whether it may look now, and what
- * it may still say today. Asked again inside the write that begins a look, so two windows or two projects at once never begin one too many.
+ * The one gate for work the Assistant begins with nobody asking (decision 141; 117-7 goes through it too): whether it may look now, and what
+ * it may still say today. What the person asked for goes on once what it waits for is here, and is none of this (decision 153). Asked again inside the write that begins a look, so two windows or two projects at once never begin one too many.
  */
 export class ProactiveGate {
   constructor(private readonly db: DatabaseSync, private readonly settings: Settings, private readonly actorId: string, private readonly now: () => Date, private readonly zone: () => string) {}

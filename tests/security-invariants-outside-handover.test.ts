@@ -87,7 +87,7 @@ test("S-agent-handover S-sessions-control-person the Assistant hands a part to a
   assert.deepEqual([part.state, part.by?.title, part.by?.tool?.entry_id], ["waiting-review", "Claude Code", "claude-code"]);
   assert.match(asks.summary, /Claude Code/u);
   const key = part.by!.tool!.session_key!, made = (await h.sessions()).find(one => one.session_key === key)!;
-  assert.deepEqual([before.includes(key), made.title, made.attribution.project_id], [false, "限流", h.project_id], "a session of its own, filed with the project");
+  assert.deepEqual([before.includes(key), made.title, "attribution" in made && made.attribution.state !== "unfiled" && "project" in made.attribution && made.attribution.project], [false, "限流", { kind: "project", project_id: h.project_id }], "a session of its own, filed with the project");
   const line = (await h.board(id)).tasks.find(task => task.title === "限流")!;
   assert.deepEqual([line.state, line.holder], ["waiting", { kind: "external", entry_id: "claude-code", session_key: key, tool: "Claude Code", ...("new_count" in line.holder! ? { new_count: line.holder.new_count } : {}), open: { surface: "sessions", id: key } }]);
   // Coding's page is a plugin's: it is told nothing of what the tool asks, and cannot answer it.
@@ -148,17 +148,19 @@ test("S-agent-handover the person stops the work: the tool ends with what it sta
   const after = await h.read(id);
   assert.deepEqual([after.rounds.length, h.seen.length], [1, 2], "it waits for their next words");
   assert.equal((await h.f.call(h.project_id, `/api/assistant/works/${id}/tools/${h.own}/stop`, {}, "zh")).status, 200);
-  assert.equal((await h.sessions()).find(one => one.native_id === h.own)?.activity === "running", false);
+  assert.equal((await h.sessions()).find(one => "identity" in one && one.identity.native_id === h.own)?.activity === "running", false);
 });
 
 test("S-agent-handover one at a time changes a folder: a part for a tool waits while a round is at work there, and once it has begun that round changes nothing", { timeout: 300_000 }, async t => {
-  const here = Promise.withResolvers<string>(), then = Promise.withResolvers<void>();
-  let refused = "";
+  const here = Promise.withResolvers<string>(), then = Promise.withResolvers<void>(), denied = Promise.withResolvers<void>();
   const h = await setup(t, [() => hand("slow"), () => "交给它了。"], [
-    () => { then.resolve(); return here.promise; }]);
+    () => { then.resolve(); return here.promise; },
+    () => ({ name: "run-command", input: { executable: "node", argv: ["-e", 'require("node:fs").writeFileSync("mine.txt", "x")'] } }),
+    (_said, { messages }) => { assert.match(JSON.stringify(messages.at(-1)), /Another AI tool is changing this folder now/u); denied.resolve(); return "等它做完。"; }]);
   t.after(() => here.resolve("好了。"));
   const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", mine = await h.api<{ session: { session_id: string } }>(`/api/plugins/${CODING}/sessions`, { title: "CODING_ITSELF", workspace_id: h.f.workspaceId, mode: "execute" });
-  await h.api(`/api/plugins/${CODING}/sessions/${mine.session.session_id}/runs`, { task: "CODING_ITSELF", intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: "CODING_ITSELF" } });
+  const runs = () => h.api(`/api/plugins/${CODING}/sessions/${mine.session.session_id}/runs`, { task: "CODING_ITSELF", intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: "CODING_ITSELF" } });
+  await runs();
   await then.promise;
   const id = await h.say("加个限流");
   assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
@@ -169,7 +171,11 @@ test("S-agent-handover one at a time changes a folder: a part for a tool waits w
   here.resolve("改完了。");
   await until(async () => (await h.lines("commands")).length === 1);
   assert.equal((await h.part(id))!.state, "running");
-  void refused;
+  // They go on in Coding while the tool is at it: that round may read, and changes nothing.
+  await runs();
+  await Promise.race([denied.promise, until(async () => false)]);
+  await assert.rejects(readFile(join(h.f.directory, "mine.txt")), { code: "ENOENT" });
+  assert.equal((await h.part(id))!.state, "running");
 });
 
 test("S-agent-handover C-09 what a tool was at when the app closed did not get done: it is told so, nothing is sent a second time, and what waited in line begins then", { timeout: 300_000 }, async t => {
@@ -194,7 +200,7 @@ test("S-sessions-control-person S-agent-handover an Agent reaches no session but
     () => follow(() => own), refused(stop(() => h.own)), refused("碰不到。"),
     () => follow(() => part), (_said, { messages }) => { assert.match(JSON.stringify(messages.at(-1)), /did not delegate that task/u); return "那是别的对话的。"; }]);
   const id = await h.say("加个限流");
-  own = (await h.sessions()).find(one => one.native_id === h.own)!.session_key;
+  own = (await h.sessions()).find(one => "identity" in one && one.identity.native_id === h.own)!.session_key;
   assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
   await h.settled(id, 2);
   part = (await h.part(id))!.work_id;

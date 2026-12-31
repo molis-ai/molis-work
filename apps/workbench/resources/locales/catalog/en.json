@@ -46,6 +46,8 @@
     "workbench.catalog.assistant-mixed.share": "把 review 结论同步给 product team",
     "workbench.catalog.assistant.interviews": "Summarize the trial interviews",
     "workbench.catalog.assistant-mixed.interviews": "汇总 trial interviews",
+    "workbench.catalog.assistant.tool-limit": "Add a rate limit to the signup API",
+    "workbench.catalog.assistant.tool-export": "Fix the garbled signup export",
     "workbench.catalog.assistant.acceptance": "List the three places the first import stalls longest, each with one tester’s own words",
     "workbench.catalog.assistant-mixed.acceptance": "列出 first import 卡住最久的三处，每处带一句 tester 的原话",
     "workbench.catalog.assistant.survey": "Summarize first-import issues reported in the survey",

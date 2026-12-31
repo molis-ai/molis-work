@@ -1,6 +1,6 @@
 {
-  "revision": "819126d9c4b9e59f3356047e62a2082a10ae9275",
-  "generatedAt": "2026-12-31T05:32:25Z",
+  "revision": "1bc9d06c40df43642b3539cdb48b00d8c49a6696",
+  "generatedAt": "2026-12-31T05:46:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6726,12 +6726,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "4714"
+        "4714",
+        "4779"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4779"
+      ],
       "parts": [],
       "who": "",
-      "note": "Coding 自己验收界面（决定 138）：一个对话一个浏览器页面、统一等待与交还、电脑排队、两种宽度、本机网页不逐次问、检查改过的页面技能与改前改后画面；剩本人试用与桌面版",
+      "note": "Coding 自己验收界面（决定 138）：一个对话一个浏览器页面、统一等待与交还、电脑排队、两种宽度、本机网页不逐次问、检查改过的页面技能与改前改后画面；剩本人试用与桌面版 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9119,7 +9122,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/819126d9c4b9e59f3356047e62a2082a10ae9275/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1bc9d06c40df43642b3539cdb48b00d8c49a6696/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10139,10 +10142,6 @@
       "title": "定时任务断线后找回已建任务，保留改期内容待确认"
     },
     {
-      "number": 4692,
-      "title": "预装插件打包时复用现有词条前缀压缩，减少重复脚本"
-    },
-    {
       "number": 4713,
       "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
     },
@@ -10153,14 +10152,6 @@
     {
       "number": 4748,
       "title": "统一全仓单行按钮为 28px，保留触屏点击范围"
-    },
-    {
-      "number": 4751,
-      "title": "空项目从输入框开始，配置空间改由助理的普通对话承担（决定 147）"
-    },
-    {
-      "number": 4756,
-      "title": "Coding 干活时少停顿，长对话不再越跑越占内存"
     },
     {
       "number": 4761,
@@ -10175,12 +10166,8 @@
       "title": "外部会话：范围被拒后，清掉的列表不会又画回来"
     },
     {
-      "number": 4765,
-      "title": "逐包精简 30 · 复用 Agent 启动与评审输入校验"
-    },
-    {
       "number": 4766,
-      "title": "逐包精简 31 · 合并插件运行时内的监听注册和取消"
+      "title": "逐包精简 31 · 复用插件运行时的监听注册和安装入参"
     },
     {
       "number": 4768,

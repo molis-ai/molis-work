@@ -43,7 +43,7 @@
 | --- | --- | --- | --- |
 | 包内方法 | `plugins/native/coding/src/skills.ts` 的 `codingSkills`（四个）、`plugin.ts`／`roles.ts` 的 `agent_skills` 声明 | Coding | 已在 main。四个方法是写死在包里的。 |
 | 项目里发现／安装方法 | `routes-sessions.ts` 的 `readState` 里 `agent.listSkills`；`coding.discover-methods`、`coding.install-method` | Agent Host 的运行时方法库 | 已在 main，是 Coding 自己的一条路径。 |
-| 共同技能目录 | 第 08 批（技能包基础能力）与 [skill-packs](../skill-packs/spec.md) §1 的三个断点 | 平台（08）→ Coding（09） | **断在这里，等 08／09**：助理只看见「有动作的插件」提供的方法，Coding 用自己的路径，两边没有共同目录；`AgentSkillDeclaration` 还没有 `description`／`applies_to`。第 12 批不重做，只接 09 做好的目录。 |
+| 共同技能目录 | 第 08 批（技能包基础能力）与 [skill-packs](../archive/skill-packs/spec.md) §1 的三个断点 | 平台（08）→ Coding（09） | **断在这里，等 08／09**：助理只看见「有动作的插件」提供的方法，Coding 用自己的路径，两边没有共同目录；`AgentSkillDeclaration` 还没有 `description`／`applies_to`。第 12 批不重做，只接 09 做好的目录。 |
 | 一轮选的方法 | `route-selections.ts` 的 `methodSelection`（`skill_id` + 精确 `version`，上限 20，不重复）→ `start-round.ts` 的 `skills:` | Coding 校验、Host 冻结版本 | 已在 main。 |
 | 项目规则 | SDK 的 `projectTrusted`（vendored 包的 `context/core/instructions.d.ts`、`composition/core/agent-context.d.ts`） | Host 决定项目可信性 | **未接**：在 `horizontal/agent-host`、`plugins/native/coding`、`apps/local-host` 里搜 `projectTrusted` 没有结果。AGENTS.md 能否进模型请求取决于 SDK 的默认，既不可追溯也不显示「本轮实际来源与生效版本」（R3、CHO-06）。 |
 | 模式 | `executor.ts` 的 `CODING_EXECUTOR_MODES`（讨论／规划／修改／执行／评审）；`start-round.ts` 里 `body.intent` → 角色：`discuss→reader`、`edit→writer`、`execute→builder`、`plan→planner`、`review→reviewer`、`collaborate→coordinator`、`parallel→writers` | Coding | 已在 main。 「发送前清楚显示只读限制并给切换入口」要看页面，本次未核。 |

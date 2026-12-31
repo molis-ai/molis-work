@@ -1,5 +1,5 @@
 {
-  // The lint rules that fail CI (`pnpm lint:ci`, job `checks`). The user decided on 2026-12-08 (specs/agent-text-audit, decisions.md):
+  // The lint rules that fail CI (`pnpm lint:ci`, job `checks`). The user decided on 2026-12-08 (specs/archive/agent-text-audit, decisions.md):
   // only the rules added for the agent-text audit block a merge, each absolute (no baseline, no count, no per-file exception); the one
   // about action inputs joined them on 2026-12-12 (decision 96), once batch 56-3 had cleared the existing hits;
   // the root biome.jsonc stays an editor and `pnpm lint` reminder. Paths are given on the command line (package.json "lint:ci").

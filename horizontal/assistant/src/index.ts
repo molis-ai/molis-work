@@ -16,9 +16,10 @@ export {
   ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULES_PROVIDER, ASSISTANT_TASK_TABLE_ACTION,
   acceptanceSubjectOf, assistantBackgroundTasks, assistantLineRegistration, assistantLineSource, assistantRelatedAction,
   assistantRelatedRegistration, assistantThreadActions, assistantThreadRegistration, personTaskTable, registerAssistantRuleActions,
-  type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource,
+  type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource, type ToldNames,
 } from "./assistant-line-actions.js";
 export { assistantCandidate, assistantMemorySourcePort } from "./assistant-memory-bridge.js";
+export { incognitoOnce, rememberingOf } from "./assistant-remembering.js";
 export { newsWaits } from "./assistant-notices.js";
 export type { HostCardInput } from "./assistant-offers.js";
 export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } from "./assistant-present.js";

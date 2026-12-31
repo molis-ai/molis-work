@@ -1,4 +1,4 @@
-// The Skill catalog, settings and import actions (specs/skill-packs/contract-design.md §6–§8, C-2): the contract alone.
+// The Skill catalog, settings and import actions (specs/archive/skill-packs/contract-design.md §6–§8, C-2): the contract alone.
 // Product runtime behaviour is covered separately; the provider here answers the contract fixtures. Every refusal is asserted as
 // a refusal: the schema's own `actions.input_invalid` before the stand-in is reached, `actions.output_invalid` for an answer of the wrong
 // shape, or `actions.forbidden` for a caller the action is not offered to. The behaviour behind the actions (the frozen list of named

@@ -382,9 +382,9 @@ P2 新增：
 
 | 建议 | 落到哪里 | 状态 |
 | --- | --- | --- |
-| Skill Pack / content-only / 渐进披露 / 助理与 Coding 共用目录 | 新 spec [skill-packs](../../specs/skill-packs/spec.md) | 需求已整理，未实现 |
-| Agent 产出 PR 的真人批准门 | 新 spec [agent-approval](../../specs/agent-approval/spec.md) | 需求已整理，未实现 |
-| 项目自动化建议 | 新 spec [automation-recommender](../../specs/automation-recommender/spec.md) | 需求已整理，未实现 |
+| Skill Pack / content-only / 渐进披露 / 助理与 Coding 共用目录 | 新 spec [skill-packs](../../specs/archive/skill-packs/spec.md) | 需求已整理，未实现 |
+| Agent 产出 PR 的真人批准门 | 新 spec [agent-approval](../../specs/archive/agent-approval/spec.md) | 需求已整理，未实现 |
+| 项目自动化建议 | 新 spec [automation-recommender](../../specs/archive/automation-recommender/spec.md) | 需求已整理，未实现 |
 | 代码现代化工作流 | 新 spec [code-modernization](../../specs/code-modernization/spec.md) | 需求已整理，未实现 |
 | LSP 声明、钩子规则、多代理评审、批准门、结构化输出、有界迭代、计划页 | [coding-plugin/next-requirements](../../specs/coding-plugin/next-requirements.md) §9 | 已补充到 Coding 下一阶段 |
 | 自检/交叉评审/对抗评审、置信分、专科评审、安全评审、批准门、有界迭代 | [coding-quality-assurance](../../specs/coding-quality-assurance/spec.md) | 已补充方案 |
@@ -392,6 +392,6 @@ P2 新增：
 | living page、一页式脉搏、使用回顾、交互式报告页 | [work-brief](../../specs/work-brief/spec.md) §3.1–3.4、WBR-10–16 | 已补充方案 |
 | 连接器类别占位符、未支持工具接入路径 | [assistant-service-connections](../../specs/assistant-service-connections/spec.md) §12、ASC-38–44 | 已补充方案 |
 | Skill Pack、目录元数据、hooks、LSP 声明 | [plugin-platform-v2](../../specs/archive/plugin-platform-v2/spec.md) 补充节、PLP-01–08 | 现行规范已补充 |
-| 技能包作者/评测/校验 | [ai-development-handbook](../../specs/ai-development-handbook/spec.md) §10、ADH-19–23 | 已补充方案 |
+| 技能包作者/评测/校验 | [ai-development-handbook](../../specs/archive/ai-development-handbook/spec.md) §10、ADH-19–23 | 已补充方案 |
 | 设计/无障碍内容包、技能包定制、插件目录审核、托管策略、Telemetry、MCP 作者工具 | [BACKLOG](../../specs/BACKLOG.md) BL-165–170 | 待排期 |
 | 评估、遗漏与优先级本身 | 本文 §1–§10；装配细节见 [能力装配笔记](anthropic-capability-assembly-2026-10-18.md) | 记录 |

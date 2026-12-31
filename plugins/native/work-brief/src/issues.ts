@@ -461,6 +461,8 @@ export class IssueWriter {
   /** What a stop left behind, or nobody was there for: issues cut off, conversations that ended meanwhile, and times that were missed. */
   async reconcile(authority: IssueAuthority): Promise<void> {
     const { writing, rhythms, failed } = this.ports.read(store => ({ writing: store.issues.writing(), rhythms: store.issues.rhythms(), failed: store.issues.failed(20) }));
+    // First of all: until its time is there again, a rhythm is said to have none to come.
+    this.#keepTimes(rhythms.map(one => one.rhythm_id));
     for (const run of writing) {
       if (this.#opening.has(run.run_id)) continue;
       try { await this.#putRight(run, rhythms.find(one => one.rhythm_id === run.rhythm_id), authority); }
@@ -474,7 +476,6 @@ export class IssueWriter {
     // The same key again says nothing twice, so a stop right after one failed costs nothing.
     for (const run of failed) if (!run.work_id && run.asked === "due" && run.problem) await this.#tell({ run_id: run.run_id }, authority);
     for (const rhythm of rhythms) if (rhythm.enabled && this.#untold(rhythm).length) await this.#tell({ rhythm_id: rhythm.rhythm_id }, authority);
-    this.#keepTimes(rhythms.map(one => one.rhythm_id));
   }
   /** Woken for one under way. Where its conversation is not known, whoever asked for it was gone before that. */
   async #look(run: IssueRun, authority: IssueAuthority): Promise<void> {

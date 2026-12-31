@@ -6116,6 +6116,7 @@
     "workbench.authorization.filter-answer-all": "Answer: all",
     "workbench.authorization.last-used": "Last used {at}",
     "workbench.authorization.one-account": "Only for the account chosen then",
+    "workbench.authorization.one-place": "Only for {place}",
     "workbench.authorization.every-ai": "Every AI",
     "workbench.authorization.action": "AI actions",
     "workbench.authorization.mcp-tool": "External tools",

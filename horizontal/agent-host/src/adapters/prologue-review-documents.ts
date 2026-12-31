@@ -80,11 +80,11 @@ type HeldAction = ReturnType<PrologueActionReviews["forEffect"]>;
 const stepVersion = ({ capability_id, provider, action }: ActionView, tool: string, input: unknown, account: string | undefined) => reviewProposalVersion([tool, input, account ?? null, capability_id, provider, action]);
 
 /** The card of a later step as its turn would show it, by the action held for the first; none for another action. It throws for one that could not be made as it was asked for. */
-async function stepAhead(deps: ReviewDeps, held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; document: AgentToolOperationReviewDocument } | undefined> {
+async function stepAhead(deps: ReviewDeps, held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; input: unknown; document: AgentToolOperationReviewDocument } | undefined> {
   const { view } = held, args = isRecord(input) ? input : {}, gateway = isGatewayChange(name);
   if (gateway && (args.capability_id !== view.capability_id || args.provider_id !== view.provider.provider_id)) return undefined;
-  const { accountSelection: selection } = await held.ahead(id, gateway ? gatewayInput(view, parseCapability(feedbackFor(), args)) : input);
-  return { account: selection?.account, document: gateway ? gatewayReview(JSON.stringify(args), inWords(deps, view), name, selection)
+  const asked = gateway ? gatewayInput(view, parseCapability(feedbackFor(), args)) : input, { accountSelection: selection } = await held.ahead(id, asked);
+  return { account: selection?.account, input: asked, document: gateway ? gatewayReview(JSON.stringify(args), inWords(deps, view), name, selection)
     : view.action.agent_scenario?.review || selection ? actionToolReview(inWords(deps, view), name, args, selection) : fixedToolCard(name, actionReferenceOf(view), args, view.action.title) };
 }
 
@@ -297,7 +297,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       for (const step of steps) {
         // One that is something else, or that would be refused as it stands, is left to its own turn.
         const ahead = await stepAhead(deps, held, step).catch(() => undefined);
-        if (ahead && askedAlike(actionReviewPermission(owner, held.view, ahead.account, true)) === kind)
+        if (ahead && askedAlike(actionReviewPermission(owner, held.view, ahead.account, true, ahead.input)) === kind)
           later.push({ step_id: step.id, version: stepVersion(held.view, step.name, step.input, ahead.account), document: ahead.document });
       }
       return later;
@@ -342,7 +342,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rulesAllowed = Boolean(run.stop && run.usePolicy);
       const facts = mcp?.facts ?? action?.mcp_tool;
       const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
-        : action ? actionReviewPermission(owner, action.view, action.control.accountSelection?.account, rulesAllowed)
+        : action ? actionReviewPermission(owner, action.view, action.control.accountSelection?.account, rulesAllowed, action.input)
         : app?.permission ?? proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
           ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the

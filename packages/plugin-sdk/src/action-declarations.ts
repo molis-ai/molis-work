@@ -43,6 +43,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...resultItemsProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
+    ...goesToProblems(key, action),
     ...changeViewProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...directoryListDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -311,6 +312,15 @@ function resultItemsProblems(key: string, operation: unknown, a: ActionBody): st
   const items = a.result_items;
   return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && (isOutputPath(items.id) || Array.isArray(items.id) && items.id.length > 1 && items.id.every(isOutputPath)) && (items.title === undefined || isOutputPath(items.title)) && (items.next === undefined || isId(items.next)) && (items.words === undefined || isId(items.words)) ? []
     : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next and words name inputs`];
+}
+
+/** What an answer of the person's for a send is limited to (`goes_to`). */
+function goesToProblems(key: string, a: ActionBody): string[] {
+  if (a.goes_to === undefined) return [];
+  const fields = a.goes_to, { properties, required } = isRecord(a.input_schema) ? a.input_schema as { properties?: unknown; required?: unknown } : {};
+  return a.effect === "external_send" && a.account !== undefined && Array.isArray(fields) && fields.length > 0 && new Set(fields).size === fields.length
+    && fields.every(name => typeof name === "string" && isRecord(properties) && isRecord(properties[name]) && properties[name].type === "string" && Array.isArray(required) && required.includes(name)) ? []
+    : [`Action ${key} goes_to must name different text fields that its input requires, on a send from a connected account`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

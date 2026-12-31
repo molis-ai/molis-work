@@ -47,7 +47,7 @@ const review = post("github.pull.review", "github.pull.review.help", "Review a p
 
 const PULLS = "/repos/{owner}/{repository}/pulls";
 const create = serviceAction("github.pull.create", {
-  ...described("github.pull.create", "github.pull.create.help", "Open a pull request", "Open a pull request from a branch that is already on GitHub."), ...press("github.press.create"), account: account("POST", PULLS), effect: "external_send",
+  ...described("github.pull.create", "github.pull.create.help", "Open a pull request", "Open a pull request from a branch that is already on GitHub."), ...press("github.press.create"), account: account("POST", PULLS), effect: "external_send", goes_to: ["owner", "repository"],
   input: objectSchema({ ...repo, title: { ...str, title: "Title", ...word("github.field.title") }, head: { ...str, title: "From", ...word("github.field.head"), ...settled },
     /** Only for a fork with the same owner: `head` alone names the owner. */
     head_repo: { ...str, title: "From repository", ...word("github.field.head-repo"), ...settled }, base: { ...str, title: "Into", ...word("github.field.base"), ...settled }, body: { type: "string", contentMediaType: "text/markdown", title: "Description", ...word("github.field.description") }, draft: { ...flag, title: "Draft", ...word("github.field.draft") } }, ["owner", "repository", "title", "head", "base", "body", "draft"]),

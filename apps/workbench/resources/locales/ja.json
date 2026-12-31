@@ -5568,6 +5568,7 @@
     "workbench.authorization.filter-answer-all": "回答：すべて",
     "workbench.authorization.last-used": "最終使用 {at}",
     "workbench.authorization.one-account": "選択したアカウントのみ",
+    "workbench.authorization.one-place": "{place} のみ",
     "workbench.authorization.every-ai": "すべての AI",
     "workbench.authorization.action": "AI の操作",
     "workbench.authorization.mcp-tool": "外部ツール",

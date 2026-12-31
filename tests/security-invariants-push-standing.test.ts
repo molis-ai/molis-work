@@ -5,11 +5,17 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { gitActions, type GitRemoteOperation } from "@molis-ai/molis-work-plugin-git";
+import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { actionReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
+import { pullWrites } from "../plugins/official-integrations/catalog/dist/services/github/pull-writes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { gitHttpServer } from "./fixtures/git-http-server.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("S-push-standing an address names one repository, however it is written, or none", () => {
   for (const address of ["https://github.com/Molis-AI/Work.git", "git@github.com:molis-ai/work.git", "ssh://git@github.com/molis-ai/work", "https://someone:secret@github.com/molis-ai/work/"])
@@ -18,6 +24,23 @@ test("S-push-standing an address names one repository, however it is written, or
   assert.equal(repositoryKey("http://git.example.test/a/b"), "http://git.example.test/a/b", "plain http is not taken for https");
   for (const address of ["/srv/work.git", "../work", "file:///srv/a/work.git", "ext::sh -c x", "https://github.com/work", "https://github.com/a/../b", "https://github.com/a/b?x=1", "git://github.com/a/b", ""])
     assert.equal(repositoryKey(address), undefined, address);
+});
+
+test("S-push-standing opening a pull request may be let for good for one repository from one account, and merging one keeps its own answer", async () => {
+  const permissions = testPermissionService(), queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store }), project_id = "project", plugin_id = builtinPluginUuid("coding");
+  const asked = (id: string, input: object, account = "work") => {
+    const { definition } = pullWrites.find(({ definition: one }) => one.capability_id === id)!;
+    return actionReviewPermission({ project_id, plugin_id }, { ...definition, provider: { provider_id: "github" } } as unknown as Parameters<typeof actionReviewPermission>[1], account, true, input);
+  };
+  const work = { owner: "team", repository: "work", title: "One", head: "one", base: "main", body: "" }, create = asked("github.pull.create", work);
+  assert.equal(create.lasting?.coverage.place, "team/work", "the settings page can say which");
+  await permissions.setAnswer({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: create.scope, subjectKey: subjectKeyOf(create.subject), answer: "allow",
+    capability: capability.actionOf("github", "github.pull.create", create.action!.object) });
+  const answered = async (one: ReturnType<typeof asked>) => await queue.matchRule(one, true) !== undefined;
+  assert.equal(await answered(asked("github.pull.create", { ...work, title: "Another", head: "two" })), true);
+  assert.deepEqual(await Promise.all([asked("github.pull.create", { ...work, repository: "other" }), asked("github.pull.create", { ...work, owner: "someone" }), asked("github.pull.create", work, "home"),
+    asked("github.pull.merge", { owner: "team", repository: "work", number: 1, sha: "a", merge_method: "squash" })].map(answered)), [false, false, false, false], "another repository, another owner, another account and merging are asked");
+  assert.equal(asked("github.pull.create", { ...work, owner: undefined }).lasting, undefined, "an input that does not say where offers nothing lasting");
 });
 
 test("S-push-standing what the person lets one AI push to for good is one repository: anything else is asked, and taken back it is asked again", { timeout: 150_000 }, async t => {

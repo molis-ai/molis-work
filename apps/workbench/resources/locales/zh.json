@@ -5578,6 +5578,7 @@
     "workbench.authorization.filter-answer-all": "答案：全部",
     "workbench.authorization.last-used": "上次使用 {at}",
     "workbench.authorization.one-account": "只用于当时选定的账号",
+    "workbench.authorization.one-place": "只用于 {place}",
     "workbench.authorization.every-ai": "所有 AI",
     "workbench.authorization.action": "AI 的操作",
     "workbench.authorization.mcp-tool": "外部工具",

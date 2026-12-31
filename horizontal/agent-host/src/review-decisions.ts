@@ -298,16 +298,23 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
 
+/** What an answer for a send stands for: the account and, where the action says which fields of its input name the place (`goes_to`), that place alone. None where the input does not say it. */
+function sentTo({ action: { goes_to } }: ActionView, account: string | undefined, input: unknown): { object?: string; label?: string } | undefined {
+  if (account === undefined || !goes_to) return account === undefined ? {} : { object: account };
+  const place = goes_to.map(name => isRecord(input) ? input[name] : undefined);
+  return place.every(one => typeof one === "string" && one !== "") ? { object: JSON.stringify([account, ...place]), label: place.join("/") } : undefined;
+}
+
 /**
  * One action of the business directory (decision 143): "always allow" covers that action of that provider and, where it goes out from a connected
- * account, that account alone. One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
+ * account, that account alone, or the one place it goes to from there (`sentTo`). One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
  * asked every time.
  */
-export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean): ReviewPermission {
-  const { action, capability_id, provider } = view, of = { provider_id: provider.provider_id, capability_id, ...(account === undefined ? {} : { object: account }) };
+export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean, input?: unknown): ReviewPermission {
+  const { action, capability_id, provider } = view, to = sentTo(view, account, input), object = to ? to.object : account, of = { provider_id: provider.provider_id, capability_id, ...(object === undefined ? {} : { object }), ...(to?.label === undefined ? {} : { place: to.label }) };
   return { scope: action.scope === "home" ? { kind: "home" } : projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.action(capability_id), effect: action.effect,
-    action: { provider_id: of.provider_id, ...(account === undefined ? {} : { object: account }), by_agent: { undoable: false } },
-    ...(rulesAllowed && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
+    action: { provider_id: of.provider_id, ...(object === undefined ? {} : { object }), by_agent: { undoable: false } },
+    ...(rulesAllowed && to && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
 }
 
 /** The key a lasting allow of this is kept under: an action's names its provider, and the account it was given for. */
@@ -396,7 +403,7 @@ export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">
 export function pushPermission(project_id: string, asked_by: PermissionSubject, action: { readonly provider_id: string; readonly capability_id: string }, repository: string): ReviewPermission {
   return { scope: projectScope(project_id), subject: asked_by, capability: capability.action(action.capability_id), effect: "external_send",
     action: { provider_id: action.provider_id, object: repository, by_agent: { undoable: false } },
-    lasting: { label: repository, coverage: { kind: "action", ...action, object: repository } } };
+    lasting: { label: repository, coverage: { kind: "action", ...action, object: repository, place: repository } } };
 }
 
 /** Anything else a person approves once: the review kind itself, in the project the review belongs to. */

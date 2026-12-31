@@ -159,7 +159,7 @@ const KINDS: readonly Kind[] = [
     tell: (grant, ports) => {
       const target = actionReferenceOfGrant(grant.capability)!;
       return { title: actionTitle(ports, target, grantProjectId(grant)), scope: [target.provider_id],
-        ...(target.object === undefined ? {} : { reason: t.text("workbench.authorization.one-account") }) };
+        ...(target.object === undefined ? {} : { reason: typeof grant.coverage?.place === "string" ? t.text("workbench.authorization.one-place", { place: grant.coverage.place }) : t.text("workbench.authorization.one-account") }) };
     } },
   { owner: "mcp-tool", holds: grant => grant.capability.startsWith("mcp-tool:") && said(grant.coverage?.tool) !== undefined, answers: () => ANSWERS,
     tell: ({ coverage }) => ({ title: String(coverage!.tool), scope: [String(coverage!.server)] }) },

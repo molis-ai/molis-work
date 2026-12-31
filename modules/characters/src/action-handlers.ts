@@ -90,25 +90,31 @@ function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, inp
   return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
 }
 
-/** Where an action sits in this person's roles (role-service-design §3): each saved original and each member of this project. */
-function characterActionUsages(drafts: CharactersService, projectId: string, action: ActionReference): ActionUsage[] {
+/** Where an action, or any action of a plugin, sits in this person's roles (role-service-design §3): each saved original and each member of this project. */
+function characterActionUsages(drafts: CharactersService, projectId: string, asked: ActionUsagesInput): ActionUsage[] {
   const catalog = drafts.roles.catalog(projectId, drafts.list()), usages: ActionUsage[] = [];
+  const usedOf = (tools: readonly ActionReference[] | null | undefined) =>
+    (tools ?? []).filter(ref => referencesAction(ref, asked)).map(ref => ({ kind: "action" as const, id: ref.capability_id }));
   for (const entry of catalog.originals) {
-    if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
+    const uses = usedOf(entry.action_tools);
+    if (!uses.length) continue;
     usages.push({
       usage_id: `original:${entry.ref.character_id}`,
       title: tryUiText("workbench.characters.usage-original-title", { title: entry.title }) ?? `Role "${entry.title}"`,
       detail: tryUiText("workbench.characters.usage-original-detail") ?? "Available when running a task with this role",
       enabled: entry.availability.available,
+      uses,
     });
   }
   for (const entry of catalog.members) {
-    if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
+    const uses = usedOf(entry.action_tools);
+    if (!uses.length) continue;
     usages.push({
       usage_id: `member:${entry.role.current.member_id}`,
       title: tryUiText("workbench.characters.usage-member-title", { title: entry.title }) ?? `Role "${entry.title}" (this project)`,
       detail: tryUiText("workbench.characters.usage-member-detail") ?? "Available when running a task with this role in this project",
       enabled: entry.availability.available,
+      uses,
     });
   }
   return usages;
@@ -256,7 +262,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
     ...roleHandlers(drafts, runtime.projectId, write),
     actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
     execution: (input: CharacterExecutionInput) => imports().execution(drafts.requireActive(input.character_id)),
-    usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(drafts, runtime.projectId, input.action) }),
+    usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(drafts, runtime.projectId, input) }),
     launch: (input: CharacterLaunchInput, control: CharacterLaunchControl) => {
       const current = () => drafts.requireActive(input.character_id);
       return imports().launch(current(), input, { ...control, assert_current: () => { control.assert_current(); current(); } });

@@ -4,16 +4,18 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { homeLayoutActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { charactersActions as c } from "@molis-ai/molis-work-module-characters";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
-import { actionUsageActions, type ActionUsagesResult } from "../apps/local-host/dist/action-words.js";
-import { serveTestHost } from "./fixtures/test-home.js";
+import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, writeNavigationPins } from "@molis-ai/molis-work-app-local-host/testing";
+import { actionUsageActions, type ActionUsagesResult, type PluginUsagesResult } from "../apps/local-host/dist/action-usages.js";
+import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
 
 test("where a capability is used comes from each owner of saved references: workflow steps, Character scopes and client grants", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "action-usages-"));
@@ -51,24 +53,32 @@ test("where a capability is used comes from each owner of saved references: work
 
     const { usages, issues } = await usagesOf();
     assert.deepEqual(issues, []);
-    const byReporter = Object.fromEntries(usages.map(usage => [usage.reporter, usage]));
+    const inRole = usages.find(usage => usage.source.capability_id === c.usages.capability_id)!;
     const used = usages.find(usage => usage.source.provider_id === WORKFLOWS_PLUGIN_ID);
     assert.deepEqual([used?.title.includes("完成事项"), used?.detail], [true, `${ability.group} · ${ability.title}`]);
-    assert.equal(byReporter["Characters"]?.title, 'Role "收尾员"');
-    assert.equal(byReporter["Characters"]?.enabled, true);
+    assert.equal(inRole.title, 'Role "收尾员"');
+    assert.equal(inRole.enabled, true);
+    const named = async (locale: string) => (await usagesOf(target, { ...owner, locale })).usages.find(usage => usage.source.capability_id === c.usages.capability_id)!.reporter;
+    assert.deepEqual([await named("zh"), await named("en")], ["角色", "Roles"], "each owner is named in the reader's language");
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.equal(grant.enabled, true);
     assert.equal(grant.href, `/settings/runtimes?client=client-x&project=${project.project_id}`);
     assert.ok(usages.some(usage => usage.title === "内置 AI" && usage.enabled), "the built-in Agent's grant is a saved reference too");
     assert.ok(usages.every(usage => usage.source.provider_id && usage.usage_id));
 
-    assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages, []);
+    // Asked about the whole plugin, each place says what of it is used, and a client is one place however many of its actions it may call.
+    await served.grant("client-x", project.project_id, [(await client.discover(owner)).find(row => row.capability_id === inboxActions.list.capability_id)!]);
+    const whole = await client.invoke(owner, actionUsageActions.read, { plugin_id: target.provider_id }) as ActionUsagesResult, says = (title: string) => whole.usages.filter(usage => usage.title === title).map(usage => usage.uses!.map(({ kind, id }) => `${kind} ${id}`).sort());
+    assert.deepEqual(says('Role "收尾员"'), [[`action ${target.capability_id}`]]);
+    assert.deepEqual(says("MCP 客户端「client-x」"), [[inboxActions.list, status].map(({ capability_id }) => `action ${capability_id}`).sort()]);
+
+    assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages.map(usage => usage.title), ["MCP 客户端「client-x」"]);
     // Owners the caller may not read stay out of its answer; an owner that is there but refuses this caller is named.
     const limited = await usagesOf(target, { ...owner, permissions: owner.permissions.filter(permission => permission !== "workflows:read") });
     assert.ok(!limited.usages.some(usage => usage.source.provider_id === WORKFLOWS_PLUGIN_ID));
     const agent = await usagesOf(target, { ...owner, actor_id: "agent:runtime", audience: "agent" });
-    assert.ok(!agent.usages.some(usage => usage.reporter === byReporter["Characters"]!.reporter || usage.title.startsWith("MCP")), JSON.stringify(agent.usages));
-    assert.ok(agent.issues.some(issue => issue.startsWith(byReporter["Characters"]!.reporter + "：")), JSON.stringify(agent.issues));
+    assert.ok(!agent.usages.some(usage => usage.reporter === inRole.reporter || usage.title.startsWith("MCP")), JSON.stringify(agent.usages));
+    assert.ok(agent.issues.some(issue => issue.startsWith(inRole.reporter + "：")), JSON.stringify(agent.issues));
 
     // Deleting the workflow removes its usage; the others stay.
     await actions.invoke(w.delete, { id: workflow.workflow_id });
@@ -78,4 +88,66 @@ test("where a capability is used comes from each owner of saved references: work
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+const TODO = builtinPluginUuid("todo"), WORKFLOWS = builtinPluginUuid("workflows"), FEED = builtinPluginUuid("feed");
+type Space = Awaited<ReturnType<TestHome["createProject"]>>;
+/** The person in one space, as its own page calls. */
+function personIn({ host }: TestHome, { reference }: Space) {
+  const actions = { invoke: async <I, O>(action: ActionDefinition<I, O>, input: I) => host.actionClient(reference).invoke(await host.localPersonContext(reference), action, input) as Promise<O> };
+  return { actions, switched: (plugin_id: string, enabled: boolean) => actions.invoke(partitionPluginActions.set, { changes: [{ plugin_id, enabled }] }) };
+}
+
+test("what uses a plugin is asked in every open space as the person: its steps, its home blocks and its pin are named, an owner that is off is unknown, a closed space is only listed", { timeout: 120_000 }, async t => {
+  const home = await openTestHome(t), { host } = home;
+  const [trips, films, shut] = [await home.createProject("出差", [TODO, WORKFLOWS, FEED]), await home.createProject("放映", [TODO, WORKFLOWS]), await home.createProject("旧的", [TODO])];
+  const elsewhere = await home.createProject("没装", [WORKFLOWS]);
+  const [inTrips, inFilms] = [personIn(home, trips), personIn(home, films)];
+  const step = (await workflowChoices(cursor => inTrips.actions.invoke(w.abilities, { cursor }))).find(row => row.action.provider_id === TODO)!;
+  const uses = (id: string) => ({ step_id: id, type: "ability" as const, action: step.action, title: step.title, group: step.group, input: {} });
+  await inTrips.actions.invoke(w.create, { title: "月底交报销", steps: [uses("step-note1")] });
+  await inFilms.actions.invoke(w.create, { title: "散场收拾", steps: [uses("step-tidy1")] });
+  // One block the person placed and named, one they hid.
+  await inTrips.actions.invoke(homeLayoutActions.save, { layout: { blocks: [{ id: "due", kind: "plugin", plugin_id: TODO, name: "本月报销" }, { id: "again", kind: "plugin", plugin_id: TODO, hidden: true }] } });
+
+  const ask = async (locale?: string) => await host.homeActionClient().invoke({ ...await host.localPersonContext(), ...(locale ? { locale } : {}) }, actionUsageActions.plugin, { plugin_id: TODO }) as PluginUsagesResult;
+  writeNavigationPins(home.home, [WORKFLOWS, TODO]);
+  await inFilms.switched(WORKFLOWS, false);
+  // One that keeps no such references has nothing to be unsure of.
+  await inTrips.switched(FEED, false);
+  await host.closeProject(shut.reference);
+  const before = await ask(), space = (found: PluginUsagesResult, { project_id }: Space) => found.spaces.find(row => row.project_id === project_id)!;
+  const from = (row: ActionUsagesResult, provider: string) => row.usages.filter(usage => usage.source.provider_id === provider);
+
+  assert.deepEqual(from(space(before, trips), WORKFLOWS).map(({ enabled, uses, title }) => [enabled, uses, title.includes("月底交报销")]), [[true, [{ kind: "action", id: step.action.capability_id }], true]]);
+  assert.deepEqual(from(space(before, trips), "system.surfaces").map(({ usage_id, enabled, title }) => [usage_id, enabled, title.includes("本月报销")]), [["due", true, true], ["again", false, false]]);
+  assert.equal(from(space(before, films), "system.surfaces").length, 1, "its own block stands on a home nobody arranged");
+  assert.deepEqual(from(before.everywhere, "system.projects").map(usage => usage.usage_id), [TODO], "the sidebar is one for the whole Home");
+  assert.deepEqual(before.everywhere.issues, []);
+  assert.ok(before.spaces.every(row => from(row, "system.projects").length === 0), "and is not said again in each space");
+
+  // The workflow in the second space still names it; with Workflows off nobody can say so, and that is said, in whatever language.
+  assert.deepEqual([from(space(before, films), WORKFLOWS), space(before, films).issues.length, space(before, trips).issues], [[], 1, []]);
+  for (const locale of ["zh", "en", "ja"]) {
+    const { issues } = space(await ask(locale), films);
+    assert.equal(issues.length, 1, locale);
+    assert.ok(issues[0]!.includes({ zh: "工作流", en: "Workflows", ja: "ワークフロー" }[locale]!), issues[0]);
+  }
+  await inFilms.switched(WORKFLOWS, true);
+  const after = await ask();
+  assert.deepEqual([from(space(after, films), WORKFLOWS).length, space(after, films).issues], [1, []]);
+
+  assert.deepEqual(after.not_open.map(row => row.project_id), [shut.project_id]);
+  assert.ok(!host.projects().some(project => project.project_id === shut.project_id), "asking opened nothing");
+  assert.ok(![...after.spaces, ...after.not_open].some(row => row.project_id === elsewhere.project_id), "a space without it is not asked");
+
+  // One space answers whoever may read there; the others are the person's alone.
+  const { usages } = await inTrips.actions.invoke(actionUsageActions.read, { plugin_id: TODO });
+  assert.deepEqual(new Set(usages.map(usage => usage.source.provider_id)), new Set([WORKFLOWS, "system.surfaces", "system.projects"]));
+  const person = await host.localPersonContext();
+  const refused = (caller: object, code: string) => assert.rejects(host.homeActionClient().invoke(caller as ActionCallContext, actionUsageActions.plugin, { plugin_id: TODO }), { code });
+  await refused({ ...person, delegated_by: WORKFLOWS }, "actions.plugin_permission");
+  await refused({ ...person, actor_id: "agent:runtime", audience: "agent", principal: { kind: "assistant" } }, "actions.forbidden");
+  await refused({ ...person, actor_id: "someone-else" }, "actions.forbidden");
+  await assert.rejects(inTrips.actions.invoke(actionUsageActions.read, {}), { code: "actions.input_invalid" });
 });

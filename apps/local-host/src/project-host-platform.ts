@@ -20,7 +20,7 @@ import { acceptanceProvider } from "./acceptance-review.js";
 import { lettersProvider } from "./page-letters.js";
 import { accountSessionForHost } from "./account-host.js";
 import type { ActionCallLog } from "./action-call-log.js";
-import { actionUsagesProvider } from "./action-words.js";
+import { actionUsagesProvider, type UsageHome } from "./action-usages.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
 import { promptsActionProvider } from "./agent-definitions/skill-settings-http.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -171,13 +171,12 @@ export function buildHostPlatformProviders(parts: {
     & Parameters<typeof hostBlueprints>[1]
     & Parameters<typeof hostOverviewSource>[0]
     & Parameters<typeof memoryHostFor>[0]
+    & UsageHome["host"]
     & {
       readonly observation?: HostObservation;
       readonly sessions?: HostSessions;
       readonly shelf?: ShelfPart;
       readonly permissions?: HostPermissions;
-      projects(): readonly LocalHostProjectReference[];
-      partitions(): Promise<Array<{ project_id: string; display_name: string }>>;
       actionClient(reference: LocalHostProjectReference): HostActionClient;
       homeActionClient(): HostActionClient;
       inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference): ReturnType<LocalHost<MolisWorkProjectRuntime>["inspectActions"]>;
@@ -203,13 +202,13 @@ export function buildHostPlatformProviders(parts: {
     accountActionProvider(() => accountSessionForHost(localHost)),
     ...(localHost.observation ? [localHost.observation.provider] : []),
     ...(localHost.sessions ? [localHost.sessions.provider] : []),
-    actionUsagesProvider(callerClient, home ? () => localHost.permissions?.service : undefined),
+    actionUsagesProvider(callerClient, home ? { directory: home, host: localHost } : undefined, home ? () => localHost.permissions?.service : undefined),
     contextOnboardingProvider(),
     ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
     ...(home ? [notificationsProvider(home, async () => { const catalog = catalogRunner(); return catalog ? await installedPagesPort(catalog, home)() : []; })] : []),
     agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), agentChecksProvider(), voiceInputProvider(localHost),
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
-    pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
+    pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(home),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins),
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
       refusedAssistant: (caller, view) => assistantRefused(assistantStore?.().disabledActions(LOCAL_PERSON_ACTOR_ID), localHost.permissions?.service, view, caller) }, {

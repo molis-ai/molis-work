@@ -8,11 +8,13 @@ import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-l
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import {
   createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECE_MAX_BYTES, homeLayoutOwner, homeLayoutRowOverridesAsCorrections, homePiecesOwner,
 } from "@molis-ai/molis-work-service-surfaces";
+import { homeUsages } from "../apps/local-host/dist/surface-home-usages.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // The person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
@@ -230,4 +232,25 @@ test("homePiecesOwner enforces HOME_PIECE_MAX_BYTES (1 MiB) and shares it with s
   assert.equal(response.status, 200);
   const body = await response.json() as { stays_here?: string[] };
   assert.deepEqual(body.stays_here, ["big-piece"]);
+});
+
+test("HOME-USES a card kept on the home names whose figure, action or object it has, taken off or hidden included; one action is found on the card alone", async () => {
+  const { first, close } = databases(), home = mkdtempSync(join(tmpdir(), "home-usages-"));
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" }), plugin_id = "a7d1c0de-0000-4000-8000-000000000001", other = "a7d1c0de-0000-4000-8000-000000000002";
+    const manifest = { plugin_uuid: plugin_id, name: "报销", ui: { views: [{ view_id: "month", title: "本月", slot: "home" }] },
+      presentation: { objects: [{ kind: "receipt", fields: [] }], overview: { capability_id: "receipts.overview" }, blocks: [{ id: "total", title: { literal: "合计" }, gives: "figure", capability_id: "receipts.total" }] } } as unknown as PluginManifest;
+    const card = { piece_id: "card-1", content: { kind: "card" as const, items: [
+      { kind: "action" as const, title: "记一笔", summary: "", reference: { capability_id: "receipts.add", provider_id: plugin_id }, input: {} },
+      { kind: "figure" as const, plugin_id, block_id: "total", off: true as const }, { kind: "object" as const, subject: { kind: "receipt", id: "r1" } }, { kind: "figure" as const, plugin_id: other, block_id: "total" } ] } };
+    await mine.save({ layout: { blocks: [{ id: "kept", kind: "piece", piece_id: "card-1" }, { id: "drawn", kind: "view", plugin_id, view_id: "month" }, { id: "sum", hidden: true, kind: "figure", plugin_id, block_id: "total" }, { id: "else", kind: "plugin", plugin_id: other }] }, pieces: [card] }, active, now);
+    const asked = (input: Parameters<typeof homeUsages>[0], on = true, known = true) => homeUsages(input, mine, known ? { manifest, home, on } : undefined, "zh")
+      .map(({ usage_id, enabled, uses }) => [usage_id, enabled, ...(uses ?? []).map(({ kind, id }) => `${kind} ${id}`)]);
+    const placed = [["kept:0", true, "action receipts.add"], ["kept:1", false, "block total"], ["kept:2", true, "object receipt"], ["drawn", true, "view month"], ["sum", false, "block total"]];
+    assert.deepEqual(asked({ plugin_id }), [...placed, ["plugin:" + plugin_id, true]]);
+    assert.deepEqual(asked({ plugin_id }, false), placed, "where it is off its own block does not stand by itself");
+    assert.deepEqual(asked({ plugin_id }, false, false).map(([id]) => id), ["kept:0", "kept:1", "drawn", "sum"], "with the plugin gone, what was placed still names it");
+    assert.deepEqual(asked({ action: { capability_id: "receipts.add" } }), [["kept:0", true, "action receipts.add"]]);
+    assert.deepEqual(homeUsages({ plugin_id }, mine, { manifest, home, on: true }, "zh").map(usage => usage.title.match(/「(.+)」/u)?.[1]), ["记一笔", "合计", "报销", "本月", "合计", "报销"]);
+  } finally { close(); rmSync(home, { recursive: true, force: true }); }
 });

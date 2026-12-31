@@ -2341,11 +2341,8 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
         const enter = t.mock.method(f.adapter, "control", async (ref: AgentRunRef, command: AgentRunControl) => {
           inside = true;
           if (stage === "commit") page.abort();
-          return control(ref, command);
-        });
-        const interrupt = t.mock.method(f.adapter, "read", async (ref: AgentRunRef) => {
-          if (inside && stage === "read") throw new Error("The original run is unavailable");
-          return read(ref);
+          // Lose the original round before dispatch, without relying on controls reading its whole progress.
+          return control(stage === "read" ? { ...ref, run_id: "missing-round" } : ref, command);
         });
         const unlock = stage === "busy" ? f.store.permissionTransitions.holdWorkPermissions([work_id]) : undefined;
         try {
@@ -2353,7 +2350,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
             : { code: stage === "busy" ? "assistant.state" : "assistant.pending_request" };
           await assert.rejects(f.service.control(work_id, { ...request, request_id }, { beforeEffect: current, assertCurrent: current }), expected);
           assert.equal((await check(request_id)).state, "not-applied", stage);
-        } finally { unlock?.(); enter.mock.restore(); interrupt.mock.restore(); }
+        } finally { unlock?.(); enter.mock.restore(); }
         assert.equal(inside, stage === "read" || stage === "commit");
         assert.equal((await read(run)).phase, "running");
         assert.equal((await f.service.read(work_id)).work.state, "running", stage);

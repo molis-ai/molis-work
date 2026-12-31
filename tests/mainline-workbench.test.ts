@@ -408,6 +408,13 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
   assert.equal(viewAfterConvert.data.resolved[lightId]?.light, false);
   assert.equal(viewAfterConvert.data.resolved[lightId]?.source?.id, backingGoalId);
 
+  // MLN-30: turned back and into the same Goal again, that Goal lies in it too; the matter is no thing in itself.
+  assert.equal((await post("/api/mainline/items/detach", { item_id: lightId })).status, 200);
+  assert.equal((await convert("req-convert-goal-again")).data.item.source?.id, backingGoalId);
+  const contentsAgain = await post<ContentsViewResponse>("/api/mainline/items/contents/view", { item_id: lightId });
+  assert.ok(contentsAgain.data.entries.some(entry => entry.subject.id === backingGoalId));
+  assert.deepEqual(contentsAgain.data.entries.filter(entry => entry.subject.id === lightId), []);
+
   // Releasing hold does NOT delete the held goal (MLN-13).
   const released = await post<{ targets: Array<{ kind: string; id: string }> }>("/api/mainline/holds/release", {
     subject: { kind: "goal", id: heldGoalId },

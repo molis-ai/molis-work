@@ -65,6 +65,12 @@ const jsonObject = (input: string, message: string) => {
   return args;
 };
 
+/** The view a card is drawn from, with the words the Host has for the action where its contract names none. What is held and checked stays the original. */
+const inWords = ({ options }: ReviewDeps, view: ActionView): ActionView => {
+  const title_text = view.action.title_text ?? options.actionTitle?.(view);
+  return title_text === view.action.title_text ? view : { ...view, action: { ...view.action, title_text } };
+};
+
 const fixedToolCard = (tool: string, { capability_id, provider_id }: ExactActionReference, args: Record<string, unknown>, summary: string): AgentToolOperationReviewDocument => ({ kind: "tool-operation", tool, summary_text: [summary], fields: [
   reviewField("capability", { value: capability_id }), reviewField("provider", { value: provider_id }), reviewField("arguments", { value: JSON.stringify(args, null, 2) })] });
 
@@ -74,12 +80,12 @@ type HeldAction = ReturnType<PrologueActionReviews["forEffect"]>;
 const stepVersion = ({ capability_id, provider, action }: ActionView, tool: string, input: unknown, account: string | undefined) => reviewProposalVersion([tool, input, account ?? null, capability_id, provider, action]);
 
 /** The card of a later step as its turn would show it, by the action held for the first; none for another action. It throws for one that could not be made as it was asked for. */
-async function stepAhead(held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; document: AgentToolOperationReviewDocument } | undefined> {
+async function stepAhead(deps: ReviewDeps, held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; document: AgentToolOperationReviewDocument } | undefined> {
   const { view } = held, args = isRecord(input) ? input : {}, gateway = isGatewayChange(name);
   if (gateway && (args.capability_id !== view.capability_id || args.provider_id !== view.provider.provider_id)) return undefined;
   const { accountSelection: selection } = await held.ahead(id, gateway ? gatewayInput(view, parseCapability(feedbackFor(), args)) : input);
-  return { account: selection?.account, document: gateway ? gatewayReview(JSON.stringify(args), view, name, selection)
-    : view.action.agent_scenario?.review || selection ? actionToolReview(view, name, args, selection) : fixedToolCard(name, actionReferenceOf(view), args, view.action.title) };
+  return { account: selection?.account, document: gateway ? gatewayReview(JSON.stringify(args), inWords(deps, view), name, selection)
+    : view.action.agent_scenario?.review || selection ? actionToolReview(inWords(deps, view), name, args, selection) : fixedToolCard(name, actionReferenceOf(view), args, view.action.title) };
 }
 
 /** A change through the business gateway, a catalog action, or an MCP call: the card from the round's frozen tools. */
@@ -99,7 +105,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
       fields: [reviewField("exact-arguments", { value: subject.input, format: "exact" })] };
     const selected = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if (!selected) throw agentErrors.review_unreadable("Cannot read original action review authority", { key: "workbench.agent-review.unreadable" });
-    return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
+    return gatewayReview(subject.input, inWords(deps, selected.view), subject.name, selected.control.accountSelection);
   }
   if (subject.name.startsWith(ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw agentErrors.review_unreadable("Action arguments unavailable", { key: "workbench.agent-review.unreadable" });
@@ -109,7 +115,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && sameActionReference(actionReferenceOf(held.view), selected))
-      return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
+      return actionToolReview(inWords(deps, held.view), subject.name, args, held.control.accountSelection);
     return fixedToolCard(subject.name, selected, args, effect.proposal.summary);
   }
   if (subject.name.startsWith("mcp:")) {
@@ -290,7 +296,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const later: AgentReviewLaterStep[] = [];
       for (const step of steps) {
         // One that is something else, or that would be refused as it stands, is left to its own turn.
-        const ahead = await stepAhead(held, step).catch(() => undefined);
+        const ahead = await stepAhead(deps, held, step).catch(() => undefined);
         if (ahead && askedAlike(actionReviewPermission(owner, held.view, ahead.account, true)) === kind)
           later.push({ step_id: step.id, version: stepVersion(held.view, step.name, step.input, ahead.account), document: ahead.document });
       }

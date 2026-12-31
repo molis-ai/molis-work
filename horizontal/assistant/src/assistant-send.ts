@@ -185,8 +185,8 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
-    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
-      error => hostLog.warn("assistant", "work_title_failed", error), describe);
+    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
+      asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const workId = work.work_id, original = work;
@@ -306,7 +306,7 @@ export async function chooseCharacter(store: AssistantStore, actorId: string, ch
  * A title the text model wrote. `kept` marks an answer that is not all it was asked to be (decision 70: the prompt's `title` field did not
  * come back as asked, or the reply was cut off): it is still the work's title, as the model wrote it, and the mark is stored beside it.
  */
-export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"] }
+export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"]; /** The person will go on with it once it is answered. */ readonly goes_on?: boolean }
 
 /** Asks the text model for a work's title; null when there is no model or the model wrote nothing. */
 export type AssistantWorkTitler = (request: string, control: { locale?: UiLanguageTag; signal: AbortSignal; actorId?: string; projectId?: string | null; /** The work the title is for. */ workId?: string }) => Promise<DraftedWorkTitle | null>;
@@ -314,19 +314,22 @@ export type AssistantWorkTitler = (request: string, control: { locale?: UiLangua
 /**
  * Writes an automatic title on a work in the background once it is created, never holding up the Send. It writes only while the work
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
+ * Whether they will go on with it is kept by the same rule, whatever it is called by then, unless somebody said so before.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: UiLanguageTag; signal: AbortSignal }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
-  const untouched = () => {
+  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
+  const kept = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
-    return now.title === work.title && !now.renamed && !now.archived ? now : null;
+    return now.archived ? null : now;
   };
   void titler(request, { ...control, actorId, projectId: workPartition(work), workId: work.work_id }).then(drafted => {
     control.signal.throwIfAborted();
-    const now = drafted ? untouched() : null;
+    const now = drafted ? kept() : null;
     if (!drafted || !now) return;
-    store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
-    if (!drafted.kept) onTitle?.(drafted.title);
+    const untouched = now.title === work.title && !now.renamed, goesOn = control.asked && drafted.goes_on && now.goes_on === undefined;
+    if (!untouched && !goesOn) return;
+    store.update(actorId, work.work_id, now.revision, { ...(untouched ? { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined } : {}), ...(goesOn ? { goes_on: true } : {}) }, false);
+    if (untouched && !drafted.kept) onTitle?.(drafted.title);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

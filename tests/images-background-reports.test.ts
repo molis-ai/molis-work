@@ -232,7 +232,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const image = await call.invoke(imagesActions.image, { id: picture.id, image_id: picture.images[0]!.id });
   assert.deepEqual(Buffer.from(image.base64, "base64"), bytes);
   const sync = { actorId: "me", spaceId: "source", authorize() {}, project: () => ({ title: "Pictures" }), canUploadProject: () => true, hasArtifact: () => false };
-  const collection = imagesCollection(context.services.ownerFiles!, "p").create(database.raw, sync);
+  const collection = imagesCollection(context.services!.ownerFiles!, "p").create(database.raw, sync);
   const key = imagesCopy.key({ kind: imagesCopy.kind, projectId: "p", id: picture.id });
   const value = collection.read(key);
   assert.ok(value && typeof value === "object");

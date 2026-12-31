@@ -64,10 +64,11 @@ function handIn(state: ScheduleState, hand: NonNullable<ScheduleItem["hand_to"]>
   return { to, folder, missing: hand.folder ? !folder : (to?.folders.length ?? 0) > 1 };
 }
 
-export function canReview(state: ScheduleState, item: ScheduleItem): boolean {
-  if (!item.needs_review || !item.hand_to) return true;
-  const { to, missing } = handIn(state, item.hand_to);
-  return !!to && !missing;
+/** Undefined when not readable, null when no folder is needed. A single implicit folder can also change. */
+export function reviewFolder(state: ScheduleState, item: ScheduleItem): string | null | undefined {
+  if (!item.needs_review || !item.hand_to) return null;
+  const { to, folder, missing } = handIn(state, item.hand_to);
+  return !to || missing ? undefined : folder?.workspace_id ?? null;
 }
 
 /** Who makes the changes, and what stands in the way of that; nothing for a task whose times only read. */
@@ -89,7 +90,7 @@ function own(state: ScheduleState, item: ScheduleItem): string {
   const [last] = item.runs, paused = item.state === "paused", waiting = last?.state === "waiting" && !!last.work_id && !paused;
   const edit = uiText.text("schedule.action.change"), run = uiText.text("schedule.action.run-now");
   const choose = !state.modelReady && !paused && !waiting;
-  const primary = !canReview(state, item) ? act("reread", uiText.text("schedule.unread.retry"))
+  const primary = state.shownFolder === undefined ? act("reread", uiText.text("schedule.unread.retry"))
     : paused ? act("on", uiText.text("schedule.action.turn-on"), "primary", "play")
     : waiting ? work(last, true) : choose ? act("model", uiText.text("schedule.no-model.choose"), "primary") : act("run", run, "primary", "play");
   const menu = option("edit", edit, "edit") + (state.modelReady && !item.needs_review && (paused || waiting) ? option("run", run, "play") : "") +

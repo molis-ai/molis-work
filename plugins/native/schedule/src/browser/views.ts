@@ -16,6 +16,8 @@ export interface Draft {
 /** The one line a new task begins with, and what it was read as, which the person says yes to. */
 export interface Sentence { text: string; read: ScheduleSentence | null; busy: boolean; error: unknown }
 export interface ScheduleState {
+  /** The folder shown at the last paint can differ from a newly read default. */
+  shownFolder: string | null | undefined;
   takers: readonly ScheduleTaker[] | null; takersUnread: boolean; asking: string | null;
   load: "loading" | "ready" | "failed"; error: unknown; items: ScheduleItem[]; next: string | null; modelReady: boolean;
   /** What others in the project run by themselves, and until when all of it is held back. */
@@ -189,7 +191,7 @@ export function renderForm(draft: Draft, state: ScheduleState): string {
   const notice = draft.recovered && draft.source ? uiText(draft.source.state === "paused" && !review ? "schedule.new.paused" : "schedule.new.review", { when: timingLabel(draft.source) }) : "";
   return `${notice || review ? `<p role="status" class="sch-muted">${notice} ${review}</p>` : ""}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, attrs: { name: "title", autocomplete: "off" } })}</label>
-    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea></label>
+    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">\n${esc(draft.instructions)}</textarea></label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
     ${renderHandField(draft, state)}

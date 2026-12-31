@@ -105,8 +105,10 @@ function syncFormToState(
     return;
   }
   if (!draft) return;
-  draft.title = value("title") ?? draft.title;
-  draft.instructions = value("instructions") ?? draft.instructions;
+  // A one-line input drops line breaks and a textarea normalizes them. A time edit must not rewrite either field.
+  const title = value("title"), instructions = value("instructions");
+  if (title !== undefined && title !== draft.title.replace(/[\r\n]/gu, "")) draft.title = title;
+  if (instructions !== undefined && instructions !== draft.instructions.replace(/\r\n?/gu, "\n")) draft.instructions = instructions;
   draft.date = value("date") || draft.date;
   draft.time = value("time") || draft.time;
   const plugin_id = value("hand") ?? draft.hand.plugin_id;
@@ -257,13 +259,13 @@ export function createScheduleEditor(
   async function submit(draft: Draft): Promise<void> {
     if (!draft.source && await recover(draft)) return;
     let current = draft;
-    if (draft.source && (draft.recovered || draft.checking)) {
+    if (draft.source && (draft.source.needs_review || draft.recovered || draft.checking)) {
       const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.get", { id: draft.source.id });
       const edit = editsOn(item, draft, draft.checking ?? draft.opened);
       if (!edit) return showSaved(item);
       const before = draft.opened, now = edit.opened;
       // A later pause or another schedule needs a new decision. Unrelated changes to the words stand.
-      if (draft.source.state !== item.state || before.timing !== now.timing || before.hand !== now.hand ||
+      if (draft.source.state !== item.state || draft.source.needs_review !== item.needs_review || before.timing !== now.timing || before.hand !== now.hand ||
         before.title !== now.title && edit.title !== now.title || before.instructions !== now.instructions && edit.instructions !== now.instructions)
         return showSaved(item, edit);
       current = edit;

@@ -177,7 +177,8 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   const client = typedActionClient(b.localHost!.actionClient(ref)), person = await b.localHost!.localPersonContext(ref);
   const saved = async () => (await client.invoke(person, scheduleActions.get, { id: task })).item;
   const time = (at: string) => child.evaluate<string>(`new Date(${form}.elements.date.value + 'T${at}').toISOString()`);
-  await client.invoke(person, scheduleActions.update, { task_id: task, title: '核对发货和退货', instructions: '同时列出已退货的订单' });
+  const title = '核对发货\n和退货', instructions = '同时列出\r\n已退货的订单';
+  await client.invoke(person, scheduleActions.update, { task_id: task, title, instructions });
   await child.click(save);
   await child.waitFor(failed);
   assert.equal((await saved()).run_at, await time('11:15'));
@@ -200,9 +201,10 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.click(save);
   await child.waitFor(`!${form} && document.querySelector('${current} .sch-when')?.textContent.includes('11:15')`);
   assert.equal(await child.evaluate(`document.querySelector('${current}').dataset.scheduleRow`), task);
-  assert.deepEqual([(await saved()).state, await writes()], ['on', [3, 2]]);
+  const updated = await saved();
+  assert.deepEqual([updated.state, updated.title, updated.instructions, await writes()], ['on', title, instructions, [3, 2]]);
   assert.deepEqual(await child.evaluate("[document.querySelector('.sch-open > h1').textContent, document.querySelector('.sch-open .sch-said').textContent]"),
-    ['核对发货和退货', '同时列出已退货的订单']);
+    [title, '同时列出\n已退货的订单']);
   await child.click('[data-schedule-act="close"]');
   await child.waitFor("document.querySelector('.sch-main .sch-notice')?.checkVisibility()");
   assert.ok(await child.evaluate("document.querySelector('.sch-notice p')?.textContent.includes('第二轮交互检查')"), "the earlier task is still next");

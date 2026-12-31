@@ -6,7 +6,7 @@ import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem, ScheduleTaker } from "../manifest.js";
 import { createScheduleEditor, handOf, reviewOf, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
-import { canReview, renderDetail } from "./detail.js";
+import { renderDetail, reviewFolder } from "./detail.js";
 import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
@@ -145,9 +145,10 @@ function bindScheduleEvents(
     host.confirm({ title, body, confirmLabel, cancelLabel: uiText.text("schedule.action.cancel") });
   // A different window may have changed the task or the chosen plugin since the person saw it.
   async function confirmed(item: ScheduleItem) {
+    const shown = state.shownFolder;
     const current = await read(item.id);
     if (state.open !== item.id || state.draft) return false;
-    if (current && stillChosen(current, item) && canReview(state, current)) return true;
+    if (current && stillChosen(current, item) && shown !== undefined && reviewFolder(state, current) === shown) return true;
     host.showToast(uiText.text(item.needs_review ? "schedule.setup.changed" : "schedule.run.changed"));
     if (!current || !item.needs_review) await load();
     else { state.detail = current; paint(); }
@@ -273,7 +274,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const dialog = page.querySelector("dialog")!, panel = dialog.querySelector<HTMLElement>(".sch-panel")!;
   const state: ScheduleState = {
     load: "loading", error: null, items: [], next: null, modelReady: true, others: [], othersRead: false, unread: null, heldUntil: null,
-    takers: null, takersUnread: false, asking: null,
+    takers: null, takersUnread: false, asking: null, shownFolder: undefined,
     filter: "all", query: "", history: false, expanded: null, selected: null, open: null, detail: null, draft: null, sentence: null,
   };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);
@@ -329,6 +330,7 @@ export function scheduleClient(host: ScheduleHost): void {
       return;
     }
     if (dialog.open) { dialog.close(); draw(panel, ""); draw(dialog.querySelector<HTMLElement>(".sch-model")!, ""); }
+    state.shownFolder = state.detail ? reviewFolder(state, state.detail) : undefined;
     draw(article, state.open ? renderDetail(state, otherOf(state.open)) : "");
     if (state.open) showError(article.querySelector("[data-schedule-error]"), state.readError, uiText.text("schedule.error.load"), () => run(() => open(state.open)));
   }

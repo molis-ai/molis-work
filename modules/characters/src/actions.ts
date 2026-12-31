@@ -109,7 +109,7 @@ export const charactersActions = {
   sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", sourceFileInput, { type: "object" }, [], LOCAL),
   execution: define<unknown>()("execution", "角色运行准备", "查看外部工具与项目目录",
     "query", executionInput, { type: "object" }, [], LOCAL),
-  /** Where a capability sits in this person's Character scopes; the capability library reads it next to other owners' references. */
+  /** Where a capability, or a plugin, sits in this project's roles; the capability library reads it next to other owners' references. */
   usages: defineActionUsagesAction("characters.usages", "角色里的使用位置", []),
   /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/archive/capability-pack/contract-design.md §4.8). */
   kitReport: defineKitReportAction("characters.kit.report", "角色的能力包条目", [], { scope: "project", title_text: { key: "workbench.kit-report.characters.title" } }),
@@ -133,6 +133,9 @@ export const charactersActions = {
     };
   })(),
 };
+const originalUsages = defineActionUsagesAction("characters.originals.usages", "本人的角色里的使用位置", [], "home");
+/** The same for the person's originals. They are kept once for the Home, so they are answered there, whichever project is open or none. */
+export const originalUsagesAction: typeof originalUsages = { ...originalUsages, action: { ...originalUsages.action, space: "home" } };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */
 export const CHARACTER_ACTION_PERMISSIONS: readonly string[] = [...new Set(CHARACTERS_ACTIONS.flatMap(definition => definition.action.permissions))];

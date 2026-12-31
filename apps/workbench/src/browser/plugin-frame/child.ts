@@ -17,6 +17,7 @@ import { childMemory } from "./memory-kept.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
 import { childLetter } from "./letter.js";
 import { childChecksCard } from "./checks-card.js";
+import { childSurfaceCard } from "./surface-card.js";
 import { childSendCard } from "./send-card.js";
 import { pageConfirmBox, pageDialogs } from "./dialogs.js";
 import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
@@ -306,7 +307,7 @@ function createChildHost(ctx: {
     runs: frameRunFollower(route("/api/host/plugin-run-stream"), fetchThroughPort, scope.signal),
     boards: frameBoardFollower(route("/api/host/plugin-board-stream"), fetchThroughPort, scope.signal),
     get placeKey() { return ctx.getPlaceKey(); },
-    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), checksCard: childChecksCard(port, scope), packageInstall: childPackageInstall(port, scope),
+    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), checksCard: childChecksCard(port, scope), surfaceCard: childSurfaceCard(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
@@ -314,8 +315,10 @@ function createChildHost(ctx: {
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
-    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
-    actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
+    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), {
+      body: { reference, input }, scope, readOnly: !reference.provider_id && config.readActions?.includes(reference.capability_id),
+    }),
+    actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, readOnly: true, scope }),
     surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),
     pluginTitle: (surface: string) => config.pluginTitles?.[surface], pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
     projectId: () => config.projectId, projectTitle: () => config.projectTitle, route, headers: call.headers,
@@ -339,7 +342,7 @@ function createChildHost(ctx: {
     page: () => config.page, status: (status: unknown) => intent("status", [status]),
     interaction: (element: HTMLElement, options: { onSubmit?: () => void }) => ui.interaction(element, {
       references: (source, query) => call<SearchReferencesResponse>(route("/api/host/plugin-page-actions"), {
-        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, scope,
+        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, readOnly: true, scope,
       }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
       ...options,
     }), receipts: ui.receipts,
@@ -415,7 +418,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   scope.own(() => { ownUrlListeners.clear(); });
   const host = createChildHost({
     port, config, root, scope, ui, call, fetchThroughPort, route, takeCredential: wallet.take, copyText, terminal, refresh, records,
-    toolbarActions, frameAssetsConsumer, projectReview, getPlaceKey: () => placeKey,
+    toolbarActions, frameAssetsConsumer, getPlaceKey: () => placeKey,
+    projectReview: {
+      request: (...args) => call.trackWrite(projectReview.request(...args)),
+      decide: (...args) => call.trackWrite(projectReview.decide(...args)),
+    },
     getOwnUrl: () => ({ pathname: ownPathname, hash: ownHash }), setOwnUrl: (p, h) => { ownPathname = p; ownHash = h; }, ownUrlListeners,
     intent: (name, args) => { const credential = name === "openPlugin" ? wallet.take() : undefined; send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) }); },
     toastArgument, send,

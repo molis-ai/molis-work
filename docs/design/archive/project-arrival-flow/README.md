@@ -1,15 +1,15 @@
 # 打开 Molis Work：项目选择、Welcome 与新建项目（高保真）
 
-状态：设计经用户认可（2026-10-01），已按它实现（见需求书末尾的「实现记录」）；本目录是当时的**参考原型**，不再改动。原型里的项目、材料、整理结果都是标注过的示例数据，没有接入真实项目，也不读写真实 Home；产品里的数字、描述、进展来自真实读口，读不到的部分如实写「读不到」。需求与动线见 [specs/archive/project-arrival-flow/spec.md](../../../../specs/archive/project-arrival-flow/spec.md)，线框见 [wireframes.html](wireframes.html)。
+状态：设计经用户认可（2026-10-01），已按它实现（见需求书末尾的「实现记录」）；本目录是当时的**参考原型**，不再改动。原型里的项目、材料、整理结果都是标注过的示例数据，没有接入真实项目，也不读写真实 Home；产品里的数字、描述、进展来自真实读口，读不到的部分如实写「读不到」。需求与动线见 [specs/archive/project-arrival-flow/spec.md](../../../../specs/archive/project-arrival-flow/spec.md)；原线框 `wireframes.html`、静态原型代码与截图/动效媒体已从工作树移除并保留在 Git 历史 `a45ddf09fc` 中。
 
 ## 怎么看
 
-| 想看 | 去哪 |
+| 想看 | 去哪（均保留在 Git 历史 `a45ddf09fc`） |
 | --- | --- |
-| 设计图（2x） | [images/01–11](images/)：开场 → Welcome 两屏 → 项目选择页 → 新建项目五屏 → 进入之后（示意） |
+| 设计图（2x） | `images/01–11`：开场 → Welcome 两屏 → 项目选择页 → 新建项目五屏 → 进入之后（示意） |
 | 项目选择页的各种状态 | `images/state-chooser-*.png`：长项目名、目标全部完成、没有目标、没有描述也没有目标、个人空间、搜索、搜索无结果、还没有项目、列表读取失败 |
 | 深色、窄屏 | `images/dark-*.png`、`images/narrow-*.png` |
-| 动效 | [motion-1-first-run.mp4](images/motion-1-first-run.mp4)（新用户的完整开场到来源页）、[motion-2-returning.mp4](images/motion-2-returning.mp4)（老用户：轻开场、预览切换、搜索、按项目保留草稿、进入与返回）、[motion-3-new-project.mp4](images/motion-3-new-project.mp4)（新建：添加材料 → 确认范围 → 整理 → 命名并开始） |
+| 动效 | `images/motion-1-first-run.mp4`（新用户的完整开场到来源页）、`images/motion-2-returning.mp4`（老用户：轻开场、预览切换、搜索、按项目保留草稿、进入与返回）、`images/motion-3-new-project.mp4`（新建：添加材料 → 确认范围 → 整理 → 命名并开始） |
 | 亲手点 | 见下面「运行原型」；右上的审阅条可以直接跳到任一状态、重播进入、切换深浅色 |
 
 ## 运行原型

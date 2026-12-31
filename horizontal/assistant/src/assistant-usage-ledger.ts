@@ -19,7 +19,15 @@ export function assistantTokenUsage(usage?: AgentRunUsage): AssistantTokenUsage 
   return { input: value("input"), output: value("output"), cached_input: value("cached_input"), coverage };
 }
 
-export type RoundUsage = AssistantTokenUsage & { work_id: string; run_id: string; ended_at: string };
+/** `fresh`: what was read at full price, when the provider's own count tells it apart from what came out of its cache. */
+export type RoundUsage = AssistantTokenUsage & { work_id: string; run_id: string; ended_at: string; fresh?: number };
+
+/** Input read at full price: the count itself where it leaves the cached part out, else what is left without it. None when either is not told. */
+export function freshInput(usage: AssistantTokenUsage, includesCache: boolean | undefined): number | undefined {
+  if (includesCache === undefined || usage.coverage.input === "unknown") return undefined;
+  if (!includesCache) return usage.input;
+  return usage.coverage.cached_input === "unknown" ? undefined : Math.max(0, usage.input - usage.cached_input);
+}
 
 const totalsOf = (field: "input" | "output" | "cached") => `COALESCE(SUM(${field}), 0) AS ${field},
   CASE WHEN COUNT(${field})=0 THEN 'unknown'
@@ -50,9 +58,9 @@ export class AssistantUsageLedger {
   /** One finished round's reported usage, kept once. */
   record(actorId: string, usage: RoundUsage): void {
     const value = (field: keyof AssistantTokenUsage["coverage"]) => usage.coverage[field] === "unknown" ? null : usage[field];
-    this.db.prepare(`INSERT OR IGNORE INTO assistant_usage(run_id,actor_id,work_id,ended_at,input,output,cached,input_source,output_source,cached_source)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(usage.run_id, actorId, usage.work_id, usage.ended_at, value("input"), value("output"), value("cached_input"),
-        usage.coverage.input, usage.coverage.output, usage.coverage.cached_input);
+    this.db.prepare(`INSERT OR IGNORE INTO assistant_usage(run_id,actor_id,work_id,ended_at,input,output,cached,input_source,output_source,cached_source,fresh)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(usage.run_id, actorId, usage.work_id, usage.ended_at, value("input"), value("output"), value("cached_input"),
+        usage.coverage.input, usage.coverage.output, usage.coverage.cached_input, usage.fresh ?? null);
   }
 
   /** The work and every part on its graph, including archived work. */
@@ -124,7 +132,8 @@ export function createUsageStats(
     for (const { work_id, session_id, run_id } of pending) {
       const view = await adapter.read({ session_id, run_id }).catch(() => null);
       if (!view || !agentRoundOver(view)) continue;
-      store.usage.record(actorId, { work_id, run_id, ended_at: view.ended_at ?? now().toISOString(), ...assistantTokenUsage(view.usage) });
+      const usage = assistantTokenUsage(view.usage), fresh = freshInput(usage, view.frozen.model_context?.prompt_includes_cache);
+      store.usage.record(actorId, { work_id, run_id, ended_at: view.ended_at ?? now().toISOString(), ...usage, ...(fresh === undefined ? {} : { fresh }) });
     }
   };
 

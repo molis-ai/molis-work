@@ -1,9 +1,8 @@
 import type { ContentAdoptionInput, ContentAdoptionReadInput, ContentAdoptionRevertInput } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
-  ActionError, bindActionHandler, referencesAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionUsage, type InferActionInput, type SearchEntriesPage,
+  ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type SearchEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { controlOf, OBJECTS_AT_ONCE, undoInput, workflowPublication, workflowsActions, type ItemView, type RunView, type WorkflowsActionPorts, type WorkflowUndo } from "./actions.js";
 import { asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf } from "./catalog.js";
@@ -17,8 +16,9 @@ import { bindWorkflowsPresentation } from "./presentation.js";
 import { createWorkflowsSearchHandlers } from "./search.js";
 import { choicePage, type WorkflowsStore } from "./store.js";
 import { resultName } from "./shape.js";
-import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds } from "./steps.js";
+import { definitionAt, flatSteps, parseStart, parseSteps, withFreshIds } from "./steps.js";
 import { abilitiesNow, abilityNow, assertRunnable, gapsOf, namedBlanks, rolesNow, stepTitle, usedBy } from "./uses.js";
+import { workflowUsages } from "./usages.js";
 
 type Runs = ReturnType<typeof createRuns>;
 type ActionInput<D> = D extends ActionDefinition<infer I, infer _O> ? I : never;
@@ -312,7 +312,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       () => reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null))),
     bind(workflowsActions.carriedRead, async (input, _caller, reach) => carried.read(input as unknown as ContentAdoptionReadInput<CarriedWorkflow>, await namedBlanks(reach))),
     bind(workflowsActions.carriedRevert, async input => carried.revert(input as unknown as ContentAdoptionRevertInput)),
-    bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
+    bind(workflowsActions.usages, async (input, _caller, reach) => ({ usages: await workflowUsages(input, ports.read(store => ({ workflows: store.list(), runs: store.openRuns() })), auto.starts, reach) })),
     ...createWorkflowsSearchHandlers(projectId, ports.read, standing),
     bindWorkflowsPresentation(ports.read, standing),
   ];
@@ -326,12 +326,3 @@ const byPerson = (stored: WorkflowRun, input: { readonly step: string; readonly 
   const step = flatSteps(stored.definition).find(one => one.step_id === input.step), stands = stored.steps.find(one => one.step_id === input.step);
   return input.answer === "again" && (step?.type === "ai" && step.how === "work" || !!stands?.press);
 };
-
-/** Where a workflow names an action: a step that runs it, or a judge step that decides by it. */
-function usagesOf(flow: Workflow, action: ActionReference): ActionUsage[] {
-  return flatSteps(flow.steps).flatMap(step => {
-    const named = step.type === "ability" ? step.action : step.type === "judge" ? step.rule : undefined;
-    return named && referencesAction(named, action) ? [{ usage_id: `${flow.workflow_id}:${step.step_id}`, enabled: true, detail: stepTitle(step),
-      title: uiText.text("workflows.usage.step", { workflow: flow.title || uiText.text("workflows.flow.untitled"), step: numberOf(flow.steps, step.step_id)! }) }] : [];
-  });
-}

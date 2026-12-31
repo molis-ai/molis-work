@@ -114,7 +114,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     querySelectorAll: () => [], querySelector: (selector: string) => selector === "h2" ? heading : copy,
   };
   const root = Object.assign(new EventTarget(), {
-    getContext: () => null,
+    getContext: () => null, contains: () => false,
     querySelector(selector: string): object | null {
       if (selector === "#workbench-plugin-titles") return { textContent: JSON.stringify({ plugin: "Coding" }) };
       if (selector === "[data-browser-approval]") return approval;
@@ -268,6 +268,22 @@ test("P1-9 browser review refuses approve while held (including mid-save takeove
   assert.equal(approval.hidden, true);
 });
 
+test("the side panel comes when an AI starts on the page, and not again when that round comes back to it from something else", async () => {
+  let opened = 0;
+  const document = Object.assign(new EventTarget(), { querySelector: () => null });
+  document.addEventListener("molis:side-open", () => { opened++; });
+  const { bindBrowserReviews } = browserModule("side-tools/browser/chrome", { document, window: {}, CustomEvent, setTimeout, clearTimeout, crypto: { randomUUID }, t: { text: String }, molisWorkRequest: async () => ({ reviews: [] }) });
+  // Never in sight: the person has put the panel away.
+  const panel = bindBrowserReviews({ routePrefix: "/projects/p", session: () => "s", visible: () => false, current: () => null, fail: (error: unknown) => assert.fail(String(error)),
+    approval: { dataset: {}, hidden: true, innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [] } });
+  const after = (...controls: object[]) => { for (const control of controls) panel.follow({ control }); return opened; };
+  const at = { mode: "assistant", work_id: "w1" }, away = { ...at, elsewhere: true };
+  assert.equal(after(at), 1);
+  assert.equal(after(away, at), 1, "it was at something else for a moment");
+  assert.equal(after(away, { ...away, mode: "person" }, at), 1, "so it was while the person used the page");
+  assert.equal(after(away, { mode: "person", work_id: null }, at), 2, "that round is over, and another one starts");
+});
+
 test("P1-9 browser side panel entry refuses untrusted review clicks and accepts trusted clicks", async () => {
   const site = "https://example.org";
   const packs = [shippedPagePack("workbench", "en")], text = pageTextForPacks("en", packs);
@@ -279,7 +295,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
       if (type === "click") clickHandler = fn as typeof clickHandler;
       else EventTarget.prototype.addEventListener.call(this, type, fn as EventListener);
     },
-    getContext: () => null,
+    getContext: () => null, contains: () => false,
     querySelector(selector: string): object | null {
       if (selector === "#workbench-plugin-titles") return { textContent: JSON.stringify({ coding: "Coding" }) };
       if (selector === "[data-browser-approval]") return approval;

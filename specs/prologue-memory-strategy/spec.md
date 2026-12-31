@@ -167,7 +167,7 @@ Assistant/Coding 跨主人回执与后续使用的本地接入已收束。人工
 - 重试停用（11-12）：同一个操作号重试暂停或停用时，SDK 发给 Authority 的请求不带原条目，形成开关关着时重试被拒。用户定改 Prologue；评审台指出只凭已提交条目推不出原状态（已暂停再暂停、已停用再停用、停用顶替暂停都不留痕迹），用户再选「存下准确状态」：暂停或停用在最后一次操作里记下调用前是否已暂停、已停用，重试时照原样带上，与第一次问的完全相同。推送、合入、换包各一步都先问用户。
 - Coding 会话绑定（11-12）：宿主里按 Coding 与助理开的记忆会话绑定（`apps/local-host/src/memory/memory-session-binding.ts`、合同 `packages/contracts/src/services/memory-session.ts` 把会话种类写成 `"coding" | "assistant"`），记为插件同等待遇的已批例外，不在本 PR 改；以后改成任何插件都能声明会话种类，见 BL-memory-session-kinds（第 44 批 44-5 与 #2209 已结清，见[已删除的 BL](../../docs/backlog-removed.md)）。
 - 留到 V0 之后的验收（11-12）：MEM-10、MEM-11、MEM-19（P1）与 MEM-43、MEM-44（§10.3 跨主人完整动线，归 BL-1075）描述的是 V0 之后的工作，移到 §10A，不算 #2020 的门；编号照旧占着。
-- BL-1076（11-13）：用户定「视作我通过吧，这个记录后续的 BL」。通过是用户的决定，不是本人走过一遍；代走用的是 dev Home，没动真实 Home。代走发现的问题按用户「不管是不是 Memory 带来的，链路要通」在本 PR 修掉：明说记住的也能撤销；首页说的事默认归个人；个人页可直接选项目改为项目记忆。余项见 BL-memory-own-app-walkthrough、BL-app-account-environment、BL-desktop-same-version-install、BL-blank-503-notice、BL-text-provider-conflict、BL-memory-session-residues。首页最近来源覆盖已落实，见[验证记录](../plugin-recent-and-artifact-read/validation.md)。
+- BL-1076（11-13）：用户定「视作我通过吧，这个记录后续的 BL」。通过是用户的决定，不是本人走过一遍；代走用的是 dev Home，没动真实 Home。代走发现的问题按用户「不管是不是 Memory 带来的，链路要通」在本 PR 修掉：明说记住的也能撤销；首页说的事默认归个人；个人页可直接选项目改为项目记忆。余项见 BL-memory-own-app-walkthrough、BL-app-account-environment、BL-desktop-same-version-install、BL-blank-503-notice、BL-text-provider-conflict、BL-memory-session-residues。首页最近来源覆盖已落实，见[验证记录](../archive/plugin-recent-and-artifact-read/validation.md)。
 
 ### BL-1072：配对测量结果，性能门未通过（2026-11-11）
 
@@ -466,7 +466,7 @@ PR 和 main 冲突，CI 一个检查都没跑起来；并入 main 的 #2010、#2
 | --- | --- | --- |
 | 记忆 | 可在后续相关任务参考的个人偏好、项目背景、事实摘要和经验；按场景与期限使用 | “回答尽量简洁”“本项目主要服务小型设计工作室”“这周会议尽量放下午”。原业务事实仍归原插件，记忆保留必要提炼与引用，不把习惯或经验升级成必须遵守的指令 |
 | 项目长期说明 | 用户希望在该项目持续遵守的规则、约束与协作约定 | “这个项目只用 pnpm”“本项目提交前运行指定测试”。沿用平台项目服务的项目指导动作（44-2；落地前是 [Goals 的长期说明动作](../../plugins/native/goals/README.md)）及其版本、确认和授权合同，不另建记忆规则副本，也不指向可被移除的插件（2026-11-13 按插件同等地位收口改，[决定 42](../post-anticorruption-roadmap/reference/decisions.md#decision-42)） |
-| Skill | 能在多次任务中复用的做法，包含适用情境、步骤、可变参数和需要判断的点 | “竞品研究先收集来源，再核对、比较并形成结论”。通过[内容技能包](../skill-packs/spec.md)的创作与更新能力形成方法，不把一次任务结果或个人事实当 Skill；生成不等于安装、启用或扩大权限 |
+| Skill | 能在多次任务中复用的做法，包含适用情境、步骤、可变参数和需要判断的点 | “竞品研究先收集来源，再核对、比较并形成结论”。通过[内容技能包](../archive/skill-packs/spec.md)的创作与更新能力形成方法，不把一次任务结果或个人事实当 Skill；生成不等于安装、启用或扩大权限 |
 
 只对当前轮有效的要求留在会话；插件的业务对象、结构化设置和进度继续由原插件管理。记忆分类中的 convention、project-decision 等仍表示可参考的数据，不替代应持续遵守的项目长期说明。一个请求同时包含不同用途时，执行 AI 可拆成必要的独立内容，各自只有一个权威保存位置，其他地方引用；写入前查找相关已有内容，优先更新或纠正，避免重复保存。
 
@@ -1346,7 +1346,7 @@ AgentHost 的 source Port 与授权共用已有 AsyncLocalStorage / Session owne
 ### 12.2 仓库依据
 
 - [Molis 记忆产品文档](../../docs/horizontal/memory.md)、[MemoryService](../../horizontal/memory/src/service.ts)、[Prologue 适配器](../../horizontal/agent-host/src/adapters/prologue-memory.ts)、[工作学习入口](../../apps/local-host/src/memory/memory-learning.ts)。
-- [Molis 调用链](../../docs/system/CALL-CHAINS.md)、[安全不变量](../../docs/system/SECURITY-INVARIANTS.md)、[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)、[Prologue 采用需求](../prologue-adoption/spec.md)。
+- [Molis 调用链](../../docs/system/CALL-CHAINS.md)、[安全不变量](../../docs/system/SECURITY-INVARIANTS.md)、[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)、[Prologue 采用需求](../archive/prologue-adoption/spec.md)。
 - Prologue 仓库的 `packages/sdk/src/memory/`、`context/`、Host storage contract、composition/agent 接线；需求主人仍是该仓库 memory 分册，本 spec 不替代它。
 
 ### 12.3 修订记录（2026-10-22）

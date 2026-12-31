@@ -295,7 +295,7 @@ const NO_RELEASE_PACKAGES: ReleasePackages = { has: () => false, matches: () => 
  * Whether a definition is the package the release's list names for its UUID, run in the extension process (129-6, S-34): its UUID,
  * package digest and Manifest are the list's, so no copy pairs a listed digest with another Manifest.
  */
-export const isListedDefinition = (owners: Pick<PluginOwners, "preinstalled">, definition: PluginDefinition): boolean =>
+export const isListedDefinition = (owners: Pick<PluginOwners, "preinstalled">, definition: Pick<PluginDefinition, "manifest" | "package_digest" | "execution">): boolean =>
   definition.execution === "sandbox" && definition.package_digest !== undefined && owners.preinstalled.has(definition.manifest.plugin_uuid)
   && owners.preinstalled.matches(definition.manifest.plugin_uuid, definition.package_digest, pluginManifestDigest(definition.manifest));
 

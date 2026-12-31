@@ -610,7 +610,7 @@ export interface AgentSessionOwner {
 export type AgentChosenNow = Required<Pick<AgentStartInput, "character">> & Pick<AgentStartInput, "character_skill_ids">;
 
 /** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
-export interface AgentCreateSessionInput { title: string; role_id?: string }
+export interface AgentCreateSessionInput { title: string; role_id?: string; /** What the plugin's page knows it by, as a round says it (`AgentStartInput.session_item`): so that it is known before its first one. */ session_item?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
 export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner & {
@@ -744,7 +744,9 @@ export interface AgentHandoutOriginal {
 }
 
 /** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. `original`: what they were shown goes along. Made by `permit` and used by the call it was made for. */
-export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly tool?: never; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
+/** The same for a part that goes to another AI tool on this computer (`tool`, an entry of the external tool registry). It always works in a folder. */
+export interface AgentToolPermit { readonly role: string; readonly tool: string; readonly plugin_id?: never; readonly workspace_id: string; readonly once: boolean; readonly original?: AgentHandoutOriginal }
 
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
@@ -755,13 +757,13 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true; /** The model's call this is. */ call_id?: string }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit | AgentToolPermit; for_event?: { kind: string; id: string }; track?: true; /** The model's call this is. */ call_id?: string }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit | AgentToolPermit, call_id?: string): Promise<AgentDelegatedWork>;
   /**
    * What the person has said since the part was last given anything of theirs goes to it as they wrote it: into the round it is at work in, or beside its
    * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Refused where nothing of the
@@ -769,11 +771,11 @@ export interface AgentDelegation {
    */
   pass_on?(workId: string, signal?: AbortSignal, call_id?: string): Promise<AgentDelegatedWork>;
   /**
-   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
+   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's or another tool, what the
    * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
    * nothing half done. It is given all that `start` is, so the person reads what goes. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.
    */
-  permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
+  permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | AgentToolPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The same for a round whose role changes nothing: a part goes only to a role another plugin declares to read only, and is told more, answered or stopped only while it works so there. Absent, such a round hands nothing on. */
   looking?(): AgentDelegation;
@@ -932,6 +934,8 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
+  /** Trusted Host composition only: it would have the side panel, had the person not taken the plugin's permission for it back (`AgentRunView.no_browser`). */
+  side_panel_off?: true;
   /** The round answers one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */

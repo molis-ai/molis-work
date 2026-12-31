@@ -10,6 +10,8 @@
 | `prototype.css` / `parts.js` / `dist/` | 到达/设置整页原型框架所需辅助样式与按需产物（`dist/{arrival.css,workbench.css,settings.css,theme.js,sprite.js,foundation.js}` 不入库，随 `build.mjs` 一并生成；原顶层 683 KiB `settings.css` 已按 `3C #28` 移至 `dist/settings.css`） |
 | `build.mjs` | 唯一生成脚本，一次构建上述全部实件 |
 
+单行操作用 `mwKit.renderButton`，主次、描边和图标按钮都按[设计规范](../DESIGN.md#focus-and-accessibility)显示为 28px 高。触屏下含透明边缘的按钮至少 44 × 44px。窄窗可换行、收纳，样稿不要另写按钮高度。
+
 `window.mwKit` 现有：`renderButton`、`renderStatusMark`、`renderBadge`、`renderAlert`、`renderStateRing`、`icon`、`escapeHtml`（plugin-sdk `ui`）；`renderDiff`、`compareChange`（plugin-sdk `diff-view`；文字由调用方传 `primitives.text`，SDK 不带翻译）；`renderMenu`、`renderMenuItem`、`renderMenuGroup`、`renderPopover`、`renderTooltip`（design-system）；`renderToggleGroup`、`renderTabs`、`renderCollapsible`（design-system）；`renderFileKind`、`renderFileRow`、`renderFileGroup`、`renderBarStatus`、`renderSteps`（design-system）；`renderEmpty`、`renderInput`、`renderSkeleton`、`renderToast`、`renderRadioGroup`（plugin-sdk `ui`）；`renderProcessLine`、`renderMadeList`、`renderUnsettled`、`renderMaterialList`（一轮对话怎么读，plugin-sdk `ui`）；第 09 批能力包的组件板部件 `renderNowBlock`（状态与去处块，带锚在按钮下沿的菜单）、`renderPickRow`、`renderItemGroup`（条目组）、`renderCells`（紧凑条目格）、`renderDetailTrail`（第三层返回与路径）、`renderIconCounts`（图标计数）、`renderStateRows`（分项状态行）、`renderUsage`（用量）（design-system）。
 
 `kit.css` 另带条目行规则（`ITEM_ROW_STYLES`、`.mw-mark` 的 `MARK_STYLES`）和列表＋详情一组部件（第 08 批 `SKILL_PACK_STYLES`、第 09 批 `CAPABILITY_PACK_STYLES`，含「详情贴顶」修饰 `data-sticky-detail`）。`window.mwKitClients.anchoredMenu` 是状态与去处块里那个菜单的放置脚本（按钮写 `data-anchored-menu` 与 `popovertarget`）。

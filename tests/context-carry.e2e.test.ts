@@ -95,6 +95,9 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   assert.equal(await evaluate(`${taken} === 0 && ${clean}`), true);
 });
 
+/** How long after a double click ProseMirror still counts a press as the third (`handlers.mousedown`), and no more. */
+const THIRD_CLICK_MS = 500;
+
 test("words left selected while the person turned to another part of the workbench are dragged when they come back to them", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
@@ -120,12 +123,15 @@ test("words left selected while the person turned to another part of the workben
     { at: own, away: goal, chosen: () => evaluate<string>("getSelection().toString().trim()") },
   ]) {
     await click(at, 2);
+    const twice = Date.now();
     await waitFor(handy);
     const words = await chosen();
     assert.ok(words);
     await click(away);
     await waitFor(`!${handy}`);
     assert.equal(await chosen(), words, "they are still selected where they are");
+    // An editor takes a press at the same place within half a second of the double click for a third click, and selects the paragraph.
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, THIRD_CLICK_MS - (Date.now() - twice))));
     await pressWords(at);
     await carry(at, box);
     await chip(words);

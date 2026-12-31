@@ -191,10 +191,11 @@ test("a learned correction the person accepted just before the stop is theirs, a
   extraction.set([{ text: said, kind: "convention", basis: "explicit", quote: said, supersedes: memory.memory_id }]);
   const learned = await service.learnFromWork({ ...person("learn"), consumer: "assistant", current_scene: "assistant", source_use: "learning", person: false }, { said: [said], sources: [sources.add("said-once", said)] });
   const candidate = learned.learned[0]!.candidate_id!, line = t.mock.method(f.ledger(), "addRevision", () => { throw new Error("stopped before the line was written"); });
-  await assert.rejects(service.accept(person("accept"), candidate), /stopped before the line/); line.mock.restore();
+  const seen = { expected_version: (await service.candidates(person()))[0]!.version, expected_target_version: (await service.list(person())).items[0]!.version };
+  await assert.rejects(service.accept(person("accept"), candidate, seen), /stopped before the line/); line.mock.restore();
   await f.close(); service = await f.open(); await service.resumeUnfinished(person()); await service.upkeep(person(), {});
   assert.deepEqual(f.ledger().revisions(memory.memory_id).at(-1), { ...f.ledger().revisions(memory.memory_id).at(-1), version: 4, change: "replaced", by: "person" });
-  assert.equal((await service.accept(person("accept"), candidate)).memory!.text, said);
+  assert.equal((await service.accept(person("accept"), candidate, seen)).memory!.text, said);
 });
 
 test("a paused memory comes in paused by the person who imported it", async t => {

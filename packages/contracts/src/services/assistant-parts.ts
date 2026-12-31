@@ -227,6 +227,9 @@ export interface AssistantMemoryCandidate {
   /** When it applies. */
   applies: string;
   state: "pending" | "accepted" | "discarded" | "expired" | "cancelled";
+  /** A correction's original is read separately by the person's management view. */
+  supersedes?: string;
+  fixed_target_version?: number;
   /** The version the panel saw; keeping or declining it names this one, so a suggestion changed meanwhile is refused, not overwritten. */
   version: number;
   created_at: string;
@@ -264,6 +267,8 @@ export interface AssistantPendingReview {
   decisions: AgentReviewDecisions;
   /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
   hand_over?: Pick<AgentToolOperationReviewDocument, "folders" | "lasting_only">;
+  /** Another AI tool on this computer asks it, in the session it has for a part of this work. */
+  by_tool?: true;
   /** What it asks beside its own: the same action for other things further on, answered on the same card (`AgentReviewRequest.later`). */
   later?: (Omit<AssistantPendingReview, "later"> & { step_id: string })[];
   /** Which other files a yes kept for `files` lets the same command take. */

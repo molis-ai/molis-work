@@ -259,19 +259,12 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
       if ((item_id === undefined) === (name === undefined || !name.trim())) throw assistantErrors.invalid("Give either item_id or name", { key: "common.error.invalid" });
       const work = calling(caller), client = await source().person(work, caller.signal), subject = conversation(work);
       const named = (items: readonly WorkItem[], id: string) => items.find(item => item.item_id === id)?.name ?? "";
-      /** Which item a conversation belongs to is the person's: the round is told, and moves nothing. */
-      const settled = async () => {
-        const { items, held, already } = await standingOf(work, client);
-        if (already !== undefined && already !== item_id) throw assistantErrors.conflict(`This conversation is in work item ${already} already`, { key: "workbench.assistant.error.item-fixed" });
-        return { items, held, joined: already === undefined ? undefined : { work_id: work.work_id, item_id: already, name: named(items, already), created: false } };
-      };
-      const { joined } = await settled();
-      if (joined) return joined;
-      await beforeWrite(caller);
       return putAlone(work.work_id, async () => {
-        // The platform may have put it in one since it was asked (`ownMatter`).
-        const { items, held, joined } = await settled();
-        if (joined) return joined;
+        const { items, held, already } = await standingOf(work, client);
+        // Which item a conversation belongs to is the person's: the round is told, and moves nothing.
+        if (already !== undefined && already !== item_id) throw assistantErrors.conflict(`This conversation is in work item ${already} already`, { key: "workbench.assistant.error.item-fixed" });
+        if (already !== undefined) return { work_id: work.work_id, item_id: already, name: named(items, already), created: false };
+        await beforeWrite(caller);
         if (item_id !== undefined) {
           await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject, target: { kind: WORK_ITEM_KIND, id: item_id } });
           return { work_id: work.work_id, item_id, name: named(items, item_id), created: false };
@@ -286,6 +279,8 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
       const work = mine(caller, work_id), { store, actorId } = source(), recorded = work.created_work_items?.includes(item_id) === true;
       if (created && !recorded) throw assistantErrors.scope("Only a work item created by this conversation can be removed", { key: "common.error.forbidden" });
       const client = await source().person(work, caller.signal), self = conversation(work);
+      // Taken out on the person's own page already, or the item is gone: there is nothing left to take back.
+      if (!created && !(await standingOf(work, client)).held.includes(item_id)) return { left: true };
       let remove = false;
       if (created) {
         const [{ mainline: { items, completed } }, contents] = await Promise.all([

@@ -188,7 +188,8 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
       asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe,
-      ports.scopeActions && ownMatter(work.work_id, { store, actorId, now: () => new Date(), person: () => ports.scopeActions!({ project_ref: partition }, undefined, deps.background.signal),
+      ports.scopeActions && ports.refusedAction && ownMatter(work.work_id, { store, actorId, now: () => new Date(), refused: ports.refusedAction,
+        person: signal => ports.scopeActions!({ project_ref: partition }, undefined, signal ? AbortSignal.any([signal, deps.background.signal]) : deps.background.signal),
         remembering: one => service.memory.rememberingState(one), keptFromAi: subject => ports.keptFromAi?.(partition.project_id, subject) ?? false }));
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });

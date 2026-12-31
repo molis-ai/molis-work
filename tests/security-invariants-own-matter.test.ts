@@ -40,8 +40,8 @@ test("S-49 a new conversation is put in the open item it belongs to, says so wit
   const item = async (name: string) => (await f.person.invoke(mainlineItemActions.create, { name }) as { item: { item_id: string } }).item.item_id;
   const party = await item("办志愿者答谢会"), lease = await item("续签场地合同"), over = await item("清点器材"), hidden = await item("体检");
   await f.person.invoke(mainlineItemActions.complete, { item_id: over, completed: true });
-  let memory: { incognito: boolean; ended_at?: string } | undefined = { incognito: false }, asEach = new Set<string>();
-  const own = (work: { work_id: string }) => ownMatter(work.work_id, { store: Object.assign(Object.create(f.store) as typeof f.store, { confirmAlways: () => asEach }), actorId: PERSON, now: () => at, person: async () => f.person as never, remembering: () => memory,
+  let memory: { incognito: boolean; ended_at?: string } | undefined = { incognito: false }, asEach = new Set<string>(), refused: string | undefined;
+  const own = (work: { work_id: string }) => ownMatter(work.work_id, { store: Object.assign(Object.create(f.store) as typeof f.store, { confirmAlways: () => asEach }), actorId: PERSON, now: () => at, person: async () => f.person as never, remembering: () => memory, refused: (_work, view) => view.capability_id === refused,
     keptFromAi: subject => subject.id === hidden });
   const work = f.work("邀请函"), mine = own(work), offered = await mine.open();
   assert.deepEqual(offered.map(one => one.name).sort(), ["办志愿者答谢会", "续签场地合同"].sort(), "neither a finished one nor one kept from AI");
@@ -72,7 +72,22 @@ test("S-49 a new conversation is put in the open item it belongs to, says so wit
   memory = { incognito: false };
   asEach = new Set([JSON.stringify(["assistant.work-item.join", "system.assistant.rules"])]); await kept("the person is to be asked each time");
   asEach = new Set();
+  for (refused of ["mainline.read", "assistant.work-item.join"]) await kept(`the person refused their Assistant ${refused}`);
+  refused = undefined;
   await kept("opened by a plugin", f.work("插件开的", { opened_by: "x" }));
   await kept("opened in an item", f.work("在事项里开的", { work_item_id: lease }));
   assert.deepEqual((await own(f.work("平常的")).open()).length, 2);
+
+  // Taken out on the person's own page, or the item gone: its undo has nothing left to do and does not fail.
+  const moved = f.work("挪走了");
+  await own(moved).put({ item_id: party, name: "办志愿者答谢会" });
+  await f.person.invoke(mainlineItemActions.remove, { item_id: party });
+  assert.deepEqual(await f.call("leave", f.store.undos(PERSON, moved.work_id)[0]!.input, f.caller()), { left: true });
+});
+
+test("a work item that takes too long to say its name holds up no naming", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: PERSON, scope: "p-1", project_ref: { project_id: "p-1" }, origin: null, title: "邀请函" } as never), started = Date.now();
+  const own = ownMatter(work.work_id, { store, actorId: PERSON, now: () => new Date(), person: async () => ({ discover: async () => [], invoke: () => new Promise(() => {}) }), remembering: () => ({ incognito: false }), refused: () => false, keptFromAi: () => false });
+  await assert.rejects(own.open());
+  assert.ok(Date.now() - started < 15_000);
 });

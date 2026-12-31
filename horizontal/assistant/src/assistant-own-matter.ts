@@ -1,5 +1,6 @@
-import { PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type ObjectOpenResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PersonActions } from "./assistant-executor.js";
 import { ASSISTANT_RULES_PROVIDER } from "./assistant-line-actions.js";
 import { workPartition } from "./assistant-service-shared.js";
@@ -25,7 +26,9 @@ interface OwnMatterPorts {
   actorId: string;
   now(): Date;
   /** The person's own actions in the work's project. */
-  person(): Promise<PersonActions>;
+  person(signal?: AbortSignal): Promise<PersonActions>;
+  /** Whether the person refused their Assistant this action there, in its settings or by a permission. */
+  refused(work: StoredWork, view: Omit<ActionView, "availability">): boolean;
   /** 无痕 of the work now; `undefined` where nobody can tell. */
   remembering(work: StoredWork): { incognito: boolean; ended_at?: string } | undefined;
   /** What the person keeps from AI is not named to a model. */
@@ -34,7 +37,12 @@ interface OwnMatterPorts {
 
 const mainline = (capability_id: string) => ({ capability_id, provider_id: MAINLINE_PROVIDER_ID });
 const FOR_MODEL = { for_model: true } as const;
-const JOIN = ASSISTANT_WORK_LINE_ACTIONS.join;
+const system = (provider_id: string, title: string) => ({ provider_id, title, kind: "system" as const });
+const JOIN = { ...ASSISTANT_WORK_LINE_ACTIONS.join, provider: { ...system(ASSISTANT_RULES_PROVIDER, "Assistant"), title_text: { owner: "workbench", key: "workbench.provider.assistant" } } };
+/** What this does for the Assistant: refused any of them, it is told no name and puts nothing anywhere. */
+const DOES = [{ ...mainlineItemActions.read, provider: system(MAINLINE_PROVIDER_ID, "") }, JOIN] as unknown as Omit<ActionView, "availability">[];
+/** How long the names may take: the conversation is named without them after that. */
+const NAMES_WITHIN_MS = 5_000;
 
 export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
   const { store, actorId } = ports;
@@ -43,24 +51,28 @@ export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
     const work = store.get(actorId, workId), memory = ports.remembering(work);
     return work.archived || work.work_item_id || work.opened_by || workPartition(work) === PERSONAL_SPACE_PROJECT_ID
       || !memory || memory.incognito || memory.ended_at !== undefined
-      || store.confirmAlways(actorId).has(actionKey({ capability_id: JOIN.capability_id, provider_id: ASSISTANT_RULES_PROVIDER })) ? undefined : work;
+      || DOES.some(view => ports.refused(work, view)) || store.confirmAlways(actorId).has(actionKey({ capability_id: JOIN.capability_id, provider_id: ASSISTANT_RULES_PROVIDER })) ? undefined : work;
+  };
+  const names = async (signal: AbortSignal): Promise<readonly OpenMatter[]> => {
+    const client = await ports.person(signal);
+    const read = (input: object) => client.invoke(mainline(mainlineItemActions.read.capability_id), input, FOR_MODEL) as Promise<MainlineReadResult>;
+    const { mainline: { items, completed } } = await read({}), open = items.filter(item => !completed.includes(item.item_id));
+    // Only a plugin's own object can be done without the person having put the item away: its plugin is asked where there is one.
+    const done = new Set(open.some(item => item.source) ? (await read({ counts: true })).counts?.done : []);
+    const named = await Promise.all(open.map(async ({ item_id, name, source }): Promise<OpenMatter[]> => {
+      if (done.has(item_id) || ports.keptFromAi({ kind: WORK_ITEM_KIND, id: item_id }) || source && ports.keptFromAi(source)) return [];
+      // One whose owner does not give its name to a model has none to choose it by.
+      const said = source ? await client.invoke(mainline(mainlineActions.open.capability_id), { subject: source }, FOR_MODEL).then(found => (found as ObjectOpenResult).title, () => undefined) : name;
+      return said?.trim() ? [{ item_id, name: said }] : [];
+    }));
+    // Asked again: 无痕 may have been turned on while they were read.
+    return free() ? named.flat() : [];
   };
   return {
     async open() {
       if (!free()) return [];
-      const client = await ports.person();
-      const read = (input: object) => client.invoke(mainline(mainlineItemActions.read.capability_id), input, FOR_MODEL) as Promise<MainlineReadResult>;
-      const { mainline: { items, completed } } = await read({}), open = items.filter(item => !completed.includes(item.item_id));
-      // Only a plugin's own object can be done without the person having put the item away: its plugin is asked where there is one.
-      const done = new Set(open.some(item => item.source) ? (await read({ counts: true })).counts?.done : []);
-      const named = await Promise.all(open.map(async ({ item_id, name, source }): Promise<OpenMatter[]> => {
-        if (done.has(item_id) || ports.keptFromAi({ kind: WORK_ITEM_KIND, id: item_id }) || source && ports.keptFromAi(source)) return [];
-        // One whose owner does not give its name to a model has none to choose it by.
-        const said = source ? await client.invoke(mainline(mainlineActions.open.capability_id), { subject: source }, FOR_MODEL).then(found => (found as ObjectOpenResult).title, () => undefined) : name;
-        return said?.trim() ? [{ item_id, name: said }] : [];
-      }));
-      // Asked again: 无痕 may have been turned on while they were read.
-      return free() ? named.flat() : [];
+      const signal = AbortSignal.timeout(NAMES_WITHIN_MS), lifetime = createExecutionLifetime({ signal });
+      try { return await lifetime.wait(names(signal)); } finally { lifetime.dispose(); }
     },
     async put({ item_id, name }) {
       const client = await ports.person();
@@ -69,7 +81,7 @@ export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
         // The person or the round itself put it somewhere meanwhile, or the item is gone or finished: that stands.
         if (already !== undefined || completed.includes(item_id) || !items.some(item => item.item_id === item_id) || !free()) return;
         await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject: { kind: ASSISTANT_WORK_KIND, id: workId }, target: { kind: WORK_ITEM_KIND, id: item_id } });
-        const undo = undoOf({ ...JOIN, provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "Assistant", title_text: { owner: "workbench", key: "workbench.provider.assistant" }, kind: "system" }, availability: { available: true } },
+        const undo = undoOf({ ...JOIN, availability: { available: true } } as unknown as ActionView,
           { work_id: workId, item_id, name, created: false }, ports.now(), { what: name });
         if (undo) store.saveUndo(work, { ...undo, put_in: { item_id, name } });
       });

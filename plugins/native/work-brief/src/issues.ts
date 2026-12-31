@@ -150,7 +150,11 @@ export class IssueWriter {
     for (const run of this.ports.read(store => store.issues.writing(rhythm_id))) {
       if (this.#opening.has(run.run_id)) continue;
       const [work] = run.work_id ? await this.works([run.work_id], authority).catch(() => []) : [];
-      if (work?.state === "waiting") await this.#fail(run, { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.paused" } }, authority);
+      if (work?.state === "waiting") {
+        await this.#fail(run, { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.paused" } }, authority);
+        // Gone on with later, it would write what is not taken any more, and say that it was done.
+        await this.#letGo(work.work_id, authority);
+      }
       else if (!run.work_id && run.due_at !== due_at && !this.#cutOff.has(run.run_id)) await this.#fail(run, cutShort(run), authority);
     }
   }
@@ -195,7 +199,7 @@ export class IssueWriter {
     }, { before: () => authority.beforeEffect() });
     this.#keepTimes([id]);
     await this.#ended(dropped, authority);
-    await this.#hush([id]);
+    await this.#hushAll(id);
     return { rhythm_id: id, before, after: null };
   }
   /** One change taken back, while the rhythm is as it left it. */
@@ -211,8 +215,9 @@ export class IssueWriter {
     }, { before: () => authority.beforeEffect() });
     this.#keepTimes([rhythm_id]);
     await this.#ended(dropped, authority);
-    if (!before) await this.#hush([rhythm_id]);
+    if (!before) await this.#hushAll(rhythm_id);
   }
+  #hushAll(rhythm_id: string): Promise<void> { return this.#hush([rhythm_id, ...this.ports.read(store => store.issues.failed()).filter(run => run.rhythm_id === rhythm_id).map(run => run.run_id)]); }
   /** What was said about these is over. They are as they are, also when taking that down does not work. */
   async #hush(ids: readonly string[]): Promise<void> { for (const id of ids) await this.ports.notifications.settle({ id }).catch(() => undefined); }
 
@@ -285,7 +290,7 @@ export class IssueWriter {
     } finally { this.#opening.delete(run.run_id); }
   }
 
-  #watch(run_id: string, work_id: string): void { this.ports.due.watch(endKey(run_id), { subject: { plugin_uuid: WORK_BRIEF_PLUGIN_ID, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, quiet_ms: 500 }); }
+  #watch(run_id: string, work_id: string): void { this.ports.due.watch(endKey(run_id), { subject: { plugin_uuid: WORK_BRIEF_PLUGIN_ID, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, quiet_ms: 500, under_way: true }); }
   /** One whose conversation was over before that was waited for will not say so again. Where it cannot be told now, its end is still waited for. */
   async #lookOnce(run: IssueRun, authority: IssueAuthority): Promise<IssueRun> {
     if (run.work_id) await this.settle(run, authority).catch(() => undefined);
@@ -379,7 +384,8 @@ export class IssueWriter {
     else if (brief) {
       this.ports.changed(["self", "home", "overview", "search"], brief);
       // It tells of what was missed or not written since the one before, so what was said of those is over.
-      await this.#hush([run.rhythm_id, ...this.ports.read(store => store.issues.failed()).filter(one => one.rhythm_id === run.rhythm_id && one.started_at >= run.facts.from).map(one => one.run_id)]);
+      const { from, to } = run.facts, told = this.ports.read(store => store.issues.failed()).filter(one => one.rhythm_id === run.rhythm_id && one.started_at >= from && one.started_at <= to).map(one => one.run_id);
+      await this.#hush([...this.missed(run, to).length ? [] : [run.rhythm_id], ...told]);
     }
   }
   /** Something it read by was taken back, or Work Brief was turned off meanwhile: nothing of it is kept, and its conversation need not go on (C-09). */
@@ -437,7 +443,11 @@ export class IssueWriter {
     if (!runs.length) return;
     for (const run of runs) this.ports.due.cancel(endKey(run.run_id));
     this.ports.changed(["self", "overview"]);
-    for (const run of runs) if (run.work_id) await this.#letGo(run.work_id, authority);
+    for (const run of runs) {
+      const work_id = run.work_id ?? this.#cutOff.get(run.run_id);
+      this.#cutOff.delete(run.run_id);
+      if (work_id) await this.#letGo(work_id, authority);
+    }
   }
   #letGo(work_id: string, authority: IssueAuthority): Promise<unknown> { return this.ports.invokeOwn(assistantScheduledActions.stop, { work_id }, authority).catch(() => undefined); }
 
@@ -479,8 +489,10 @@ export class IssueWriter {
       this.#lookSoon(run);
       return;
     }
-    // Cut off before its conversation was known. A time is asked for again within the grace; one that was pressed for never is: whoever pressed may have called it off (C-09).
-    if (!rhythm || run.asked === "now" || this.clock() - Date.parse(run.started_at) > RUN_MISSED_GRACE_MS) { await this.#fail(run, cutShort(run), authority); return; }
+    // Cut off before its conversation was known. A time is asked for again within the grace; one that was pressed for is not: whoever pressed may have called it
+    // off (C-09). One that has handed in has a conversation, which asking again only answers.
+    const there = this.ports.read(store => store.issues.handedIn(run.run_id)) !== null;
+    if (!rhythm || !there && (run.asked === "now" || this.clock() - Date.parse(run.started_at) > RUN_MISSED_GRACE_MS)) { await this.#fail(run, cutShort(run), authority); return; }
     const begun = await this.begin(rhythm, run.due_at, run.asked, authority).catch(() => null);
     // That answers the conversation already opened, which may have ended meanwhile and will not say so again.
     if (begun?.work_id) this.#lookSoon(begun);

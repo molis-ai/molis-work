@@ -551,6 +551,7 @@ test("an issue whose conversation the person paused says so, and the next time d
   await b.at(morning(18)); await b.handIn(); await b.ends();
   const { runs, issues } = await b.view();
   assert.deepEqual([runs.map(run => [run.state, run.problem?.text.key]), issues.items.map(line => line.issue.first)], [[["failed", "work-brief.problem.paused"]], [true]], "the new one goes back to before the one that was paused");
+  assert.deepEqual(b.stopped, ["work-1"], "gone on with later, it would say it was done");
 });
 
 test("while the person holds back all that runs by itself, what is being written is heard of as it ends, and the next one is said to come after that", async t => {
@@ -569,5 +570,33 @@ test("what was said of a time is over once its rhythm is deleted, or the next is
   assert.deepEqual(b.hushed.sort(), [lost!.run_id, rhythm_id].sort());
   b.hushed.length = 0;
   await b.call(issueActions.remove, { rhythm_id });
-  assert.deepEqual(b.hushed, [rhythm_id]);
+  assert.deepEqual(b.hushed, [rhythm_id, lost!.run_id]);
+});
+
+test("times that were missed after an issue began stay said: that one does not tell of them", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn();
+  Object.assign(b.last(), { state: "succeeded" });
+  b.set("2026-12-22T04:00:00.000Z"); await b.start();
+  assert.deepEqual([(await b.view()).issues.items.length, (await b.view()).missed.length, b.hushed], [1, 3, []]);
+});
+
+test("stopped before it was written down where it is written, its conversation is stopped as well", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm({ enabled: false }), { leave, caller } = b.leaves();
+  b.world.opened = leave;
+  await assert.rejects(b.call(issueActions.write, { rhythm_id }, caller), { code: "actions.cancelled" });
+  const [run] = (await b.view()).runs;
+  await b.call(issueActions.stop, { run_id: run!.run_id });
+  assert.deepEqual([(await b.view()).runs, b.stopped], [[], ["work-1"]]);
+});
+
+test("handed in and then cut off by a stop of the Host, one that was pressed for is found again and kept", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm({ enabled: false });
+  b.world.opened = work => { Object.assign(work, { state: "succeeded" }); b.world.authority = () => { throw new ActionError("actions.host_closed", "Closed", { text_key: "common.error.unavailable" }); }; };
+  await assert.rejects(b.call(issueActions.write, { rhythm_id }));
+  b.world.opened = () => {}; b.world.authority = () => {};
+  await b.handIn();
+  await b.start();
+  assert.deepEqual([(await b.view()).issues.items.length, b.works.size], [1, 1]);
 });

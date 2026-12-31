@@ -304,7 +304,7 @@ export const OVERVIEW_REFRESH_ENTRY_KEY = "overview:refresh";
 export interface PluginDueEntry {
   readonly entry_key: string;
   readonly due_at: string;
-  /** Work is done then with nobody asking for it at that moment: it waits while the person holds such work back (`automatic.hold`). An entry that repeats or watches always is. */
+  /** Work is done then with nobody asking for it at that moment: it waits while the person holds such work back (`automatic.hold`). An entry that repeats always is, and one that watches unless it says `under_way`. */
   readonly work?: true;
   /** Answered by `register` and `list`: it waits until then because the person held such work back. `due_at` stays its own time. */
   readonly held_until?: string;
@@ -315,6 +315,8 @@ export interface PluginDueWatch {
   readonly subject: { readonly plugin_uuid: string; readonly kind: string; readonly id: string };
   readonly quiet_ms?: number;
   readonly most_ms?: number;
+  /** It only waits for the end of what this plugin has begun already, and begins nothing new when woken: that goes on while the person holds the rest back, so it is heard of then as well. */
+  readonly under_way?: true;
 }
 /**
  * Who changed the object since the last wake. `works`: this plugin's own pieces of work, by the name their calls carried

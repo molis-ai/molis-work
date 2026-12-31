@@ -63,6 +63,18 @@ const STYLES = `
   .ev-mark--ok { color: var(--green); }
   .ev-mark--no { color: var(--red); }
   .ev-foot { margin-top: 12px; }
+  .ev-apart__score { gap: 4px 14px; align-items: baseline; }
+  .ev-apart__score strong { font-size: 20px; line-height: 28px; font-weight: var(--weight-title, 600); color: var(--ink); font-variant-numeric: tabular-nums; }
+  .ev-items { display: grid; }
+  .ev-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; font-size: 13px; line-height: 22px; color: var(--ink); }
+  .ev-item > .ev-mark { height: 22px; }
+  .ev-item__main { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .ev-item__why { font-size: 12px; line-height: 1.65; color: var(--ink-soft); }
+  .ev-item__do { margin-top: 10px; }
+  .ev-item__state { flex: none; font-size: 12px; }
+  .ev-item__state:not(.ev-bad) { color: var(--muted); }
+  .ev-points { margin: 4px 0 0; padding-inline-start: 18px; }
+  .ev-turn { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
   .mw-anchored-menu[popover] { position: fixed; inset: auto; margin: 0; overflow-y: auto; width: 320px; max-width: calc(100vw - 32px); }
   .ev-side { position: fixed; z-index: 50; top: calc(var(--desktop-titlebar-height, 56px) + var(--frame-gap, 16px)); right: 16px; bottom: calc(var(--dock-h, 0px) + 16px); width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; border-radius: 16px;
     background: var(--popover); box-shadow: var(--sheet-shadow); }

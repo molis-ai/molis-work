@@ -571,6 +571,16 @@ const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): Ret
 const keptText = (kept: NonNullable<EvaluationAnswer["kept"]>): ReturnType<typeof deliveredText> =>
   ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.map(({ kind, text }) => `- (${kind}) ${text}`) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
 
+/** How much of what the made plugin gave back is judged. It is all there is to judge, so a long list still counts. */
+const MADE_CHARS = 24_000;
+/** What the plugin the question had made gave back, call by call. Undefined when it was never called: there is nothing of its own to judge. */
+function madeText({ steps }: EvaluationAnswer): ReturnType<typeof deliveredText> | undefined {
+  const calls = steps.filter(step => step.made);
+  if (!calls.length) return undefined;
+  const text = calls.map(({ action, outcome, input, result }) => `${action} (${outcome})\ninput: ${input ?? "(none)"}\ngave back: ${result ?? "(nothing)"}`).join("\n\n");
+  return { texts: [text.slice(0, MADE_CHARS)], incomplete: text.length > MADE_CHARS, ambiguousReply: false, pointers: [] };
+}
+
 /** Why more of the text may exist than was read: everything that limits the run when the text itself is incomplete, else only an open window. */
 const textGaps = (text: { readonly texts: readonly string[]; readonly incomplete: boolean }, ctx: RuleEvaluationContext): readonly EvaluationUnknownReason[] =>
   !text.texts.length || text.incomplete ? [...new Set<EvaluationUnknownReason>([...ctx.runCoverageUnknowns, "evidence_missing"])] : windowGap(ctx);
@@ -589,7 +599,9 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
   ctx: RuleEvaluationContext): Promise<RawVerdict> {
   const kept = rule.about === "kept" ? ctx.answer?.kept : undefined;
   if (rule.about === "kept" && !kept) return unknown(["evidence_missing"], words("workbench.evaluation.reason.text-incomplete"), []);
-  const text = kept ? keptText(kept) : ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts), { pointers } = text;
+  const made = rule.about === "made_plugin" ? ctx.answer && madeText(ctx.answer) : undefined;
+  if (rule.about === "made_plugin" && !made) return unknown(["evidence_missing"], words("workbench.evaluation.reason.plugin-not-used"), []);
+  const text = made ?? (kept ? keptText(kept) : ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts)), { pointers } = text;
   if (text.ambiguousReply) return ambiguousReply(pointers);
   const gaps = textGaps(text, ctx);
   if (!text.texts.length) return unknown(gaps, words("workbench.evaluation.reason.text-incomplete"), pointers);
@@ -597,7 +609,7 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
   let judged: JudgedText;
   try {
     judged = await judgeText(ctx.judge, { request: kept ? ctx.saidBefore ?? "" : ctx.request, text: text.texts.join("\n\n"), points,
-      ...(ctx.answer && !kept ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
+      ...(ctx.answer && !kept && !made ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
   } catch (error) {
     if (ctx.caller.signal?.aborted) throw error;
     return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: errorMessage(error).slice(0, JUDGE_FAILURE_CHARS) });

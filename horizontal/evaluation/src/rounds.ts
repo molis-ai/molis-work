@@ -85,6 +85,7 @@ interface EvaluationRoundsOptions {
 interface Live {
   readonly abort: AbortController;
   why: EvaluationRoundStop;
+  since: string;
   settled: Promise<void>;
 }
 
@@ -109,7 +110,7 @@ export class EvaluationRounds {
     const own = () => store.listSamples({ purpose: "own" }).items.filter(sample => sample.task);
     switch (scope.kind) {
       case "all": return shipped(({ set_id }) => !set_id || !EVALUATION_SETS_APART.has(set_id));
-      case "set": return shipped(sample => sample.set_id === scope.set_id);
+      case "set": return shipped(sample => sample.set_id === scope.set_id && (scope.sample_ids?.includes(sample.sample_id) ?? true));
       case "own": return own();
       case "failed": {
         const missed = new Set(this.questions(getRound(store, scope.round_id)).flatMap(question => question.verdict === "failed" ? [question.sample_id] : []));
@@ -205,7 +206,7 @@ export class EvaluationRounds {
   }
 
   private go(round: StoredRound): void {
-    const running: Live = { abort: new AbortController(), why: "failed", settled: Promise.resolve() };
+    const running: Live = { abort: new AbortController(), why: "failed", since: this.options.nowIso(), settled: Promise.resolve() };
     this.live.set(round.round_id, running);
     running.settled = this.work(round, running).finally(() => { this.live.delete(round.round_id); this.options.changed?.(); });
     this.options.changed?.();
@@ -221,6 +222,7 @@ export class EvaluationRounds {
         if (signal.aborted) return end(running.why);
         const question = round.questions[at]!;
         if (question.runs.length >= round.times) { at++; continue; }
+        running.since = this.options.nowIso();
         try {
           const run = await this.options.doQuestion({ sample_id: question.sample_id, sample_version: question.sample_version, round_id: round.round_id,
             model: { provider_id: round.model.provider_id, model_id: round.model.model_id }, ...(round.judge ? { judge: round.judge } : {}) }, signal);
@@ -257,8 +259,8 @@ export class EvaluationRounds {
   private view(stored: StoredRound, verdicts = this.verdicts(stored)): EvaluationRoundView {
     const { questions, ...round } = stored;
     const results = questions.flatMap(question => { const verdict = this.verdictOf(stored, question, verdicts); return verdict === undefined ? [] : [verdict]; });
-    const orphaned = round.state === "running" && !this.live.has(round.round_id);
-    return { ...round, ...(orphaned ? { state: "stopped" as const, stopped_by: "host_closed" as const } : {}), tally: tallyOf(results), usage: addUsage(questions.flatMap(question => question.runs.map(run => run.usage))) };
+    const live = this.live.get(round.round_id), orphaned = round.state === "running" && !live;
+    return { ...round, ...(live ? { question_since: live.since } : {}), ...(orphaned ? { state: "stopped" as const, stopped_by: "host_closed" as const } : {}), tally: tallyOf(results), usage: addUsage(questions.flatMap(question => question.runs.map(run => run.usage))) };
   }
 
   private questions(round: StoredRound, verdicts = this.verdicts(round)): readonly EvaluationRoundQuestion[] {

@@ -178,8 +178,11 @@ export interface EvaluationEvaluatorRule {
   /** Fact and content role supplying the text the points are judged on. */
   readonly evidence_source?: { readonly fact: string; readonly role: string };
   readonly points?: readonly EvaluationPoint[];
-  /** `kept`: the points are about what was kept of the earlier conversations (`EvaluationAnswer.kept`), beside what the person said in them. Absent: about the answer. */
-  readonly about?: "kept";
+  /**
+   * `kept`: the points are about what was kept of the earlier conversations (`EvaluationAnswer.kept`), beside what the person said in them.
+   * `made_plugin`: about what the plugin the question had made gave back when it was used, whatever the Assistant said of it. Absent: about the answer.
+   */
+  readonly about?: "kept" | "made_plugin";
   readonly expected_posture?: EvaluationOpportunityPosture;
   /** Other postures that are as good as the expected one here. */
   readonly accepted_postures?: readonly EvaluationOpportunityPosture[];

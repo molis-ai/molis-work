@@ -218,7 +218,8 @@ export interface EvaluationAnswer {
 /** Which questions a round does. `failed`: those a past round did not get right. */
 export type EvaluationRoundScope =
   | { readonly kind: "all" }
-  | { readonly kind: "set"; readonly set_id: EvaluationSetId }
+  /** `sample_ids`: only these of the set. */
+  | { readonly kind: "set"; readonly set_id: EvaluationSetId; readonly sample_ids?: readonly string[] }
   | { readonly kind: "own" }
   | { readonly kind: "failed"; readonly round_id: string }
   | { readonly kind: "samples"; readonly sample_ids: readonly string[] };
@@ -263,6 +264,8 @@ export interface EvaluationRoundView {
   readonly platform_version: string;
   readonly started_at: string;
   readonly ended_at: string | null;
+  /** While it runs: when the question under way was begun. */
+  readonly question_since?: string;
   /** `total` counts every question of the round; the three verdicts add up to those done so far. */
   readonly tally: EvaluationTally;
   readonly usage: EvaluationRunUsage & { readonly timed_runs: number };
@@ -349,7 +352,7 @@ export const EVALUATION_JUDGE_OPTIONS_SCHEMA = objectSchema({ trials: count, swa
 
 const SCOPE_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "all" } }),
-  objectSchema({ kind: { const: "set" }, set_id: { enum: EVALUATION_SETS } }),
+  objectSchema({ kind: { const: "set" }, set_id: { enum: EVALUATION_SETS }, sample_ids: { type: "array", minItems: 1, items: token } }, ["kind", "set_id"]),
   objectSchema({ kind: { const: "own" } }),
   objectSchema({ kind: { const: "failed" }, round_id: token }),
   objectSchema({ kind: { const: "samples" }, sample_ids: { type: "array", minItems: 1, items: token } }),

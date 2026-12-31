@@ -86,7 +86,7 @@ const EVALUATOR_RULE_SCHEMA = objectSchema({
     requirement: shortText,
     forbidden: { type: "boolean" },
   }, ["point_id", "requirement"]) },
-  about: { const: "kept" },
+  about: { enum: ["kept", "made_plugin"] },
   expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
   accepted_postures: { type: "array", items: { enum: EVALUATION_OPPORTUNITY_POSTURES } },
   required_facts: { type: "array", items: token },

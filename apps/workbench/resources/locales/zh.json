@@ -15105,6 +15105,8 @@
     "workbench.sessions.handoff.source": "查看原文",
     "workbench.sessions.handoff.source-of": "查看原文：{text}",
     "workbench.sessions.handoff.left-behind": "登录状态和权限不会随交接带入。",
+    "workbench.sessions.handoff.checking": "正在读取交接信息…",
+    "workbench.sessions.handoff.unread": "交接信息读取失败：",
     "workbench.sessions.handoff.reading": "正在从原对话中提炼要点…",
     "workbench.sessions.handoff.own": "跳过，手动填写",
     "workbench.sessions.handoff.unprepared": "未能整理交接内容。请写下接下来要做的事。",

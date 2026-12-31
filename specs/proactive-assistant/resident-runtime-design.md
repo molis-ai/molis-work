@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`106`/`108`）：休眠分区的到期工作（Todo 提醒、Jelly 日程、Images 队列及对齐 `#2257` 的 Feed 唤醒）统一改走平台 `horizontal/scheduler` 到期登记，到点只唤醒单分区的单插件实例（`S-partition-wake-scope`）；个人空间总览读声明式 `overview_projection` 索引取代 `home_aggregate` 与 `#2254` 过渡静息读数，同时严格保留第 `95-3` 批 7 天漏跑过期语义。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`106`/`108`）：休眠分区的到期工作（Todo 提醒、Jelly 日程、Images 队列及对齐 `#2257` 的 Feed 唤醒）统一改走平台 `horizontal/scheduler` 到期登记，到点只唤醒单分区的单插件实例（`S-partition-wake-scope`）；个人空间总览读声明式 `overview_projection` 索引取代 `home_aggregate` 与 `#2254` 过渡静息读数，同时严格保留第 `95-3` 批 7 天漏跑过期语义。
 
 ## 0. 给人讲清楚
 

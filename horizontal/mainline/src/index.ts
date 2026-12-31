@@ -13,7 +13,7 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
   type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codeOf, untilCancelled } from "./sources.js";
-import { belongingTo, checkItemPlacement, itemLineScope, placeInItem, revertChanges, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
+import { belongingTo, checkItemPlacement, inReads, itemLineScope, placeInItem, revertChanges, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { compareCodeUnits, isNonEmptyString as text, isRecord as record } from "@molis-ai/molis-work-contracts/platform/json";
 import { actionReferenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -341,7 +341,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
   const on = new Set(already.map(event => subjectKey(event.subject))), off = scope.held.filter(subject => !on.has(subjectKey(subject)));
   if (!off.length) return [];
   const declarations = scope.declarations, kinds = [...new Set(off.map(subject => subject.kind))];
-  const found = await Promise.all(kinds.map(async kind => {
+  const found = await Promise.all(kinds.flatMap(kind => inReads(off.filter(subject => subject.kind === kind)).map(async subjects => {
     const declared = declarations.find(object => object.kind === kind), view = declared && directory.find(candidate => candidate.availability.available
       && candidate.provider.provider_id === declared.provider_id && candidate.action.input_type === PRESENTATION_VALUES_INPUT_TYPE
       && candidate.action.output_type === PRESENTATION_VALUES_OUTPUT_TYPE && candidate.action.subject_kinds.includes(kind));
@@ -350,7 +350,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
     if (!roles.due && !roles.happened && !roles.status) return [];
     try {
       const values = await untilCancelled(reader.signal, signal => client.invoke({ ...reader, signal }, referenceOf(view),
-        { subjects: off.filter(subject => subject.kind === kind), fields: [...new Set([roles.title, roles.due, roles.happened, roles.status].filter((key): key is string => !!key))] })) as PresentationValues;
+        { subjects, fields: [...new Set([roles.title, roles.due, roles.happened, roles.status].filter((key): key is string => !!key))] })) as PresentationValues;
       return values.items.flatMap((entry): GatheredWorkEvent[] => {
         if ((entry.state !== "ok" && entry.state !== "stale") || !entry.values) return [];
         const value = (key?: string) => key ? entry.values![key] : undefined, fieldText = (key?: string) => typeof value(key) === "string" ? value(key) as string : undefined;
@@ -364,7 +364,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
       });
     } catch (error) { reader.signal?.throwIfAborted(); return []; }
-  }));
+  })));
   return found.flat();
 }
 

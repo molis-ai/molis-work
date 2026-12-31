@@ -187,7 +187,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 ## 9. 参考
 
 - [plugin-platform-v2](../archive/plugin-platform-v2/spec.md)：插件、MCP 与宿主装配。
-- [prologue-adoption](../prologue-adoption/spec.md)：Molis 的 MCP 采用与剩余边界。
+- [prologue-adoption](../archive/prologue-adoption/spec.md)：Molis 的 MCP 采用与剩余边界。
 - [Agent Host](../../docs/horizontal/agent-host.md)：项目 MCP 配置与 partial 能力。
 - [MCP 规范](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
 - [Claude Code MCP](https://code.claude.com/docs/en/mcp)

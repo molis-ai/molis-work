@@ -38,6 +38,7 @@
     "lingguang.assistant.bring": "Attach only",
     "lingguang.assistant.example": "For example, make a checklist for the crew",
     "lingguang.assistant.send": "Send",
+    "lingguang.assistant.changed": "The attachments have changed. {scope}",
     "lingguang.assistant.note": "This idea will be attached.",
     "lingguang.assistant.recent": "This idea and the last {count} brainstorm messages will be attached.",
     "lingguang.chat.draft-head": "Lingguang · Generating (not saved)",

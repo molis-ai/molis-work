@@ -50,7 +50,7 @@ The desktop app keeps these existing capabilities:
   - **Taking down.** What was seen, done or is no longer news leaves Notification Center too, and after signing out all of it does, with the number.
 - Talking to the local service: the account bridge, the Shelf, work-preparation uploads and the system's banners share one HTTP/1.1 client. Each request first checks, on the same connection, that the service holds this Home's control key, and only then sends the token and the content.
 
-The desktop app has no separate Tauri Keychain adapter either. The Local Host wires the platform's secret and credential backend in one place through `FileSecretStore`: on macOS the `keychain+aes-gcm` backend is on by default, and isolated tests and explicit file mode write to `security/secrets.json` with `MOLIS_WORK_SECRET_BACKEND=file`. Features that do not exist are not presented as if they had been brought over.
+The desktop app has no separate Tauri Keychain adapter either. The Local Host wires the platform's secret and credential backend (`SecretStore`) in one place through `createFileSecretStore`: on macOS the `keychain+aes-gcm` backend is on by default, and isolated tests and explicit file mode write to `security/secrets.json` with `MOLIS_WORK_SECRET_BACKEND=file`. Features that do not exist are not presented as if they had been brought over.
 
 ## In this repository
 

@@ -48,7 +48,7 @@ export interface SessionIndex {
   /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
-  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  /** What its plugin's page knows it by, as it was made with or as its latest round that said so did (`session_item`). */
   item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;

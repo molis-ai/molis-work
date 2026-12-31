@@ -4,7 +4,7 @@
 
 > **2026-12-29 团队权限 v0.3**　用户确认团队所有者可查看本团队所有项目，管理员与成员按项目授权访问。普通成员可建项目，查看者可在授权范围内私下使用 AI。负责人离队时由团队所有者接管或指定继任人。执行边界和验收见[项目权限与负责人交接](project-access.md)。下文涉及旧共享范围的描述以本次决定为准。
 
-> **2026-12-20 讨论交接**　[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)先把[本地讨论](../project-discussion/spec.md#handoff)纳入 1.0 前总验收。团队沿已验路径补多人差异。SRV-4-1 定可见范围与冲突表现，SRV-6-A 接成员、访问控制和按接收人过滤的卡片，SRV-6-C 以两个真实身份验撤权、断线和恢复。既有云端证据仍有效，需按实际差异复验。
+> **2026-12-20 讨论交接**　[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)先把[本地讨论](../archive/project-discussion/spec.md#handoff)纳入 1.0 前总验收。团队沿已验路径补多人差异。SRV-4-1 定可见范围与冲突表现，SRV-6-A 接成员、访问控制和按接收人过滤的卡片，SRV-6-C 以两个真实身份验撤权、断线和恢复。既有云端证据仍有效，需按实际差异复验。
 
 > **2026-12-12 实施入口**　[团队同步整改方案](sync-remediation.md)记录已合入路径、复现条件、修复顺序及验收要求。下文的开发状态按 2026-10-28 草案理解，当前进度见[交付记录](../post-anticorruption-roadmap/reference/delivery-status.json)和[双账号 QA](../../docs/qa/2026-12-12/team-sync.md)。团队记忆的现行发布和收回规则见[团队记忆需求](../team-memory/spec.md)。
 

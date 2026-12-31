@@ -1220,7 +1220,7 @@ T10 不依赖其余各片，也不碰文字工具。
 
 **约定：** `skills/<skill_id>/SKILL.md` 是默认语言，标准格式不变；译文是同目录的 `SKILL.<语言>.md`。和 `locales/<语言>.json` 一样由约定路径得出，加一种语言不写路径。**只有 `SKILL.md` 的是合法包**，外部导入不需要语言标记。
 
-逐条对照 `specs/skill-packs/contract-design.md`（08 C-1、C-2 还没合，现在改最便宜，**改动归第 08 批**）：
+逐条对照 `specs/archive/skill-packs/contract-design.md`（08 C-1、C-2 还没合，现在改最便宜，**改动归第 08 批**）：
 
 | 卡点 | 位置 | 规则 |
 | --- | --- | --- |

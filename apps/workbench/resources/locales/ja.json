@@ -15030,6 +15030,8 @@
     "workbench.sessions.handoff.source": "元の発言",
     "workbench.sessions.handoff.source-of": "元の発言を見る：{text}",
     "workbench.sessions.handoff.left-behind": "ログイン情報と権限は引き継がれません。",
+    "workbench.sessions.handoff.checking": "引き継ぎ情報を読み取っています…",
+    "workbench.sessions.handoff.unread": "引き継ぎ情報を読み取れませんでした：",
     "workbench.sessions.handoff.reading": "会話から要点を抽出しています…",
     "workbench.sessions.handoff.own": "スキップして自分で入力",
     "workbench.sessions.handoff.unprepared": "引き継ぎ内容をまとめられませんでした。次にすることを入力してください。",

@@ -12,7 +12,7 @@ import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftFo
   type RiskPageState, type RiskRecord, type RiskReview, type RiskRow, type RiskStatus, type RiskStatusSet } from "./views.js";
 
 /**
- * The risk page (specs/risk-plugin/implementation.md §4.1): the overview, one risk's record and the new-risk form on the stage; one risk,
+ * The risk page (specs/archive/risk-plugin/implementation.md §4.1): the overview, one risk's record and the new-risk form on the stage; one risk,
  * compact, in the side panel. Every write goes through the risk's own actions and the page reads the record again from its answer.
  */
 

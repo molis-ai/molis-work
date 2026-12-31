@@ -14,6 +14,7 @@ import { handleAgentDefinitionsHttp } from "./agent-definitions/skill-settings-h
 import { HOSTED_PART_ROUTES, PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
 import { projectLinesFor } from "./project-lines.js";
+import { beginProjectPage, endUnopenedPage, projectPageBegun } from "./project-opening.js";
 import { arriveAtProjectPage } from "./web-appearance.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-type-registry.js";
@@ -47,7 +48,7 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
-  agentChecksRoute, agentNetworkRoute, agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
+  agentChecksRoute, agentNetworkRoute, agentReviewsRoute, agentSurfaceRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
   homeDockRoute, installedPluginsRoute, pluginPageRoute, projectAssistantRoutes, projectNotFoundRoute,
   projectProbeRoutes, projectRuntimeRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
   workspaceMembershipRoute,
@@ -205,6 +206,7 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "project-plugin-consents", handle: context => handlePluginConsentSettingsHttp(context, context.hostReference) },
   sideViewRoute,
   sideFilesRoute,
+  { id: "project-opening", handle: beginProjectPage },
   { id: "project-runtime", handle: async context => {
     const preview = context.request.headers[UI_LANGUAGE_PREVIEW_HEADER] !== undefined;
     if (preview && !context.localHost.projects().some(project => project.storage_key === context.hostReference.storage_key && project.state === "ready")) {
@@ -216,7 +218,9 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
         if (home && !preview) projectLinesFor(context.localHost, home).visit(context.options.projectId);
         return dispatchWebRoutes(PROJECT_RUNTIME_ROUTES, projectRuntimeContext(context, runtime));
       });
+      if (projectPageBegun(context.response)) endUnopenedPage(context);
     } catch (error) {
+      if (projectPageBegun(context.response)) { endUnopenedPage(context, error); return true; }
       const missing = sqliteErrorName(error) === "SQLITE_CANTOPEN" || (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
       if (!missing || fs.existsSync(context.options.databasePath) || !await respondIfProjectDeleted(context)) throw error;
     }
@@ -358,6 +362,7 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   agentReviewsRoute,
   agentChecksRoute,
   agentNetworkRoute,
+  agentSurfaceRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
     handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent) },
   boardRoute,

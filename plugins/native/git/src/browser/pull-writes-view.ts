@@ -102,7 +102,7 @@ export const commentActs = (state: WritesState, comment: PullTalk["comments"][nu
 /** Comments on lines that GitHub has not confirmed, told here as well: their file may be closed, or their line gone from the change. Not one whose card is open: that stands under its line. */
 export const lineSends = (state: WritesState) => state.sends.filter(send => send.kind === "line" && placeOf("line", send.target) !== state.card?.place && (send.problem !== null || send.state !== "waiting")).map(send => { const { path, line } = lineOf(send.target)!; return `<div class="pr-stray"><p class="pr-hint" title="${esc(path)}" translate="no">${esc(baseName(path))}:${line}</p>${outgoing(state, "line", send.target)}</div>`; }).join("");
 
-export const commentPart = (state: WritesState) => outgoing(state, "comment") + (free(state, "comment") ? `<div class="pr-acts">${button("comment", uiText("git.pulls.comment"), { glyph: "message", disabled: state.card !== null })}</div>` : "");
+export const commentPart = (state: WritesState, name: string) => outgoing(state, "comment") + (free(state, "comment") ? `<div class="pr-acts pr-compose" role="group" aria-label="${uiText("git.pulls.comment")}">${button("comment", uiText("git.pulls.comment-at", { name }), { glyph: "message", disabled: state.card !== null })}</div>` : "");
 
 export const rerunPart = (state: WritesState, job: number | null) => job === null ? { act: "", below: "" }
   : { act: free(state, "rerun", String(job)) ? button("rerun", uiText("git.pulls.rerun"), { value: String(job), disabled: state.card !== null }) : "", below: outgoing(state, "rerun", String(job)) };

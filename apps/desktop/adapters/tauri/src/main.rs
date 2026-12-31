@@ -337,9 +337,82 @@ fn show_native_quit_alert(_locale: &NativeLanguage) -> bool {
     true
 }
 
-/// Quitting a desktop that owns the running Host asks first only while something would be cut off
-/// (`quit_asks_first`): active work, or a Host that does not answer while its process is alive. An idle Host quits at once. A bounded `<=400ms` probe runs off the main
-/// thread; a Host started outside the desktop keeps running and the desktop exits immediately.
+enum SaveOutcome {
+    Cancelled,
+    Saved,
+    Confirmed,
+}
+
+/// Only the main Workbench can have pending saves. Ask it once, then sample its
+/// answer off the UI thread. No page can initiate a quit through this check.
+fn saves_before_quit(app: &tauri::AppHandle, owns_host: bool) -> SaveOutcome {
+    let Some(main) = app.get_webview_window("main") else {
+        return SaveOutcome::Saved;
+    };
+    let Ok(url) = main.url() else {
+        return SaveOutcome::Cancelled;
+    };
+    if !ipc_caller_allowed(main.label(), Some(&url)) {
+        return SaveOutcome::Saved; // The shell's own startup or disconnected screen.
+    }
+    let origin = host_port::origin();
+    let mut action = "start";
+    let mut asking = false;
+    loop {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let script = format!(
+            "location.origin==='{}' && (globalThis.molisWorkQuit?.('{}', {owns_host}) ?? '{}')",
+            origin,
+            action,
+            if action == "start" { "ready" } else { "stay" }
+        );
+        if main
+            .eval_with_callback(script, move |value| {
+                let _ = tx.try_send(value);
+            })
+            .is_err()
+        {
+            return SaveOutcome::Cancelled;
+        }
+        // A stalled or destroyed webview is not consent to discard work.
+        let Ok(value) = rx.recv_timeout(Duration::from_secs(10)) else {
+            return SaveOutcome::Cancelled;
+        };
+        match value.as_str() {
+            r#""ready""# => return SaveOutcome::Saved,
+            r#""confirmed""# => return SaveOutcome::Confirmed,
+            r#""waiting""# => asking = false,
+            r#""ask""# => {
+                if !asking {
+                    show_main_window(app);
+                    asking = true;
+                }
+            }
+            _ => return SaveOutcome::Cancelled,
+        }
+        thread::sleep(Duration::from_millis(if action == "start" {
+            40
+        } else {
+            200
+        }));
+        action = "status";
+    }
+}
+
+fn cancel_quit(app: &tauri::AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.eval(format!(
+            "if(location.origin==='{}') globalThis.molisWorkQuit?.('resume')",
+            host_port::origin()
+        ));
+    }
+    app.state::<runtime::RuntimeState>()
+        .quit_in_progress
+        .store(false, Ordering::Release);
+}
+
+/// Wait for the current save even when the web service is externally owned.
+/// Only an owned service can lose running work, so only that case needs the active-work probe.
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let runtime = app.state::<runtime::RuntimeState>();
     if runtime.quit_confirmed.load(Ordering::Acquire) {
@@ -350,19 +423,23 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
         return;
     }
     let owns_host = desktop_owns_web_service(app.state::<WebServiceState>().inner());
-    if !owns_host {
-        runtime.quit_confirmed.store(true, Ordering::Release);
-        runtime.quit_in_progress.store(false, Ordering::Release);
-        app.exit(0);
-        return;
-    }
     let handle = app.clone();
     let spawned = thread::Builder::new()
         .name("molis-work-quit-check".into())
         .spawn(move || {
-            let probed = web_identity::answer_with_timeout(Duration::from_millis(400));
-            let child_alive = owned_web_service_alive(handle.state::<WebServiceState>().inner());
-            let asks = quit_asks_first(probed.as_ref().map_err(|_| ()), child_alive);
+            let outcome = saves_before_quit(&handle, owns_host);
+            if matches!(outcome, SaveOutcome::Cancelled) {
+                show_main_window(&handle);
+                cancel_quit(&handle);
+                return;
+            }
+            // An explicit quit after a slow save already included the consequences for running work.
+            let asks = owns_host && matches!(outcome, SaveOutcome::Saved) && {
+                let probed = web_identity::answer_with_timeout(Duration::from_millis(400));
+                let child_alive =
+                    owned_web_service_alive(handle.state::<WebServiceState>().inner());
+                quit_asks_first(probed.as_ref().map_err(|_| ()), child_alive)
+            };
             let main_handle = handle.clone();
             let dispatched = handle.run_on_main_thread(move || {
                 let runtime = main_handle.state::<runtime::RuntimeState>();
@@ -376,14 +453,11 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
                     runtime.quit_in_progress.store(false, Ordering::Release);
                     main_handle.exit(0);
                 } else {
-                    runtime.quit_in_progress.store(false, Ordering::Release);
+                    cancel_quit(&main_handle);
                 }
             });
             if dispatched.is_err() {
-                handle
-                    .state::<runtime::RuntimeState>()
-                    .quit_in_progress
-                    .store(false, Ordering::Release);
+                cancel_quit(&handle);
             }
         });
     if spawned.is_err() {
@@ -607,7 +681,13 @@ fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                         Some(text(words::APP_MENU_HIDE_OTHERS)),
                     )?,
                     &separator()?,
-                    &PredefinedMenuItem::quit(handle, Some(text(words::APP_MENU_QUIT)))?,
+                    &MenuItem::with_id(
+                        handle,
+                        "app_quit",
+                        text(words::APP_MENU_QUIT),
+                        true,
+                        Some("CmdOrCtrl+Q"),
+                    )?,
                 ],
             )?,
             &Submenu::with_items(
@@ -681,7 +761,9 @@ fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(app_menu(app.handle())?)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
-        if matches!(id, "zoom_in" | "zoom_out" | "zoom_reset") {
+        if id == "app_quit" {
+            request_quit(app);
+        } else if matches!(id, "zoom_in" | "zoom_out" | "zoom_reset") {
             change_zoom(app, id);
         }
     });
@@ -1769,8 +1851,8 @@ fn main() {
         if let tauri::RunEvent::Reopen { .. } = event {
             open_molis_work(app);
         }
-        // ⌘Q and every other way out go through `request_quit`: an idle Host quits at once; active
-        // work or a Host that does not answer while its process is alive asks first.
+        // The menu and ⌘Q call request_quit directly. Also handle Tauri exits here.
+        // System termination on macOS can bypass ExitRequested altogether.
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
             if let Some(main) = app.get_webview_window("main") {
                 save_window_placement(&main.as_ref().window());

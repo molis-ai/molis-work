@@ -526,6 +526,7 @@ export class PrologueRunStore {
         sequence: record.state.streaming_sequence,
       }])],
       activity: [...record.state.activity],
+      ...(record.state.no_browser ? { no_browser: record.state.no_browser } : {}),
       ...(record.state.pictures ? { pictures: record.state.pictures } : {}),
       ...(record.state.surface_wait || record.view.surface_wait ? { surface_wait: record.state.surface_wait } : {}),
       ...(record.state.checks ? { checks: record.state.checks } : {}),

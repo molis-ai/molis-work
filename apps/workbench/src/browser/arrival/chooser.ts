@@ -1,6 +1,7 @@
 import { createImeGuard, setLetters } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Host } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
+import { questionReferences } from "../reference-search.js";
 import { mountAttention } from "../shell/attention.js";
 import type { ShellUi } from "../shell/ports.js";
 
@@ -194,19 +195,14 @@ export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
 }
 
 export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts">, route: Host["route"]): Host {
+  const references = questionReferences(route, () => globalThis.t.text("workbench.chooser.search-not-available-right-now-try-again-later"));
   return {
     translate: globalThis.t.text, route, headers: () => molisWorkControlHeaders(), project: null,
     showToast: (message, failed = false) => {
       const text = typeof message === "string" ? message : molisWorkRequest.text(message);
       if (text) window.molisToast?.(text, { tone: failed || typeof message !== "string" ? "error" : "default" });
     },
-    interaction: (root, host) => ui.interaction(root, {
-      references: (source, query) => molisWorkRequest<import("@molis-ai/molis-work-contracts/services/search").SearchReferencesResponse>(
-        route("/api/search/references"), { body: { kinds: source.split(","), query },
-          fallback: globalThis.t.text("workbench.chooser.search-not-available-right-now-try-again-later") },
-      ).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
-      ...host,
-    }),
+    interaction: (root, host) => ui.interaction(root, { references, ...host }),
     receipts: ui.receipts(globalThis.t.text),
     placeholder: project => project?.title ? globalThis.t.text("workbench.chooser.ask-about-name-give-assistant-task", { name: project.title })
       : globalThis.t.text("workbench.chooser.ask-assistant-do-something-personal-space"),

@@ -6,7 +6,7 @@ A deletion only ever removes files from the current tree; Git history is not rew
 
 ## `.impeccable/`: review screenshots and design records
 
-`.impeccable/` appears in two kinds of places: at the repository root, and nested inside folders (`docs/design/<name>/.impeccable/`, `horizontal/plugin-studio/.impeccable/`; in the past the workbench and the archived goal timeline folder also had this subfolder, and both are removed). It holds review screenshots (`review/`), design records (`surfaces/`, `design.json`) and mock images (`mocks/`).
+`.impeccable/` used to appear in two kinds of places: at the repository root and nested inside folders. Today **0 tracked `.impeccable/` files** remain in the repository — the former root `.impeccable/`, workbench, archived goal timeline, prototype sidecars, and the last nested sidecar (`horizontal/plugin-studio/.impeccable/design.json`, along with `specs/archive/plugin-builder/ui/design/approved-comp.png`) have all been removed to Git history (`a45ddf09fc`). Historically it held review screenshots (`review/`), design records (`surfaces/`, `design.json`) and mock images (`mocks/`).
 
 **Keep only what is named.** A file stays in the tree if and only if a current spec, doc, Skill, test or script names it, or names the review group it belongs to:
 
@@ -30,11 +30,10 @@ git grep -n -i "sidecar" -- '*DESIGN.md'
 
 **No longer machine-checked** (`113-2`, decision 70): the guardrail in `pnpm health:check` that counted committed `.impeccable/` files per review group and allowed the count only to go down (`scripts/gates/impeccable-files.mjs`) is retired. The rule still holds and review checks it: overwriting an image of the same name, renaming within a group and deleting files are all fine; adding an image, adding a review group or moving a file from one group to another needs a reason in the PR why it must be committed. Check "is it named" with the method above.
 
-**The 2026-10-08 cleanup**: 1,104 files (1,085 at the root, 19 nested, about 112 MiB) were cut to 318 (about 21 MiB):
-
-- 314 at the root: 313 in `review/` (review groups named by a current spec or test, such as `action-service` and `continuous-v11`, plus six images under `feed/` linked from the Feed record), and 1 in `surfaces/` (`feed-source-workbench.md`, named by the Feed plugin's DESIGN.md).
-- 4 nested (the 2026-10-08 baseline; on 2026-11-21, `91-0a` further deleted, under decision 60 ⑤, 3 prototype sidecars superseded by the root `DESIGN.md` and `packages/design-system/resources/`, so only `horizontal/plugin-studio/.impeccable/design.json` remains): the original 4 were `docs/design/archive/molis-work-onboarding/prototype/` (deleted), `docs/design/archive/molis-work-onboarding/oauth-redesign/` (deleted), `docs/design/archive/soft-workbench/` (deleted) and `horizontal/plugin-studio/` (kept).
-- Deleted: review groups nobody named, all of `mocks/`, `critique/`, `goalboard-surface-brief.md`, the root `design.json` (the root `DESIGN.md` does not rely on it), old workbench surface records (2), and 13 review images of the archived goal timeline design.
+**Historical cleanups**:
+- **2026-10-08 cleanup**: 1,104 files (1,085 at the root, 19 nested, about 112 MiB) were cut to 318 (about 21 MiB): 314 at the root (313 in `review/`, 1 in `surfaces/feed-source-workbench.md`) and 4 nested (`docs/design/archive/molis-work-onboarding/prototype/`, `oauth-redesign/`, `docs/design/archive/soft-workbench/`, and `horizontal/plugin-studio/`).
+- **2026-11-21 (`91-0a`, decision 60 ⑤) & subsequent removals**: the 3 prototype sidecars, all remaining 314 root `.impeccable/` files, and on 2026-12-31 the final nested sidecar (`horizontal/plugin-studio/.impeccable/design.json`, plus `specs/archive/plugin-builder/ui/design/approved-comp.png`) were removed to Git history (`a45ddf09fc`). Today **0 tracked `.impeccable/` files** remain anywhere in the repository.
+- Deleted in 2026-10-08: review groups nobody named, all of `mocks/`, `critique/`, `goalboard-surface-brief.md`, the root `design.json` (the root `DESIGN.md` does not rely on it), old workbench surface records (2), and 13 review images of the archived goal timeline design.
 
 Every deleted file is in commit `e4bdeb12`:
 

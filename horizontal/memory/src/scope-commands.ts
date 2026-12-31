@@ -15,7 +15,9 @@ import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { belongsToMemorySession, checkFirst, isAlways } from "./policy.js";
+import { inAiWords, type PatternBasisApi } from "./pattern-basis.js";
+import { belongsToMemorySession, checkFirst, isAlways, isMatter, isPattern } from "./policy.js";
+import { readMemoryInputSource } from "./sources.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, readableBy, spaceOf, stillMeet, usedIn, type MemoryReaderAccess } from "./spaces.js";
 import { memoryErrors, optSignal, personOnly, refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
@@ -45,6 +47,7 @@ export interface ScopeCommandsPorts {
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
   conversations: Pick<MemoryConversationsApi, "gives" | "opened" | "skipped">;
+  patternBasis: Pick<PatternBasisApi, "of" | "stands">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -89,7 +92,7 @@ export interface MemoryScopeCommandsApi {
   forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
   /** What the person said of how they like things, on these cards, for a call that goes by them: whole, the latest changed first, as many as fit. */
   habits(caller: MemoryCaller, request: MemoryHabitsRequest): Promise<MemoryHabitsFound>;
-  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
+  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
   clear(caller: MemoryCaller, spaces: MemorySpaces): Promise<MemoryClearResult>;
@@ -131,10 +134,10 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
   // only what applies to it.
   const reading = ctx.located(caller, { deciding: caller.purpose !== "task" });
   const read = (await (caller.person ? reading : refusedAsNothing(reading))).filter(one => usedIn(one.meta.spaces, wanted));
-  const out = skippedHere(ports, caller), oldest = new Date(ports.now().getTime() - MEMORY_LAST_AFTER_DAYS * 86_400_000).toISOString(), last = new Set<string>();
+  const out = skippedHere(ports, caller), oldest = new Date(ports.now().getTime() - MEMORY_LAST_AFTER_DAYS * 86_400_000).toISOString(), last = new Set<string>(), every = ports.cards.always(caller.actor_id);
   const all = read.filter(one => !out.has(one.entry.memory_id)).map(one => {
     const item = ctx.item(caller, one);
-    if (!item.always && item.looked_at !== null && item.looked_at < oldest) last.add(item.memory_id);
+    if (!item.always && !item.cards.some(id => every.has(id)) && item.looked_at !== null && item.looked_at < oldest) last.add(item.memory_id);
     return ctx.shown(caller, item);
   }), named = request.card_id !== undefined || !!request.query?.trim();
   // An AI finds its way by the directory first: only a card it names, or words it looks for, bring the memories themselves. All of it is
@@ -146,8 +149,8 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && (!request.sources?.length || request.sources.includes(view.source)) && (!request.states?.length || request.states.includes(view.state))
     && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
-  // What nobody looked at for long comes after the rest.
-  items.sort((a, b) => Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
+  // What sums up others comes first, and what nobody looked at for long after the rest.
+  items.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern) || Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
   // An AI is told where two of them say otherwise and the person has not settled which holds, also once they are used in different places: it reads both here, and the person is there to ask.
   const now = ports.now(), used = read.filter(({ entry, meta }) => !out.has(entry.memory_id) && meta.state === "active" && !isExpired(meta, now));
   if (!caller.person) for (const [a, b] of openConflicts(ports.ledger.pairs(caller.actor_id), used))
@@ -273,23 +276,33 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
 
 /**
  * What a round starts with: the cards with something this reader may read here (`directory`), and `pinned`: what the person has every round given,
- * then what its conversation opened before.
+ * then what its conversation opened before, then what is on a card whose memories are always given (`MemoryCard.always`).
  * Only from the spaces the person lets come up by themselves; what is used elsewhere stays bound, so the AI can still open it when they name it.
  * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
  * the runtime carries as many as the round has room for.
  */
-async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
+async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe, situation: MemorySituation | undefined): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
   if (!automatic.length) return { pinned: [] };
   const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = new Set(recipe.skipped);
   const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) && !out.has(entry.memory_id));
   const { cards, unfiled } = ctx.ports.cards.directory(reader, readable.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) })));
-  // Without the counts: one more memory on a card would have the whole directory said again.
-  const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when })), unfiled: unfiled > 0 };
   const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
-  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
+  const mine = [...always], before = opened.filter(id => there.has(id) && !always.has(id));
+  // What is on a card that is always given: what holds here and can be gone by as it stands. One to check first, or that another contradicts, says so only in the look-up.
+  const switched = ctx.ports.cards.always(caller.actor_id), at = new Set(openConflicts(ctx.ports.ledger.pairs(caller.actor_id), readable).flatMap(pair => pair.map(one => one.entry.memory_id)));
+  const onCard = readable.map(one => ({ one, id: one.entry.memory_id, cards: cardsOf(one.entry.memory_id) })), named = new Set([...mine, ...before]);
+  const brought = onCard.filter(({ one, id, cards: on }) => !named.has(id) && on.some(card => switched.has(card)) && applies(one.meta.applies, situation, now) && !checkFirst(one.entry.meta) && !at.has(id)).map(({ one }) => one).sort(newestFirst).map(one => one.entry.memory_id);
+  // The directory says of a card that it is given only where nothing on it is left for the AI to open it for.
+  const pinned = new Set([...named, ...brought]), partly = new Set(onCard.flatMap(({ id, cards: on }) => pinned.has(id) ? [] : on)), given = new Set([...switched].filter(card => !partly.has(card)));
+  // Without the counts: one more memory on a card would have the whole directory said again.
+  const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when, ...(given.has(card_id) ? { given: true as const } : {}) })), unfiled: unfiled > 0 };
+  const from = (memory_id: string) => ({ ...place!, memory_id });
+  return { pinned: [...mine.map(id => ({ ...from(id), always: true as const })), ...before.map(from), ...brought.map(from)], ...(readable.length ? { directory } : {}) };
 }
 
+/** What is summed up first, then the latest: where not all of them fit, those are the ones to have. */
+const newestFirst = (a: Located, b: Located): number => Number(isPattern(b.entry.meta)) - Number(isPattern(a.entry.meta)) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id);
 /** Short, as what is found by them is: whole sentences, 600 characters in all. */
 const HABITS_CHARS = 600;
 const HABIT_KINDS: readonly string[] = ["preference", "convention"];
@@ -302,11 +315,11 @@ async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, { cards, obj
     && !out.has(entry.memory_id) && applies(meta.applies, about, now) && on(entry.memory_id).some(id => cards.includes(id)));
   const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), found);
   let left = HABITS_CHARS;
-  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
+  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort(newestFirst)
     .flatMap(({ entry: { memory_id, text } }) => text.length > left ? [] : (left -= text.length, [{ memory_id, text }])) };
 }
 
-async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
+async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number } = {}): Promise<MemoryChange[]> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : ctx.boundSpaces(caller).filter(space => !filter.spaces || filter.spaces.includes(space));
   let own: Set<string> | undefined;
@@ -321,7 +334,7 @@ async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, fi
     ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
       ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}),
       ...(filter.since !== undefined ? { since: filter.since } : {}),
-      include: ({ spaces, memory_id, session_id }) => usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
+      include: ({ change_id, spaces, memory_id, session_id }) => (!filter.ids || filter.ids.has(change_id)) && usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
     }),
     caller.signal,
   );
@@ -371,12 +384,12 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     if (!caller.person && !bound.length) return [];
     // An AI's read is always the store's task read, which each memory's spaces narrow; its management read is narrowed by nothing.
     const reader: MemoryCaller = caller.person ? caller : also.deciding ? { ...caller, spaces: bound, purpose: "management", screened: true } : { ...caller, spaces: bound, purpose: "task" };
-    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller);
+    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access({ ...caller, spaces: bound }), stands = ports.patternBasis.stands(caller.actor_id);
     const result = entries.flatMap(entry => {
       if (forgetting.hidden("memory", entry.memory_id) && !((also.leaving || caller.leaving === entry.memory_id) && forgetting.leaving(entry.memory_id)) || isMergedAway(entry) && !also.merged) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
       const meta = fromEntryMeta(entry);
-      return meta && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
+      return meta && (caller.person || stands(entry)) && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
     });
     if (!caller.person) assertBound(caller, bound);
     forgetting.assertCurrent();
@@ -393,7 +406,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
 
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
     const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), used = use?.work === LOOKED_BY_PERSON ? ports.ledger.lastUse(one.entry.memory_id, LOOKED_BY_PERSON) : use, now = ports.now();
-    const expired = meta.state === "active" && isExpired(meta, now);
+    const expired = meta.state === "active" && isExpired(meta, now), away = expired ? "expired" as const : meta.state === "active" && !ports.patternBasis.stands(caller.actor_id)(one.entry) ? "basis-gone" as const : undefined;
+    const told_in = !caller.person && caller.consumer === "assistant" && isMatter(one.entry.meta) && meta.spaces.length === 1 && meta.spaces[0] === spaceOf(caller) ? ports.ledger.sources(caller.actor_id, one.entry.memory_id).map(source => readMemoryInputSource(source)?.session_id).find(Boolean) : undefined;
     const otherWork = !caller.person && (() => {
       const scene = memorySceneOfCaller(caller), scenes = one.entry.meta.classification?.scenes;
       if (scenes?.length && !scenes.includes(scene) && !scenes.includes("common")) return true;
@@ -410,14 +424,18 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}),
-      ...(otherWork ? { other_work: true as const } : {}),
+      state: away ? "disabled" : meta.state, state_reason: away ?? meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) && inAiWords(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
+      ...(otherWork ? { other_work: true as const } : {}), ...(told_in ? { told_in } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,
       looked_at: [use?.at, meta.updated_at, meta.created_at].reduce<string | null>((last, at) => at && !(last && last > at) ? at : last, null),
     };
   };
 
+  const patternOf = ({ actor_id, person }: MemoryCaller, id: string): NonNullable<MemoryItem["pattern"]> => {
+    const forgetting = ports.forgetting.readPhase();
+    return { rests_on: person ? (ports.patternBasis.of(actor_id, id) ?? []).filter(one => !forgetting.hidden("memory", one)) : [] };
+  };
   const shown: MemoryScopeCommandsApi["shown"] = (caller, one) => {
     if (caller.person) return one;
     const bound = boundSpaces(caller), here = spaceOf(caller);
@@ -443,7 +461,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     forRun: async (caller, request, unread) => {
       // Said also where nothing is brought: what an earlier round was given still stands in the conversation, and is refused by this.
       const recipe: MemoryRunRecipe = { ...buildRunRecipe(rule, caller, request), skipped: [...skippedHere(ports, caller)] };
-      return { ...recipe, ...await openingOf(readCtx, caller, recipe).catch((error: unknown) => {
+      return { ...recipe, ...await openingOf(readCtx, caller, recipe, request.situation).catch((error: unknown) => {
         caller.signal?.throwIfAborted();
         if (!unread) throw error;
         unread(error); return { unread: true as const };

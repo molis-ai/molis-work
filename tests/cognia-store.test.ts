@@ -43,6 +43,14 @@ test("Obsidian metadata, URL encoded relative links, aliases, attachments and am
   const target = store.materials().find(m => m.path === "b/中文 note.md")!; assert.equal(store.detail(target.id).incoming[0]?.id, material.id);
   const attachment = store.materials().find(m => m.role === "attachment")!; assert.deepEqual(store.download(attachment.id).bytes, Buffer.from([0, 1, 2]));
 }));
+test("opening a material reads the materials of its own source only, which are all a link can reach", fixture((store, _home, t) => {
+  store.commit(preview(store, [text("a.md", "[[b]]"), text("b.md", "# B")]).id);
+  store.commit(preview(store, [text("c.md", "[[b]]"), text("b.md", "# Other B")], "local:/other").id);
+  const { id, source_id } = store.materials().find(material => material.path === "b.md" && material.body === "# B")!;
+  const read = t.mock.method(store, "materialPage");
+  assert.deepEqual(store.detail(id).incoming.map(material => material.path), ["a.md"]);
+  assert.deepEqual(read.mock.calls.map(call => call.arguments[0].source_id), [source_id]);
+}));
 test("import validation handles 8MB attachments, UTF-8 failures, unsupported files and traversal", fixture((store) => {
   const binary = Buffer.alloc(8_000_000, 65); const p = preview(store, [{ path: "large.pdf", data: binary.toString("base64") }, { path: "invalid.md", data: Buffer.from([0xff]).toString("base64") }, text("unsafe.html", "<script>1</script>"), text(".obsidian/config.md", "secret")]);
   assert.equal(p.entries[0]?.status, "new"); assert.equal(p.entries.filter(e => e.status === "skipped").length, 3); store.commit(p.id); assert.equal(store.download(store.materials()[0]!.id).bytes.length, 8_000_000);

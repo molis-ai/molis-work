@@ -376,7 +376,6 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.waitFor(`${drawer} === 'over'`);
   await b.click("[data-directory-toggle]");
   assert.equal(await b.evaluate(drawer), "closed");
-  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] .git-more > summary`);
   await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-history]`);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-close')"), true);
   assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-results]').getAttribute('aria-busy')`), 'false');

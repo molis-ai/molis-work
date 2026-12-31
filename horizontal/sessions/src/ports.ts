@@ -272,6 +272,8 @@ export interface SessionsPorts {
   handoff?(): SessionHandoffPort;
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;
+    /** The version of the tool that `run` would start, as numbers with dots. */
+    version(entry: ExternalToolId, signal: AbortSignal): Promise<string>;
   };
   files: {
     resolveRoot(spec: ExternalToolPath): { root: string; exists: boolean };

@@ -65,11 +65,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       const round = await roundFor(context), session = await round.session(); session.assertCurrent();
       return round.identity(session.targetId);
     },
-    async scope(context) {
-      const round = await roundFor(context); round.assertCurrent();
-      if (!page.sourceKnown) throw browserErrors.load_failed("Page origin not confirmed", { key: "workbench.browser.error.site-unconfirmed" });
-      return page.snapshot().origin || "about:blank";
-    },
+    async scope(context) { return (await roundFor(context)).scope(); },
     async observe(kind, context, expected) {
       const round = await forExpected(context, expected); round.looking(); const bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },
@@ -98,6 +94,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       // Under way, it is the round's until the person acts on it, which takes it over.
       return page.controlMode === "person" && Date.now() - page.personAt < PERSON_PAUSE_MS ? "pause" : null;
     },
+    turned(context, elsewhere) { if (active?.context === context) active.turned(elsewhere); },
     onWaitChanged(listener, context) {
       const over = page.waitedFor(context.plugin_id), off = page.watch({ state: listener, frame: () => undefined });
       return () => { off(); over(); };

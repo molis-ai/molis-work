@@ -696,7 +696,7 @@ W5-01-GIT Git 离开 HYBRID 名单（G5，2026-10-23，③；分支 `migrate/git
 
 收尾组合验证（2026-10-18）：已合入 Pages 及其前置的现有 Runtime、成果服务和 Module 出口候选；完整 build、API/动作快照（均无额外变化）、boundary、merge-base health 与资源检查通过。真实暂时读不到再恢复的作业路径、外部检查安全及 SDK 作业回归 3 文件 72 条通过；日志 `/tmp/molis-job-combined-*.log`。25 项资源仍 7,478,901 B，本修复无页面变化；原 64 文件 581 条证据保留。共享核心全量与正式 PR/CI、合入 main 仍待，未将本地候选记作主线已修。
 
-独立复查 #675（`b75e20738`）确认 `AssistantJobs.#follower` 把 `store.get` 的全部异常都当作“工作不存在”，与 `specs/prologue-adoption/spec.md` §6.0o 已定的“工作不在就 refused；读不到算这次不知道，SDK 再看”冲突。在隔离 SQLite 文件上持有真实排他锁，真实 Prologue 适配器第一次检查即把作业置为 `needs-reconciliation/unchecked`，解锁后仍不恢复，查询未执行。复现基于 main `8dad2fb96` 的同一生产实现；不读取真实 Home。
+独立复查 #675（`b75e20738`）确认 `AssistantJobs.#follower` 把 `store.get` 的全部异常都当作“工作不存在”，与 `specs/archive/prologue-adoption/spec.md` §6.0o 已定的“工作不在就 refused；读不到算这次不知道，SDK 再看”冲突。在隔离 SQLite 文件上持有真实排他锁，真实 Prologue 适配器第一次检查即把作业置为 `needs-reconciliation/unchecked`，解锁后仍不恢复，查询未执行。复现基于 main `8dad2fb96` 的同一生产实现；不读取真实 Home。
 
 最小修复仅改 `apps/local-host/src/assistant/assistant-jobs.ts` 的授权查找：只吞掉 owner 明确的 `assistant.not_found`，其他异常向现有检查器传播；检查器继续使用原有 unknown 有界重查，不新建重试、计时器或状态。作业执行、授权撤销、五次未知后交人、通知、卡片及库版本均保持原合同。复用现有 `tests/assistant-business-gateway.test.ts` 的服务与适配器夹具，允许为这条用例传入隔离的真实文件数据库。
 
@@ -1082,7 +1082,7 @@ Images 后台执行的后续边界（本片不实现）：当前 `ImagesService.
 | 2026-10-05 | 规则里领取时代的字段（弹窗） | 删掉只留需要用户验收（推荐）；设置页标注不生效；这轮不动 | 删掉只留需要用户验收 | 目标模式、所需能力、自检、交叉/对抗评审人数、租约秒数没有流程读取；存储、动作、设置页只剩「需要用户验收」；真实 Home 5 条规则去掉其他字段，历史保留 |
 | 2026-10-05 | Goal 定义字段算不算兼容（弹窗） | 算现行定义保留（推荐）；改由事件约定承载 | 算现行定义保留 | 范围内外、约束、所需输入、承诺输出、验收标准、拆分复审与四个状态仍由创建 Goal、Goal 树、看板、交接包和 Coding 上下文写入和显示，记为保留的现行机制 |
 | 2026-10-05 | 自检、交叉评审、对抗评审的去处（用户补充 + 弹窗） | 先写 spec、防腐收尾后实现（推荐）；放进这次目标一起做；先把设置搬到 Coding 设置页 | 先写 spec、收尾后实现 | 用户指出这些属于 Coding 的质量保证、Coding 可关联 Goal。本轮从 Goal 规则删除（不搬不生效的设置），另写 specs/coding-quality-assurance/spec.md，防腐目标完成后作为独立任务实现 |
-| 2026-10-05 | 风险的去处（用户补充） | — | 另做专门记录风险的插件 | 风险已随 Goals 存储删除（#272）；用户要一个专门记录风险的插件，另写 specs/risk-plugin/spec.md，不在 Goal 里恢复风险表 |
+| 2026-10-05 | 风险的去处（用户补充） | — | 另做专门记录风险的插件 | 风险已随 Goals 存储删除（#272）；用户要一个专门记录风险的插件，另写 specs/archive/risk-plugin/spec.md，不在 Goal 里恢复风险表 |
 | 2026-10-05 | 判断场景绑定的两套模型（日常取舍） | 留函数键绑定作回退；只留通用能力引用 | 只留通用能力引用 | Functions 库第 2 版的 function_scene_bindings 每个场景、每个项目一行，只存能力引用（含提供方）与修订号；删 `bindScene`/`unbindScene`/`sceneBinding`/`listSceneBindings`、按函数键补 `system.functions` 提供方、首页旧选项别名迁移、Inbox/首页从旧行拼绑定、Functions「使用位置」里的旧绑定。真实 Home 该表 0 行，首页场景映射已是现行键 |
 | 2026-10-05 | Feed 捕捉规则的函数键（日常取舍） | 留 `function_key` 作显示与兼容输入；只存判断引用 | 只存判断引用 | 项目库第 5 版删 `feed_out_rules.function_key`，没判断的规则 judgment_json 为 NULL、revision 必填；删每次打开时的旧绑定迁移、`legacyReference`、「兼容函数键」输入与「原判断规则不可用」显示；自然语言规则发布后直接存引用。判断历史仍按 Functions 规则键（其他提供方按能力 id）归档，由 `publishedFunctionKey` 从引用推出。真实 Home 只有 1 条无判断的关键词规则 |
 | 2026-10-05 | 静态场景匹配助手（日常取舍） | 保留；删 | 删 | `functionFitsScene`/`resolvedSceneBehaviors`/`sceneBehaviorIds` 只被删掉的 `bindScene` 用；兼容性由场景目录按真实合同判断。删它们的单测与「旧 Inbox 编写仍识别」用例，`agent.mcp` 规则改测为纯判断输出 |
@@ -2685,7 +2685,7 @@ Prologue：#24～#27 已在 10.13 复查过，之后没有新的 PR。
 - #580（D4）：八处要模型的动作改用同一个 `textModelAvailability` 判断可用。没配模型时与原来相同（`actions.connection_required`，各用原来的话）；设置读不了时带失败自己的码（没有码就用 `actions.configuration_unavailable`），原因是固定的一句话、不带失败内容，界面不会再带人去设置里找一个不存在的问题。Feed 的判断队列取出的每一项都试一遍、全部试完再抛第一处失败，原来是第一处失败就丢掉同批其余的（PR 里做过变异核对）。宿主日志只记码（W5-13 的 `hostLog`）。动作合同不变，`ai_available` 仍是布尔值。
 - #581（换包）：独立核对。tgz 的 SHA-256 `cfed7ff4…0705` 与 `.sha256`、provenance 一致；来源提交 `e4afd1a7` 在 Prologue main 上（#28 的合并），树 `9dbe15b1` 与评审过的 head `af7be966` 相同；包里有 `tools-found`；`prologue-node-port.ts` 与 #575 之前的 main 逐字相同。§10.16 里「#575 的暂时做法等换包后删」由这个 PR 完成。
 - #583（B3）：Todo 整理的材料与已有待办放进 `fencedMaterials` 的固定声明后面，S-13 新增 Todo 一条用例；项目上手那条从「只有一次带围栏的请求」改成每一次请求都查、自己的那次恰好一次，更严。复查建议：围栏前的「用户这次的要求」由调用方给出，经助理调用时是 Agent 的转述。它只影响等用户确认的候选、不带工具，不算缺陷，但 S-13 应写明来源。PR 在 `3200b1901` 照此改了 S-13，已变基、去掉 #577 的提交。
-- #585（B5）：什么时候写 yes 只写在 reader 角色里，给代码读的格式写在任务末尾一行。位置有对照评测（共 68 次调用），用户 10-16 在弹窗里选定；单次的错判按「模型能力不打补丁」记下，没有加规则。角色与提示词升 v2，PR 里写明改过提示词的 Home 会看到「默认已更新」。历史回合不经围栏是旧问题，PR 列为后续。与 main 在 `specs/ai-development-handbook/spec.md` 冲突（与 B2 的记录写在同一处）。
+- #585（B5）：什么时候写 yes 只写在 reader 角色里，给代码读的格式写在任务末尾一行。位置有对照评测（共 68 次调用），用户 10-16 在弹窗里选定；单次的错判按「模型能力不打补丁」记下，没有加规则。角色与提示词升 v2，PR 里写明改过提示词的 Home 会看到「默认已更新」。历史回合不经围栏是旧问题，PR 列为后续。与 main 在 `specs/archive/ai-development-handbook/spec.md` 冲突（与 B2 的记录写在同一处）。
 - #571 `693726fd8`：S-28 加一条拒绝用例：角色点名不是这一轮的 `molis-suggest-` 工具，在发模型请求前就被拒；调用一个没给这一轮的建议工具，什么都不执行。建议工具的名字统一取 `GATEWAY_TOOLS.suggest`。
 - #573 `7487fa34d`、`acbd2becc`：加 STRIP-03（排满时横向滚动，键盘和滚轮都能到最后一个），触控用例同时量 + 与 ×；相对 main，5 个页面资源与 3 项基线全部变小。
 
@@ -2825,7 +2825,7 @@ Prologue：#24～#27 已在 10.13 复查过，之后没有新的 PR。
 - #620（`acefbac35`，AC-27-6，D35）：数字题在输入框旁和错误里都写出单位。删的 3 条断言都换成更严的：schema 多带 `unit`；错误文字写成「不能超过 120 分钟」；输入框的 `aria-describedby` 同时指向单位和错误槽位。
 - #621（`47b63d477`，采用线 §6.0g）：业务网关不再改写模型写错形状的参数，形状不对就在评审之前按合同拒绝。
   - 删的 13 条断言是「网关会改写」的旧行为，换成 21 条「拒绝并给出合同、同样的字段放进 `input` 里才评审」的断言。这是有意收紧，不是放宽。
-  - 依据：用户 10-16 的决定（`specs/prologue-adoption/spec.md` §7.7「用户 10-16（§6.0g）」），以及「模型能力问题不打补丁」（用户 10-16）。§6.0f 给工具带上类型之后，30 次调用里只剩 1 次需要改写。
+  - 依据：用户 10-16 的决定（`specs/archive/prologue-adoption/spec.md` §7.7「用户 10-16（§6.0g）」），以及「模型能力问题不打补丁」（用户 10-16）。§6.0f 给工具带上类型之后，30 次调用里只剩 1 次需要改写。
 - #622（回执 3c，`fc3931994`）：Coding 与助理共用一个回执组件。
   - 重新加了 `APPROVED_CEILINGS`，只有三条：arrival.css 与 workbench.css 各 +2,062，workbench.js +4,110；coding.js −524。
   - 都在用户 10-16 弹窗批准的数之内（`specs/ai-input-receipts/spec.md` D25：+2,062、+2,062、+4,113），每条只认 merge-base 上的一个确切字节数。
@@ -3173,7 +3173,7 @@ Prologue：#24～#27 已在 10.13 复查过，之后没有新的 PR。
 | #716 / `5f03d1e45` | 通过。bail 不吞失败：引起失败的文件进失败名单，退出码 1；被停掉的文件只会少报，不会变绿。 | ① P3：「全量快速失败」这项 10-18 决定只写在 yml 注释和 `PARALLEL-DEVELOPMENT.md:183` → 已随本节补进 §1 决策表。 |
 | #717 / `59fd7850c`，#719 / `4e729b6c3` | **P2**。仓库是公开的，59fd7850c 加进了两份原始采集 JSON（10-17 那份 26,839 行，10-18 那份 14,525 行）。里面有：<br>• `club` 键：私有仓库 molis-club 的本机路径、分支、HEAD，以及 60 个文件的路径与 sha256；<br>• `worktrees` 键：38 个工作树的路径和 1,621 行 git status。<br><br>没有邮箱或令牌。#719 只把它们从树上删了，历史里还在。 | 要不要改写 main 的历史由用户定；红线是不 force push。统筹推荐：不改写，在 REPOSITORY-HYGIENE 记一笔，并给 health:check 加一条，拒绝 `docs/` 下的大 JSON 和 `/Users/` 绝对路径。后者改门禁，按批弹窗问用户。 |
 | #712 / `38beba3dd`，#720 / `b2336d5c4` | 通过。<br>• #712 资源从 1,110,056 涨到 1,110,329（+273），#720 从 1,111,791 涨到 1,111,910（+119），都按父提交的准确数字放行。<br>• baseline 只变小，没有空 catch。 | ④ P3 待核：`context-bus.ts:242`、`context-landing.ts:23-25` 对分屏窗格与主区自报的 place、side_tab 原样保留（旧行为）→ 其他来源一律给 `{place:"main"}`。 |
-| #718 / `62a4d9287` | **P2**。`specs/skill-packs/spec.md:24-27` 的 `pack.json`（§3）和宿主的 `SkillPackRegistry`（§4）是插件之外的第二套安装注册路径，违反 10-18「插件的待遇」。它与 plugin-platform-v2 S1（:229）也矛盾，S1 写的是只有内容的插件。 | ① 改写成「没有 runtime、只有 Manifest 的插件」：扩展 `AgentSkillDeclaration`，走插件的安装与信任；实现归 ④。<br>① P3：plugin-platform-v2 S3 的 Manifest hooks（allow、deny、rewrite 工具调用）是信任边界的变化，要补 SECURITY-INVARIANTS 的条目和「先弹窗」。 |
+| #718 / `62a4d9287` | **P2**。`specs/archive/skill-packs/spec.md:24-27` 的 `pack.json`（§3）和宿主的 `SkillPackRegistry`（§4）是插件之外的第二套安装注册路径，违反 10-18「插件的待遇」。它与 plugin-platform-v2 S1（:229）也矛盾，S1 写的是只有内容的插件。 | ① 改写成「没有 runtime、只有 Manifest 的插件」：扩展 `AgentSkillDeclaration`，走插件的安装与信任；实现归 ④。<br>① P3：plugin-platform-v2 S3 的 Manifest hooks（allow、deny、rewrite 工具调用）是信任边界的变化，要补 SECURITY-INVARIANTS 的条目和「先弹窗」。 |
 | #722 / `6aa8459ac`，#732 / `2b5deedb1` | P3。抽查了 14 条说法，都有代码支持。 | ① 改：<br>• `产品介绍.md:64-66`、`功能全景.md:154-161`、`:182`、`:311`、`:319` 仍把 Sessions、成果、插件创作台、角色当插件，Sessions 的 F-010～F-013 还标「可用」。<br>• F-083「最多 12 页」只是提示词（`ppt/src/prompts.ts:7`）→ 改成「提示模型最多 12 页」。 |
 | #684 / `c5d2b3cf6` | 有问题：P2 三条、P3 三条。<br>已核没问题的：<br>• 宿主文件、路由行、registerProvider 和工作台的构建期舞台都删了，冻结名单也删了 todo。<br>• 目录条目改成 `runtime: { scope: "home" }`。<br>• 库：版本仍是 1，没有补表，没有兜底读；写入经 `database.transaction(beforeEffect, …)`。<br>• 资源 +28 B 按 merge-base 的准确数字放行，S-03 行带新用例。 | ② P2：迁完以后 Manifest 还是 `kind: "native"`，所以按 `local-owner-permissions.ts:17-20` 自动算进本机所有者权限，网页动作走 `local-web-actions.ts:26,49` 的捷径。:17 的注释写「Runtime plugins are not included」，和代码对不上 → 按 Runtime 装配的条目排除，补一条拒绝：撤掉授权后经网页调 `todo.*` 被拒。这一项是 privileges.md「本机所有者权限」那一行的一部分。<br>③ P2：外壳「转为待办」在 `events-secondary.ts:106` 写死了 Todo 的路由和输入形状 → 按能力目录调公开动作。<br>④ P2：`web-onboarding.ts:29,31` 手写 `todo:read`、`todo:write`，`context-onboarding-service.ts:15` 直接 import Todo 包 → 按动作 id 调，权限来自用户授权。<br>③ P3：旧路径 `/api/todo` 没留 404 断言；`web-request.ts:213` 的注释过时了。<br>② ① P3：`homeViewModel` 的形状只在 `PLUGIN-DEVELOPMENT.md:129` 提了一句，contracts 没有类型。 |
 | #713 / `0ffa9842d` | P3。角色版本有两种做法：<br>• `assistant-agent.ts:136-142` 的两个助理角色停在 v1；<br>• todo 的 `roles.ts:11` 停在 v2，经 `BUSINESS_HOST_TOOLS` 多了工具却没升版；<br>• #726 的 Coding 七个角色各 +1；<br>• #661 加 board-wait 也没升。 | ④ 按「统筹裁定」第 4 条升版本，并写进 Skill。<br>④（手册）：SKILL.md 与 PROLOGUE-AI.md 补写 acknowledge-inputs：业务角色经常量自动带上；workspace 角色要自己列；它只记 AI 的自称，不改账本。 |

@@ -165,6 +165,7 @@ test("what did not arrive is finished from the same window, and what is put asid
   await click(CIRCLE);
   await waitFor(`document.querySelector('${project(river)}')`);
   assert.match(await text(PANEL), /^待发布 Notes /u, "only what went is gone from it");
+  assert.equal(await evaluate("document.querySelector('[data-publish=take]').getBoundingClientRect().height"), 28, "removing the last item uses the compact action");
   await click("[data-publish=take]");
   await waitFor(`!document.querySelector('${CIRCLE}').checkVisibility()`);
 

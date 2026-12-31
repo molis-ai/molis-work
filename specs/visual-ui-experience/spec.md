@@ -572,10 +572,7 @@ Coding 的流式状态、节点身份与恢复以 [CHO-14](../coding-harness-opt
 逐项工程与人工证据见[验收对照](evidence.md)。切片和初始基线按记录时的环境读取。
 
 
-- [第 1–35 片](slices-001-035.md) — 按片号定位原始实操与未验证项。
-- [第 36–75 片](slices-036-075.md) — 按片号定位原始实操与未验证项。
-- [第 76–111 片](slices-076-111.md) — 按片号定位原始实操与未验证项。
-- [基线复查与一次性预算批准](baseline-reviews.md) — 含 #1198 的具体字节、基线和适用范围。
+- 原第 1–35 片（`slices-001-035.md`）、第 36–75 片（`slices-036-075.md`）、第 76–111 片（`slices-076-111.md`）与基线复查（`baseline-reviews.md`）等 2026-10 已完成切片日志已移出当前工作树，可从 Git 历史 `a45ddf09fc` 取回（`git show a45ddf09fc:specs/visual-ui-experience/<file>`）。
 
 
 ### 第 27 批第 2 项代码与 Diff 余项（2026-11-09）
@@ -670,4 +667,4 @@ VUX-33、VUX-36 的工程与隔离浏览器验证中，`assistant-text-html.e2e`
 - 待补：浏览器/原生性能基线与无竞争的耗时样本。10 月 15 日采样时其他会话占用浏览器批次，本任务未启动第二批，也未中止其他工作；不能把这份初始 HTTP 基线称作完整 UI 基线。VUX-35 仅有部分测量证据。
 - 产品实现按上面各片进行中；VUX-01 至 VUX-50 均未整体验收。
 - macOS 真机、用户原始卡顿现场、真实模型长会话、所有现存与已生成插件组合仍需后续证据，不能由初始隔离样本代替。
-- 输出给用户的结果导向文字在 [Goal Prompt](goal-prompt.md)，它是本书的目标摘要，不另立需求来源。
+- 原结果导向摘要 `goal-prompt.md` 已移入 Git 历史 `a45ddf09fc`（`git show a45ddf09fc:specs/visual-ui-experience/goal-prompt.md`），不另立需求来源。

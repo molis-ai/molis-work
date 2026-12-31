@@ -151,7 +151,7 @@ export interface UiLetterOptions {
 
 // ── ui-returns.ts ──
 
-// The return trip a plugin page may ask for (`UiPluginClientHost.returns`, specs/draft-and-return/spec.md §2.4), published through
+// The return trip a plugin page may ask for (`UiPluginClientHost.returns`, specs/archive/draft-and-return/spec.md §2.4), published through
 // the `platform/ui` subpath. Where the person came from, where they go back to and what the settings had to make true are written
 // and read by the trusted shell alone; the page gives only the need and names of its own.
 
@@ -186,6 +186,8 @@ export interface UiPageDrafts {
  * an account switch or sign-out as a draft that could not be saved, a language switch as a language that could not change.
  */
 export interface UiDraftFlushDetail {
+  /** Desktop quit also waits for writes already sent. A rejected save cancels this quit. */
+  readonly quitting?: boolean;
   waitUntil(promise: Promise<unknown>): void;
 }
 
@@ -530,6 +532,10 @@ export interface UiSendCardOutcome { readonly status: "decided" | "declined" }
 export type UiGrantCardTarget = Omit<UiSendCardTarget, "drops">;
 /** `decided`: the person turned it on and the command ran; the plugin reads what stands from its own record. `declined`: not now, and nothing changed. */
 export type UiGrantCardOutcome = UiSendCardOutcome;
+/** A round of a conversation of the page's plugin, by the runtime's own ids: the platform reads what it waits for, or did without. */
+export interface UiSurfaceCardTarget { readonly session_id: string; readonly run_id: string }
+/** `none`: there is nothing to press. `back`: the person gave the page or the computer back, and the round goes on by itself. `on`: nothing keeps the browser from the conversation any more, and they asked that its AI look now: the page asks it to. */
+export interface UiSurfaceCardOutcome { readonly status: "none" | "back" | "on" }
 /** A round of a conversation of the page's plugin, by the runtime's own ids: the platform reads which folder it worked in, and what waits there. */
 export interface UiChecksCardTarget { readonly session_id: string; readonly run_id: string }
 /**

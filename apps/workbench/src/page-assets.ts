@@ -5,6 +5,7 @@ import { UI_REQUEST_CLIENT_SCRIPT, PLATFORM_SURFACE_CLIENT_PATHS, type PlatformS
 import { SKILL_SETTINGS_STYLES, MEMORY_SETTINGS_STYLES, KNOWLEDGE_PICKER_STYLES, KNOWLEDGE_SETTINGS_STYLES, PLUGIN_TRUST_SETTINGS_STYLES, PROJECT_SETTINGS_PAGE_STYLES, PROJECT_DIRECTORIES_STYLES } from "./styles/project-settings-page.js";
 import { PLATFORM_AREA_STYLES, CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, MARK_LAYER_STYLES, SEND_AREA_STYLES, PLACEMENT_SLOT_STYLES, PLACEMENT_STYLES, PROJECT_HOME_STYLES } from "./styles/platform-area.js";
 import { readFileSync } from "node:fs";
+import { lazyClientScript } from "./client-script.js";
 import { appearanceClientSource } from "./settings-appearance.js";
 import { FUNCTIONS_STYLES } from "./judgment-rules/styles.js";
 import { MATERIALS_STAGE_STYLES, SIDE_BROWSER_STYLES, SIDE_CONTROLS_SCRIPT, SIDE_COMPUTER_STYLES, SIDE_FILES_STYLES, SIDE_HELP_SCRIPT, SIDE_PANEL_STYLES } from "./side-panel.js";
@@ -13,6 +14,7 @@ import { AGENT_REVIEW_STYLES } from "./agent-review-surface.js";
 import { MODEL_SETTINGS_STYLES, CONNECTOR_EXPERIENCE_STYLES, CAPABILITIES_STYLES } from "./styles/settings-models.js";
 import { CONNECTION_PAGE_STYLES } from "./styles/connection-page.js";
 import { CHECKS_STYLES } from "./styles/checks.js";
+import { SURFACE_CARD_STYLES } from "./styles/surface-card.js";
 import {
   CONTEXT_TOOLBAR_STYLES,
   COSS_CONTROL_STYLES,
@@ -103,7 +105,7 @@ const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUES
 /** Shared workbench presentation. Kept outside project HTML so the browser can reuse it. Settings opened inside a project draw
  *  here, so the settings pages' own sheets (the connectors' among them) are here as well as in the settings sheet. */
 export function renderMolisWorkWorkbenchStylesheet(): string {
-  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${FOCUS_SECTION_STYLES}${ARTIFACT_EMBED_STYLES}${ARTIFACT_WORKBENCH_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${PLUGIN_MARKET_STYLES}${IMMERSIVE_DIRECTORY_STYLES}${PROJECT_HOME_STYLES}${PLUGIN_STAGE_STYLES}${TAB_WORKSPACE_STYLES}${DETAIL_READING_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${CONNECTION_PAGE_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${CONNECTOR_EXPERIENCE_STYLES}${CAPABILITIES_STYLES}${FUNCTIONS_STYLES}${PAGE_CHROME_OVERLAY}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${RECOVERY_PARTS_STYLES}${CODE_TOKEN_STYLES}${DIFF_VIEW_STYLES}${AGENT_REVIEW_STYLES}${AGENT_NETWORK_STYLES}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${NAVIGATION_FLOW_STYLES}${TAB_GROUP_STYLES}${WORKBENCH_NAVIGATION_STYLES}${WORK_LINE_STYLES}${WORKSPACE_FRAME_STYLES}${WORKBENCH_FRAME_PAGE_STYLES}${MAINLINE_WORKBENCH_STYLES}${GLYPH_TAB_STYLES}${SIDE_PANEL_STYLES}${SIDE_BROWSER_STYLES}${SIDE_COMPUTER_STYLES}${SIDE_FILES_STYLES}${MATERIALS_STAGE_STYLES}${WHO_STYLES}${SESSION_SOURCE_STYLES}${SESSIONS_SURFACE_STYLES}${MEMORY_SURFACE_STYLES}${GLOBAL_SEARCH_CONTENT_STYLES}${PLACEMENT_STYLES}${CONTEXT_TOOLBAR_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_AREA_STYLES}${LETTER_AREA_STYLES}${SEND_AREA_STYLES}${MARK_LAYER_STYLES}${CHECKS_STYLES}${COMPOSER_STYLES}${CAPSULE_COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}${TASK_BOARD_STYLES}${ASSISTANT_BOARD_STYLES}${RESTING_STATE_STYLES}${ASSISTANT_READING_STYLES}${ASSISTANT_WORKSPACE_STYLES}`;
+  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${FOCUS_SECTION_STYLES}${ARTIFACT_EMBED_STYLES}${ARTIFACT_WORKBENCH_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${PLUGIN_MARKET_STYLES}${IMMERSIVE_DIRECTORY_STYLES}${PROJECT_HOME_STYLES}${PLUGIN_STAGE_STYLES}${TAB_WORKSPACE_STYLES}${DETAIL_READING_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${CONNECTION_PAGE_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${CONNECTOR_EXPERIENCE_STYLES}${CAPABILITIES_STYLES}${FUNCTIONS_STYLES}${PAGE_CHROME_OVERLAY}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${RECOVERY_PARTS_STYLES}${CODE_TOKEN_STYLES}${DIFF_VIEW_STYLES}${AGENT_REVIEW_STYLES}${AGENT_NETWORK_STYLES}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${NAVIGATION_FLOW_STYLES}${TAB_GROUP_STYLES}${WORKBENCH_NAVIGATION_STYLES}${WORK_LINE_STYLES}${WORKSPACE_FRAME_STYLES}${WORKBENCH_FRAME_PAGE_STYLES}${MAINLINE_WORKBENCH_STYLES}${GLYPH_TAB_STYLES}${SIDE_PANEL_STYLES}${SIDE_BROWSER_STYLES}${SIDE_COMPUTER_STYLES}${SIDE_FILES_STYLES}${MATERIALS_STAGE_STYLES}${WHO_STYLES}${SESSION_SOURCE_STYLES}${SESSIONS_SURFACE_STYLES}${MEMORY_SURFACE_STYLES}${GLOBAL_SEARCH_CONTENT_STYLES}${PLACEMENT_STYLES}${CONTEXT_TOOLBAR_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_AREA_STYLES}${LETTER_AREA_STYLES}${SEND_AREA_STYLES}${MARK_LAYER_STYLES}${CHECKS_STYLES}${SURFACE_CARD_STYLES}${COMPOSER_STYLES}${CAPSULE_COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}${TASK_BOARD_STYLES}${ASSISTANT_BOARD_STYLES}${RESTING_STATE_STYLES}${ASSISTANT_READING_STYLES}${ASSISTANT_WORKSPACE_STYLES}`;
 }
 
 /**
@@ -268,50 +270,23 @@ export function workbenchClientSource(): string {
 ((document,window,globalThis,Math,Object,JSON,Array,String,Number,Boolean,Promise,Map,Set,encodeURIComponent,Error,Intl,WeakMap,WeakSet,installFoundation)=>{${CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT};installFoundation();${SIDE_CONTROLS_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_MEMORY_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}
 })(document,window,globalThis,Math,Object,JSON,Array,String,Number,Boolean,Promise,Map,Set,encodeURIComponent,Error,Intl,WeakMap,WeakSet,()=>{${VISUAL_FOUNDATION_CLIENT_SCRIPT}});`;
 }
-let compiledClient: string | undefined;
-export function renderMolisWorkWorkbenchClientScript(): string {
-  return compiledClient ??= readFileSync(new URL("./workbench-client.js", import.meta.url), "utf8");
-}
-let compiledMainline: string | undefined;
-export function renderMolisWorkMainlineClientScript(): string {
-  return compiledMainline ??= readFileSync(new URL("./mainline-client.js", import.meta.url), "utf8");
-}
-let compiledRichText: string | undefined;
-export function renderMolisWorkRichTextClientScript(): string {
-  return compiledRichText ??= readFileSync(new URL("./rich-text-client.js", import.meta.url), "utf8");
-}
-let compiledAssistantSubtasks: string | undefined;
-export function renderMolisWorkAssistantSubtasksClientScript(): string {
-  return compiledAssistantSubtasks ??= readFileSync(new URL("./assistant-subtasks-bundle.js", import.meta.url), "utf8");
-}
-let compiledPublishing: string | undefined;
-export function renderMolisWorkPublishingClientScript(): string {
-  return compiledPublishing ??= readFileSync(new URL("../dist/publishing.js", import.meta.url), "utf8");
-}
+export const renderMolisWorkWorkbenchClientScript = lazyClientScript("./workbench-client.js", import.meta.url);
+export const renderMolisWorkMainlineClientScript = lazyClientScript("./mainline-client.js", import.meta.url);
+export const renderMolisWorkRichTextClientScript = lazyClientScript("./rich-text-client.js", import.meta.url);
+export const renderMolisWorkAssistantSubtasksClientScript = lazyClientScript("./assistant-subtasks-bundle.js", import.meta.url);
+export const renderMolisWorkPublishingClientScript = lazyClientScript("../dist/publishing.js", import.meta.url);
 
-let compiledSetupSave: string | undefined;
 /** 「把这套摆法存下来」, fetched the first time a project is saved as a setup (118-4). */
-export function renderMolisWorkSetupSaveClientScript(): string {
-  return compiledSetupSave ??= readFileSync(new URL("../dist/setup-save.js", import.meta.url), "utf8");
-}
+export const renderMolisWorkSetupSaveClientScript = lazyClientScript("../dist/setup-save.js", import.meta.url);
 
-let compiledMake: string | undefined;
 /** 「建」, the panel that shows what will be made from the words in hand (119-2). */
-export function renderMolisWorkMakeClientScript(): string {
-  return compiledMake ??= readFileSync(new URL("../dist/make.js", import.meta.url), "utf8");
-}
+export const renderMolisWorkMakeClientScript = lazyClientScript("../dist/make.js", import.meta.url);
 
-let compiledCarry: string | undefined;
 /** What follows a drag across the workbench, fetched by the first one (119-4). */
-export function renderMolisWorkCarryClientScript(): string {
-  return compiledCarry ??= readFileSync(new URL("../dist/carry.js", import.meta.url), "utf8");
-}
+export const renderMolisWorkCarryClientScript = lazyClientScript("../dist/carry.js", import.meta.url);
 
-let compiledNote: string | undefined;
 /** Writing a conclusion in the project's discussion, fetched by the first one (132-5). */
-export function renderMolisWorkNoteClientScript(): string {
-  return compiledNote ??= readFileSync(new URL("../dist/note.js", import.meta.url), "utf8");
-}
+export const renderMolisWorkNoteClientScript = lazyClientScript("../dist/note.js", import.meta.url);
 
 /** Bind only the programs here. Their URLs and when to load them belong to the surface. */
 const platformSurfacePrograms: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {

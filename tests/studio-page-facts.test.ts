@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "./fixtures/studio-page-words.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { headView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
@@ -15,7 +17,7 @@ const facts = (more: object = {}): StudioFacts => ({
   draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null, resting: false, stopped: false,
   plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, look: null, drawn: [], requirements: [] }, builds: [], uses: null, ...more,
 }) as unknown as StudioFacts;
-const requirement = (more: object = {}) => ({ requirement_id: "q1", statement: "a", expected: "b", result: null, ...more });
+const requirement = (more: object = {}) => ({ requirement_id: "q1", via: "action" as const, statement: "a", expected: "b", result: null, ...more });
 const waiting = (state = "waiting") => ({ session_id: "s", wait: { wait_id: "w", run_id: "r", state } });
 
 test("the screen follows from the records, whatever led to them", () => {
@@ -133,4 +135,28 @@ test("B4 B7 the conversation is read a turn at a time: what the person said and 
   assert.deepEqual(turns.map(words), [["November.xlsx", "taxi.png", "Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "[plugin-builder.page.thread.earlier]", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
   assert.equal(turns[1]!.match(/data-receipt=/gu)?.length, 1, "only what was said while a round was on has a receipt");
   assert.deepEqual(threadTurns([]), []);
+});
+
+test("the first screen distinguishes untested, needs a person and passed, and only the matching open trial can answer", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const render = (results: (string | null)[], installed: object | null = null, onTrial: string | null = null, previous = false) => {
+    const requirements = results.map((result, i) => requirement({ requirement_id: `r${i}`, result, expected: `Check row ${i}`, evidence: "No data" }));
+    const f = facts({ builds: [build("B")], installed, qa: { requirements, version: "B", drawn: [], look: null, previous } });
+    return headView(f, { stage: stageOf(f), working: false, onTrial, busy: null, stopped: null, now: "", drawing: false, picking: { later: new Set(), rules: {} } });
+  };
+  const done = "[plugin-builder.page.ready.title]", ask = "[plugin-builder.page.ready.check]", button = "[plugin-builder.page.look.right]";
+  assert.ok(render(["passed"]).includes(done));
+  for (const results of [[], [null], ["unverifiable"], ["failed", "unverifiable", null]]) assert.ok(!render(results).includes(done));
+  const check = render(["unverifiable"]);
+  assert.ok(check.includes(ask) && check.includes("Check row 0") && !check.includes(button));
+  assert.ok(render(["failed", "unverifiable", null]).includes(ask));
+  assert.ok(render([null]).includes("[plugin-builder.page.ready.unseen]"));
+  assert.ok(render(["passed"], null, null, true).includes("[plugin-builder.page.ready.previous]"));
+  const trial = { trial: true, current: true, content: "second", version: "B", renewal: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] };
+  const canAnswer = (installed: object, visible: string | null) => render(["unverifiable"], installed, visible).includes(button);
+  assert.equal(canAnswer({ ...trial, current: false }, "second"), false);
+  assert.equal(canAnswer({ ...trial, version: "A" }, "second"), false);
+  assert.equal(canAnswer(trial, null), false);
+  assert.equal(canAnswer(trial, "first"), false);
+  assert.equal(canAnswer(trial, "second"), true);
 });

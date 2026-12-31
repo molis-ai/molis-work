@@ -14,27 +14,39 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 
 | Subpath | Purpose |
 | --- | --- |
-| `.` | `definePlugin`, `pollingSource`, `parsePluginManifest`, `manifestAdvisories`, `defineAction`, `bindActionHandler`, `defineErrorCodes`, `pageByKey`, `redactSecrets`, `SECRET_TOKEN_PATTERNS`, `canonicalJsonText`, `objectLink` and more |
-| `/ui` | Mount a page on the root node the isolated frame already has, with `mountPluginStage(host.root, …)`. Parts (`icon`, `renderButton`, `renderAlert`, `renderComposer`, `renderPresentationForm` and more) return HTML. Text and appearance tools include `t`, `say`, `format`, `parseLocalePack`, `resolveManifestText`. |
-| `/browser` | DOM tools with a self-contained default entry. Bundlers targeting the browser can select individual modules through the `browser` condition. Both expose the same functions (`placeFloating`, `followScroll`, `afterPress`, `requiredQuery`, `pluginRequest`, `jsonComparisonText`), plus `stepOf` for read failures (the next step the failure names), `isAbort` and `createFailureToast`. A page hands every failure to the shared failure view: inline use `molisWorkRequest.show(el, error, fallback, steps)`, and for a notice bar use `createFailureToast`. They carry a diagnostic number and the next step the failure names. Do not read a failure as text (`error.message`) and draw it yourself. `openAgentWork(host, open)` opens the conversation of a piece of work an AI does for you (`services.agents`). |
-| `/page-drafts` | `DraftStore`, `formDraft`, `saveOnDraftFlush`: bind the platform `host.drafts` and the `molis-work:draft-flush` save-before-leaving flow (10-second confirmation, saves text drafts only, never saves passwords or hidden fields) |
-| `/page-work` | `createPageWork`, `followSave`: an editor that stays open to typing while it writes, opens the last thing chosen, and the save line beside its title |
-| `/refresh` | `createRefreshHandlers`: bridges `host.onRefresh` and `host.invalidate` (merges refreshes by view visibility; revocation and uninstall abort the `AbortSignal` automatically) |
-| `/open-record` | `createOpenRecordHandler`, `markRecordText`: respond to the shell's `open-record` navigation and highlight search hits |
-| `/page-globals` | Type-only declarations of the globals the Host injects (`window.molisReflow`, `molisComposer`, `molisCopy`, `molisBusy`, `molisAutosave`, `molisAnnounce`, `molisOptimisticToggle` and more), with no runtime code |
-| `/diff-view` | Line-by-line comparison view (`compareTexts`, `compareChange`, `compareHunks`, `renderDiff`, `parseUnifiedDiff`); the caller passes the words and escaping. A page that folds unchanged lines (`fold_context`) opens them with `bindDiffFolds` from `/browser` |
+| `.` | `definePlugin`, `pollingSource`, `parsePluginManifest`, `manifestAdvisories`, `defineAction`, `bindActionHandler`, `defineErrorCodes`, `pageByKey`, `redactSecrets`, `SECRET_TOKEN_PATTERNS`, `canonicalJsonText`, `objectLink`, etc. |
+| `/digest` | `sha256Hex`: SHA-256 of raw bytes or UTF-8 text |
+| `/ui` | `mountPluginStage(host.root, …)`; HTML parts (`icon`, `renderButton`, `renderAlert`, `renderComposer`, `renderPresentationForm`); text/locale tools (`t`, `say`, `format`, `parseLocalePack`, `resolveManifestText`) |
+| `/browser` | DOM tools with a self-contained default entry (bundlers targeting the browser can select individual modules through the `browser` condition): `placeFloating`, `followScroll`, `afterPress`, `requiredQuery`, `pluginRequest`, `jsonComparisonText`, `stepOf`, `isAbort`, `createFailureToast`, `openAgentWork(host, open)`. Always pass failures to `molisWorkRequest.show` / `createFailureToast` (never render raw `error.message`). |
+| `/page-drafts` | `DraftStore`, `formDraft`, `saveOnDraftFlush`: `host.drafts` + `molis-work:draft-flush` (10s confirm; text drafts only, never passwords/hidden fields) |
+| `/page-work` | `createPageWork`, `followSave`: live-editing save flow, latest selection, title save line |
+| `/refresh` | `createRefreshHandlers`: bridges `host.onRefresh` / `host.invalidate` (merges by visibility; aborts on revoke/uninstall) |
+| `/open-record` | `createOpenRecordHandler`, `markRecordText`: `open-record` navigation and search hit highlights |
+| `/page-globals` | Type-only Host globals (`window.molisReflow`, `molisComposer`, `molisCopy`, `molisBusy`, `molisAutosave`, `molisAnnounce`, `molisOptimisticToggle`), no runtime code |
+| `/rich-text` | Sanitized Markdown/GFM (`renderRichText`, citations, frame reading) using bundled `micromark` + `sanitize-html` |
+| `/visible-text` | Reader-visible text vs hidden markup from Markdown/HTML (`visibleCharacters`) |
+| `/html-text` | Reader-visible text/Markdown from whole HTML documents (emails, web pages) |
+| `/diff-view` | Line diff (`compareTexts`, `compareChange`, `compareHunks`, `renderDiff`, `parseUnifiedDiff`); `bindDiffFolds` in `/browser` opens folded lines |
 | `/highlight` | Zero-import incremental code coloring (`codeTokens`, `growCodeTokens`, `diffRowTokens`, `codeLanguage`) |
-| `/file-text` | `fileText`: the words of a text file a person brings, in UTF-8, UTF-16 with a mark or GB18030; `null` instead of gibberish for anything else |
+| `/file-text` | `fileText`: decode UTF-8, UTF-16 BOM, or GB18030 text (`null` otherwise) |
 | `/whole-units` | Zero-import whole-character truncation (`cutHead`, `cutTail`, `cutCharacters`, `cutWithEllipsis`) |
-| `/merge` | Concurrent merge helpers for a page (`mergeUnseenItems`, `liveMarks`, `withItemBack` for undoing a removal), and `mergeWritten`, the whole text two writers leave, for a store or a page |
-| `/oauth` | Connector OAuth declaration templates and the placeholder grammar (`oauthPlaceholder`), shared by Manifest validation and Host interpretation |
-| `/presentation` | Presentation declaration validation and text/form projection (`validatePresentationDeclaration`, `presentationFormFields`, `assertSurfaceDescription`) |
-| `/state-machine` | On-demand voluntary state machine declaration validation and transition helpers |
+| `/chunked-json` | `postChunkedJson`, `CHUNKED_JSON_POST_BYTES`: bounded 256 KiB chunked JSON POSTs |
+| `/recurrence` | Shared civil-day `RecurrenceRule` arithmetic (`nextRecurrenceDates`, `clockInstant`, `recurrenceProblem`) |
+| `/recurrence-editor` | Shared repeat-rule editor widget (`RecurrenceEditor`, `RecurrenceDraft`) |
+| `/merge` | Concurrent merge helpers (`mergeUnseenItems`, `liveMarks`, `withItemBack`, `mergeWritten`) |
+| `/oauth` | Connector OAuth templates and placeholder grammar (`oauthPlaceholder`) |
+| `/presentation` | Presentation validation and projection (`validatePresentationDeclaration`, `presentationFormFields`, `assertSurfaceDescription`) |
+| `/state-machine` | Voluntary state machine declaration validation and transitions |
+| `/realtime-room` | Team realtime room client (`connectRealtimeRoom`, `RealtimeRoom`) for ordered ops and presence |
 | `/subtask-conversation` | Sub-task float controller (`createSubtaskConversation`, `createAgentSubtaskSource`) |
-| `/conversation-reading` | How one turn of a conversation is read (`readTurn`, `renderTurn`), what became of a material it was given (`materialUse`), its repaint (`paintReading`), changes opened in place (`bindReadingChanges`) and rows of pictures (`takenPictures`, `pictureRow`) |
-| `/prompt-commands` | Slash prompt command parsing helpers |
-| `/skill-ref` | Stable keys for Skill references (`skillRefKey`, `skillSelectionKey`) |
-| `/execution` | Execution lifetime (`createExecutionLifetime`) and the stable entry for action declaration checks |
+| `/conversation-reading` | Turn reading (`readTurn`, `renderTurn`, `materialUse`, `paintReading`, `bindReadingChanges`, `takenPictures`, `pictureRow`) |
+| `/prompt-commands` | Slash prompt command parsing |
+| `/skill-ref` | Stable Skill reference keys (`skillRefKey`, `skillSelectionKey`) |
+| `/execution` | Execution lifetime (`createExecutionLifetime`) and action declaration checks |
+
+When a normal draft clear finds that another view changed the draft, the other text stays in storage. Reopening with the same `DraftStore` reads it on the next `read` or `formDraft.restore()`. A later edit takes precedence over a pending read or retry. Restoring only some fields must not overwrite the unseen fields of the other draft. Retrying an interrupted clear still compares against the original version.
+
+For an editor that merges concurrent edits, pass the field values the author saw as `formDraft`’s `original` option. Only edited fields and their original values are kept in the same local draft. On reopen, use `restoredOriginal` only for the fields that were restored. Unedited fields keep the current record's values. To resume typing while a save completes, use the submitted values as the next originals. Clearing the draft removes both copies. Use `formDraftKey(key)` with `store.read` before enabling the editor if the first keystroke could otherwise replace another field that is still loading.
 
 ### Sub-task conversation float
 
@@ -108,7 +120,7 @@ node scripts/run-tests.mjs tests/plugin-sdk-exports.test.ts tests/view-placement
 
 - Owns: the stable public SDK shared by plugin authors and the platform: Manifest declaration and parsing (no plugin version number), non-blocking `manifestAdvisories`, action and input type inference, the unified error model, partition databases and merge/pagination primitives, the draft and refresh bridges, UI, text, rich text and comparison-view parts, and execution lifetime tools.
 - Does not own: Host internal assembly and storage implementation, permission persistence, an auto-publishing plugin marketplace or runtime signature checks.
-- Public entry: `@molis-ai/molis-work-plugin-sdk` (`src/index.ts`) and every subpath declared in `package.json` (`/ui`, `/browser`, `/page-drafts`, `/page-work`, `/refresh`, `/open-record`, `/page-globals`, `/rich-text`, `/diff-view`, `/highlight`, `/whole-units`, `/chunked-json`, `/merge`, `/oauth`, `/presentation`, `/state-machine`, `/realtime-room`, `/subtask-conversation`, `/prompt-commands`, `/skill-ref`, `/execution`), exported through `dist`, with no deep imports into `src/`; contract `@molis-ai/molis-work-contracts/platform/plugin`.
+- Public entry: `@molis-ai/molis-work-plugin-sdk` (`src/index.ts`) and every subpath declared in `package.json` (`/digest`, `/ui`, `/browser`, `/page-drafts`, `/page-work`, `/refresh`, `/open-record`, `/page-globals`, `/rich-text`, `/visible-text`, `/html-text`, `/diff-view`, `/highlight`, `/file-text`, `/whole-units`, `/chunked-json`, `/recurrence`, `/recurrence-editor`, `/merge`, `/oauth`, `/presentation`, `/state-machine`, `/realtime-room`, `/subtask-conversation`, `/conversation-reading`, `/prompt-commands`, `/skill-ref`, `/execution`), exported through `dist`, with no deep imports into `src/`; contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - Depends on: `@molis-ai/molis-work-contracts` (the public author surface and the only workspace dependency; it must never depend on any private workspace package, enforced by the `public-sdk-private-dependency` guardrail); the build puts `micromark`, `micromark-extension-gfm` and `sanitize-html` into `dist/parsers/` ([tooling/bundle-parsers.mjs](tooling/bundle-parsers.mjs), their licences beside them), so a plugin that uses `/rich-text` or `/visible-text` installs nothing for it, and nobody who packs one has to let a package of others through. For direction see [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1.
 - Invariants:
   - Manifest security blocks (`databases`, `owner_files`, `permissions`, `local_access`) reject unknown fields fail-closed; evolving agent/subagent blocks ignore unknown fields with author warnings (`S-105`).

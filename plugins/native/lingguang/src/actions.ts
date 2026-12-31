@@ -91,8 +91,8 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
 
 export const lingguangActions = {
   list: withResultItems(define<Page<LingguangSparkSummary>>()("list", "灵光列表", "List active sparks in this space by cursor. Each summary previews the first line. Use lingguang.get for the full text.", "query", listInput, object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read), { list: "items", id: "id", title: "title" }),
-  get: define<LingguangSparkDetail>()("get", "读取灵光", "Read one spark in the current space, including a discarded spark, and the message count of its own brainstorm if present.", "query",
-    object({ id }), object({ spark, discussion: object({ id, count: { type: "integer", minimum: 0 } }) }, ["spark"]), read),
+  get: define<LingguangSparkDetail>()("get", "读取灵光", "Read one spark in the current space, including a discarded spark, and the version and message count of its own brainstorm if present.", "query",
+    object({ id }), object({ spark, discussion: object({ id, updated_at: text, count: { type: "integer", minimum: 0 } }) }, ["spark"]), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.
   create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retry with the same content and request_id to get the original spark. Different content under the same request_id is rejected.", "local_write",

@@ -20,7 +20,8 @@ import { acceptanceProvider } from "./acceptance-review.js";
 import { lettersProvider } from "./page-letters.js";
 import { accountSessionForHost } from "./account-host.js";
 import type { ActionCallLog } from "./action-call-log.js";
-import { actionUsagesProvider } from "./action-words.js";
+import { actionUsagesProvider, type UsageHome } from "./action-usages.js";
+import { characterOriginalsProvider } from "./characters-host.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
 import { promptsActionProvider } from "./agent-definitions/skill-settings-http.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -37,6 +38,7 @@ import { hostBlueprints, scenePacks } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
 import { agentChecksProvider } from "./agent-checks.js";
 import { agentNetworkProvider } from "./agent-network.js";
+import { agentSurfaceProvider } from "./agent-surface.js";
 import { installedPagesPort, notificationsProvider } from "./notifications/http.js";
 import { browserSettingsProvider } from "./browser/browser-http.js";
 import { computerHolderFor, computerSettingsProvider } from "./computer/computer-http.js";
@@ -76,8 +78,9 @@ import { appearanceForHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { conversationNames } from "./conversation-names.js";
 import { conversationsProvider } from "./conversations.js";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests, knownPluginManifests } from "./effective-plugin-manifests.js";
 import { memoryHostFor } from "./memory/memory-host.js";
 import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 import { refreshRunningProjectPlugins } from "./project-plugins.js";
@@ -169,13 +172,12 @@ export function buildHostPlatformProviders(parts: {
     & Parameters<typeof hostBlueprints>[1]
     & Parameters<typeof hostOverviewSource>[0]
     & Parameters<typeof memoryHostFor>[0]
+    & UsageHome["host"]
     & {
       readonly observation?: HostObservation;
       readonly sessions?: HostSessions;
       readonly shelf?: ShelfPart;
       readonly permissions?: HostPermissions;
-      projects(): readonly LocalHostProjectReference[];
-      partitions(): Promise<Array<{ project_id: string; display_name: string }>>;
       actionClient(reference: LocalHostProjectReference): HostActionClient;
       homeActionClient(): HostActionClient;
       inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference): ReturnType<LocalHost<MolisWorkProjectRuntime>["inspectActions"]>;
@@ -201,18 +203,19 @@ export function buildHostPlatformProviders(parts: {
     accountActionProvider(() => accountSessionForHost(localHost)),
     ...(localHost.observation ? [localHost.observation.provider] : []),
     ...(localHost.sessions ? [localHost.sessions.provider] : []),
-    actionUsagesProvider(callerClient, home ? () => localHost.permissions?.service : undefined),
+    actionUsagesProvider(callerClient, home ? { directory: home, host: localHost } : undefined, home ? () => localHost.permissions?.service : undefined),
     contextOnboardingProvider(),
     ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
     ...(home ? [notificationsProvider(home, async () => { const catalog = catalogRunner(); return catalog ? await installedPagesPort(catalog, home)() : []; })] : []),
-    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), agentChecksProvider(), voiceInputProvider(localHost),
+    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), agentSurfaceProvider(), agentChecksProvider(), voiceInputProvider(localHost),
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
-    pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
+    pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(home),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins),
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
       refusedAssistant: (caller, view) => assistantRefused(localHost.permissions?.service, view, caller) }, {
       home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home), host: () => localHost,
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
+      ...(assistantStore ? { conversationNames: conversationNames({ works: assistantStore, memory: () => memoryHostFor(localHost)?.service, agents: () => readyAgentHost(plugins), manifests: () => knownPluginManifests(home), clientFor: callerClient }) } : {}),
     }) : undefined, taskReviews),
     ...(home && assistantStore ? [conversationsProvider({ works: assistantStore, agents: () => readyAgentHost(plugins), memory: () => memoryHostFor(localHost)?.service, clientFor: callerClient,
       permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), manifests: projectId => effectivePluginManifests(projectId, home, manifest => !!manifest.agent),
@@ -226,6 +229,7 @@ export function buildHostPlatformProviders(parts: {
     const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
+      characterOriginalsProvider(home),
       lettersProvider(home, localHost, callerClient, resolveProject),
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),

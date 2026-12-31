@@ -5,6 +5,7 @@ import { factualQuestion, questionInformation, verifiedAnswer } from "../delegat
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, isPartStep, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, standsAs, theirOwn, unstartedOf } from "./parts.js";
 import { writesOf } from "./part-writes.js";
+import { isOutside, type OutsideBack } from "./outside.js";
 import type { DispatchConversation, DispatchFacts, DispatchScene, HandedBackNow } from "./port.js";
 import { handoutPermits, type DispatchStarts } from "./starts.js";
 
@@ -124,11 +125,22 @@ export class DispatchReturns {
     return items.flatMap(item => item ? [item] : []);
   }
 
+  /** The same of what another tool on this computer did for it. Nothing of that is a conversation here, and no question comes from it: what a tool asks is the person's. */
+  private async outside(parent: DispatchConversation, outstanding: boolean, latest: AgentRunView | null): Promise<readonly OutsideBack[]> {
+    const { outside } = this.scene, { board, session_id } = parent;
+    if (!outside || !board || !session_id || !this.scene.latestRun(parent)) return [];
+    const { boards } = await boardsOf(this.scene);
+    await boards.handouts.load(session_id);
+    const told = boards.handouts.told(session_id), unread = outstanding ? [] : told.flatMap(one => one.unread), back = await outside.back(session_id, board, new Set([...handedTo(told), ...this.readItself(parent, latest)]), outstanding);
+    // As with any part: one whose record could not be read wakes the conversation by itself once more, and then waits for its next round.
+    return back.filter(({ step }) => unread.filter(one => one === step.node_id).length <= 1);
+  }
+
   /** What was handed back and is still owed to the conversation, as a material of the round that starts now. */
   async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
     if (parent.handed_on || !parent.board) return [];
     told.returned.push(...await (await boardsOf(this.scene)).boards.asking(parent.board));
-    const latest = await this.latest(parent), back = await this.back(parent, true, latest);
+    const latest = await this.latest(parent), back = await this.back(parent, true, latest), tools = await this.outside(parent, true, latest);
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
     told.delivered.push(...this.readItself(parent, latest));
     const helpers = await this.scene.helpers?.questions(parent) ?? [];
@@ -154,7 +166,7 @@ export class DispatchReturns {
       const writes = await answers(part);
       return writes.length ? [{ title: handout.title, writes }] : [];
     }))).flat();
-    if (!back.length && !helpers.length && !said.length) return [];
+    if (!back.length && !helpers.length && !said.length && !tools.length) return [];
     for (const item of helpers) checks.push(item.checkMaterial);
     const returned = await Promise.all(back.map(async ({ part, handout, state, question, step, bare }) => {
       if (question) return { result: { work_id: part.id, title: part.title, state, information: question.information } };
@@ -166,11 +178,12 @@ export class DispatchReturns {
       const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {}, writes = await writesOf(this.scene, part, { ...delivery, withResult: true });
       return { ending: receiptOf(step), read: reply !== undefined, result: { title: part.title, state: reply ? state : "needs-check", ...(personsOwn(step) ? { asked_by: "person" } : { acceptance: handout.acceptance }), delegate_reply: reply?.text, ...(writes.length ? { writes } : {}), ...facts.for_result } };
     }));
-    for (const item of back) { item.check(); checks.push(item.check); }
+    const elsewhere = await Promise.all(tools.map(async item => ({ ending: item.step.node_id, ...await this.scene.outside!.result(parent.space, item) })));
+    for (const item of [...back, ...tools]) { item.check(); checks.push(item.check); }
     // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
-    for (const item of returned) if ("ending" in item && item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
+    for (const item of [...returned, ...elsewhere]) if ("ending" in item && item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
     for (const { pending } of [...helpers, ...back.flatMap(item => item.question ?? [])]) told.delivered.push(questionReceipt(pending));
-    return [planTextMaterial({ told_once: true, material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results: [...[...returned, ...helpers].map(item => item.result), ...said] }) })];
+    return [planTextMaterial({ told_once: true, material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results: [...[...returned, ...elsewhere, ...helpers].map(item => item.result), ...said] }) })];
   }
 
   /** A missing fact is still the same question. Its card shows with the conversation that handed the part out only after that one had a turn to answer. */
@@ -235,18 +248,19 @@ export class DispatchReturns {
    */
   async handedBack(parent: DispatchConversation, latest: AgentRunView | null): Promise<{ results: string[]; pending: number; assertCurrent(): void } | undefined> {
     if (!parent.board || !parent.session_id || parent.handed_on || !latest || !agentRoundOver(latest)) return;
-    const { helpers } = this.scene, { boards } = await boardsOf(this.scene), back = await this.back(parent, false, latest);
+    const { helpers } = this.scene, { boards } = await boardsOf(this.scene), back = await this.back(parent, false, latest), tools = await this.outside(parent, false, latest);
     const returned = helpers ? await boards.returned(parent.board) : [], still = returned.length ? await helpers!.returned(parent, returned) : undefined;
     // A cleanly parked question of a sub-task can own this wait after a restart, even while a part is still running. It must pass the same
     // checks of the question, its scope and the original grant.
-    const parked = !back.length && !still && helpers ? (await helpers.questions(parent))
+    const parked = !back.length && !tools.length && !still && helpers ? (await helpers.questions(parent))
       .filter(item => item.pending.parked && !handedTo(boards.handouts.told(parent.session_id!)).has(questionReceipt(item.pending))) : [];
-    if (!back.length && !still && !parked.length) return;
+    if (!back.length && !tools.length && !still && !parked.length) return;
     const nodes = await boards.read(parent.board);
-    const pending = this.parts(boards, parent).filter(({ part, handout }) => !part.taken_back && !part.archived && openSteps(partSteps(nodes, handout.node_id)).some(step => !personsOwn(step))).length;
-    return { results: back.filter(item => !item.question).map(item => item.part.title), pending, assertCurrent: () => {
+    const pending = this.parts(boards, parent).filter(({ part, handout }) => !part.taken_back && !part.archived && openSteps(partSteps(nodes, handout.node_id)).some(step => !personsOwn(step))).length
+      + (await this.scene.outside?.open(parent.session_id) ?? []).length;
+    return { results: [...back.filter(item => !item.question).map(item => item.part.title), ...tools.map(({ handout }) => handout.title)], pending, assertCurrent: () => {
       if (still && !still()) throw handoutChanged("Returned sub-tasks changed");
-      for (const item of back) item.check();
+      for (const item of [...back, ...tools]) item.check();
       for (const item of parked) item.checkMaterial();
     } };
   }
@@ -284,28 +298,29 @@ export class DispatchReturns {
     await boards.handouts.load(of.session_id);
     // A question asked while the conversation was paused, or while a message to it was on its way, has nobody to answer it until now.
     const parts = this.parts(boards, of).filter(({ part, handout }) => !handout.pending && !part.taken_back && !part.archived);
-    if (!parts.length) return;
-    for (const { part } of parts) this.asked(part);
+    if (!parts.length && !boards.handouts.of(of.session_id).some(isOutside)) return;
+    // What the person gave up brings nothing about by itself: their next round is told of it. What was asked since then they did not give up.
+    const given_up = boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up;
+    for (const { part } of parts) this.asked(part, given_up);
     const latest = await this.latest(of);
-    // What the person gave up brings nothing about by itself: their next round is told of it.
-    if (!latest || !agentRoundOver(latest) || boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up) return;
-    const [untold] = await this.back(of, false, latest);
+    if (!latest || !agentRoundOver(latest) || given_up) return;
+    const [untold] = [...await this.back(of, false, latest), ...await this.outside(of, false, latest)];
     if (untold) await boards.goOn(of.board, untold.step.node_id, () => {
       untold.check();
       if (this.over || this.scene.latestRun(of) !== latest.ref.run_id) throw handoutChanged("A newer round has it");
     }, true).catch(error => { if (!(error instanceof ActionError && error.code === "agent.handout_changed")) throw error; });
   }
 
-  /** Ask the existing board wait to continue early. Re-reading it never creates another continuation. */
-  asked(part: DispatchConversation): void {
-    void this.ask(part).catch(error => { if (!this.over) this.scene.failures.failed(part.id, error); });
+  /** Ask the existing board wait to continue early. Re-reading it never creates another continuation. `after`: only for what was asked since. */
+  asked(part: DispatchConversation, after?: string): void {
+    void this.ask(part, after).catch(error => { if (!this.over) this.scene.failures.failed(part.id, error); });
   }
 
-  private async ask(part: DispatchConversation) {
+  private async ask(part: DispatchConversation, after = "") {
     const parent = this.scene.parentOf(part);
     if (!parent?.board || !parent.session_id || parent.archived || parent.held || this.over) return;
     const { adapter, boards } = await boardsOf(this.scene), question = await this.question(parent, part);
-    if (!question || this.over || !this.scene.latestRun(parent)) return;
+    if (!question || question.pending.information!.asked_at <= after || this.over || !this.scene.latestRun(parent)) return;
     await boards.handouts.load(parent.session_id);
     const handout = handoutOf(boards, parent, part);
     if (!handout || handedTo(boards.handouts.told(parent.session_id)).has(questionReceipt(question.pending))) return;
@@ -358,14 +373,15 @@ export class DispatchReturns {
     if (over()) return;
     for (const { session_id, board } of parents) if (session_id) {
       await boards.handouts.load(session_id);
-      const alone = board ? boards.handouts.of(session_id).filter(({ alone_in }) => alone_in !== undefined) : [], nodes = alone.length ? await boards.read(board!) : [];
+      const alone = board ? boards.handouts.of(session_id).filter(({ alone_in, outside }) => alone_in !== undefined && !outside) : [], nodes = alone.length ? await boards.read(board!) : [];
       for (const handout of alone) if (openSteps(partSteps(nodes, handout.node_id)).some(step => !personsOwn(step))) this.starts.keepAlone(boards, board!, handout, !handout.pending);
     }
     await this.catchUp(parents, signal);
     if (over()) return;
     const mine = new Set(parents.map(parent => parent.session_id));
-    const pending = boards.handouts.pending().filter(one => mine.has(one.session_id)).map(({ session_id, handout }) => ({ accepted: Date.parse(handout.pending.accepted_at),
+    const pending = boards.handouts.pending().filter(one => mine.has(one.session_id) && !one.handout.outside).map(({ session_id, handout }) => ({ accepted: Date.parse(handout.pending.accepted_at),
       recover: () => this.starts.recover(session_id, handout.part_id, handout.pending) }));
+    for (const session_id of mine) if (session_id) await scene.outside?.takeUp(session_id).catch(error => { scene.failures.failed("recovery", error); });
     const helpers = await scene.helpers?.queued().catch(error => { scene.failures.failed("recovery", error); return []; }) ?? [];
     for (const item of [...pending, ...helpers].sort((a, b) => a.accepted - b.accepted)) {
       if (over()) return;

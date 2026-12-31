@@ -24,7 +24,7 @@ icon("copy"); // or <svg><use href="#icon-copy"></use></svg> when the sprite is 
 
 ## Files
 
-Public entry: [src/index.ts](src/index.ts) (plus subpath `@molis-ai/molis-work-design-system/unsaved-inputs`). Browser-safe floating/scroll helpers live in `@molis-ai/molis-work-plugin-sdk/browser` because this package's root entry carries Node modules. Never deep-import into `src/`.
+Public entry: [src/index.ts](src/index.ts) (plus subpaths `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./unsaved-inputs`, `./browser`, `./voice-port`). Browser-safe floating/scroll helpers live in `@molis-ai/molis-work-plugin-sdk/browser` because this package's root entry carries Node modules. Never deep-import into `src/`.
 
 | Path | Purpose |
 | --- | --- |
@@ -53,7 +53,7 @@ Public entry: [src/index.ts](src/index.ts) (plus subpath `@molis-ai/molis-work-d
 - **No drawn scrollbars:** `HIDDEN_SCROLLBAR_STYLES` (`src/styles/interaction.ts`) hides scrollbars everywhere except forced colors; never add `scrollbar-width`, `scrollbar-color`, or `::-webkit-scrollbar` elsewhere.
 - **Escaping:** Server-side HTML uses `escapeHtml` (`&`, `'`, `"`).
 - **Focus & menus:** `roving-focus` observes only affected focus groups on DOM updates (VUX-28/36). `details` menus use shared opacity/transform transitions in `styles/motion-finish.ts` (250ms enter, 130ms exit) without `:has()` on `::details-content`.
-- **Touch targets:** `styles/motion-finish.ts` enforces 44px targets under phone-width / `pointer: coarse`.
+- **Buttons and touch targets.** [Shared controls](src/styles/controls.ts) draw the compact face inside the native button. Follow the [design guide](../../docs/design/DESIGN.md#focus-and-accessibility) for sizing. Test fine and coarse pointers separately at the same width.
 - **No business state:** This package owns no routing, data, or Goal state. Test real pages in light/dark, compact density, and narrow screens.
 
 ## Local development
@@ -82,7 +82,7 @@ Open `http://127.0.0.1:4182/__ui/catalog`.
 
 - Owns: design tokens, controls, icons, themes, and accessibility basics.
 - Does not own: business decisions of product pages, plugin state, or routing.
-- Public entry: `@molis-ai/molis-work-design-system` (`src/index.ts`, `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./unsaved-inputs`, `./browser`); contract `@molis-ai/molis-work-contracts/platform/ui`.
+- Public entry: `@molis-ai/molis-work-design-system` (`src/index.ts`, `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./unsaved-inputs`, `./browser`, `./voice-port`); contract `@molis-ai/molis-work-contracts/platform/ui`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (`/ui`, `/browser`, `/page-globals`); direction follows [PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md).
 - Invariants:
   - Token values live only in `resources/` (loaded via `src/baseline.ts`); the 194 public names stay locked in `tests/fixtures/baseline-token-names.json` (`tests/ui-baseline.test.ts`).

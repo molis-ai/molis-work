@@ -9,7 +9,7 @@ import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
 import { portableContent, publishingReferences, relatedLineages, validCorrespondence } from "@molis-ai/molis-work-service-placement";
-import { ensureStorageSpace, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { databaseStamp, ensureStorageSpace, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
@@ -20,7 +20,7 @@ import { gateFor } from "./plugin-attention-service.js";
 import { assertReadStatement, assertWriteStatement, joinPluginTransaction, type PluginDatabaseConnection } from "./plugin-database-client.js";
 import { fixedVersionsCollection, fixedVersionsNamespace, pluginSyncAuthority, pluginSyncBusinessTables, pluginSyncDatabase, pluginSyncLibrary, pluginSyncLibraryManifest, pluginSyncNamespace } from "./plugin-sync-database.js";
 import { recordedPublishing } from "./publishing-record.js";
-import { databaseStamp, passiveSyncRevisions } from "./sync-owner-connections.js";
+import { passiveSyncRevisions } from "./sync-owner-connections.js";
 import { versionBodyContent, type VersionBodyRecord } from "./version-bodies.js";
 
 export const FIXED_VERSION_WRITE_PERMISSION = "artifact:write";

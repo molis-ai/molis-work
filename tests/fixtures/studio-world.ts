@@ -89,12 +89,19 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const start = (draft: SandboxDraftRef) => { const version = drafts.version(draft.build_uuid)!; sandboxes.set(keyOf(draft), version); return version; };
   const sandbox: StudioSandboxPort = {
     start: async draft => ({ ok: true, version: start(draft), problems: [], actions: [], views: [] }),
-    invoke: async draft => { if (!sandboxes.has(keyOf(draft))) start(draft); return { ok: true, output: { from: keyOf(draft) }, invalidated: [] }; },
+    invoke: async (draft, call) => {
+      if (!sandboxes.has(keyOf(draft))) start(draft);
+      const output = call.capability_id === "book.add" ? { added: true } : call.capability_id === "book.read" ? { read: true } : { from: keyOf(draft) };
+      return { ok: true, output, invalidated: [] };
+    },
     preview: async ({ build_uuid, plugin_uuid }) => ({ ok: false, build_uuid, plugin_uuid, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
     rehearse: async () => ({ ok: true, problems: [] }),
     kept: () => [],
     reset: async ref => { cleared.push(keyOf(ref)); sandboxes.delete(keyOf(ref)); },
     running: ref => sandboxes.get(keyOf(ref)) ?? null,
+    instance: ref => sandboxes.has(keyOf(ref)) ? keyOf(ref) : null,
+    observePage: async () => { throw new Error("Unexpected page check"); },
+    reopen: async ref => sandboxes.has(keyOf(ref)),
     clear: async build_uuid => { for (const key of [...sandboxes.keys()]) if (key.startsWith(build_uuid)) { cleared.push(key); sandboxes.delete(key); } },
   };
   const attachments = pluginStudioAttachments(home);

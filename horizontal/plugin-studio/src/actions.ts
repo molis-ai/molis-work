@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { realpathSync } from "node:fs";
 import { ActionError, requireSynchronous, type ActionAudience, type ActionDefinition, type ActionExecutionContext, type ActionMetadata, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -23,6 +24,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./attachments.js";
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
+import { exercise, validateExercise, verificationRoute, verify, type LayoutSample } from "./verification.js";
 import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 import { PLUGIN_STUDIO_QA_ROLE_ID } from "./team.js";
@@ -119,7 +121,7 @@ export interface SandboxDraftRef extends StudioSandboxRef { readonly plugin_uuid
  * tries one row more. Neither throws for what the plugin does wrong: both say it.
  */
 export interface StudioSandboxTables {
-  place(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, signal?: AbortSignal): Promise<readonly StudioSandboxPlaced[]>;
+  place(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, signal?: AbortSignal, repeat?: boolean): Promise<readonly StudioSandboxPlaced[]>;
   oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, placed: readonly StudioSandboxPlaced[]): Promise<string | null>;
 }
 
@@ -132,6 +134,11 @@ export interface StudioSandboxPort {
   reset(sandbox: StudioSandboxRef): Promise<void>;
   /** The build that sandbox runs now; null while it runs none. */
   running(sandbox: StudioSandboxRef): string | null;
+  instance(sandbox: StudioSandboxRef): string | null;
+  /** Observe the draft's own page during a control check. A tester invocation cannot supply this receipt. */
+  observePage(sandbox: StudioSandboxRef, capability: string, check: () => Promise<boolean>): Promise<{ visible: boolean; completed: boolean }>;
+  /** Start the same plugin again on the same sandbox databases, without seeding any tables. */
+  reopen(sandbox: StudioSandboxRef, signal?: AbortSignal): Promise<boolean>;
   /** What it kept so far instead of sending it. */
   kept(sandbox: StudioSandboxRef, locale: string | null): readonly StudioSandboxKept[];
   /** Every sandbox of a draft that is deleted. */
@@ -156,6 +163,8 @@ type QaPageCall = { readonly locale: string | null; readonly signal?: AbortSigna
 export interface StudioQaBrowserPort {
   look(sandbox: StudioSandboxRef, address: string, call: QaPageCall): Promise<string>;
   act(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, call: QaPageCall): Promise<string>;
+  check(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, shows: string, call: QaPageCall): Promise<boolean>;
+  measure(sandbox: StudioSandboxRef, address: string, shows: string, call: QaPageCall): Promise<LayoutSample[]>;
   /** Gets the fixed browser this computer has none of. */
   download(signal?: AbortSignal): Promise<{ readonly name: string; readonly version: string }>;
   /** Where the person can watch QA's page of this draft; null while it has none open. */
@@ -192,8 +201,8 @@ const settingsView = {
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
-const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } }, requirements: { type: "array", items: {
-  type: "object", required: ["requirement_id", "statement", "expected", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" },
+const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } }, requirements: { type: "array", items: {
+  type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
 
@@ -246,9 +255,9 @@ export const pluginStudioActions = {
   list: withResultItems(define<{ drafts: StudioDraft[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
     "List the person's plugin drafts with the most recently changed first.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
-  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; renewal: StudioRenewal | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
-    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. renewal: how the last try to put a better version in the place of the one on trial went. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
-    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "renewal", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
+  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; version: string | null; renewal: StudioRenewal | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
+    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
+    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
   delete: define<{ removed: boolean }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.drafts.delete", "destructive", "Delete a plugin draft",
     "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
@@ -294,12 +303,12 @@ export const pluginStudioActions = {
       pending_id: idString, subagent_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
     }, required: ["kind"] } }, required: ["build_uuid", "run_id", "control"] }, okOutput),
   requirementsSave: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.requirements.save", "local_write", "Save the requirement list",
-    "Replace the draft's list of what the plugin must do. An entry kept word for word keeps its id and what QA found; a reworded one is a new requirement. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
+    "Replace the draft's list of what the plugin must do. Specify how each requirement is verified. Keeping the wording, expectation, route and action preserves the id and prior findings. Changing any of those requires verification again. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, title: planContent.title, requirements: { type: "array", minItems: 1, items: { type: "object", properties: {
-      statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected"] } },
+      via: verificationRoute, capability_id: { ...idString, description: "The draft action that must be exercised, when agreed. For page_saved name the command called by the control. For table name the final query." }, statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected", "via"] } },
       look: { type: ["string", "null"], minLength: 1, pattern: "\\S", description: "Only when the person asked for a look of the plugin's own, in words, with a picture or by drawing: what they asked for, in their words. Left out, it stays as it is; null goes back to the workbench's component board. Without one every control, list and table on its pages is a part of the board." } }, required: ["build_uuid", "requirements"] }, qaState),
   requirementsGet: define<StudioQaState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.requirements.get", "query", "Read the requirement list",
-    "Read what the draft must do and what QA recorded for each requirement on the latest build. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it: the work is not done while there is any.", buildUuid, qaState),
+    "Read what the draft must do and what QA recorded for each requirement on the latest build. For the person, previous means the last working build is shown after a failed edit. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it: the work is not done while there is any.", buildUuid, qaState),
   planSave: define<StudioPlanState & { not_offered?: string[] }>(TEAM, STUDIO_WRITE)("plugin_builder.plan.save", "local_write", "Save the plan",
     "Replace the draft's plan: what the person does by hand now and whose each step is afterwards, up to four ways to have it done, its pages, its rules and what it would use of the platform and of other plugins, each with a reason in the person's words. In a rule, put the part that can be another way in braces and list what it can be, your own pick first. An entry kept word for word keeps its id and what the person picked; a reworded one is another entry. Never write what the person chose. If uses names something nobody offers, nothing is saved and not_offered lists it: look it up with plugin_builder.capabilities.find or leave it out. Only the creation assistant can save it, in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, ...planContent }, required: ["build_uuid", "steps", "options", "pages", "rules", "uses"] }, { ...planState, properties: { ...planState.properties, not_offered: { type: "array", items: { type: "string" } } } }),
@@ -340,12 +349,12 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "A file's name, as listed." } }, required: ["build_uuid"] },
     { type: "object", properties: { files: { type: "array", items: { type: "object", required: ["name", "kind"], properties: { name: { type: "string" }, kind: { enum: ["image", "document"] } } } }, text: { type: "string" }, sheets: { type: "array", items: { type: "object", required: ["name", "rows"], properties: { name: { type: "string" }, rows: { type: "integer" } } } } }, required: ["files"] }),
   qaPerson: define<StudioQaState>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.qa.person", "local_write", "Record what the person saw",
-    "Record whether the person found that a requirement holds on the latest build. It stands beside what QA recorded and never counts as QA having verified it.",
-    { type: "object", properties: { build_uuid: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "requirement_id", "result"] }, qaState),
-  qaRecord: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.qa.record", "local_write", "Record what QA found",
-    "Record what QA found for requirements of this draft on the latest build, given by its version. A pass counts only for a build QA ran in its own sandbox. carried_from names an earlier version QA saw it pass on, when the change since cannot have affected it.",
+    "Record what the person saw on the trial they opened, with its installed content and matching build version. This never counts as QA verification.",
+    { type: "object", properties: { build_uuid: idString, version: idString, content: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "version", "content", "requirement_id", "result"] }, qaState),
+  qaRecord: define<StudioQaState>(TEAM, [...STUDIO_WRITE, ...STUDIO_RUN], { scheduling: "concurrent" })("plugin_builder.qa.record", "local_write", "Record what QA found",
+    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with invoke and checks on its output. For a page, use click or press and shows. For page_saved, name the write capability_id on the control step. For persistence, reopen then read. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. carried_from is only for a direct API pass unaffected by a page-only edit.",
     { type: "object", properties: { build_uuid: idString, version: idString, findings: { type: "array", minItems: 1, items: { type: "object", properties: {
-      requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString }, required: ["requirement_id", "result", "evidence"] } } },
+      requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString, run: exercise }, required: ["requirement_id", "result", "evidence"] } } },
     required: ["build_uuid", "version", "findings"] }, qaState),
   qaLook: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.look", "query", "Look at the sandbox page",
     "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the text and controls on its screen with a token for each control; what is above or below comes with a scroll. It returns no picture, so how something looks cannot be judged from it. `kept` lists what the draft would have sent or told the person; nothing goes out. `problem`: there is no page, and why. Look once more before you count on that; a page that does not open is a failure of the draft, not something that cannot be checked.",
@@ -496,6 +505,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const drafts = new StudioDrafts(home, personalPartitionRoot);
   const qa = new StudioQa(home), plans = new StudioPlans(home), imports = new StudioImports(home);
   const inLine = createDraftSerializer();
+  // Verification can wait on a page or a plugin. Do not hold up a request to stop or delete the draft.
+  const checking = createDraftSerializer();
   const requirePort = <T>(getter: (() => T | undefined) | undefined, unavailable: () => Error): T => {
     const port = getter?.();
     if (!port) throw unavailable();
@@ -540,17 +551,17 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const tablesOf = (buildId: string): { tables?: StudioSandboxTables } => {
     const items = imports.of(buildId);
     return !items.length ? {} : { tables: {
-      place: (call, signal) => Promise.all(items.map(async (item): Promise<StudioSandboxPlaced> => {
+      place: (call, signal, repeat) => Promise.all(items.map(async (item): Promise<StudioSandboxPlaced> => {
         let given = 0;
         try {
           const sheet = await sheetOf(buildId, item, signal);
           given = sheet.rows.length;
-          return await placeSheet(sheet, item, orThrow(call), signal ? { signal } : {});
+          return await placeSheet(sheet, item, orThrow(call), { repeat, signal });
         } catch (error) { signal?.throwIfAborted(); return { sheet: item.sheet, given, problem: reasonOf(error) }; }
       })),
       oneMore: async (call, placed) => {
         // A table the latest build no longer takes was let go on purpose.
-        const offered = offeredBy(drafts.manifest(buildId));
+        const offered = offeredBy(drafts.description(buildId, "work")?.manifest);
         for (const [index, item] of items.entries()) {
           if (!takenBy(offered, item)) continue;
           try { await placeOneMore(await sheetOf(buildId, item), item, orThrow(call), placed[index]?.kept); }
@@ -564,7 +575,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const sandboxed = (caller: ActionExecutionContext, buildId: string): SandboxDraftRef => {
     const item = drafts.get(buildId), speaker = speakerIn(item.build_uuid), conversation = speaker?.member?.session_id ?? (!speaker && isDirectPerson(caller) ? PERSON_SANDBOX : undefined);
     const needs = (plans.state(item.build_uuid).plan?.uses ?? []).flatMap(use => "capability_id" in use ? [use.capability_id] : []);
-    return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build: drafts.folders(item.build_uuid).build, locale: caller.locale ?? null, needs, ...tablesOf(item.build_uuid), ...(conversation ? { conversation } : {}) };
+    const build = conversation === PERSON_SANDBOX ? drafts.output(item.build_uuid, "use").build : drafts.folders(item.build_uuid).build;
+    return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build, locale: caller.locale ?? null, needs, ...tablesOf(item.build_uuid), ...(conversation ? { conversation } : {}) };
   };
   /** A question with the platform's card for it. */
   const withCard = async (question: AgentPendingQuestion): Promise<AgentPendingQuestion> => {
@@ -572,7 +584,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     return view ? Object.assign({ view }, question) : question;
   };
   const withCards = async (round: AgentRunView): Promise<AgentRunView> => round.awaiting_input.length ? { ...round, awaiting_input: await Promise.all(round.awaiting_input.map(withCard)) } : round;
-  const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId), drafts.drawn(buildId));
+  const stateOf = (buildId: string, purpose: "work" | "use" = "work"): StudioQaState => {
+    const { version, drawn, previous } = drafts.output(buildId, purpose);
+    const state = qa.state(buildId, version, drawn);
+    return previous ? { ...state, previous: true } : state;
+  };
+  const changed = (build_uuid: string) => studioErrors.package_changed("The version being reviewed has changed", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
   /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
   const leadInTurn = (buildId: string, what: string) => {
     const speaker = speakerIn(buildId) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
@@ -657,11 +674,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
     defineAction(pluginStudioActions.get, async (_caller, input) => {
-      const found = drafts.get(input.build_uuid), installed = ports.catalog?.()?.installed(found.plugin_uuid);
+      const found = drafts.get(input.build_uuid), { build_uuid, plugin_uuid } = found, catalog = ports.catalog?.();
+      if (!catalog?.installed(plugin_uuid)) return { draft: found, installed: null };
+      const built = await drafts.package(build_uuid).catch(() => null), installed = catalog.installed(plugin_uuid);
       if (!installed) return { draft: found, installed: null };
-      const { build_uuid, plugin_uuid } = found, built = await drafts.package(build_uuid).catch(() => null), renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
-      const current = !built || ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }) !== false;
-      return { draft: found, installed: { trial: installed.trial, content: installed.content, current,
+      const renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
+      const matches = built && ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }), current = matches !== false;
+      return { draft: found, installed: { trial: installed.trial, content: installed.content, current, version: matches ? built.version : null,
         renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
         // An earlier version takes it once the latest is in its place.
         tables_untaken: current ? [...new Set(left.flatMap(one => takenBy(takes, one) ? [] : [one.file]))] : [] } };
@@ -725,7 +744,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.usesRead, async (caller, input) => {
       const item = drafts.get(input.build_uuid), port = catalog(), installed = port.installed(item.plugin_uuid), call = { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) };
-      const built = drafts.manifest(item.build_uuid), made = built && port.made(built, path => drafts.builtText(item.build_uuid, path), call);
+      const description = drafts.description(item.build_uuid), built = description?.manifest ?? null, made = description && port.made(description.manifest, description.read, call);
       const { plan } = plans.state(item.build_uuid), here = await port.actions(call), named = [...(plan?.uses ?? []).flatMap(use => "permission" in use ? [] : [use.capability_id]), ...((installed?.manifest ?? built)?.requires ?? []).map(({ capability_id }) => capability_id)];
       const actions = [...here, ...port.elsewhere(named.filter(id => !here.some(({ capability_id }) => capability_id === id)), call)];
       const uses = studioUses(plan, built, installed, { permission: name => port.permission(name), actions, ...(made ? { reasons: made.reasons } : {}) });
@@ -757,14 +776,18 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { files, text };
     }),
     defineAction(pluginStudioActions.qaPerson, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), { version, requirements } = stateOf(build_uuid);
-      if (!requirements.some(({ requirement_id }) => requirement_id === input.requirement_id)) {
-        throw studioErrors.requirement_unknown(`${input.requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id: input.requirement_id });
-      }
-      if (version === null) throw studioErrors.package_unbuilt("There is no build that worked to look at", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid });
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid);
+      const { bundle, version } = await drafts.package(build_uuid);
       await caller.beforeEffect();
+      // No wait between observing the installation, checking the displayed build and saving the answer.
+      const installed = ports.catalog?.()?.installed(plugin_uuid), state = stateOf(build_uuid, "use");
+      if (input.version !== version || state.version !== version || !installed?.trial || installed.content !== input.content
+        || !ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle })) throw changed(build_uuid);
+      const item = state.requirements.find(one => one.requirement_id === input.requirement_id);
+      if (!item) throw studioErrors.requirement_unknown(`${input.requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id: input.requirement_id });
+      if (item.result !== "unverifiable") throw changed(build_uuid);
       qa.said(build_uuid, version, { requirement_id: input.requirement_id, result: input.result, ...(input.note === undefined ? {} : { note: input.note }) }, callGuard(caller).assertCurrent);
-      return stateOf(build_uuid);
+      return stateOf(build_uuid, "use");
     }),
     defineAction(pluginStudioActions.sessionSend, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
@@ -828,33 +851,78 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await agent().setGoal(speaker.session_id, speaker.words);
       return stateOf(build_uuid);
     }),
-    defineAction(pluginStudioActions.requirementsGet, (_caller, input) => stateOf(drafts.get(input.build_uuid).build_uuid)),
-    defineAction(pluginStudioActions.qaRecord, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(build_uuid);
-      if (speaker?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });
-      const { version, requirements } = stateOf(build_uuid), known = new Set(requirements.map(item => item.requirement_id));
+    defineAction(pluginStudioActions.requirementsGet, (caller, input) => stateOf(drafts.get(input.build_uuid).build_uuid, isDirectPerson(caller) ? "use" : "work")),
+    defineAction(pluginStudioActions.qaRecord, (caller, input) => checking(input.build_uuid, async () => {
+      const { build_uuid } = drafts.get(input.build_uuid), member = speakerIn(build_uuid)?.member;
+      if (member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });
+      const { version, findings } = input, service = sandbox(), own = sandboxed(caller, build_uuid);
       const unfounded = (reason: string) => studioErrors.qa_unfounded(reason, { key: "workbench.plugin-studio.error.qa-unfounded" }, { version });
-      if (version === null || input.version !== version) throw unfounded(`The latest build is ${version ?? "missing or has errors"}: verify that one and record it under its version`);
-      const ran = sandbox().running(sandboxed(caller, build_uuid));
-      for (const { requirement_id, result, carried_from } of input.findings) {
-        if (!known.has(requirement_id)) throw studioErrors.requirement_unknown(`${requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id });
-        if (carried_from !== undefined && (result !== "passed" || !qa.passedOn(build_uuid, requirement_id, carried_from))) throw unfounded(`QA did not see ${requirement_id} pass on ${carried_from}`);
-        if (carried_from === undefined && result === "passed" && ran !== version) throw unfounded("Start the latest build in your sandbox and verify it there before you record a pass");
+      const requirements = qa.requirements(build_uuid), tables = imports.of(build_uuid), seen = new Set<string>();
+      const instance = findings.some(one => one.run) ? service.instance(own) : null;
+      const current = () => {
+        callGuard(caller).assertCurrent();
+        const now = speakerIn(build_uuid)?.member;
+        if (now?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID || now.session_id !== member.session_id || drafts.version(build_uuid) !== version
+          || instance && (service.instance(own) !== instance || service.running(own) !== version)
+          || !isDeepStrictEqual(qa.requirements(build_uuid), requirements)
+          || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw unfounded("The build, requirement, table or sandbox changed during verification");
+      };
+      current();
+      const prior = qa.state(build_uuid, version).requirements;
+      // Validate the entire plan before the first effect. Never copy a caller-supplied receipt into the record.
+      for (const { requirement_id, result, carried_from, run } of findings) {
+        const need = requirements.find(item => item.requirement_id === requirement_id);
+        if (!need) throw studioErrors.requirement_unknown(`${requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id });
+        if (seen.has(requirement_id)) throw unfounded("Submit one finding per requirement");
+        seen.add(requirement_id);
+        const last = prior.find(item => item.requirement_id === requirement_id);
+        if (!run && last?.verification && (last.result === "failed" || carried_from !== undefined)) throw unfounded("Rerun this check instead of replacing the measured result");
+        if (carried_from !== undefined) {
+          const manifest = drafts.description(build_uuid, "work")?.manifest;
+          if (run || result !== "passed" || version === carried_from || need.via !== "action" || own.tables || own.needs?.length || !manifest || manifest.requires?.length
+            || !qa.passedOn(build_uuid, requirement_id, carried_from) || !drafts.onlyPageChanged(build_uuid, carried_from)) throw unfounded("Verify the changed behavior directly");
+        } else if (result === "passed") {
+          if (!instance || !run) throw unfounded("Start the build and give the host steps to verify before claiming a pass");
+          validateExercise(need, run, unfounded);
+          if (need.via === "saved" || need.via === "page_saved" || need.via === "table") {
+            const actions = drafts.description(build_uuid, "work")?.manifest.actions ?? [];
+            const last = run.at(-1)!;
+            if (last.plugin_uuid || !actions.some(one => one.capability_id === last.capability_id && one.operation === "query"))
+              throw unfounded("Finish with a read of this plugin's saved data");
+            if (need.via === "saved" && !run.some(step => !step.plugin_uuid && actions.some(one => one.capability_id === step.capability_id && one.operation === "command")))
+              throw unfounded("Exercise the write before reopening the plugin");
+            if (need.via === "page_saved" && !actions.some(one => one.capability_id === (need.capability_id ?? run[0]?.capability_id) && one.operation === "command"))
+              throw unfounded("Name the command the page must call to save");
+            if (need.via === "table" && !own.tables) throw unfounded("This sandbox has no assigned table");
+          }
+        } else if (run) throw unfounded("Submit a run for the host to judge, or explain an observed failure or missing test condition");
       }
       await caller.beforeEffect();
-      qa.record(build_uuid, version, speaker.member.session_id, input.findings, callGuard(caller).assertCurrent);
+      for (const finding of findings) {
+        current();
+        if (!finding.run || !instance) {
+          qa.record(build_uuid, version, member.session_id, [finding], callGuard(caller).assertCurrent);
+          continue;
+        }
+        const save = qa.begin(build_uuid, version, member.session_id, finding.requirement_id, instance);
+        const requirement = requirements.find(one => one.requirement_id === finding.requirement_id)!;
+        const steps = await verify(requirement, finding.run, own, service, browser, current, done => save({ instance, steps: done }), caller.signal);
+        current();
+        const ok = steps.every(step => step.ok);
+        save({ instance, steps }, { result: ok ? "passed" : "failed", evidence: ok ? finding.evidence : "" });
+      }
       return stateOf(build_uuid);
-    }),
-    defineAction(pluginStudioActions.qaLook, (caller, input) => pageOr(caller, async () => {
+    })),
+    defineAction(pluginStudioActions.qaLook, (caller, input) => checking(input.build_uuid, () => pageOr(caller, async () => {
       const { own, address, call } = await qaPage(caller, drafts.get(input.build_uuid).build_uuid);
       return qaView(own, await browser().look(own, address, call));
-    })),
+    }))),
     defineAction(pluginStudioActions.qaWatch, (_caller, input) => ({ view_url: ports.browser?.()?.viewOf(drafts.get(input.build_uuid).build_uuid) ?? null })),
-    defineAction(pluginStudioActions.qaAct, (caller, input) => pageOr(caller, async () => {
+    defineAction(pluginStudioActions.qaAct, (caller, input) => checking(input.build_uuid, () => pageOr(caller, async () => {
       const { build_uuid, ...step } = input, { own, address, call } = await qaPage(caller, drafts.get(build_uuid).build_uuid);
       await caller.beforeEffect();
       return qaView(own, await browser().act(own, address, step, call));
-    })),
+    }))),
     defineAction(pluginStudioActions.qaBrowserDownload, async caller => {
       await caller.beforeEffect();
       return browser().download(caller.signal);
@@ -911,7 +979,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const failed = (reason: string, message: string) => studioErrors.import_failed(message, { key: "workbench.plugin-studio.error.import-failed" }, { reason });
       if (!sheet) throw failed("sheet", sheets?.length ? `Name one of its sheets: ${sheets.map(({ name }) => name).join(", ")}` : "The file is not a table");
       await caller.beforeEffect();
-      const own = sandboxed(caller, build_uuid), all = imports.all(build_uuid), offered = offeredBy(drafts.manifest(build_uuid)), { take, progress, remove } = input;
+      const own = sandboxed(caller, build_uuid), all = imports.all(build_uuid), offered = offeredBy(drafts.description(build_uuid, "work")?.manifest), { take, progress, remove } = input;
       const tableOf = (one: StudioTableSheet, actions: Pick<StudioTable, "take" | "progress" | "remove">): StudioTable => ({ import_id: importIdOf(input.file, one, actions.take), file: input.file, ref, sheet: one.name, ...actions });
       const main = { sheet, table: tableOf(sheet, { take, progress, remove }), place: { sheets: sheets!.map(({ name }) => name), instead: input.instead_of } as StudioPlace | undefined };
       // The other sheets of an earlier file by this name come along where they changed, or they would be as they were in what is a whole workbook to the person.
@@ -1007,7 +1075,11 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await sandbox().reset(sandboxed(caller, input.build_uuid));
       return { ok: true as const };
     }),
-    defineAction(pluginStudioActions.package, async (_caller, input) => ({ ...await drafts.package(input.build_uuid), qa: stateOf(input.build_uuid) })),
+    defineAction(pluginStudioActions.package, async (_caller, { build_uuid }) => {
+      const { bundle, build_ok, version } = await drafts.package(build_uuid), qa = stateOf(build_uuid, "use");
+      if (qa.version !== version) throw changed(build_uuid);
+      return { bundle, build_ok, qa };
+    }),
     defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(readStudioSettings(home), input.role_id)),
     defineAction(pluginStudioActions.settingsSave, (caller, input) => {
       caller.signal?.throwIfAborted();

@@ -123,6 +123,13 @@ export class AssistantWorkReads {
     return reviews;
   }
 
+  /** What a tool asks the person in the session it has for a part of this work (S-sessions-control-person): the same card as on that session's page, decided once. */
+  async toolReviews(work: StoredWork, part_id: string, session_key: string): Promise<AssistantPendingReview[]> {
+    const reviews = await readPendingReviews(this.store, this.actorId, await this.ports.host(), work, ({ operation }) => operation?.kind === "external-session" && operation.session_id === session_key);
+    for (const review of reviews) Object.assign(review, { delegated_from: { work_id: part_id }, by_tool: true });
+    return reviews;
+  }
+
   /**
    * The objects a work relates to, read again from their owners. Nothing is copied: the owner says what it is now,
    * and the work compares that with the revision it recorded — which is how an edit the person made by hand shows up.
@@ -224,7 +231,7 @@ export class AssistantWorkReads {
     const actions = await this.ports.scopeActions?.({ project_ref }, undefined, signal);
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
-    for (const view of await actions.discover()) {
+    for (const view of await actions.discover(({ action }) => Boolean(action.search_source?.kinds.length))) {
       for (const item of view.action.search_source?.kinds ?? []) {
         if (item.surface) seen.set(item.surface, (seen.get(item.surface) ?? new Set<string>()).add(item.kind));
         if (item.glyph && !Object.hasOwn(glyphs, item.kind)) glyphs[item.kind] = item.glyph;
@@ -358,7 +365,7 @@ export class AssistantWorkReads {
 }
 
 type WorkViewLinks = {
-  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
+  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "toolReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "settleUnsent" | "chosen">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting" | "notHanded">;
@@ -402,7 +409,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const state = plugin?.unreadable && work.executor.kind === "plugin" ? "unreadable"
     : await link.continuations.state(work, stateOf(phase, Boolean(assistant?.recovery || plugin?.recovery)));
   // Its task board: the sub-tasks it handed out, each as its own work.
-  const delegated = (await link.delegations.parts(work)).map(part => {
+  const delegated = (await link.delegations.parts(work)).map((part): NonNullable<AssistantWorkView["delegated"]>[number] => {
+    if (part.by?.tool) return part;
     const { executor, character } = store.get(actorId, part.work_id), by = executor.kind === "plugin" ? { title: ports.pluginTitle?.(executor.plugin_id) ?? executor.title, plugin: true as const } : character && { title: character.title };
     return by ? { ...part, by } : part;
   });
@@ -413,8 +421,9 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     ? await link.delegations.dispatches.returns.questions(conversationOf(work)) : [];
   // What a sub-task waits for the person on is answered here as well, whatever this conversation is at meanwhile. One that cannot be read now
   // hides nothing else: it stands in the list with the way to open it.
-  const waits = await Promise.all(delegated.filter(child => child.state === "waiting-review" || child.state === "waiting-input").map(async ({ work_id }): Promise<{ reviews?: AssistantPendingReview[]; questions?: AssistantDelegatedQuestion[] }> => {
+  const waits = await Promise.all(delegated.filter(child => child.state === "waiting-review" || child.state === "waiting-input").map(async ({ work_id, by }): Promise<{ reviews?: AssistantPendingReview[]; questions?: AssistantDelegatedQuestion[] }> => {
     try {
+      if (by?.tool) return { reviews: by.tool.session_key ? await link.reads.toolReviews(work, work_id, by.tool.session_key) : [] };
       const waiting = await link.delegations.waiting(work_id);
       if (!waiting) return {};
       if ("approval_in" in waiting) return { reviews: await link.reads.partReviews(store.get(actorId, work_id), waiting.approval_in) };

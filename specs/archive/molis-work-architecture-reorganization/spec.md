@@ -1,12 +1,14 @@
 # Molis Work 架构与包重组需求书
 
-状态：现行规范（2026-10-01 合入后梳理确认；2026-10-07 补注）。包分层与依赖规则仍是 ARCHITECTURE 与 SSOT 的基线；[§20.12 `modules/execution`](contracts-modules.md#2012-modulesexecution已确认)、[§20.14 `modules/evidence-verification`](contracts-modules.md#2014-modulesevidence-verification已确认)、迁移链、V3 导入与 Coordinator 兼容这些条目所描述的代码已于 2026-10-04/05 删除（V3 导入 #244、Goals 覆盖账本 #252、项目库迁移链改为单一基线 #260、根包 SDK 与 Coordinator 兼容 #262、execution 与 evidence-verification 两个模块 #268），正文条目留作历史记录，以 SSOT 为准。Outbox 留后续（[BL-070](../BACKLOG.md)）。
+> 归档（2026-12-19）：判定为**已被取代**。按决定 107（`3C #29`）归档；现行包分层、事实所有权与边界规则以 [`docs/SSOT-MATRIX.md`](../../../docs/SSOT-MATRIX.md)、[`docs/system/ARCHITECTURE.md`](../../../docs/system/ARCHITECTURE.md) 与 [`docs/system/PACKAGE-BOUNDARIES.md`](../../../docs/system/PACKAGE-BOUNDARIES.md) 为准。
 
-阅读说明（2026-11-03 整理）：本文件保留重组的目标、边界、验收与整体复验顺序；§19–23 的逐包合同已分册，保留原编号。正文“当前证据”、目标包地图和接口示例按各节原日期理解；当前包是否存在、属于哪层、达到什么成熟度，查[SSOT](../../docs/SSOT-MATRIX.md)与[现行架构](../../docs/system/ARCHITECTURE.md)，不从历史设计表推断。
+状态：现行规范（2026-10-01 合入后梳理确认；2026-10-07 补注）。包分层与依赖规则仍是 ARCHITECTURE 与 SSOT 的基线；[§20.12 `modules/execution`](contracts-modules.md#2012-modulesexecution已确认)、[§20.14 `modules/evidence-verification`](contracts-modules.md#2014-modulesevidence-verification已确认)、迁移链、V3 导入与 Coordinator 兼容这些条目所描述的代码已于 2026-10-04/05 删除（V3 导入 #244、Goals 覆盖账本 #252、项目库迁移链改为单一基线 #260、根包 SDK 与 Coordinator 兼容 #262、execution 与 evidence-verification 两个模块 #268），正文条目留作历史记录，以 SSOT 为准。Outbox 留后续（[BL-070](../../BACKLOG.md)）。
 
-2026-09-06 范围澄清（用户明确确认）：**Outbox 的实现与重放验收留到后续，本期只重组现有功能。** 下文 Storage/Exchange/Materialization 中的 Outbox 设计仍保留为目标架构，不再表述为本期已有能力；本期完整保留并验证已实现的事务、幂等、失败重试与恢复。此澄清不减免旧代码清零、Huge Class治理、包边界、全产品前后端E2E及清理后复验。Molis Work对应验收条目的正式修订当前遇到澄清入口冲突，见 [验证与范围记录](assurance-validation.md)，未冒充canonical已更新。
+阅读说明（2026-11-03 整理）：本文件保留重组的目标、边界、验收与整体复验顺序；§19–23 的逐包合同已分册，保留原编号。正文“当前证据”、目标包地图和接口示例按各节原日期理解；当前包是否存在、属于哪层、达到什么成熟度，查[SSOT](../../../docs/SSOT-MATRIX.md)与[现行架构](../../../docs/system/ARCHITECTURE.md)，不从历史设计表推断。
 
-GW6 实施补齐（2026-09-06）：按已接受 `gw6-work-plan.md`，Goals 基础 schema、15/25/26/30 Goals 升级、V3 旧覆盖账 Query/导入写入已经归入 Goals；Host 保留同连接跨 owner 事务，Web/导入器使用公开 API。已完成定向前后端兼容与失败恢复检查，见 [GW6 验收](gw6-validation.md)。不新增产品功能，不缩减父项/根目标的完整 E2E、清理、再次 E2E 和架构总审要求。
+2026-09-06 范围澄清（用户明确确认）：**Outbox 的实现与重放验收留到后续，本期只重组现有功能。** 下文 Storage/Exchange/Materialization 中的 Outbox 设计仍保留为目标架构，不再表述为本期已有能力；本期完整保留并验证已实现的事务、幂等、失败重试与恢复。此澄清不减免旧代码清零、Huge Class治理、包边界、全产品前后端E2E及清理后复验。Molis Work对应验收条目的正式修订当前遇到澄清入口冲突，见验证与范围记录（原 `assurance-validation.md`，已移至 Git 历史），未冒充canonical已更新。
+
+GW6 实施补齐（2026-09-06）：按已接受 `gw6-work-plan.md`，Goals 基础 schema、15/25/26/30 Goals 升级、V3 旧覆盖账 Query/导入写入已经归入 Goals；Host 保留同连接跨 owner 事务，Web/导入器使用公开 API。已完成定向前后端兼容与失败恢复检查，见 GW6 验收（原 `gw6-validation.md`，已移至 Git 历史）。不新增产品功能，不缩减父项/根目标的完整 E2E、清理、再次 E2E 和架构总审要求。
 
 状态：已确认（Architecture Baseline / F1）
 

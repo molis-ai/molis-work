@@ -69,11 +69,11 @@
 | [pr-review-remediation](../../archive/pr-review-remediation/spec.md) | #901 已合入 | 0：归档，QA-017 没跑通的进 BACKLOG |
 | [repository-cleanup](../../archive/repository-cleanup/spec.md) | 状态句已写「已实现」 | 0：归档 |
 | [status-ring-system](../../archive/status-ring-system/spec.md) | #488 已合入 main，2026-11-03 已同步状态句；用户视觉验收仍待进行 | 0：核对后归档，视觉验收进「待你验收」 |
-| [plugin-tab-groups](../../plugin-tab-groups/spec.md) | PTG 用例在 main | 0：核对后归档 |
+| [plugin-tab-groups](../../archive/plugin-tab-groups/spec.md) | PTG 用例在 main | 0：核对后归档 |
 | [empty-goal-create](../../archive/empty-goal-create/spec.md)、[quiet-home-refresh](../../archive/quiet-home-refresh/spec.md)、[onboarding-intake-progress](../../archive/onboarding-intake-progress/spec.md)、[onboarding-model-link](../../archive/onboarding-model-link/spec.md)、[onboarding-folder-places](../../archive/onboarding-folder-places/spec.md) | 原列待验收；10-28 核实 #1306 已关闭、未合入 | 0：逐项核对成果是否由其他提交承接，保留未交付与待体验项；不再等待 #1306 合入 |
 | [issue-home-v0](../../archive/issue-home-v0/spec.md) | V0 与首期体验按工程验证完成（用户 10-12 定）；BL-149 的分支待评审 | 0：BL-149 合入或关掉后归档 |
-| [computer-use](../../computer-use/spec.md) | 能力已合入，等真机（BL-325） | 0：真机验收后归档；BL-326、BL-327 留在 BACKLOG |
-| [ai-development-handbook](../../ai-development-handbook/spec.md) | 正文已写 | 0：BL-320 你验收；BL-321（ADH-23）随技能包在 1·C 做 |
+| [computer-use](../../archive/computer-use/spec.md) | 能力已合入，等真机（BL-325） | 0：真机验收后归档；BL-326、BL-327 留在 BACKLOG |
+| [ai-development-handbook](../../archive/ai-development-handbook/spec.md) | 正文已写 | 0：BL-320 你验收；BL-321（ADH-23）随技能包在 1·C 做 |
 | [prologue-memory-strategy](../../prologue-memory-strategy/spec.md) | #1101、#1059 在途，P0 的形成、召回、SDK 接入未完 | 0：两个 PR 收掉；P0 余项仍属 1·C；沿原暂停边界，恢复授权前不启动 |
 | 防腐线自己的四份：repository-anti-corruption、[plugin-project-database](../../archive/plugin-project-database/spec.md)、[dual-instance-plugins](../../archive/dual-instance-plugins/spec.md)、[plugin-project-partition](../../archive/plugin-project-partition/spec.md) | 随 W6-06 收尾 | 防腐线自己归档 |
 | BACKLOG「待你验收」BL-001～017、105、109、111、320、325、400、401 | 已合入，只差你试用 | 0：一张验收单，一次走完 |
@@ -87,7 +87,7 @@
 | --- | --- | --- |
 | [visual-ui-experience](../../visual-ui-experience/spec.md) | 原一百一十一片记录保留；VUX-16～18、VUX-33、VUX-35 与本人验收未完；新增全产品文案与按需帮助 VUX-51～59 尚未实现 | 原输入余项 1·A、视觉/性能余项 1·D；1·D/F 共同设计文案与引导，2·D 统筹各入口落实、F 接续准备流程，各功能轨道改自己的表面；全产品逐项验收 |
 | [ai-input-receipts](../../ai-input-receipts/spec.md) | Goal 页「来自对话的输入」BL-314；交付说明入口 BL-315、步骤板 BL-316；有效要求的评测 BL-317；浏览器实走 BL-319；跨轮 BL-148；补充改了哪些文件 BL-162；阶段 5、6（BL-318） | 2·A；阶段 5 并进主动助理（3·A），阶段 6 各场景各写小 spec |
-| [prologue-adoption](../../prologue-adoption/spec.md) | A5 重核（原 BL-309，第 24 批做完）；写后检查进时间线与截图（原 BL-301、BL-303，第 24 批做完）、子任务写后检查 BL-302；P5 协作 BL-307；P6 旧路径退出 BL-308；结构化生成 BL-306 | BL-302 在 1·C；BL-307、BL-308 进换包窗口一（2·C）；BL-306 随工作台升级的 Alchemist 场景（阶段 4） |
+| [prologue-adoption](../../archive/prologue-adoption/spec.md) | A5 重核（原 BL-309，第 24 批做完）；写后检查进时间线与截图（原 BL-301、BL-303，第 24 批做完）、子任务写后检查 BL-302；P5 协作 BL-307；P6 旧路径退出 BL-308；结构化生成 BL-306 | BL-302 在 1·C；BL-307、BL-308 进换包窗口一（2·C）；BL-306 随工作台升级的 Alchemist 场景（阶段 4） |
 | [ai-interaction-experience](../../ai-interaction-experience/spec.md) | 第二批入口 BL-341（PPT、Pages、Cognia）；卡片撤销 BL-343（合同改动）；同排推荐 BL-344（你看实物）；验证 BL-345；键盘多选 BL-340 | BL-343、BL-344 在 2·A；BL-341、BL-340 在 2·E |
 | [context-program](../../context-program/spec.md) 及 [context-toolbar](../../context-program/context-toolbar.md)、[quick-create](../../context-program/quick-create.md)、[side-shelf](../../context-program/side-shelf.md) | W4：一句话新建 BL-330、`attach` 的 `find` BL-331、批量创建 BL-332、内容站与「放进 Inbox」BL-333、无模型去处 BL-174、覆盖率门禁 BL-334；W5 拖放 BL-335；W6 Shelf 动作与材料篮 BL-336；W7 起 BL-337；实走与收尾 BL-338、BL-339 | W4 在 2·E；W5、W6 在 3·E；W7 起在阶段 4 |
 | [assistant-service-connections](../../assistant-service-connections/spec.md)（产品建议 A3） | 37 项整体验收、ASC-38～44、真实账号 BL-060、正式 OAuth BL-062、发起者核对 BL-180、loader 名单 BL-181、导入方式核对 BL-690 | BL-062 在 1·F 先送审（审核慢）；其余 3·C |
@@ -100,21 +100,21 @@
 | 需求 | 一句话 | 去处 |
 | --- | --- | --- |
 | [unified-input-voice](../../unified-input-voice/spec.md) | 平台统一输入组件的整体交互与 UI；首页、助理、Coding 首批接入，向所有适用插件／组件开放注册扩展，加本机语音（10-27 已定，§2.1～2.2） | 文字与公共扩展部分 1·A；语音 2·A（要真机验麦克风与中文输入法） |
-| [skill-packs](../../skill-packs/spec.md) | 只有 Manifest 的内容插件，助理和 Coding 共用一份方法目录；纯内容的包助理看得见（产品建议 G1），从 Claude Code、Codex 导入的 Skills 直接变成技能包（G2） | 1·C（`assistant-service.ts` 那处改动由 A 轨落，见[轨道规则](tracks.md#section-5) 7） |
+| [skill-packs](../../archive/skill-packs/spec.md) | 只有 Manifest 的内容插件，助理和 Coding 共用一份方法目录；纯内容的包助理看得见（产品建议 G1），从 Claude Code、Codex 导入的 Skills 直接变成技能包（G2） | 1·C（`assistant-service.ts` 那处改动由 A 轨落，见[轨道规则](tracks.md#section-5) 7） |
 | [work-brief](../../work-brief/spec.md) | 可选的项目综合首页与简报插件；未安装时保留平台基础首页，共用公开来源／呈现，承接生成页面与原简报版本能力（10-27 已定） | 1·C/D 公共合同、组件与基础首页，1·E 综合首页及简报核心；2·D/E/F 生成首页接续、2·A 每日简报；3·A 周期报告 |
 | [观测和采集层](../../observation-collection/spec.md) | 全平台获准的用户行为、过程、结果与当时内容；公共查询、覆盖、历史证据及维护；需求已独立，尚未实现 | 1·C 盘点设计，2·C 先接通真实事实、历史读取与恢复；各轨道持续接入，不等主动助理建成 |
 | [平台端到端效果评测](../../proactive-assistant/spec.md#14-molis-work-的端到端效果评测) | 独立消费采集证据，负责样本、预期、判定、比较与隔离回放；覆盖手动及各类 AI 工作 | 1·C 准备案例与方法，2·C 接通最小真实评测路径，3·C 扩展整体及主动效果；Coding R12 仍在 3·B |
 | [proactive-assistant](../../proactive-assistant/spec.md)及 [#1730 增量][PAEXT]（未合入） | 主对话、连续交办、后台可视化、场景 Skill 与工作记忆；新增逐项交付／返工、准备与通知分开判断、观察试用 | 1·A/D 设计、C 核公共能力；2·A 在 32 交明确任务和 PWA-144～147、57 验真实闭环；3·A/C 在 64 交 PWA-141～143、76 验效果。记忆沿原暂停，明确交办不等完整采集与评测 |
 | [coding-harness-optimization](../../coding-harness-optimization/spec.md) | Coding 可靠性与性能：A 批 P0、B 批闭环、C 批渲染与 Dataset、D 批 Computer Use 与 Git/PR/CI、E 批评测、F 批效率实验 | A、C 批 1·B（Dataset 那半 2·E）；B 批 2·B；D 批与 R12 3·B；R11 并进创作台重做；F 批阶段 4 |
-| [agent-approval](../../agent-approval/spec.md) | 有效授权持续执行，明确需人审的范围按人员和版本校验；Coding 可选低风险 AI 审批单独记录来源 | 0 对齐新旧要求，1·C 设计公共边界，2·C 接通审查合同及 BL-359、BL-360；3·B 接 Coding 专项，不作为所有功能的共同前置 |
+| [agent-approval](../../archive/agent-approval/spec.md) | 有效授权持续执行，明确需人审的范围按人员和版本校验；Coding 可选低风险 AI 审批单独记录来源 | 0 对齐新旧要求，1·C 设计公共边界，2·C 接通审查合同及 BL-359、BL-360；3·B 接 Coding 专项，不作为所有功能的共同前置 |
 | [subagent-interaction](../../archive/subagent-interaction/spec.md) | 助理与 Coding 里固定的子代理入口、直接对话、父任务获知变化 | Prologue 那半进换包窗口一（2·C）；产品那半 3·A、3·B |
 | [coding-quality-assurance](../../coding-quality-assurance/spec.md) | 自检、交叉评审、对抗评审、安全评审、批准门、有界迭代 | 3·B |
-| [automation-recommender](../../automation-recommender/spec.md) | 读项目，推荐值得加的 hooks、技能包、连接、角色、命令；保持只读推荐、不自动安装 | 引导需要的读取/推荐片提前到 2·C；完整能力仍为 3·C |
+| [automation-recommender](../../archive/automation-recommender/spec.md) | 读项目，推荐值得加的 hooks、技能包、连接、角色、命令；保持只读推荐、不自动安装 | 引导需要的读取/推荐片提前到 2·C；完整能力仍为 3·C |
 | [code-modernization](../../code-modernization/spec.md) | 评估 → 地图 → 业务规则 → 计划批准 → 增量改造 → 行为等价证明 | 4·B |
 | [product-flow-governance](../../product-flow-governance/spec.md) | 全平台配置、工作衔接与审批治理；已定公共资料／目录、Files 退役、标签分屏统一；真实整改未做 | 1·C/D 与 B/F 先接资料、目录、工作台导航及恢复；1～2 阶段迁完消费者、历史引用与过程项后退役 Files；其余沿治理 §6，全平台覆盖才算整体完成 |
 | [onboarding-coverage](../../onboarding-coverage/spec.md) | 先修顺多位置/真实文件支持、步骤与恢复、材料采用及 Coding 接续；再扩场景包、动态引导、全局/项目/任务设置、项目助理团与新交互首页 | 本轮完成需求整合；1·F 贯穿设计与设置映射，1～2·F 沿原主人完成材料基础路径；1～2·C/D/E 场景公共能力，2·F 场景闭环及任务复用；持续工作与完整导入导出随阶段 3 |
 | [font-and-skin-system](../../font-and-skin-system/spec.md) | 字体、皮肤、语言三套系统 | 分五段，跨阶段 1～3 的 D 轨，见表后 |
-| [risk-plugin](../../risk-plugin/spec.md) | 专门记风险的插件 | 1·E（收尾后第一个按新标准从零写的插件） |
+| [risk-plugin](../../archive/risk-plugin/spec.md) | 专门记风险的插件 | 1·E（收尾后第一个按新标准从零写的插件） |
 | [prologue-skill-strategy](../../prologue-strategies/skill.md) | Skill 的选择、唤起、组合与观测 | 评审后 2·C，紧跟技能包 |
 | [prologue-context-strategy](../../prologue-strategies/context.md) | 来源预算、trace、新鲜度、压缩 | 评审后 3·C，配合主动助理 |
 | [prologue-mcp-strategy](../../prologue-strategies/mcp.md) | MCP 服务器信任、发现、健康、认证 | 评审后 3·C，配合服务接入收尾 |

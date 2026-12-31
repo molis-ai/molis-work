@@ -9,7 +9,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`109` 将工作区 Git、并行 worktree 与整合审查迁入 `plugins/native/git`，Agent Host 审查种类开放申报且保留 `#2244` `install_id` 隔离；后续第 `65`～`67`、`84`～`86` 批的 Git 签名/PR/CI 后端动作均归 `plugins/native/git`，Coding 经公开动作可选消费并保无 Git 优雅降级。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`109` 将工作区 Git、并行 worktree 与整合审查迁入 `plugins/native/git`，Agent Host 审查种类开放申报且保留 `#2244` `install_id` 隔离；后续第 `65`～`67`、`84`～`86` 批的 Git 签名/PR/CI 后端动作均归 `plugins/native/git`，Coding 经公开动作可选消费并保无 Git 优雅降级。
 
 ## 1. 要交付的结果
 
@@ -88,7 +88,7 @@ Coding 的 TaskBoard 按每项任务的 Story Point 加权展示整体预计进�
 | --- | --- |
 | [Coding 产品合同](../coding-plugin/spec.md)、[下一阶段需求](../coding-plugin/next-requirements.md) | 产品事实继续在那里；本文负责本次可靠性与性能优化。A1/A4/B2/D2/D3 等交集按本文当前证据与分期细化；其余旧条目不自动纳入。旧方案提出的新模块不自动成为实现决定 |
 | [AI 输入回执](../ai-input-receipts/spec.md) §20 | 用户纠正缺口的唯一需求所有者，仍由 Claude 承接。本文只引用验收与依赖；不另建纠正功能、当前约定账或用户输入状态机 |
-| [Prologue 采用](../prologue-adoption/spec.md) | 统一 SDK 来源、TaskBoard、事件投影与已接入能力先对账。R14 沿用其 TaskBoard 唯一事实来源，在现行节点合同上补估点与汇总；不新建 Coding 私有任务板。不得拿旧包诊断重复开发新包已有功能 |
+| [Prologue 采用](../archive/prologue-adoption/spec.md) | 统一 SDK 来源、TaskBoard、事件投影与已接入能力先对账。R14 沿用其 TaskBoard 唯一事实来源，在现行节点合同上补估点与汇总；不新建 Coding 私有任务板。不得拿旧包诊断重复开发新包已有功能 |
 | [Computer Use](../archive/computer-use/spec.md) | 复用已有浏览器/桌面驱动和授权；本文只增加 Coding 场景、运行环境及多动作验收 |
 | [状态体系](../archive/status-ring-system/spec.md)、[AI 交互](../ai-interaction-experience/spec.md) | 不重新设计一套 spinner、回执或输入控件；本文负责渲染稳定性与任务状态真实性 |
 | [Coding 质量保证](../coding-quality-assurance/spec.md) | 自检/交叉/对抗评审的设置与策略仍归原需求；本文先交付客观验证闭环，不把每次任务强制转成多评审流程 |

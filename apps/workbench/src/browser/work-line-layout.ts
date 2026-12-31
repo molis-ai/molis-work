@@ -412,8 +412,8 @@ const POP_ROWS = "[data-board-open], .work-stack-head, [data-work-overview-open]
  */
 export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: {
   settled(draw: () => void): void; waiting(): readonly StackItem[]; counted(): void; checking(): string; running(): number; groups(): readonly StackGroup[]; issues(): string; later?(): string;
-  /** Two matters that bear on each other, for the person to settle: it waits for nobody, so it counts nowhere and the circle does not change for it. */
-  relation?(): StackItem | undefined; opened?(): void;
+  /** What the Assistant suggests, two matters that bear on each other among it: it waits for nobody, so it counts nowhere and the circle does not change for it. */
+  suggestions?(): readonly StackItem[]; opened?(): void; closed?(): void;
   object?(slot: HTMLElement, subject: ActionSubject): StackObject | undefined;
   records?(): CircleRecorder | undefined;
 }) {
@@ -428,7 +428,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     if (pop.hidden) return;
     pop.hidden = true; done = folded = false; answered.clear(); void choosing?.then(menu => menu?.close()); choosing = undefined;
     log.closed(); letGo(); keepNote(pop, () => { drawIfChanged(stack, ""); drawIfChanged(overview, ""); });
-    state.setAttribute("aria-expanded", "false");
+    state.setAttribute("aria-expanded", "false"); read.closed?.();
     if (give) state.focus();
   };
   /** The owner's card keeps its place in the open one however often the list around it is drawn. */
@@ -446,13 +446,13 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   };
   const paint = (prefer?: string) => {
     read.counted();
-    const waiting = read.waiting(), checking = read.checking(), now = workState(waiting.length, read.running(), checking);
+    const waiting = read.waiting(), checking = read.checking(), suggested = read.suggestions?.() ?? [], now = workState(waiting.length, read.running(), checking, suggested.filter(one => !one.note).length);
     if (state.dataset.state !== now.state) { state.dataset.state = now.state; state.innerHTML = icon(now.glyph); }
     if (state.title !== now.label) state.title = state.ariaLabel = now.label;
     // What just came is the one that opens with the list; it does not take the place of what the person reads.
     if (pop.hidden) { if (prefer) front = prefer; return; }
     if (choosing) return;
-    const groups = read.groups(), relation = read.relation?.(), all = [...waiting, ...(relation ? [relation] : []), ...groups.flatMap(group => group.items)].filter(one => !one.note);
+    const groups = read.groups(), all = [...waiting, ...suggested, ...groups.flatMap(group => group.items)].filter(one => !one.note);
     if (!all.some(one => one.id === front)) front = folded ? "" : waiting.find(one => !one.note)?.id ?? "";
     const again = popFocusTarget(document.activeElement, pop), lost = document.activeElement;
     // Asked before the drawing takes the owner's card out of the page, and the focus with it.
@@ -464,7 +464,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     keepNote(pop, () => {
       drawIfChanged(stack, html);
       drawIfChanged(overview, renderWorkOverview(groups.map(({ id, n, items, rows }) => ({ id, n, rows: items.map(one => one.draw(one.id === front)).join("") + rows })),
-        { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.(), ...(relation ? { relation: relation.draw(relation.id === front) } : {}) }));
+        { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.(), suggestions: suggested.map(one => one.draw(one.id === front)).join("") }));
     });
     seat(all.find(one => one.id === front), inside); log.drawn(all);
     if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) {
@@ -478,7 +478,9 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   let pendingPrefer: string | undefined;
   const settledPaint = () => { const prefer = pendingPrefer; pendingPrefer = undefined; paint(prefer); };
   const schedulePaint = (prefer?: string) => { pendingPrefer = prefer; read.settled(settledPaint); };
-  const open = () => {
+  /** `at`: the one that opens with it, for whoever led here with one in mind. */
+  const open = (at?: string) => {
+    if (at !== undefined) { front = at; folded = false; }
     pop.hidden = false; state.setAttribute("aria-expanded", "true"); read.opened?.();
     schedulePaint(); (pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") ?? firstRow() ?? pop).focus({ preventScroll: true });
   };

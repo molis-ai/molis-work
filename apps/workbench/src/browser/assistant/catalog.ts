@@ -24,7 +24,7 @@ export function createStarters({ signal, readText, tray, heading, materials, inp
   const offered = {
     signature: "", request: "", answer: null as { at: number; items: Starter[]; object_key: string } | null, timer: 0,
     read(ctx: AssistantSurfaceContext) {
-      const inHand = Boolean(tray.sel && !tray.removed.has("selection"));
+      const inHand = Boolean(tray.sel);
       const signature = JSON.stringify([ctx.plugin_id, ctx.object || null, inHand]);
       const fresh = this.answer && Date.now() - this.answer.at < 15000;
       if (signature === this.signature && !inHand && (fresh || !this.answer)) return this.answer ? this.answer.items : undefined;

@@ -89,7 +89,7 @@ const PAGE_STYLES = `
 .kit-server-now > .kit-line { font-size: 14px; line-height: 1.7; }
 .kit-role-links summary span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .kit-role-links .kit-chips { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,170px),1fr)); margin: 10px 0; }
-.kit-role-links .kit-chips .mw-btn { justify-content: start; text-align: start; height: auto; min-height: 32px; padding-block: 6px; }
+.kit-role-links .kit-chips .mw-btn { justify-content: start; text-align: start; height: auto; white-space: normal; }
 .kit-role-links .kit-chips .mw-btn:not(:hover,:focus-visible) { color: var(--ink-soft); }
 .kit-inventory { min-width: 0; max-width: 100%; }
 .kit-inventory ul { list-style: none; margin: 8px 0; padding: 0 0 0 20px; display: grid; gap: 12px; }

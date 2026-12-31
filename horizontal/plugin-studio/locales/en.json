@@ -164,6 +164,15 @@
     "plugin-builder.page.halted.note": "What’s done so far is kept. Press to carry on from here.",
     "plugin-builder.page.halted.try": "Try it as it is",
     "plugin-builder.page.ready.title": "It’s ready. Try it out.",
+    "plugin-builder.page.ready.try-now": "You can try it now.",
+    "plugin-builder.page.ready.previous": "The latest changes didn’t work. The last working version is still available.",
+    "plugin-builder.page.ready.check": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item needs your confirmation during the trial",
+        "other": "{count} items need your confirmation during the trial"
+      }
+    },
     "plugin-builder.page.ready.partly": "It’s made, but some of it doesn’t work yet.",
     "plugin-builder.page.ready.note": "What you try is the real tool, and what you put in stays. Anything going out is shown to you first.",
     "plugin-builder.page.ready.try": "Start the trial",

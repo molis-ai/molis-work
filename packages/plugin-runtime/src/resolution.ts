@@ -57,7 +57,7 @@ export interface PluginResolution {
 
 /**
  * A plugin with only declarations never starts, so its `requires` hold nothing back: they say what its Skills need, and the Skill
- * catalog marks a Skill whose requirement is unmet as unavailable (`requires_unmet`, specs/skill-packs/contract-design.md §8).
+ * catalog marks a Skill whose requirement is unmet as unavailable (`requires_unmet`, specs/archive/skill-packs/contract-design.md §8).
  */
 function requirementsOf(manifest: PluginManifest): readonly PluginRequirementDeclaration[] {
   return declaresOnly(manifest) ? [] : manifest.requires ?? [];

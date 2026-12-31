@@ -35,6 +35,9 @@ type Draft = { phase: "reading" | "ready" | "own" | "failed"; items: ExternalSes
 interface HandoffState {
   row: ExternalSessionRow | null;
   record: ExternalSessionHandoffView | null;
+  /** Whether it is known that `record` is the latest handoff, or that there is none. Until then nothing can be started. */
+  known: boolean;
+  unread: unknown;
   tools: ExternalSessionHandoffReadOutput["tools"];
   takers: AssistantNameable[];
   theirs: AssistantNameable[];
@@ -80,6 +83,11 @@ function renderHandoffForm(task: string): string {
     <textarea class="mw-input" rows="2" data-fit data-handoff-task aria-labelledby="sessions-handoff-next" placeholder="${uiText("workbench.sessions.handoff.next-hint")}">${escapeHtml(task)}</textarea>
     <h3>${uiText("workbench.sessions.handoff.carry")}</h3><div data-handoff-slot="items"></div>
     <p class="sessions-handoff-note">${uiText("workbench.sessions.handoff.left-behind")}</p></div>`;
+}
+
+function renderHandoffUnread(error: unknown): string {
+  if (!error) return `<p class="sessions-handoff-note" role="status">${uiText("workbench.sessions.handoff.checking")}</p>`;
+  return `<p class="sessions-handoff-note" data-tone="attention" role="status">${uiText("workbench.sessions.handoff.unread")}${escapeHtml(molisWorkRequest.text(error))}</p><div class="sessions-handoff-actions">${button("load", uiText("common.recovery.retry"))}</div>`;
 }
 
 function renderHandoffItems({ draft, whole, dropped, shown, quote }: Pick<HandoffState, "draft" | "whole" | "dropped" | "shown" | "quote">): string {
@@ -185,6 +193,7 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
   const [name, value = ""] = action.split(/:(.*)/su);
   switch (name) {
     case "close": close(); return;
+    case "load": await load(); return;
     case "to": state.chosen = value; draw(); return;
     case "item": { const index = Number(value); if (!state.dropped.delete(index)) state.dropped.add(index); draw(); return; }
     case "whole": state.whole = !state.whole; draw(); return;
@@ -236,7 +245,7 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
 export function createSessionHandoff(options: Options) {
   const { paneEl, detailEl, control, refresh, mark, changed, signal } = options;
   const state: HandoffState = {
-    row: null, record: null, tools: [], takers: [], theirs: [],
+    row: null, record: null, known: false, unread: null, tools: [], takers: [], theirs: [],
     draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null,
     busy: false, reading: new AbortController(), sending: "", again: 0, uncopied: false, quote: "", dropped: new Set(),
   };
@@ -250,16 +259,18 @@ export function createSessionHandoff(options: Options) {
   /* ── Drawing: the text field is made once, so painting around it never takes the person's place in it ── */
   function draw(): void {
     if (!state.row || !isOpen()) return;
-    const mode = state.record ? "record" : "form", body = paneEl.querySelector<HTMLElement>("[data-handoff-body]");
+    const mode = state.record ? "record" : state.known ? "form" : "unread", held = paneEl.contains(document.activeElement), body = paneEl.querySelector<HTMLElement>("[data-handoff-body]");
     if (!body || paneEl.dataset.mode !== mode) {
       paneEl.dataset.mode = mode;
       const closeBtn = renderButton({ variant: "ghost", size: "icon", icon: "x", iconOnly: true, label: uiText.text("common.control.close"), attrs: { "data-handoff": "close" } });
       paneEl.innerHTML = `<div class="sessions-handoff-card"><header><h2 id="sessions-handoff-title" tabindex="-1">${uiText("workbench.sessions.handoff.title")}</h2>${closeBtn}</header>
-        <div class="sessions-handoff-body" data-handoff-body>${state.record ? "" : renderHandoffForm(state.task)}</div><footer data-handoff-slot="end"></footer></div>`;
+        <div class="sessions-handoff-body" data-handoff-body>${mode === "form" ? renderHandoffForm(state.task) : ""}</div><footer data-handoff-slot="end"></footer></div>`;
     }
     if (state.record) updateHandoffSlot(paneEl, "body", `<p class="sessions-handoff-task">${escapeHtml(state.record.task)}</p><p class="sessions-handoff-note">${escapeHtml(tool())} → ${escapeHtml(nameOf(state.record.to))}${state.record.carried.length || state.record.whole ? ` · ${uiText("workbench.sessions.handoff.count", { count: state.record.carried.length + Number(state.record.whole) })}` : ""}</p>`);
+    else if (!state.known) updateHandoffSlot(paneEl, "body", renderHandoffUnread(state.unread));
     else { updateHandoffSlot(paneEl, "to", renderHandoffReceivers(destinations(), state.chosen)); updateHandoffSlot(paneEl, "items", renderHandoffItems(state)); }
-    updateHandoffSlot(paneEl, "end", state.record ? renderHandoffProgress(state.record, control(), { tool: tool(), to: nameOf(state.record.to) }, state) : renderHandoffChoices(control(), picked(), tool(), state));
+    updateHandoffSlot(paneEl, "end", state.record ? renderHandoffProgress(state.record, control(), { tool: tool(), to: nameOf(state.record.to) }, state) : state.known ? renderHandoffChoices(control(), picked(), tool(), state) : "");
+    if (held && !paneEl.contains(document.activeElement)) paneEl.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }
 
   function settle(next: ExternalSessionHandoffView | null): void {
@@ -278,8 +289,11 @@ export function createSessionHandoff(options: Options) {
     changed();
     paneEl.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     void refresh();
-    if (!state.record && state.draft.phase === "own" && !state.task) void prepare();
+    if (state.unread) void load();
+    offer();
   }
+  /** What to carry is picked out once the form is on show, which it is only where no handoff stands. */
+  function offer(): void { if (isOpen() && state.known && !state.record && state.draft.phase === "own" && !state.task) void prepare(); }
   function close(): void {
     const held = paneEl.contains(document.activeElement);
     paneEl.hidden = true;
@@ -346,14 +360,23 @@ export function createSessionHandoff(options: Options) {
     if (!state.row) return;
     const mine = state.reading, project = currentProjectId();
     try {
-      const [at, takers] = await Promise.all([sessionsApi.handoff({ session_key: state.row.session_key }, mine.signal), project ? sessionsApi.takers(project, mine.signal).catch(() => []) : []]);
+      const [at, takers] = await Promise.all([sessionsApi.handoff({ session_key: state.row.session_key }, mine.signal), project ? sessionsApi.takers(project, mine.signal) : []]);
       const elsewhere = at.handoff?.to.kind === "plugin" && !here(at.handoff) && at.handoff.project_id ? await sessionsApi.takers(at.handoff.project_id, mine.signal).catch(() => []) : [];
       if (mine !== state.reading) return;
       state.theirs = elsewhere; state.tools = at.tools; state.takers = takers;
       state.chosen ||= destinations().find(one => !one.problem)?.key ?? "";
+      const first = !state.known;
+      state.known = true; state.unread = null;
       settle(at.handoff);
+      if (first) offer();
       await advance();
-    } catch (error) { if (mine === state.reading && !mine.signal.aborted && isOpen()) toastFailure(error); }
+    } catch (error) {
+      if (mine !== state.reading || mine.signal.aborted) return;
+      if (state.record) { if (isOpen()) toastFailure(error); return; }
+      // Not read is not "never handed over": a start whose answer was lost may stand as well.
+      state.known = false; state.unread = error;
+      draw();
+    }
   }
 
   const ops: ActionOps = { paneEl, state, options, close, draw, prepare, begin, advance, settle, load };
@@ -367,7 +390,7 @@ export function createSessionHandoff(options: Options) {
     drawn(next: ExternalSessionRow | null): void {
       if (next?.session_key === state.row?.session_key) { state.row = next; return; }
       state.reading.abort(); state.reading = new AbortController(); clearTimeout(state.again);
-      Object.assign(state, { row: next, record: null, tools: [], draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null, busy: false, sending: "", uncopied: false });
+      Object.assign(state, { row: next, record: null, known: false, unread: null, tools: [], draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null, busy: false, sending: "", uncopied: false });
       state.dropped.clear(); paneEl.innerHTML = ""; delete paneEl.dataset.mode;
       if (isOpen()) close();
       if (next) void load();

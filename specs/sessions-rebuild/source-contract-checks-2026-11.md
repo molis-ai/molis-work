@@ -37,7 +37,7 @@
 
 ## 2. 第 24 批的 SDK 与任务合同
 
-复用第 24 批的[现有 SDK 能力盘点](../prologue-adoption/sdk-capability-inventory-2026-11.md)（#1752），逐项看 Sessions 用不用得上：
+复用第 24 批的[现有 SDK 能力盘点](../archive/prologue-adoption/sdk-capability-inventory-2026-11.md)（#1752），逐项看 Sessions 用不用得上：
 
 | Sessions 要做的 | 用 Prologue 的什么 | 结论 |
 | --- | --- | --- |

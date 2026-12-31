@@ -1,3 +1,4 @@
+import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { codingComposerLabels, CodingWay } from "../../words.js";
@@ -46,6 +47,16 @@ export interface State {
   /** The last press on a task (`openTask`); aborted by the next one and by a hand on the page, so an answer that comes late opens nothing over them. */
   taskPress: AbortController | null;
   changeItem: string;
+  /** What is asked beside a conversation on this page (aside.ts), while it shows that. */
+  aside: import("./aside.js").Aside | null;
+  /** A branch is being made: one press, one branch. */
+  forking: boolean;
+  /** By branch: whether the rounds it was given are folded to one line. */
+  forkFolds: Map<string, boolean>;
+  /** By session: what was brought to its box from beside it, for the next words sent. */
+  brought: Map<string, readonly CodingPickedMaterial[]>;
+  /** The question about work on the same files is open: left unanswered with the conversation. */
+  leaveOverlap: (() => void) | null;
   characterSelections: Map<string, CharacterRef | null>;
   characterSkills: Map<string, readonly string[]>;
   characterTitles: Map<string, string>;
@@ -106,7 +117,7 @@ export interface State {
   readAgain: boolean;
   /** The read under way, the one asked for during it included. */
   reading: Promise<import("./read.js").ReadEnd>;
-  materialSelections: Map<string, readonly unknown[]>;
+  materialSelections: Map<string, readonly CodingPickedMaterial[]>;
   materialTicket: number;
   mcpSourceChoices: McpSourceRef[];
   mcpSourceSelections: Map<string, readonly McpSourceRef[]>;
@@ -155,6 +166,8 @@ export interface State {
   reviewsOf: string;
   /** The round whose card about the folder's checks has been answered, or had nothing to ask. */
   checksAnswered?: string;
+  /** The round that went without a look at the page and whose card has been pressed. */
+  lookAsked?: string;
   runtimeId: string | null;
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;

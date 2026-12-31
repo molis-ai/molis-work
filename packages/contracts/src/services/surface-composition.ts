@@ -1,5 +1,5 @@
 import { EFFECT_CLASSES, type ActionDefinition, type EffectClass, type ExactActionReference } from "../platform/actions.js";
-import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
+import { ACTION_SUBJECT_SCHEMA, defineActionUsagesAction, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
 import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, presentationLedeLatestSchema, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeLatest, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
@@ -495,6 +495,8 @@ const homeLayoutAction = (title: string, description: string) => ({ title, descr
 /** `pieces` are the new contents this arrangement points at, written with it or not at all. */
 export interface HomeLayoutSave { layout: HomeLayout; pieces?: Pick<HomePiece, "piece_id" | "content">[] }
 
+const homeUsages = defineActionUsagesAction("surfaces.home-layout.usages", "Home page usages", []);
+
 /**
  * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant
  * working for them read and change it; a change is saved as it is and drawn at once, with one step back (no confirmation, no draft, no
@@ -527,4 +529,6 @@ export const homeLayoutActions = {
     action: { ...homeLayoutAction("Reset home layout", "Reset the project home layout to its default and keep the previous one for undo."), ...UNDO_LAYOUT,
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+  /** What stands on it of a plugin, or keeps an action of one: for whoever asks where that is used. */
+  usages: { ...homeUsages, action: { ...homeUsages.action, audiences: ["user", "agent"] } } as typeof homeUsages,
 };

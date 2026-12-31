@@ -55,9 +55,9 @@ export function toggleGroup(host: AskHost, key: string) {
 }
 
 export function setPaths(source: Source, paths: readonly string[], on: boolean) {
-  const all = source.metadata!.files.map(file => file.path), before = new Set(included(source).map(file => file.path));
-  for (const path of paths) if (on) before.add(path); else before.delete(path);
-  source.excluded = all.filter(path => !before.has(path));
+  const excluded = new Set(source.excluded);
+  for (const path of paths) if (on) excluded.delete(path); else excluded.add(path);
+  source.excluded = [...excluded];
   delete source.references; delete source.files;
 }
 

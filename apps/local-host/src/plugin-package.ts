@@ -69,7 +69,7 @@ export function assertSafeManifestPatterns(rawManifest: unknown): void {
 
 
 /**
- * A content package as the Host keeps it (specs/skill-packs/contract-design.md §3): the Manifest of a plugin with only declarations and
+ * A content package as the Host keeps it (specs/archive/skill-packs/contract-design.md §3): the Manifest of a plugin with only declarations and
  * each declared Skill with the body its package ships. No code, and it asks for nothing.
  */
 export interface ContentKeptPackage {

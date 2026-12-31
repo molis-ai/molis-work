@@ -113,7 +113,7 @@ const wait = async (check: () => Promise<boolean>) => {
 
 test("a followed session is one task on the project's latest conversation: it says where the session stands, and is nobody's to take up", { timeout: 60_000 }, async t => {
   const s = await setup(t);
-  assert.deepEqual(await s.where(), { session_key: s.session_key, on: null, offered: null }, "in no project, there is nowhere to put it");
+  assert.deepEqual(await s.where(), { session_key: s.session_key, on: null, offered: null, handed_by: null }, "in no project, there is nowhere to put it");
   await s.file("web");
   await s.conversation("Someone else's", owner("web", OTHER));
   await assert.rejects(s.follow(), { code: "sessions.board_unavailable" }, "a plugin that carries no work has no board for it");

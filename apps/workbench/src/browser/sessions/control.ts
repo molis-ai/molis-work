@@ -137,11 +137,13 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
       // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
       // As it is given, the keys that gave it leave the card and rest beside the cards: never on the next one, which a second press would answer unread.
       confirm: async () => { root.focus({ preventScroll: true }); return true; }, pressAnswers: true, onDecision: () => {} });
+    let arrive = atEnd();
     const mine: Cards = cards = { root, space, session, lifetime, draw() {
-      const arrives = atEnd() && !list.childElementCount;
+      if (list.hidden || !list.childElementCount) arrive ||= atEnd();
       void show(list, [], session, null, { limit: 0 }, { lifetime, signal: lifetime.signal }).then(() => {
-        const card = list.firstElementChild, bar = slot("bar");
-        if (!arrives || cards !== mine || !card || !bar) return;
+        const card = list.hidden ? null : list.firstElementChild, bar = slot("bar");
+        if (!arrive || cards !== mine || !card || !bar) return;
+        arrive = false;
         toEnd();
         // One that is longer than the room there is begins at its question, under the bar that stays.
         detailEl.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom + 12 - card.getBoundingClientRect().top);
@@ -246,7 +248,9 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
   async function send(sessionKey: string, sent: Pick<ComposerSubmission, "text" | "request_id">, replaces?: string): Promise<ComposerOutcome> {
     const message = { session_key: sessionKey, message_id: sent.request_id, text: sent.text };
     try {
-      take(await sessionsApi.controlSend({ ...message, ...(replaces ? { replaces } : {}) }));
+      const next = await sessionsApi.controlSend({ ...message, ...(replaces ? { replaces } : {}) });
+      if (sessionKey === row?.session_key) toEnd();
+      take(next);
       if (sessionKey === row?.session_key) toEnd();
       return { state: "sent" };
     } catch (failure) {

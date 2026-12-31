@@ -214,6 +214,8 @@ export interface RunView {
   /** While it goes on: a model call waiting to try again, the last lines of the running command, the calls being written. */
   readonly retry_wait?: AgentRunView["retry_wait"];
   readonly surface_wait?: AgentRunView["surface_wait"];
+  readonly no_browser?: AgentRunView["no_browser"];
+  readonly skill_reads?: AgentRunView["skill_reads"];
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
   /** What the person's checks and hooks did in the round. */
@@ -283,6 +285,8 @@ export interface SessionData extends UsageData {
   readonly input_revision: number;
   readonly plan_revision: number;
   readonly saved_history?: import("./read.js").SavedHistory;
+  /** Of a branch: the conversation it is of (null: this project has it no more), how many of its rounds came along, and whether the two work in folders of their own. */
+  readonly forked_from?: { readonly session: Pick<SessionRecord, "session_id" | "title" | "untitled" | "archived"> | null; readonly rounds: number; readonly apart: boolean };
   readonly session: SessionRecord & {
     readonly runtime_session_id: string;
     readonly queued_inputs?: readonly import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[];
@@ -303,6 +307,8 @@ export interface SessionData extends UsageData {
   readonly configuration?: SessionConfiguration | null;
   readonly mcp_sources?: readonly McpSourceRef[];
   readonly materials?: readonly unknown[];
+  /** Brought to its box from beside it, for the next words sent. */
+  readonly brought?: readonly unknown[];
   readonly character?: CharacterRef | null;
   readonly character_title?: string;
   readonly character_skill_ids?: readonly string[];
@@ -322,6 +328,8 @@ export interface SessionRecord {
   readonly session_id: string;
   readonly title: string;
   readonly untitled?: boolean;
+  /** The conversation it branched off, and the round it branched after. */
+  readonly forked_from?: import("../../words.js").CodingForkOrigin;
   readonly runtime_id?: string;
   readonly goal_id?: string | null;
   readonly goal_title?: string;

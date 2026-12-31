@@ -66,6 +66,7 @@ export { LOCALE_COOKIE, currentLocale, htmlLang, safeNextPath, localeSetCookie, 
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-deletion.js";
 export { ProjectDeletionService, type ProjectDeletionPorts, projectDeletedHooksFor, homeProjectOwners } from "./project-deletion-service.js";
 export { ProjectDeletedHooks, WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
+export { connectionBreaks } from "./evaluation/studio.js";
 export { closeHomeEvaluation, evaluationForHome, evaluationBench, evaluationJudge, registerEvaluationReplayScenario } from "./evaluation/host.js";
 export { answerInRoom, type RoomModel } from "./evaluation/room.js";
 export { ownerLabel, handleProjectRecycleHttp, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -174,6 +175,7 @@ export {
 export { checksFolder } from "./agent-checks.js";
 export { folderState } from "./folder-state.js";
 export { agentNetworkActions } from "./agent-network.js";
+export { agentSurfaceActions } from "./agent-surface.js";
 export { rereadSurfaceFallback } from "./surface-home-display.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
 export {
@@ -223,6 +225,7 @@ export { homeAgentDefinitions, homePrompts, preparePrompt, promptEditor } from "
 export { placementCallPorts } from "./placement-actions.js";
 export { ASSISTANT_STORE_NAME } from "@molis-ai/molis-work-service-assistant";
 export { HostAssistantStore as AssistantStore } from "./assistant/assistant-host-store.js";
+export { ProactiveGate, forgetProactiveProject, type ProactiveAsk } from "@molis-ai/molis-work-service-assistant";
 export { raiseConnectionNotice } from "./notifications/platform-notices.js";
 export { assistantSurroundings } from "@molis-ai/molis-work-service-assistant";
 export { assistantConnectionCard } from "./assistant/assistant-connection-card.js";

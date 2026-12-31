@@ -1,14 +1,16 @@
 import type { UnwokenReport } from "./prologue-wakes.js";
 import { type ExactRef, type Runtime, isTerminalEventType, type TerminalRunState } from "@prologue/sdk";
 import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isPartStep } from "../dispatch/parts.js";
 import { agentErrors } from "../errors.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { ContinuationStarts } from "./prologue-collaboration.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import { answersTo } from "./prologue-network.js";
+import { moveOutsideStep } from "./prologue-outside-steps.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
 import { addedByPerson, ENDED, isWorkPart, isWorkRoot, type Node, ROOT, toldToStop } from "./prologue-board-nodes.js";
@@ -327,13 +329,23 @@ function buildWorkHandoutsPort(runtime: Runtime, index: SessionIndexStore, board
       }
       return found;
     },
+    async outside() {
+      const found: Array<{ giver: string; board: string; handout: AgentHandout & { outside: NonNullable<AgentHandout["outside"]> } }> = [];
+      for (const ref of runtime.boards.refs()) {
+        const giver = boards.owner(ref.id), open = runtime.boards.get(ref).nodes.filter(node => isPartStep(node.id) && !ENDED.includes(node.state) && followedOf(node));
+        if (giver?.kind !== "conversation" || !open.length || !await index.read(giver.session)) continue;
+        for (const handout of index.handouts.of(giver.session)) if (handout.outside && open.some(node => node.id === handout.node_id || node.id.startsWith(`${handout.node_id}.`)))
+          found.push({ giver: giver.session, board: ref.id, handout: { ...handout, outside: handout.outside } });
+      }
+      return found;
+    },
     async taken() {
       const found = new Map<string, { giver: string; part: string; node_id: string }>();
       for (const ref of runtime.boards.refs()) {
         const giver = boards.owner(ref.id);
         if (giver?.kind !== "conversation") continue;
         for (const node of runtime.boards.get(ref).nodes) {
-          if (!isPartStep(node.id) || ENDED.includes(node.state) || node.assignee?.kind !== "session") continue;
+          if (!isPartStep(node.id) || ENDED.includes(node.state) || node.assignee?.kind !== "session" || followedOf(node)) continue;
           // A restart hands an unfinished step back to its owner: who was at it says whose part it is.
           const part = node.assignee.id === giver.session ? node.attempts.at(-1)?.session.id : node.assignee.id, node_id = node.id.split(".")[0]!;
           if (part && (await index.read(part))?.handed_from?.taken_as && await index.read(giver.session)) found.set(JSON.stringify([ref.id, node_id]), { giver: giver.session, part, node_id });
@@ -395,13 +407,14 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     },
     async add(input) {
       const ref = boardRef(input.taskboard_id);
-      const add = async () => placeWorkStep(runtime, ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, ...(input.under === null ? {} : { parent: input.under ?? ROOT }) });
+      const add = async () => placeWorkStep(runtime, ref, typeof input.session_id === "string" ? await sessionOf(input.session_id) : followedRef(input.session_id), { id: input.node_id, title: input.title, ...(input.under === null ? {} : { parent: input.under ?? ROOT }) });
       if (!input.wait_reason) return add();
       // A step this hand-out adds is ended again when the work cannot wait for it; one that was there already stays as it was.
       const remove = runtime.boards.get(ref).nodes.some(node => node.id === input.node_id) ? undefined
         : () => endStep(runtime, { taskboard_id: input.taskboard_id, node_id: input.node_id, note: tryUiText("workbench.agent-host.work.handout-withdrawn") ?? "Could not wait for this task, so the hand-off was withdrawn" }, now);
       await waits.handOut(input.taskboard_id, input.under ?? ROOT, { node: input.node_id, add, remove }, input.wait_reason);
     },
+    outside: input => moveOutsideStep(runtime, input, now),
     standing: (graphId, session) => runtime.boards.get(boardRef(graphId)).nodes.find(node => {
       const last = node.attempts.at(-1);
       return last?.session.id === session && (last.state === "running" || last.state === "dispatching"

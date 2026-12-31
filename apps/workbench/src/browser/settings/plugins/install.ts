@@ -46,6 +46,12 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     heading.append(el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })));
   panel.append(heading);
   if (!shown.already_installed_here) heading.insertAdjacentHTML("afterend", installDetails(readText, view, "settings"));
+  // The same sentence as the in-page sheet, for every package that did not ship with Molis Work and is not already here.
+  if (!fromRelease && !shown.already_installed_here) {
+    const trust = el("p", "mw-alert mw-alert--warning", readText("workbench.plugins.install.not-fully-separated"));
+    trust.dataset.trustNote = "";
+    panel.append(trust);
+  }
   if (shown.already_installed) {
     panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : "workbench.install-review.joined")));
     if (!shown.already_installed_here && extra.length) {

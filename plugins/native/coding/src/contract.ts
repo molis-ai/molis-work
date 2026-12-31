@@ -3,6 +3,8 @@ import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type Actio
 import { ARTIFACT_REFERENCE_SCHEMA as versionReference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 export const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+/** The Skill a round reads when it has changed a page: how it looks at that page itself. */
+export const CHECK_PAGE_SKILL = "coding-check-page";
 
 /** The input of `coding.results.document`: which fixed Coding report or change set to turn into text. */
 const documentInput = { type: "object", properties: { reference: versionReference }, required: ["reference"] } as const;
@@ -28,6 +30,8 @@ export const codingResultDocument: ActionDefinition<InferActionInput<typeof docu
     title: "读取 Coding 固定成果的正文", title_text: { key: "coding.action.results-document.title" },
     description: "Read a fixed Coding report or changeset in this project as Markdown. Archived results and results from other owners or projects are unavailable.", description_text: { key: "coding.action.results-document.description" },
     kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: ["artifact:read"], subject_kinds: [],
+    // What a conversation came to, and files as it left them.
+    tells_of: ["sessions:history", "workspace:read"],
     input_type: ARTIFACT_DOCUMENT_INPUT_TYPE, output_type: ARTIFACT_DOCUMENT_OUTPUT_TYPE,
     input_schema: documentInput,
     output_schema: { type: "object", properties: { reference: versionReference, title: { type: "string" }, saved_at: { type: "string" }, markdown: { type: "string" } },

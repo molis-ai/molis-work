@@ -43,6 +43,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
    */
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
+  /** Whether another AI tool on this computer has that folder of a project to itself now (`dispatch/outside.ts`). */
+  folderAlone?(workspace_id: string): boolean;
   /** SDK configuration is fixed when the Home starts its runtime. */
   budgets?: AssistantBudgets;
   /**
@@ -520,6 +522,8 @@ export interface PrologueStartInput {
   session_item?: string;
   /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
   side_panel?: () => boolean;
+  /** It would have, had the person not taken the plugin's permission for it back (`AgentFrozenRole.side_panel_off`). */
+  side_panel_off?: true;
   /** Who starts the round (`AgentFrozenRole.started_by`). */
   started_by?: "person" | "job" | "telling";
   /** The pick of a role it was started with at hand (`AgentStartExecution.saw_pick`). */
@@ -621,6 +625,7 @@ export interface PrologueRuntimePort {
       latest?: PrologueRestoredSession["runs"][number];
       planned?: AgentRunRef;
       /** `AgentSessionStatus.goes_on_runs`. */ goes_on_runs: string[];
+      forked_from?: PrologueRestoredSession["forked_from"];
     } | undefined>;
     /** `AgentSessionView.unsettled_write`; answered at once while no write is unknown. */ unsettledWrite?(sessionId: string): false | Promise<boolean>;
     /** `AgentRuntimeAdapter.unsettledBelow`. */ unsettledBelow?(sessionId: string): Promise<readonly string[]>;

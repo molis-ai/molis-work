@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { appendFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, type PluginStudioPorts, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, studioQaVerdict, type StudioSpeaker, type StudioLayoutSample, type PluginStudioPorts, type SandboxDraftRef, type StudioQaState, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { writeExpenses } from "./fixtures/studio-expenses.js";
@@ -18,27 +18,50 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; reason?: string }; outcome?: StudioRenewal | null } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-renewal-"))), partition = () => join(home, "projects", "personal"), done: string[] = [];
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const drafts = new StudioDrafts(home, partition), qa = new StudioQa(home), service = new ActionService();
+  let beforeAnswer: (() => Promise<void>) | undefined;
+  const drafts = new StudioDrafts(home, partition), qa = new StudioQa(home), service = new ActionService(undefined, {
+    beforeEffect: (_caller, ref) => ref.capability_id === "plugin_builder.qa.person" ? beforeAnswer?.() : undefined,
+  });
   const draft = await drafts.create("Expenses"), { build_uuid } = draft;
-  let finished!: () => void, current = false, settled!: () => void;
+  let finished!: () => void, said: string | null = null, current = false, settled!: () => void;
   const over = new Promise<void>(resolve => { settled = resolve; });
+  let speaker: StudioSpeaker | undefined;
   const ports = {
     // The Host says when the work a message is for is done (`StudioCall.finished`).
-    agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished ?? (() => {}); return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
+    agent: () => ({ speaker: () => speaker, lastSaid: () => said, async send(round: StudioRound) { finished = round.finished ?? (() => {}); said = round.person ? round.task : null; return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
     catalog: () => ({ installed: () => ({ manifest: {}, trial: given.trial ?? true, content: "one", off: [] }) }),
-    sandbox: () => ({ async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
+    sandbox: () => ({ async preview({ build, build_uuid, plugin_uuid }: SandboxDraftRef) {
+      const report = JSON.parse(await readFile(join(build, "build-result.json"), "utf8"));
+      return { build_uuid, plugin_uuid, ok: report.ok, version: report.version, has_client: report.outputs.includes("client.mjs"), actions: [], views: [], problems: [] };
+    }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   service.registerProvider(pluginStudioActionProvider(home, partition, ports));
   const caller = (audience: "user" | "agent" | "mcp"): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : "agent:prologue", project_id: null, audience, principal: audience === "user" ? simulatedPrincipal("user") : audience === "mcp" ? simulatedPrincipal("mcp", "mcp:x") : { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" });
   const call = <T>(name: string, input: object, audience: "user" | "agent" | "mcp" = "user") => service.invoke(caller(audience), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
-  assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
   await call("session.send", { build_uuid, text: "Add a row" });
-  const [one] = qa.save(build_uuid, [{ statement: "Adds a row", expected: "One row more" }]);
-  return { build_uuid, done, call,
+  assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
+  const [one] = qa.save(build_uuid, [{ via: "saved", statement: "Adds a row", expected: "One row more" }]);
+  return { build_uuid, done, call, qa,
+    reviewing: (test: Pick<PluginStudioPorts, "sandbox" | "browser">) => {
+      Object.assign(ports, test);
+      speaker = { build_uuid, session_id: "lead", words: null, member: { role_id: "qa", session_id: "isolated" } };
+    },
+    requirement_id: one!.requirement_id,
+    onAnswer: (work: () => Promise<void>) => { beforeAnswer = work; },
+    breakBuild: async () => {
+      await writeFile(join(drafts.folders(build_uuid).draft, "src/client.ts"), "export default (");
+      assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, false);
+    },
+    repair: async () => { await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid, "Repaired"); return drafts.build(build_uuid); },
     record: (result: "passed" | "failed" | "unverifiable") => { qa.record(build_uuid, drafts.version(build_uuid)!, "s", [{ requirement_id: one!.requirement_id, result, evidence: "looked" }]); },
     change: async () => { await appendFile(join(drafts.folders(build_uuid).draft, "src/index.ts"), "\nglobalThis.console.debug(\"another version\");\n"); assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true); return drafts.version(build_uuid)!; },
+    drop: async (capability_id: string) => {
+      const file = join(drafts.folders(build_uuid).draft, "manifest.json"), manifest = JSON.parse(await readFile(file, "utf8"));
+      await writeFile(file, JSON.stringify({ ...manifest, actions: manifest.actions.filter((one: { capability_id: string }) => one.capability_id !== capability_id) }));
+      assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
+    },
     version: () => drafts.version(build_uuid)!, finish: () => { finished(); }, over: () => over,
     installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
 }
@@ -106,14 +129,39 @@ test("what the person keeps for good is replaced by nobody but them", async t =>
   assert.deepEqual(h.done, []);
 });
 
-test("what an outside tool asked for is made and checked, and waits for the person to put it in", async t => {
-  const h = await studio(t);
+test("what an outside tool asked for is made and checked, and waits for the person to put it in, whatever they say afterwards", async t => {
+  const h = await studio(t), waits = async (why: string) => {
+    h.record("passed");
+    h.finish();
+    await later();
+    assert.deepEqual(h.done, [], why);
+    assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: null }, "the page offers it");
+  };
   await h.call("session.send", { build_uuid: h.build_uuid, text: "Change the total" }, "mcp");
+  await h.change();
+  await waits("nobody asked for it here");
+  await h.call("session.send", { build_uuid: h.build_uuid, text: "How is it going?" });
+  await waits("a question of theirs does not make it theirs");
+  // What is made for their own words is.
+  await h.change();
   h.record("passed");
+  h.finish();
+  await h.over();
+  assert.deepEqual(h.done, ["rehearsed", "renewed"]);
+});
+
+test("114-2 B14 a change that takes away what was confirmed is not done: it is all to be checked again, what they use stays, and the build before says what it had and is there to go back to", async t => {
+  const h = await studio(t), before = h.version();
+  h.record("passed");
+  await h.drop("expenses.list");
   h.finish();
   await later();
   assert.deepEqual(h.done, []);
-  assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: null }, "the page offers it");
+  assert.deepEqual((await h.call<StudioQaState>("requirements.get", { build_uuid: h.build_uuid })).requirements.map(({ result }) => result), [null]);
+  const { builds } = await h.call<{ builds: { version: string; actions: string[] }[] }>("builds.list", { build_uuid: h.build_uuid });
+  assert.deepEqual([builds.length, builds[1]!.version, builds[1]!.actions.filter(id => !builds[0]!.actions.includes(id))], [2, before, ["expenses.list"]]);
+  assert.equal((await h.call<{ version: string }>("builds.restore", { build_uuid: h.build_uuid, version: before })).version, before);
+  assert.deepEqual((await h.call<StudioQaState>("requirements.get", { build_uuid: h.build_uuid })).requirements.map(({ result }) => result), ["passed"]);
 });
 
 test("going back to an earlier version puts that one in, tried on a copy like any other", async t => {
@@ -125,4 +173,146 @@ test("going back to an earlier version puts that one in, tried on a copy like an
   await later();
   assert.deepEqual(h.done, ["rehearsed", "renewed"]);
   assert.partialDeepStrictEqual(await h.installed(), { current: true, renewal: null });
+});
+
+test("trial feedback follows the installed page, including a rebuild while the answer is being saved", async t => {
+  const h = await studio(t), { build_uuid, requirement_id } = h, version = h.version();
+  const answer = (content = "one") => h.call<StudioQaState>("qa.person", { build_uuid, version, content, requirement_id, result: "right" });
+  h.record("unverifiable");
+  await assert.rejects(answer(), { code: "plugin_builder.package_changed" }, "a different package is still installed");
+  h.finish();
+  await h.over();
+  assert.partialDeepStrictEqual(await h.installed(), { current: true, version });
+  await assert.rejects(answer("another"), { code: "plugin_builder.package_changed" });
+  const confirmed = await answer();
+  assert.partialDeepStrictEqual(confirmed.requirements[0], { result: "unverifiable", person: { version, result: "right" } });
+
+  const saving = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  h.onAnswer(() => { saving.resolve(); return resume.promise; });
+  const late = h.call("qa.person", { build_uuid, version, content: "one", requirement_id, result: "wrong" });
+  await saving.promise;
+  const next = await h.change();
+  h.record("unverifiable");
+  resume.resolve();
+  await assert.rejects(late, { code: "plugin_builder.package_changed" });
+  const now = await h.call<StudioQaState>("requirements.get", { build_uuid });
+  assert.equal(now.version, next);
+  assert.deepEqual(now.requirements[0]?.person, { result: "right", version }, "the old answer stayed on its own version");
+});
+
+test("a failed edit leaves the last working package, preview and findings together, never clearing the new work", async t => {
+  const h = await studio(t), input = { build_uuid: h.build_uuid }, version = h.version();
+  const pack = () => h.call<{ bundle: unknown; qa: StudioQaState }>("package", input);
+  h.record("passed");
+  const prior = await pack();
+  await h.breakBuild();
+  const kept = await pack();
+  assert.deepEqual(kept.bundle, prior.bundle);
+  assert.equal(kept.qa.version, version);
+  assert.equal(kept.qa.previous, true);
+  assert.equal(studioQaVerdict(kept.qa), "continue");
+  assert.equal(kept.qa.requirements[0]?.result, "passed");
+  assert.deepEqual(await h.call("requirements.get", input), kept.qa);
+  assert.partialDeepStrictEqual(await h.call("sandbox.preview", input), { ok: true, has_client: true, version });
+  assert.partialDeepStrictEqual(await h.call("sandbox.preview", input, "agent"), { ok: false });
+  assert.equal((await h.call<StudioQaState>("requirements.get", input, "agent")).version, null);
+  h.finish();
+  await later();
+  assert.deepEqual(h.done, [], "the old pass cannot start an automatic renewal");
+  const fixed = await h.repair();
+  assert.ok(fixed.ok);
+  assert.notEqual(fixed.version, version);
+  const ready = await pack();
+  assert.equal(ready.qa.previous, undefined);
+  assert.equal(ready.qa.requirements[0]?.result, null);
+  assert.partialDeepStrictEqual(await h.call("sandbox.preview", input), { ok: true, version: fixed.version });
+});
+
+test("114-2 QA cannot replace a page action with startup or a server call, or certify another sandbox", async t => {
+  const h = await studio(t), { build_uuid, qa } = h, version = h.version();
+  let instance = "first", loseOnRestart = false, clicked = false, rows: number[] = [], layout: StudioLayoutSample[] = [];
+  const gate = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const unused = async (): Promise<never> => { throw new Error("Unexpected sandbox action"); };
+  h.reviewing({
+    sandbox: () => ({
+      observePage: async (_own, id, check) => ({ visible: await check(), completed: id === "expenses.add" && !loseOnRestart }),
+      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused,
+      preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance }),
+      invoke: async (own, call) => {
+        assert.equal(own.conversation, "isolated");
+        if (call.capability_id === "expenses.add") { rows.push(2956); return { ok: true, output: { added: true }, invalidated: [] }; }
+        if (call.capability_id === "wait") { gate.resolve(); await resume.promise; }
+        return { ok: true, output: { rows, private: "not part of the report" }, invalidated: [] };
+      },
+      reopen: async () => { if (loseOnRestart) rows = []; return true; },
+    }),
+    browser: () => ({
+      act: unused, look: unused, download: unused, clear: unused, viewOf: () => null, measure: async () => layout,
+      check: async (_own, _address, step, shows) => { assert.equal(step.node, "node_add"); assert.equal(shows, "Recorded"); return clicked; },
+    }),
+  });
+  const needs = qa.save(build_uuid, [
+    { via: "page", statement: "Press Add", expected: "A confirmation appears" },
+    { via: "saved", capability_id: "expenses.add", statement: "Save one expense", expected: "Reopen and find one amount" },
+    { via: "layout", statement: "Read the total", expected: "All widths allow reading the amount" },
+    { via: "action", statement: "Read the list", expected: "An empty list" },
+    { via: "person", statement: "I like how it feels", expected: "I confirm it" },
+    { via: "page_saved", capability_id: "expenses.add", statement: "Save from the page", expected: "The amount survives reopening" },
+  ]);
+  const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState>("qa.record", { build_uuid, version, findings: [
+    { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },
+  ] }, "agent");
+  const refused = { code: "plugin_builder.qa_unfounded" };
+  const read = { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["rows", "length"], equals: 1 }, { path: ["rows"], equals: [2956] }] };
+  await assert.rejects(record(0), refused);
+  await assert.rejects(record(0, [read]), refused);
+  await assert.rejects(record(4, [read]), refused);
+  await assert.rejects(record(1, [read, { kind: "reopen" }, read]), refused);
+  const press = [{ kind: "click", node: "node_add", shows: "Recorded" }];
+  assert.equal((await record(0, press)).requirements[0]!.result, "failed");
+  clicked = true;
+  assert.equal((await record(0, press)).requirements[0]!.result, "passed");
+  const save = [{ kind: "invoke", capability_id: "expenses.add" }, { kind: "reopen" }, read];
+  const ok = (await record(1, save)).requirements[1]!;
+  assert.equal(ok.result, "passed");
+  assert.deepEqual(ok.verification?.steps.map(step => step.kind), ["invoke", "reopen", "invoke"]);
+  assert.ok(!JSON.stringify(ok).includes("not part of the report"));
+  const duplicated = (await record(1, save)).requirements[1]!;
+  assert.equal(duplicated.result, "failed", "duplicating a row cannot pass");
+  assert.deepEqual(duplicated.verification?.steps.at(-1)?.counts, [{ expected: 1, actual: 2 }]);
+  assert.deepEqual(duplicated.verification?.steps.at(-1)?.mismatches, [1, 2]);
+  loseOnRestart = true;
+  assert.equal((await record(1, save)).requirements[1]!.result, "failed", "a successful write that disappears cannot pass");
+  await assert.rejects(record(5, [...press, ...save]), refused, "a tester cannot supply a missing write");
+  const confirm = [...press, { kind: "reopen" }, read];
+  const disconnected = (await record(5, confirm)).requirements[5]!;
+  assert.equal(disconnected.result, "failed", "the label changed without a page write");
+  assert.deepEqual(disconnected.verification?.steps.map(step => [step.visible, step.completed]), [[true, false]]);
+  loseOnRestart = false;
+  rows = [2956];
+  assert.equal((await record(5, confirm)).requirements[5]!.result, "passed");
+  rows = [];
+  const visual = [{ kind: "layout", shows: "Total" }];
+  assert.equal((await record(2, visual)).requirements[2]!.result, "failed");
+  layout = [320, 390, 600, 1024, 1440].flatMap(width => (["dark", "light"] as const).map(theme => ({ width, theme, controls: 1, issues: [] })));
+  assert.equal((await record(2, visual)).requirements[2]!.result, "passed");
+  const missing = layout.shift()!;
+  assert.equal((await record(2, visual)).requirements[2]!.result, "failed", "a partial sweep cannot prove the layout");
+  layout.unshift({ ...missing, issues: ["blocked"] });
+  const bad = (await record(2, visual)).requirements[2]!;
+  assert.equal(bad.result, "failed");
+  assert.deepEqual(bad.verification?.steps[0]?.layout, layout);
+  await assert.rejects(record(2, undefined, { result: "unverifiable" }), refused);
+  assert.equal(qa.state(build_uuid, version).requirements[2]?.result, "failed");
+  const earlier = await record(3, [{ ...read, checks: [{ path: ["rows"], equals: [] }] }]);
+  assert.equal(earlier.requirements[3]?.result, "passed");
+  const late = record(3, [{ ...read, capability_id: "wait" }]);
+  await gate.promise;
+  assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null, "a rerun invalidates the previous pass immediately");
+  instance = "replacement";
+  resume.resolve();
+  await assert.rejects(late, refused);
+  assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null);
+  const changed = qa.save(build_uuid, [{ ...needs[3]!, via: "page" }]);
+  assert.notEqual(changed[0]?.requirement_id, needs[3]?.requirement_id);
 });

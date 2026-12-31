@@ -15,6 +15,7 @@ import {
 } from "@molis-ai/molis-work-service-connectors";
 import { connectorAccountActions } from "@molis-ai/molis-work-service-connectors/testing";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 
 test("a connected account is read through one registered connector action; connecting grants nothing else", { timeout: 60_000 }, async () => {
@@ -72,9 +73,10 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
   let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const caller: ActionCallContext = { actor_id: "assistant-test", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
   const token = "fixture-lifecycle-private-value";
-  let checks = 0;
+  let checks = 0, offline = false;
   oauthNetwork(t, async (input: string | URL | Request) => {
     assert.equal(String(input), "https://api.github.com/user"); checks++;
+    if (offline) throw new Error("offline");
     return new Response(JSON.stringify({ login: "work-account", id: 1 }), { status: 200, headers: { "content-type": "application/json" } });
   });
   try {
@@ -97,6 +99,12 @@ test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting
     const enabled = await change("enable") as { verification: { available: boolean } };
     assert.equal(enabled.verification.available, true); assert.equal(checks, 1);
     assert.equal(withConnectorConnections(home, store => store.resolveToken(one!.connection_id, "github")), token, "enable uses the same retained secret");
+    // A check that did not pass says why, not to look at the account's permissions whatever happened.
+    offline = true; await change("disable");
+    const unchecked = await change("enable") as { connection: { enabled: boolean }; verification: { available: boolean; reason: string } };
+    assert.equal(unchecked.connection.enabled, true); assert.equal(unchecked.verification.available, false);
+    assert.ok(unchecked.verification.reason.includes(readWorkbenchText("workbench.connectors-settings.can-t-reach-service-right-now-please-retry")), unchecked.verification.reason);
+    offline = false;
     await assert.rejects(change("remove"), { code: "actions.input_invalid" }, "removing is not a switch of the control action");
     const removal = (await host.homeActionClient().discover(caller)).find(row => row.capability_id === connectorManagementActions.remove.capability_id)!;
     assert.equal(removal.action.effect, "destructive");

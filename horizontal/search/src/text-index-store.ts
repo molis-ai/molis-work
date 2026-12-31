@@ -202,8 +202,9 @@ function executeTextSearch(db: DatabaseSync, state: SearchOrderState, input: Sea
   const matches: SearchIndexMatch[] = [];
   let last: Position | undefined;
   for (const row of rows) {
-    if (matches.length === input.limit) return { matches, next_cursor: cursor.encode(...last!) };
     const document = fromDocument(row);
+    if (input.without?.(document)) continue;
+    if (matches.length === input.limit) return { matches, next_cursor: cursor.encode(...last!) };
     const fields = { title: normalizeSearchText(document.title), summary: normalizeSearchText(document.summary), content: normalizeSearchText(document.content) };
     last = [Number(row.rank), Number(row.stamp), document.title, Number(row.doc_id)];
     const needles = (field: Normalized) => whole && field.text.includes(whole) ? [whole] : plan.runs;

@@ -23,7 +23,7 @@ interface StripItem {
 interface Landing extends Pick<AssistantLanding, "plugin_id" | "position" | "object"> {
   targets?: { text: string }[]; surroundings?: { heading_path?: string[]; before?: string };
 }
-interface TakenMaterials {
+export interface TakenMaterials {
   tray: AssistantMaterial[]; files: AssistantMaterial[]; selection: SelectedText | null;
   removed: string[]; joined: string[];
 }
@@ -188,7 +188,7 @@ function createDraftTrayBinder(tray: Tray, signal: AbortSignal, callbacks: { onD
   document.addEventListener("molis-work:sessions-scope-changed", () => {
     scopeVersion++;
     for (const key of tray.joined) if (key.startsWith("external_session:")) tray.joined.delete(key);
-    if (tray.sel?.externalSession) { tray.sel = null; tray.joined.delete("selection"); }
+    if (tray.sel?.externalSession) tray.sel = null;
     callbacks.onScopeChanged();
   }, { signal });
   let active: Draft | undefined;
@@ -215,7 +215,7 @@ function createDraftTrayBinder(tray: Tray, signal: AbortSignal, callbacks: { onD
     },
     hasPicks(draft: Draft) {
       const selected = draft === active ? tray : picks.get(draft);
-      return Boolean(selected?.files.length || selected?.joined.size);
+      return Boolean(selected?.files.length || selected?.joined.size || (draft === active && tray.sel?.externalSession && tray.sel.included));
     },
   };
 }
@@ -256,10 +256,10 @@ function collectStripItems(params: {
       items.push({ key: "kinds", infoOnly: true, issue: true, label: readText(kindIssue === "denied" ? "workbench.assistant-materials.kinds-denied" : "workbench.assistant-materials.kinds-failed"), retry: kindIssue === "denied" ? undefined : loadKinds });
     }
   }
-  if (tray.sel && !tray.removed.has("selection")) {
+  if (tray.sel) {
     const selLabel = readText("workbench.assistant-materials.selection-named", { text: clip(tray.sel.text.replace(/\s+/g, " "), 28) });
     if (tray.sel.externalSession) {
-      if (tray.joined.has("selection")) items.push({ key: "selection", label: selLabel, auto: false, put: true, inlineNote: live ? runningWhy : untrustedOnce, note: live ? runningWhy : untrustedOnce });
+      if (tray.sel.included) items.push({ key: "selection", label: selLabel, auto: false, put: true, inlineNote: live ? runningWhy : untrustedOnce, note: live ? runningWhy : untrustedOnce });
       else items.push({ key: "selection", label: selLabel, optional: true, addDisabled: live, disabledReason: runningWhy });
     } else items.push({ key: "selection", excerpt: tray.sel.text, label: selLabel, auto: true });
   }
@@ -279,7 +279,11 @@ export function createMaterials(options: Options) {
   let contextStrip: ReturnType<typeof createContextStrip> | null = null, lastSurface: HTMLElement | null = null;
   const trayBinder = createDraftTrayBinder(tray, session.signal, {
     onDismiss: () => contextStrip?.dismiss(),
-    onSwap: () => { lastSurface = null; },
+    onSwap: () => {
+      lastSurface = null;
+      // The new composer owns the mentions. It mounts just after the draft binds.
+      queueMicrotask(() => { if (!session.signal.aborted) contextStrip?.paint(); });
+    },
     onScopeChanged: () => paintMats(),
   });
   const runningRoundNow = () => { const w = typeof getWork === "function" ? getWork() : null; return Boolean(w && typeof isLive === "function" && isLive(w.state)); };
@@ -290,10 +294,11 @@ export function createMaterials(options: Options) {
     const cur = getSelection(), node = cur && cur.anchorNode, nodeEl = node && (node.nodeType === 1 ? node as Element : node.parentElement);
     if (!nodeEl || island.contains(nodeEl)) return;
     const text = cur.isCollapsed ? "" : cur.toString().trim();
-    if (!text) { tray.sel = null; tray.joined.delete("selection"); paintMats(); return; }
-    const extSurf = Boolean(nodeEl.closest<HTMLElement>("[data-work-surface='sessions']"));
-    tray.sel = { text, surface: nodeEl.closest<HTMLElement>("[data-assistant-context]"), externalSession: extSurf };
-    if (extSurf) tray.joined.delete("selection"); tray.removed.delete("selection"); paintMats();
+    if (!text) { tray.sel = null; paintMats(); return; }
+    const externalSession = Boolean(nodeEl.closest<HTMLElement>("[data-work-surface='sessions']"));
+    // A receipt consumes only this selection. Changing the choice replaces it, even for the same words.
+    tray.sel = { text, externalSession, included: !externalSession };
+    paintMats();
   }, { signal: session.signal });
   let declaredKinds: Record<string, string> = {}, kindRequest: AbortController | undefined, kindIssue: "denied" | "failed" | undefined;
   const loadKinds = () => {
@@ -361,7 +366,7 @@ export function createMaterials(options: Options) {
   const dropMaterial = (item: StripItem) => {
     const page = item.key === "object" ? pageObject() : null;
     if (page && tray.joined.has(objectKey(page.object))) tray.joined.delete(objectKey(page.object));
-    else if (item.key === "selection" && tray.sel?.externalSession && tray.joined.has("selection")) tray.joined.delete("selection");
+    else if (item.key === "selection") tray.sel = tray.sel?.externalSession ? { ...tray.sel, included: false } : null;
     else if (item.key.startsWith("file:")) { const at = tray.files.findIndex(file => "file:" + file.material_id === item.key); if (at >= 0) tray.files.splice(at, 1); }
     else tray.removed.add(item.key);
   };
@@ -374,7 +379,7 @@ export function createMaterials(options: Options) {
   contextStrip = stripNode && createContextStrip({ signal: session.signal, settled, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => {
       if (item.addDisabled || (item.key === "selection" && tray.sel?.externalSession && runningRoundNow())) return;
-      if (item.key === "selection") { tray.joined.add("selection"); paintMats(); }
+      if (item.key === "selection") { if (tray.sel) tray.sel = { ...tray.sel, included: true }; paintMats(); }
       else pageToAdd()?.add();
     },
     drop: (item) => { dropMaterial(item); paintMats(); },
@@ -389,16 +394,16 @@ export function createMaterials(options: Options) {
   }
   island.addEventListener("focusin", () => contextStrip?.paint(), { signal: session.signal });
   island.addEventListener("focusout", event => { if (event.relatedTarget instanceof Node && island.contains(event.relatedTarget)) return; queueMicrotask(() => { if (!session.signal.aborted) contextStrip?.paint(); }); }, { signal: session.signal });
-  const includedSelection = () => tray.sel && !tray.removed.has("selection") && (!tray.sel.externalSession || tray.joined.has("selection")) ? tray.sel : null;
+  const includedSelection = () => tray.sel?.included ? tray.sel : null;
   const pageContext = () => {
     const ctx = pageCtx(), activeRail = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]");
-    const surf = (tray.sel && tray.sel.externalSession && tray.joined.has("selection")) ? "sessions" : ctx?.surface || activeRail?.dataset.workSurfaceOpen || "home";
+    const selected = includedSelection();
+    const surf = selected?.externalSession ? "sessions" : ctx?.surface || activeRail?.dataset.workSurfaceOpen || "home";
     const title = ctx?.surface_title || (activeRail ? activeRail.title : "");
     const res: AssistantContextSnapshot = { source: Object.assign({ surface: surf }, ctx?.plugin_id ? { plugin_id: ctx.plugin_id } : {}, title ? { title } : {}), captured_at: new Date().toISOString() };
     const page = pageObject();
     if (page && page.included) res.object = page.object;
     if (ctx?.unsaved && page && page.included && !page.externalSession) res.unsaved = true;
-    const selected = includedSelection();
     if (selected) res.selection = { text: selected.text };
     return Object.assign(res, contextStrip ? contextStrip.carried() : {});
   };

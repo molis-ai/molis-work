@@ -113,6 +113,12 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.deepEqual(added.invalidated, [{ topics: ["home"], reason: "note added" }]);
   const listed = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
   assert.deepEqual(listed.output, ["first"]);
+  const own = { build_uuid: draft.build_uuid, conversation: "person" }, same = sandbox.instance(own);
+  assert.ok(same);
+  assert.equal(await sandbox.reopen(own), true);
+  assert.equal(sandbox.instance(own), same);
+  const reopened = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
+  assert.deepEqual(reopened.output, ["first"], "restarting keeps the sandbox database without reseeding it");
 
   // Its permissions are its Manifest's, in memory: one it did not declare is refused, and is reported rather than thrown.
   const network = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.network" });
@@ -381,6 +387,49 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
   assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
 });
 
+test("114-3b an error in the draft names the draft's own files and lines, wherever it is thrown, and nothing of this computer", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Weeks"), folders = drafts.folders(draft.build_uuid);
+  const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
+  const actions = [declaredAction("notes.add", { permissions: ["notes:write"] }), declaredAction("notes.list", { query: true, permissions: ["notes:read"] }), declaredAction("notes.network")];
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid, actions)));
+  writeFileSync(join(folders.draft, "src/week.ts"), [
+    "/** The Monday of a day. */",
+    "export function weekOf(day: any): number {",
+    "  const at = day;",
+    "  return at.getTime();",
+    "}",
+    "",
+  ].join("\n"));
+  writeFileSync(join(folders.draft, "src/index.ts"), `import { weekOf } from "./week.ts";
+export default { start(context: any) { return { views: [], actions: [
+  { capability_id: "notes.add", version: 1, async handle() { await null; return weekOf("2026-12-30"); } },
+  { capability_id: "notes.list", version: 1, handle() { return context.services.database.all("SELECT nothing FROM nowhere"); } },
+  { capability_id: "notes.network", version: 1, async handle() { await null; return await context.services.actions.invoke({ capability_id: "nobody.offers.this", version: 1 }, {}); } },
+] }; } };
+`);
+  const built = await drafts.build(draft.build_uuid);
+  assert.deepEqual(built.errors, []);
+  assert.deepEqual(built.outputs.filter(path => path.endsWith(".map")), [], "the map goes into no package");
+  const stackOf = async (capability_id: string) => { const call = await sandbox.invoke(of, { capability_id, input: {} }); assert.equal(call.ok, false); return call.error!.stack!; };
+  const thrown = await stackOf("notes.add");
+  assert.deepEqual(thrown.split("\n").slice(0, 2), ["TypeError: at.getTime is not a function", "    at weekOf (src/week.ts:4:13)"]);
+  assert.match(thrown, /\(src\/index\.ts:3:\d+\)/u);
+  // The platform refused what the draft asked of it: the draft's line that asked is named.
+  assert.match(await stackOf("notes.list"), /src\/index\.ts:4:\d+/u);
+  // Refused only later, the error comes from a message: the line that asked is still named.
+  const later = await stackOf("notes.network");
+  assert.doesNotMatch(later, /^TypeError/u, later);
+  assert.match(later, /src\/index\.ts:5:\d+/u, later);
+  for (const said of [thrown, later, await stackOf("notes.list")]) for (const path of [home, data, process.cwd()]) assert.ok(!said.includes(path), said);
+
+  writeFileSync(join(folders.draft, "src/index.ts"), "import { weekOf } from './week.ts';\nexport default { start() {\n  weekOf('2026-12-30');\n} };\n");
+  await drafts.build(draft.build_uuid);
+  const report = await sandbox.start(of);
+  assert.match(report.problems[0]!.stack!, /^TypeError: at\.getTime is not a function\n {4}at weekOf \(src\/week\.ts:4:13\)\n.*src\/index\.ts:3:3/u);
+});
+
 test("SLIM-17 closing the Host after its Home folder was deleted closes cleanly", async () => {
   // Not resolved on purpose: the Host closes with the path it was given, which may differ from the real one (/var and /private/var).
   const gone = mkdtempSync(join(tmpdir(), "molis-work-studio-gone-"));
@@ -409,7 +458,8 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       rehearse: async () => { throw new Error("unused"); },
       kept: () => [],
       reset: async () => { throw new Error("unused"); },
-      running: () => null,
+      observePage: async () => { throw new Error("Unexpected page check"); },
+      running: () => null, instance: () => null, reopen: async () => false,
       clear: async () => { resetEntered.resolve(); await resetRelease.promise; },
     }),
   }));

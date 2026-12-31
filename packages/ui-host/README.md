@@ -73,7 +73,7 @@ Read the inputs and assertions in the tests to see how it is wired in, the resul
 
 - Owns: UI contributions, slots, embedding, isolation and the Host bridge.
 - Does not own: plugin product behavior, Module business facts.
-- Public entry: `@molis-ai/molis-work-ui-host` (`src/index.ts`, exported through `dist`, with no deep import into `src/`); contract `@molis-ai/molis-work-contracts/platform/ui`.
+- Public entry: `@molis-ai/molis-work-ui-host` (`src/index.ts`, `./platform-client-paths`, `./platform-surfaces`, exported through `dist`, with no deep import into `src/`); contract `@molis-ai/molis-work-contracts/platform/ui`.
 - Depends on: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`. Follow section 1 of the [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md).
 - Invariants:
   - Before mounting, check that the surface and the target slot are compatible, and check identity and format.

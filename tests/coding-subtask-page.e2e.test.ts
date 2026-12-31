@@ -120,6 +120,7 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     await frame.waitFor(buttonVisible);
     // Capture the shell's final write without touching the system clipboard.
     await page.evaluate('Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copied = text; } } }); true');
+    assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(block + " + .coding-code-copy")}).getBoundingClientRect().height`), 28);
     await frame.click(block + " + .coding-code-copy");
     await page.wait("typeof window.copied === 'string'");
     assert.equal(await page.evaluate("window.copied"), snippet);

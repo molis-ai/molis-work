@@ -96,6 +96,8 @@ export interface PackageInstallView {
   openable?: boolean;
   /** What the person is trying and may keep (`stage: "keep"`). */
   kept?: { readonly name: string };
+  /** The plugin on trial that is to be kept, by its UUID: nothing is installed then. */
+  readonly keep?: string;
 }
 
 /** One exact address a tile lists, with the reason the package gives for it and whether this content is the first to reach it. */
@@ -218,8 +220,10 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
   // The name and space picker share the first row. Below it the source and destination have the full width.
   // On a phone the personal-space scope takes another line, and a named author has a line of its own.
   const head = wide ? 98 : (sheet.runtime_scope === "home" ? 112 : 92) + (packageAuthor(sheet) ? 28 : 0);
+  // Three lines wide and five at 320px in the longest language, with its padding and the space under it.
+  const trust = sheet.own_work ? 0 : wide ? 78 : 110;
   const gap = wide ? 8 : 6, title = 18 + gap, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + (sheet.turns_on?.length ? gap + STRIP[size] : 0) + pad + foot);
+  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + trust + (wide ? 44 : 58) + (sheet.turns_on?.length ? gap + STRIP[size] : 0) + pad + foot);
   const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0)
     + (sheet.skills?.length ?? 0) + (sheet.requires?.length ?? 0) + (sheet.turns_on?.length ? 1 : 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
@@ -235,7 +239,7 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
   const replacement = isNextOfTrial(sheet) ? 0 : sheet.replacing ? ((wide ? 4 : 7) + author) * 18 + gap
     : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
-  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + personalSpaceWarn + trial + predecessorNotice + news + replacement + body + pad + foot);
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + trust + personalSpaceWarn + trial + predecessorNotice + news + replacement + body + pad + foot);
 }
 
 /** 同意后可以用 3 项权限 (one for each tile: the sites it reaches are one): the foot's one line, and 不需要额外权限 for a package that asks for none. */
@@ -282,7 +286,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + `</div><footer class="${PART}foot" data-framed-area-foot><span class="${PART}sum is-note" role="status">${escape(view.note)}</span><span class="${PART}acts">${button("later", t("workbench.package-install-card.keep-later"), "ghost")}${button("keep", t("workbench.package-install-card.keep"), "primary")}</span></footer>`;
   }
   // Nothing became of keeping it: it is installed all the same, and still on trial.
-  if (view.stage === "failed" && view.kept) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
+  if (view.stage === "failed" && view.keep !== undefined) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   if (view.stage === "loading" || !sheet) {
     if (view.stage !== "failed") return `${band}<div class="${PART}result" data-tone="wait" data-framed-area-foot><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><p role="status">${escape(t("workbench.package-install-card.checking-the-package"))}</p></div>`;
     return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"),
@@ -322,6 +326,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const personalSpaceWarning = sheet.runtime_scope === "home"
     ? `<p class="${PART}news" data-personal-space-warning>${icon("alert-triangle")}<span>${escape(t("workbench.plugins.install.personal-space-scope-warning"))}</span></p>`
     : "";
+  // Not read from what the package asks for: plugins share extension processes, so every package from elsewhere says it. A draft the
+  // Host found to be the person's own does not.
+  const trustNote = sheet.own_work ? "" : `<p class="${PART}news" data-trust-note>${icon("alert")}<span>${escape(t("workbench.plugins.install.not-fully-separated"))}</span></p>`;
   const trying = startsTrial(sheet), trialSaid = trialNoteOf(sheet);
   const trialNote = trialSaid ? `<p class="${PART}news" data-install-trial="${sheet.trial!.state}">${icon("refresh")}<span>${escape(t(TRIAL_NOTES[trialSaid]))}</span></p>` : "";
   const predecessorNotice = sheet.predecessor
@@ -389,11 +396,11 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     // The same bytes are installed in another space: the person agreed to them once, so nothing is asked again; one press adds it here.
     const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t("workbench.package-install-card.already-installed-join"))}</span></p>`;
     const acts = `<span class="${PART}acts">${button("later", t("workbench.package-install-card.not-installing-now"), "ghost")}${button("confirm", t("workbench.package-install-card.add-to-project"), "primary")}</span>`;
-    return `${band}<div class="${PART}main" data-framed-scroll>${head}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
+    return `${band}<div class="${PART}main" data-framed-scroll>${head}${trustNote}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
   }
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", trying ? t("workbench.package-install-card.not-trying-now") : upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
       + `${button("confirm", trying ? t("workbench.package-install-card.agree-and-try") : upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
-  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${personalSpaceWarning}${trialNote}${predecessorNotice}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
+  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${trustNote}${personalSpaceWarning}${trialNote}${predecessorNotice}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
 }

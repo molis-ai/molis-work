@@ -12,7 +12,7 @@ export interface RhythmView extends Omit<Rhythm, "for_plugins"> { kind: IssueKin
 /** One line of the list: an issue as it reads, without its body. */
 export interface IssueLine { brief_id: string; revision: number; title: string; written_at: string; issue: IssueFacts; opening: string | null }
 /** An issue that is being written, or was not. `doing`: the source it looks something up at now, by the platform's record of its steps. */
-export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null;
+export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null; /** Its conversation stands still until the person goes on with it. */ waits?: true;
   looked?: readonly { name: OwnedTextRef; state: "reading" | "read" | "failed" | "refused" }[] }
 export interface MissedLine { rhythm_id: string; kind: IssueKind; due_at: string }
 export interface IssuesView { rhythms: RhythmView[]; /** The person's own content, and whether issues here are written from it. */ reads: { permission: PrivateRead; on: boolean }[]; runs: RunLine[]; missed: MissedLine[]; latest: IssueLine[]; issues: Page<IssueLine>;
@@ -53,7 +53,7 @@ export const issueActions = {
     "Have the scheduled briefs of this space read one kind of the person's own content, or leave it alone. Left alone, an issue being written is stopped and not kept, and later ones say it was not read.", audiences: ["user"], ...CHANGED, permissions: WRITE,
     input_schema: object({ permission: { enum: PRIVATE_READS }, on: { type: "boolean" } }), output_schema: object({ reads: array(loose) }) }),
   remove: define<{ deleted: true; undo: RhythmUndo }>()("rhythms.delete", "local_write", { title: "删掉一条定时", description:
-    "Remove one of the times a brief is written at. Issues already written stay. work-brief.rhythms.save with the same rhythm_id and all fields brings it back.", ...PEOPLE, ...CHANGED, ...UNDO, permissions: WRITE, input_schema: object({ rhythm_id: id }), output_schema: object({ deleted: { const: true }, undo: rhythmUndo }) }),
+    "Remove one of the times a brief is written at. Issues already written stay. work-brief.rhythms.restore with its undo brings it back as it was.", ...PEOPLE, ...CHANGED, ...UNDO, permissions: WRITE, input_schema: object({ rhythm_id: id }), output_schema: object({ deleted: { const: true }, undo: rhythmUndo }) }),
   restore: define<{ restored: true }>()("rhythms.restore", "local_write", { title: "撤销对定时简报的改动", description:
     "Take back one change to a time briefs are written at, given its undo unchanged. Refused when it changed since. Issues already written stay, and one that was stopped is not written.", ...PEOPLE, ...CHANGED, permissions: WRITE,
     input_schema: object({ undo: rhythmUndo }), output_schema: object({ restored: { const: true } }) }),
@@ -66,7 +66,7 @@ export const issueActions = {
   /** Only the round that writes an issue can call it: the platform gives it that one command and fills in `run_id`. */
   take: define<{ kept: true }>()("issues.hand-in", "local_write", { title: "交一期简报", description: [
     "Hand in the issue this round was opened to write. The person reads it at a glance, in large type.",
-    "`claims` are its sentences, the most important change first, in the language of the request. One sentence tells one change within the period: what is different now, in everyday words, about 40 Chinese characters or 25 English words. A detail that does not change what the person would do stays in its source. Say what a stored status or level means instead of its value.",
+    "`claims` are its sentences in the language of the request. One sentence tells one change within the period: what is different now, in everyday words, about 40 Chinese characters or 25 English words. A detail that does not change what the person would do stays in its source. Say what a stored status or level means instead of its value.",
     "`cites` names the objects a sentence was read from in this round, with kind and id exactly as their readers gave them (a `subject`, never the short `ref` that knowledge lists beside it). In the personal space, what the overview of another project says is read from that project: kind `project`, id its partition_id. A sentence without cites is kept and shown as having no source.",
     "Three sentences are the most there may be, not a number to reach, and take no `section`. For a page, begin with one that sums it up, then group the others, giving a short heading in `section` with the first sentence of each group.",
     "Say what is; what did not happen, or was not found, is not worth a sentence. Tell of the person's own work. Adding plugins, setting up this schedule and what the app did by itself are not part of it, and a project with nothing in it yet has nothing to tell.",

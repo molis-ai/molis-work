@@ -243,14 +243,17 @@ export interface ConfiguredTypeSafe { readonly provider: ModelProviderRecord; re
 export function configuredTypeSafeModels(home: string): ConfiguredTypeSafe[] {
   const opened = openConfiguredModels(home);
   if (!opened) return [];
-  try {
-    return opened.store.list().filter(provider => provider.enabled && provider.api_format === "typesafe").flatMap(provider => {
-      const { available, connection_id } = providerAvailability(home, provider);
-      if (!available) return [];
-      const models = provider.models.length ? provider.models.filter(model => model.enabled).map(model => model.model_id) : [TYPESAFE_MODEL];
-      return models.map(model_id => ({ provider, model_id, connection_id }));
-    });
-  } finally { opened.storage.close(); }
+  try { return typeSafeModelsIn(home, opened.store); } finally { opened.storage.close(); }
+}
+
+/** As `configuredTypeSafeModels`, for a caller that has the catalog open. */
+export function typeSafeModelsIn(home: string, store: ModelProviderStore): ConfiguredTypeSafe[] {
+  return store.list().filter(provider => provider.enabled && provider.api_format === "typesafe").flatMap(provider => {
+    const { available, connection_id } = providerAvailability(home, provider);
+    if (!available) return [];
+    const models = provider.models.length ? provider.models.filter(model => model.enabled).map(model => model.model_id) : [TYPESAFE_MODEL];
+    return models.map(model_id => ({ provider, model_id, connection_id }));
+  });
 }
 
 /** One TypeSafe model as a call reaches it. `configuration` moves whenever its address, key or connection does, so a call can tell. */

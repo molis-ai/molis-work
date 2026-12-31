@@ -26,6 +26,8 @@ export interface MemoryCard extends MemoryCardGuide {
   category_id: string;
   /** Its plugin suggests that what is filed here be used everywhere. Only a suggestion: it switches nothing on. */
   suggests_everywhere: boolean;
+  /** What is on it is given to every round from its start, not left for the AI to look up (decision 152). The person's switch on any card. */
+  always: boolean;
 }
 export interface MemoryCategory extends MemoryCardGuide {
   category_id: string;
@@ -61,6 +63,8 @@ export interface MemoryCardChange {
   open_when?: string;
   everywhere?: boolean;
   ai_adds?: boolean;
+  /** `edit` of a card. */
+  always?: boolean;
   memory_ids?: string[];
 }
 export interface MemoryCardChangeResult { id: string | null; categories: MemoryCategory[] }
@@ -90,7 +94,7 @@ export interface MemoryCardRow {
   parent: string | null;
   at: string;
   /** The person's own words and choices; what is absent is still its plugin's. */
-  set: Partial<MemoryCardGuide>;
+  set: Partial<MemoryCardGuide & Pick<MemoryCard, "always">>;
   removed?: true;
   /** What its plugin said when something was last put there: what stays once the plugin is gone. Absent on the person's own. */
   brought?: { provider_id: string; provider: string; name: string; keeps: string; open_when: string; suggests_everywhere: boolean };
@@ -101,11 +105,13 @@ export interface MemoryPackedCategory { category_id: string; name: string; keeps
 
 /** One memory in a list of the person's own, as a row says it. */
 export interface MemoryBoardRow {
-  memory_id: string; text: string; cards: string[]; spaces: string[];
+  memory_id: string; version: number; text: string; cards: string[]; spaces: string[];
   kind: string; source: string; basis: string | null; state: "active" | "disabled"; state_reason: string | null; expires_at: string | null; check_first?: true; always?: true; looked_at: string | null;
   character: { id: string; title: string } | null;
   /** The person's own sentence it rests on, for finding it by what they said. */
   said: string | null;
+  /** AI 归纳 (`MemoryItem.pattern`). */
+  pattern?: { rests_on: string[] };
 }
 /** The 「记忆」 page in one read: every category with its cards, every memory as a row, and what waits for the person. */
 export interface MemoryBoard {
@@ -128,11 +134,15 @@ export interface MemoryReaderCards {
   /** Set for one with no AI of its own, whose prompts go by a card of the person's and nothing else: the names of those open to it. */
   only?: string[];
 }
+/** What was asked of the model in one night. `put_off`: the person allows no more, and there was something left. `failed`: the last question had no answer. */
+export interface MemoryNightCalls { night: string; calls: number; put_off?: true; failed?: { code: string; text_key?: string } }
 /** 「整理过的」: what changed without the person, each with its way back, and the two that say the same or disagree. */
 export interface MemoryTidied {
   changes: import("./memory.js").MemoryChange[];
   pairs: import("./memory.js").MemoryPair[];
   last_upkeep: import("./memory.js").MemoryUpkeepReport | null;
+  /** `failed`: why, in words. */
+  asked: Omit<MemoryNightCalls, "failed"> & { failed?: string } | null;
 }
 /** 无痕, chosen for one conversation: nothing said in it is kept, and with `no_earlier` its AI is given nothing kept before. */
 export interface MemoryConversation { incognito: boolean; no_earlier: boolean }

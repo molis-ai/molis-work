@@ -48,7 +48,7 @@ export interface SessionIndex {
   /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
-  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  /** What its plugin's page knows it by, as it was made with or as its latest round that said so did (`session_item`). */
   item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;
@@ -79,7 +79,7 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** The Host started this round only to tell the person something: nobody asked for it, and the session did not go on in it. */ telling?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** The Host started this round only to tell the person something: nobody asked for it, and the session did not go on in it. */ telling?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** A wait that was over and this round's to take up, given up with the round as it was stopped, and the questions of its helpers that were open then: nothing goes on for those, and once the round has let go of it the step waits anew for what is still out (`waitAnew`). */ let_go?: { wait_id: string; asked: string[] }; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -109,6 +109,8 @@ export interface SessionIndex {
     memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { spaces: string[]; carried?: string[]; /** `AgentRecalledMemory.skipped`. */ skipped?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    /** Why it had no browser, where the person can change that (`AgentRunView.no_browser`). */
+    no_browser?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentNoBrowser;
     /** What the round took of a page for the person (prologue-pictures.ts). */
     pictures?: import("./prologue-pictures.js").KeptPicture[];
     /** What the person's checks came to in this round (prologue-checks.ts). */
@@ -167,7 +169,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "taken"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "taken" | "outside"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
@@ -438,7 +440,7 @@ export function childGeneration(facts: unknown, parentRun: string, session: Exac
  * The session whose start record a round of this one has: its own, or for a round carried over when the conversation branched off,
  * the conversation it came from (and so on up), only while they have the same owner.
  */
-async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
+export async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
   const seen = new Set<string>();
   let at: SessionIndex | undefined = saved;
   while (at && !at.attempts.some(attempt => attempt.run_id === runId)) {

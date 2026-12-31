@@ -1,5 +1,6 @@
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import type { Verification, VerificationRoute } from "./verification.js";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 
 // What a draft is to do and what QA found (114-1). They stand beside the draft and are deleted with it: the platform's own acceptance record
@@ -11,6 +12,8 @@ export interface StudioRequirement {
   readonly statement: string;
   /** What is seen when it holds. */
   readonly expected: string;
+  readonly via: VerificationRoute;
+  readonly capability_id?: string;
 }
 
 export const STUDIO_QA_RESULTS = ["passed", "failed", "unverifiable"] as const;
@@ -24,7 +27,7 @@ export interface StudioQaFinding {
   readonly requirement_id: string;
   readonly result: StudioQaResult;
   readonly evidence: string;
-  /** The earlier build whose pass still stands for this one, by QA's own word. */
+  /** The earlier build with an independently verified pass for unchanged backend code. */
   readonly carried_from?: string;
 }
 
@@ -32,14 +35,20 @@ export interface StudioQaFinding {
 export interface StudioRequirementState extends StudioRequirement {
   readonly result: StudioQaResult | null;
   readonly evidence?: string;
+  readonly verification?: Verification;
   readonly carried_from?: string;
   /** What the person last said of it, and on which build. */
   readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
 }
 
+/** What QA's last word was, requirement by requirement, on one build it checked. */
+export interface StudioQaCheck { readonly version: string; readonly passed: number; readonly failed: number; readonly unverifiable: number }
+
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
 export interface StudioQaState {
   readonly version: string | null;
+  /** Shown to the person with the last usable build after a failed attempt. */
+  readonly previous?: true;
   /** The look the person asked for, in their words; null while its pages are made of the workbench's component board, as they are unless asked. */
   readonly look: string | null;
   /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
@@ -52,13 +61,13 @@ export interface StudioQaState {
  * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
  * look of its own that nobody asked for.
  */
-export function studioQaVerdict({ version, requirements, drawn }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (version === null || drawn.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+export function studioQaVerdict({ version, requirements, drawn, previous }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (previous || version === null || drawn.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
   return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 
-type Row = { requirement_id: string; statement: string; expected: string };
-type RecordRow = { requirement_id: string; result: StudioQaResult; evidence: string; carried_from: string | null };
+type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; capability_id: string | null };
+type RecordRow = { requirement_id: string; result: StudioQaResult | "checking"; evidence: string; carried_from: string | null; verification: string | null };
 
 /** The requirement list and QA records of the person's drafts, in the Studio's own `home.db` tables. A draft that is gone takes no more of either. */
 export class StudioQa {
@@ -69,8 +78,8 @@ export class StudioQa {
   }
 
   requirements(buildUuid: string): StudioRequirement[] {
-    return this.db(({ reader }) => reader.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
-      .map(({ requirement_id, statement, expected }) => ({ requirement_id, statement, expected }));
+    return this.db(({ reader }) => reader.prepare("SELECT requirement_id, statement, expected, via, capability_id FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
+      .map(({ requirement_id, statement, expected, via, capability_id }) => ({ requirement_id, statement, expected, via, ...(capability_id ? { capability_id } : {}) }));
   }
 
   /**
@@ -83,16 +92,16 @@ export class StudioQa {
       if (!writer.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) return;
       if (look === null) writer.prepare("DELETE FROM plugin_studio_looks WHERE build_uuid = ?").run(buildUuid);
       else if (look !== undefined) writer.prepare("INSERT INTO plugin_studio_looks (build_uuid, asked) VALUES (?, ?) ON CONFLICT(build_uuid) DO UPDATE SET asked = excluded.asked").run(buildUuid, look);
-      const before = writer.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[];
+      const before = writer.prepare("SELECT requirement_id, statement, expected, via, capability_id FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[];
       const used = writer.prepare(`SELECT requirement_id FROM plugin_studio_requirements WHERE build_uuid = ?1
         UNION SELECT requirement_id FROM plugin_studio_qa_records WHERE build_uuid = ?1`).all(buildUuid) as { requirement_id: string }[];
       let last = Math.max(0, ...used.map(({ requirement_id }) => Number(requirement_id.slice(1))));
       const kept = [...before];
       writer.prepare("DELETE FROM plugin_studio_requirements WHERE build_uuid = ?").run(buildUuid);
-      given.forEach(({ statement, expected }, position) => {
-        const at = kept.findIndex(row => row.statement === statement && row.expected === expected);
+      given.forEach(({ statement, expected, via, capability_id }, position) => {
+        const at = kept.findIndex(row => row.statement === statement && row.expected === expected && row.via === via && row.capability_id === (capability_id ?? null));
         const id = at < 0 ? `r${++last}` : kept.splice(at, 1)[0]!.requirement_id;
-        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected) VALUES (?, ?, ?, ?, ?)").run(buildUuid, id, position, statement, expected);
+        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected, via, capability_id) VALUES (?, ?, ?, ?, ?, ?, ?)").run(buildUuid, id, position, statement, expected, via, capability_id ?? null);
       });
     });
     return this.requirements(buildUuid);
@@ -100,9 +109,39 @@ export class StudioQa {
 
   /** Whether QA itself saw this requirement pass on that build. A pass that was carried over is no ground to carry on from. */
   passedOn(buildUuid: string, requirementId: string, version: string): boolean {
-    const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
-      ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "carried_from"> | undefined;
-    return last?.result === "passed" && last.carried_from === null;
+    const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from, verification FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
+      ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "carried_from" | "verification"> | undefined;
+    if (last?.result !== "passed" || last.carried_from !== null || !last.verification) return false;
+    const { steps } = JSON.parse(last.verification) as Verification;
+    return steps.length > 0 && steps.every(step => step.ok && step.kind === "invoke" && !step.plugin_uuid);
+  }
+
+  /** Replace an older pass immediately. An interrupted run leaves its completed steps, never a pass. */
+  begin(buildUuid: string, version: string, session: string, requirement: string, instance: string) {
+    const id = this.db(({ writer }) => writer.prepare(`INSERT INTO plugin_studio_qa_records
+      (build_uuid, requirement_id, version, result, evidence, session_id, created_at, verification)
+      VALUES (?, ?, ?, 'checking', '', ?, ?, ?)`).run(buildUuid, requirement, version, session, this.now().toISOString(), JSON.stringify({ instance, steps: [] })).lastInsertRowid);
+    return (verification: Verification, final?: { result: "passed" | "failed"; evidence: string }) => this.db(({ writer }) => {
+      writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
+        WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
+        .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
+    });
+  }
+
+  /** Each build QA checked, in the order it did: the first is what the team handed over by itself, each later one is what came of sending it back. */
+  checks(buildUuid: string): StudioQaCheck[] {
+    const said = this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result FROM plugin_studio_qa_records WHERE build_uuid = ? ORDER BY record_id").all(buildUuid)) as (Pick<RecordRow, "requirement_id" | "result"> & { version: string })[];
+    const builds = new Map<string, Map<string, StudioQaResult>>();
+    for (const { version, requirement_id, result } of said) {
+      const last = builds.get(version) ?? new Map<string, StudioQaResult>();
+      builds.set(version, last);
+      // A check that was cut off takes the place of what was found before, and found nothing itself.
+      if (result === "checking") last.delete(requirement_id); else last.set(requirement_id, result);
+    }
+    return [...builds].map(([version, last]) => {
+      const count = (wanted: StudioQaResult) => [...last.values()].filter(result => result === wanted).length;
+      return { version, passed: count("passed"), failed: count("failed"), unverifiable: count("unverifiable") };
+    });
   }
 
   /** Adds QA's findings on one build. What was recorded before stays: the last word on a build is the one that counts. */
@@ -131,14 +170,15 @@ export class StudioQa {
   /** `drawn`: what the latest build's pages draw themselves; it counts only while the person asked for no look. */
   state(buildUuid: string, version: string | null, drawn: readonly string[] = []): StudioQaState {
     const look = (this.db(({ reader }) => reader.prepare("SELECT asked FROM plugin_studio_looks WHERE build_uuid = ?").get(buildUuid)) as { asked: string } | undefined)?.asked ?? null;
-    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from FROM plugin_studio_qa_records
+    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from, verification FROM plugin_studio_qa_records
       WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
     const last = new Map(found.map(row => [row.requirement_id, row]));
     const said = new Map((this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
       { requirement_id: string; version: string; result: StudioPersonFinding["result"]; note: string | null }[]).map(row => [row.requirement_id, row]));
     return { version, look, drawn: look === null ? drawn : [], requirements: this.requirements(buildUuid).map(requirement => {
       const row = last.get(requirement.requirement_id), person = said.get(requirement.requirement_id);
-      return { ...requirement, result: row?.result ?? null, ...(row ? { evidence: row.evidence } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}),
+      return { ...requirement, result: row?.result === "checking" ? null : row?.result ?? null, ...(row?.evidence ? { evidence: row.evidence } : {}),
+        ...(row?.verification ? { verification: JSON.parse(row.verification) as Verification } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}),
         ...(person ? { person: { result: person.result, version: person.version, ...(person.note === null ? {} : { note: person.note }) } } : {}) };
     }) };
   }

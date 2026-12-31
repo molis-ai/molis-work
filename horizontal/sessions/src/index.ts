@@ -34,6 +34,7 @@ import {
 import { SessionControl } from "./control.js";
 import { SessionBoardPins } from "./board-pins.js";
 import { SessionFollows } from "./follow.js";
+import { SessionHands } from "./hands.js";
 import { SessionHandoffs } from "./handoff.js";
 import { SessionTexts } from "./session-texts.js";
 import { DiscoveryCoordinator } from "./discovery.js";
@@ -99,6 +100,7 @@ export {
   type SessionsPorts,
 } from "./ports.js";
 export type { SessionNewsRead } from "./follow.js";
+export type { SessionHandEnd, SessionHands } from "./hands.js";
 export type { SessionsCaller } from "./runtime-view.js";
 export { createCodexProtocolsPort, createSessionFilesPort, sourceFailure } from "./tools/sessions-codex-rpc.js";
 export { createSessionControlPort } from "./tools/sessions-control-port.js";
@@ -134,6 +136,8 @@ export class SessionsService {
   /** The person's control of a session, apart from reading it (SRB-11). */
   readonly control: SessionControl;
   readonly handoffs: SessionHandoffs;
+  /** What the platform has a tool do for an Agent, with the person's yes. */
+  readonly hands: SessionHands;
   readonly texts: SessionTexts;
   /** The sessions shown on a task board, apart from whether news of them is read. */
   readonly pins: SessionBoardPins;
@@ -152,6 +156,7 @@ export class SessionsService {
     this.discovery = new DiscoveryCoordinator(this.store, ports);
     this.control = new SessionControl(this.store, ports, this.discovery);
     this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
+    this.hands = new SessionHands(this.store, ports, this.control, (session_key, project_id, caller) => this.attributionSet({ session_key, decision: { kind: "project", project_id } }, caller), (input, caller) => this.historyRead(input, caller));
     this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
     this.pins = new SessionBoardPins(this.store, ports, this.control);
     this.follows = new SessionFollows(this.store, ports, this.discovery, this.activeOps);

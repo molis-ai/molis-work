@@ -1,5 +1,6 @@
 import { objectSchema } from "../platform/shared-helpers.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import type { PluginPackageBundle } from "../platform/plugin-core-specs.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import { ALL_MODEL_API_FORMATS } from "./models.js";
@@ -35,6 +36,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
       "record_count",
       "board_tasks",
       "conversation_left_open",
+      "plugin_made",
       "stage_sequence",
       "distinct_owner_versions",
       "evidence_text",
@@ -52,6 +54,9 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   source_classes: { type: "array", items: { enum: OBSERVATION_SOURCE_CLASSES } },
   actor_id: token,
   provider_id: token,
+  creates: token,
+  of_made_plugin: { type: "boolean" },
+  by_made_plugin: { type: "boolean" },
   subject_kind: token,
   subject_id: token,
   evidence_role: token,
@@ -81,7 +86,7 @@ const EVALUATOR_RULE_SCHEMA = objectSchema({
     requirement: shortText,
     forbidden: { type: "boolean" },
   }, ["point_id", "requirement"]) },
-  about: { const: "kept" },
+  about: { enum: ["kept", "made_plugin"] },
   expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
   accepted_postures: { type: "array", items: { enum: EVALUATION_OPPORTUNITY_POSTURES } },
   required_facts: { type: "array", items: token },
@@ -140,8 +145,11 @@ const TASK_SCHEMA = objectSchema({
     answers: { type: "array", items: objectSchema({ when: { type: "object", additionalProperties: SCALAR }, output: {}, failure_class: { enum: OBSERVATION_FAILURE_CLASSES } }, []) },
   }) },
   plugins: { type: "array", items: token },
-  setup: { type: "array", items: objectSchema({ capability_id: token, provider_id: token, input: { type: "object" } }) },
+  creates: { type: "array", items: token },
+  setup: { type: "array", items: { oneOf: [objectSchema({ capability_id: token, provider_id: token, input: { type: "object" } }), objectSchema({ creates: token, input: { type: "object" } })] } },
   before: { type: "array", items: objectSchema({ turns: { type: "array", minItems: 1, items: objectSchema({ text: shortText, incognito: { const: true } }, ["text"]) } }) },
+  make: objectSchema({ words: shortText, locale: token,
+    tables: { type: "array", items: objectSchema({ file_name: token, rows: { type: "array", minItems: 1, items: { type: "array", items: { type: ["string", "number"] } } } }) } }, ["words", "locale"]),
 }, ["turns"]);
 const ORIGIN_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "written" } }),
@@ -365,6 +373,25 @@ export const evaluationActions = {
       output_schema: { type: "object" },
     },
   } as ActionDefinition<EvaluationRunGetInput, EvaluationRunView>,
+
+  runsPackage: {
+    capability_id: "evaluation.runs.package",
+    operation: "query",
+    action: {
+      title: "Read the plugin a question made",
+      description: "Read the package of the plugin the Studio made for one evaluation question, for the person to install and try.",
+      kind: "query",
+      scope: "home",
+      effect: "read",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: inputSchemaFor<EvaluationRunGetInput>()(objectSchema({
+        run_id: token,
+      })),
+      output_schema: { type: "object", properties: { bundle: { type: "object" } }, required: ["bundle"] },
+    },
+  } as ActionDefinition<EvaluationRunGetInput, { readonly bundle: PluginPackageBundle }>,
 
   runsList: {
     capability_id: "evaluation.runs.list",

@@ -175,8 +175,8 @@ export interface PluginAttentionEntriesWriter<Entry extends PluginAttentionOwned
 export interface PluginAttentionClient {
   list(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
   get(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
-  /** The person's Inbox: the kinds each owner declared in `attention.waiting`. */
-  listWaiting(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+  /** The person's Inbox: the kinds each owner declared in `attention.waiting`. With `active`, only what is open or in progress, not what was handled. */
+  listWaiting(page?: PageRequest & { readonly active?: boolean }): AttentionPage<PluginAttentionEntryRecord>;
   /** One entry of the Inbox, by owner and id; an entry of a kind its owner did not declare waiting is not found. */
   getWaiting(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
   findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;

@@ -28,6 +28,16 @@ test("the component board edits isolated samples, finds a section on a phone and
   assert.deepEqual(await evaluate("[document.querySelector('.mw-composer textarea').value, !!document.querySelector('.mw-composer .mw-tag')]"), ["", false]);
 
   await b.setViewport(390, 844, true);
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, sessionId);
+  await waitFor("matchMedia('(pointer: coarse)').matches");
+  await click("[data-demo=annotate]");
+  const sample = "document.querySelector('[data-part=buttons]')";
+  assert.deepEqual(await evaluate(`Array.from(${sample}.querySelectorAll('.mw-btn'), el => [el.clientHeight, el.offsetHeight])`),
+    [[28, 44], [28, 44], [28, 44]]);
+  const note = await evaluate<string>(`${sample}.querySelector('output').innerText`);
+  assert.ok(note.includes("28px") && note.includes("44px"), note);
+  await click("[data-demo=annotate]");
+  await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
   await click("[data-catalog-search]");
   await waitFor("document.activeElement.matches('[data-catalog-find]')");
   await command("Input.insertText", { text: "palette" }, sessionId);

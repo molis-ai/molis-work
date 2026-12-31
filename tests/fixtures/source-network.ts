@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type test from "node:test";
+import type { CleanupScope } from "./ordered-cleanup.js";
 import http from "node:http";
 import https from "node:https";
 import dns from "node:dns/promises";
@@ -15,7 +16,7 @@ function isClientRequest(value: FakeRequest): value is FakeRequest & http.Client
 }
 
 /** Keep the real machine's proxy settings, its bypass list included, out of this test; `proxy` is the only one it sees. Restored afterwards. */
-export function isolateProxyEnvironment(t: test.TestContext, proxy?: string): void {
+export function isolateProxyEnvironment(t: CleanupScope, proxy?: string): void {
   const previous = SYSTEM_PROXY_ENV_NAMES.filter(name => /_proxy$/iu.test(name)).map(name => [name, process.env[name]] as const);
   for (const [name] of previous) delete process.env[name];
   if (proxy) process.env.HTTPS_PROXY = proxy;

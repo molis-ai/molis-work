@@ -4,6 +4,8 @@
  * rethrown as is; with later ones it leads an AggregateError and is its cause.
  */
 export type CleanupStep = readonly [name: string, release: () => unknown];
+/** The part of a test context that registers cleanup, also usable for several fixtures with a shared lifetime. */
+export interface CleanupScope { after(release: () => unknown): void }
 
 /** Runs `steps` in order and reports the first failure; `first` is an error that came before cleanup started, such as the test's own. */
 export async function closeInOrder(label: string, steps: readonly CleanupStep[], first?: { error: unknown }): Promise<void> {

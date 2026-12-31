@@ -58,7 +58,7 @@ Goal 规则里原有「自检、交叉评审人数、对抗评审人数」三项
 
 ### 7. 真人批准门
 
-有效授权内的工作持续执行；只有明确启用人审的项目／操作才要求规定数量的有权限真人批准。版本绑定、人员资格、撤权与恢复见 [agent-approval](../agent-approval/spec.md)。Coding 推送／合并按相应授权、人审和检查执行；可选低风险 AI 审批按 B2 的委托与 Host 判断执行，不计真人票数。质量评审通过本身不产生执行权限，执行 Agent 自述也不算批准。
+有效授权内的工作持续执行；只有明确启用人审的项目／操作才要求规定数量的有权限真人批准。版本绑定、人员资格、撤权与恢复见 [agent-approval](../archive/agent-approval/spec.md)。Coding 推送／合并按相应授权、人审和检查执行；可选低风险 AI 审批按 B2 的委托与 Host 判断执行，不计真人票数。质量评审通过本身不产生执行权限，执行 Agent 自述也不算批准。
 
 ### 8. 有界迭代
 
@@ -105,7 +105,7 @@ Goal 规则里原有「自检、交叉评审人数、对抗评审人数」三项
 ## 关联
 
 - Coding 下一阶段：[coding-plugin/next-requirements](../coding-plugin/next-requirements.md) D2、E8
-- 真人批准门：[agent-approval](../agent-approval/spec.md)
+- 真人批准门：[agent-approval](../archive/agent-approval/spec.md)
 - 要求与认可：平台要求—认可能力（32-2）；可信决定：平台决定服务（39-2）。Goals 的历史做法见 [goal-closure-identity](../archive/goal-closure-identity/spec.md)
 - 审查队列与动作授权：[action-architecture](../action-architecture/spec.md)
 - 代码：`horizontal/agent-host/src/reviews.ts`、`plugins/native/coding/src/roles.ts`（原 `apps/local-host/src/assistant/assistant-authority.ts` 已在 `113` P 线删除，统一收口至 `UnifiedPermissionService`）

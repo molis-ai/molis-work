@@ -256,8 +256,9 @@ const PERSONAL_SUBJECT_KEY = `space:${ACTION_PERSONAL_SPACE_ID}`;
 /** Who may read: the person, or the assistant acting for them; a project Agent, MCP client, workflow, plugin or delegated call may not. */
 function overviewAvailability(caller: ActionCallContext) {
   const reader = overviewReaderKind(caller);
-  // What a plugin of a project had an Agent do is given to that project: other projects are read for one in the personal space alone (C-11).
-  if (reader === "assistant" && caller.project_id !== ACTION_PERSONAL_SPACE_ID && (pluginsBehind(caller).length || caller.answers_plugins?.length)) return privateOverview;
+  // What a plugin of a project had an Agent do is given to that project: other projects are read for one in the personal space alone, and only for the one
+  // that opened the conversation. Another that is given what comes of it may not read them itself (C-11).
+  if (reader === "assistant" && (pluginsBehind(caller).length && caller.project_id !== ACTION_PERSONAL_SPACE_ID || (caller.answers_plugins?.length ?? 0) > (caller.project_id === ACTION_PERSONAL_SPACE_ID ? 1 : 0))) return privateOverview;
   if (reader !== null) return { available: true } as const;
   return privateOverview;
 }

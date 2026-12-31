@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync, fork } from "node:child_process";
 import { createServer } from "node:http";
 import https from "node:https";
@@ -17,6 +17,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
+import { lendHomeBrowser } from "@molis-ai/molis-work-service-browser";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 import { computerProxy, listen } from "./fixtures/proxied-site.js";
@@ -63,7 +64,7 @@ test("S-evaluation-isolation 8: the Assistant does a question in a room of its o
 });
 
 test("S-evaluation-isolation 8: a question done in a process of its own leaves no Home behind and can be stopped", { timeout: 180_000 }, async t => {
-  const ours = (name: string) => name.startsWith("molis-eval-room-") || name.startsWith("molis-eval-user-");
+  const ours = (name: string) => ["molis-eval-room-", "molis-eval-user-", "molis-eval-temp-"].some(prefix => name.startsWith(prefix));
   const given = await model(t), before = new Set(readdirSync(tmpdir()).filter(ours));
   const bench = evaluationBench(async () => given);
   assert.deepEqual(await bench.resolveModel(), { provider_id: "setup-fixture", model_id: "fixture", provider_name: "Fixture" });
@@ -78,15 +79,14 @@ test("S-evaluation-isolation 8: a question done in a process of its own leaves n
 });
 
 test("63-2a: a question's process deletes its own folders when the process that started it is gone", { timeout: 60_000 }, async () => {
-  const room = mkdtempSync(join(tmpdir(), "molis-eval-room-")), own = mkdtempSync(join(tmpdir(), "molis-eval-user-"));
+  const [room, own, temporary] = ["molis-eval-room-", "molis-eval-user-", "molis-eval-temp-"].map(prefix => mkdtempSync(join(tmpdir(), prefix))) as [string, string, string];
   const entry = join(dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host"))), "evaluation", "bench-process.js");
-  const child = fork(entry, [], { execArgv: [], cwd: own, stdio: ["ignore", "ignore", "ignore", "ipc"], env: { PATH: process.env.PATH ?? "", TMPDIR: tmpdir(), HOME: own, MOLIS_WORK_HOME: room } });
+  const child = fork(entry, [], { execArgv: [], cwd: own, stdio: ["ignore", "ignore", "ignore", "ipc"], env: { PATH: process.env.PATH ?? "", TMPDIR: temporary, HOME: own, MOLIS_WORK_HOME: room } });
   await new Promise(resolve => child.once("spawn", resolve));
   const gone = new Promise(resolve => child.once("exit", resolve));
   child.disconnect();
   await gone;
-  assert.equal(existsSync(room), false);
-  assert.equal(existsSync(own), false);
+  assert.deepEqual([room, own, temporary].filter(path => existsSync(path)), []);
 });
 
 test("63-2a: two recorded providers may answer an action of the same name, each with what it gave back", { timeout: 120_000 }, async t => {
@@ -336,9 +336,27 @@ test("63-2a: RoomHost matches platform recorded answers strictly by provider_id 
   );
 });
 
+test("114-3b: a question is lent a copy of the browser the person's Home fetched, and is told nothing of that Home; the computer's own is used where it is", async t => {
+  const [home, folder] = ["lender-", "borrower-"].map(prefix => mkdtempSync(join(tmpdir(), prefix))) as [string, string];
+  t.after(() => { for (const path of [home, folder]) rmSync(path, { recursive: true, force: true }); });
+  const program = join(home, "browser", "programs", "1", "App", "chrome");
+  mkdirSync(dirname(program), { recursive: true });
+  writeFileSync(program, "a browser", { mode: 0o755 });
+  symlinkSync("App/chrome", join(home, "browser", "programs", "1", "current"));
+  const lent = (await lendHomeBrowser(home, folder, { path: program, name: "Chrome for Testing" }))!;
+  assert.equal(lent.path, join(folder, "browser-programs", "1", "App", "chrome"));
+  assert.equal(readFileSync(lent.path, "utf8"), "a browser");
+  assert.equal(statSync(lent.path).mode & 0o111, 0o111);
+  assert.equal(readlinkSync(join(folder, "browser-programs", "1", "current")), "App/chrome");
+  const own = { path: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", name: "Google Chrome" };
+  assert.deepEqual(await lendHomeBrowser(home, folder, own), own);
+  assert.equal(await lendHomeBrowser(home, folder, null), null);
+});
+
 test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with embedded credentials while preserving credential-free network settings", () => {
-  const env = benchEnvironment("/tmp/eval-own", {
+  const env = benchEnvironment("/tmp/eval-own", "/tmp/eval-temp", {
     PATH: "/usr/bin:/bin",
+    TMPDIR: "/tmp/person",
     HTTPS_PROXY: "http://alice:hunter2@proxy.corp:8080",
     https_proxy: "http://alice:hunter2@proxy.corp:8080",
     HTTP_PROXY: "http://proxy.corp:8080",
@@ -356,6 +374,7 @@ test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with 
   assert.equal(env.OPENAI_API_KEY, undefined);
   assert.equal(env.HOME, "/tmp/eval-own");
   assert.equal(env.USERPROFILE, "/tmp/eval-own");
+  assert.deepEqual([env.TMPDIR, env.TEMP, env.TMP], ["/tmp/eval-temp", "/tmp/eval-temp", "/tmp/eval-temp"]);
 });
 
 test("P2-6: evaluation bench child process routes model fetch() through inherited credential-free HTTPS_PROXY", { timeout: 120_000 }, async t => {

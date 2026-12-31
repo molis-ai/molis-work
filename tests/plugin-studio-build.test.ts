@@ -293,7 +293,7 @@ test("a build replaces the output whole: a failed rebuild leaves nothing install
   const files = () => readdirSync(d.out, { recursive: true }).map(String).sort();
   try {
     assert.equal((await buildDraft({ root: d.root, out: d.out })).ok, true);
-    assert.deepEqual(files(), ["build-result.json", "index.mjs", "locales", "locales/en.json", "locales/zh.json", "manifest.json"]);
+    assert.deepEqual(files(), ["build-result.json", "index.mjs", "index.mjs.map", "locales", "locales/en.json", "locales/zh.json", "manifest.json"]);
     // The entry stops compiling and a language file is removed: none of the earlier files stay.
     writeFileSync(join(d.root, "src/index.ts"), "export const ready: boolean = ;\n");
     rmSync(join(d.root, "locales/zh.json"));

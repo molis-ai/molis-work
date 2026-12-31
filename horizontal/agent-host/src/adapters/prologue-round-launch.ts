@@ -571,7 +571,7 @@ export async function finalizeStartedRound(
     ...(surface.desktop_target ? [surface.desktop_target] : [])])];
   return {
     ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController: gateway.actionController, surface, stopping: fences.stopping, onAborted: fences.onAborted, actionReviews: gateway.reviews, hostStop: lifecycle.hostStop }),
-    ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
+    ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}), ...(surface.no_browser ? { no_browser: surface.no_browser } : {}),
     skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words, step_subjects: gateway.step_subjects, step_looks: gateway.step_looks, memories_answered: gateway.memories_answered,
     ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}),
   };

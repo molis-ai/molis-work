@@ -6,7 +6,10 @@ import { openCharacters } from './fixtures/characters-store.js';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
-import { openHomePluginStore } from '@molis-ai/molis-work-app-local-host/testing';
+import { typedActionClient } from './fixtures/typed-actions.js';
+import { markNativeWindow } from './fixtures/native-window.js';
+import { scheduleActions } from '@molis-ai/molis-work-plugin-schedule';
+import { molisWorkHostProjectReference, openHomePluginStore } from '@molis-ai/molis-work-app-local-host/testing';
 import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 
 const chrome = sharedGoalChrome();
@@ -102,18 +105,32 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
 });
 
 test('Schedule keeps the submitting draft stable, retries failures, and opens the created task once', { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
+  // Use the same model-free Host for the browser and the other window's edits.
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!b) return;
+  assert.ok(b.localHost && b.projectId);
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b, SCHEDULE = builtinPluginUuid("schedule");
   const child = await pluginFrameBrowser(t, b, SCHEDULE);
+  await markNativeWindow(command, sessionId);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{
-    const original = window.fetch; window.scheduleRequests = 0;
+    const original = window.fetch; window.scheduleRequests = window.scheduleUpdates = 0;
     window.fetch = async (url, options) => {
-      if (String(url).includes('/api/host/plugin-page-actions') && String(options?.body).includes('schedule.tasks.create')) {
+      if (!String(url).includes('/api/host/plugin-page-actions')) return original(url, options);
+      if (String(options?.body).includes('"schedule.tasks.update"') && ++window.scheduleUpdates === 1) {
+        const response = await original(url, options);
+        if (response.ok) throw new TypeError("Lost the reply after changing the time");
+        return response;
+      }
+      if (window.scheduleRequests === 3 && String(options?.body).includes('"schedule.tasks.created"')) {
+        await new Promise(resolve => { window.releaseLookup = resolve; });
+      }
+      if (String(options?.body).includes('"schedule.tasks.create"')) {
         window.scheduleRequests++;
         if (window.scheduleRequests === 1) return new Response(JSON.stringify({ error: '服务暂时不可用' }), { status: 503 });
         const response = await original(url, options);
-        await new Promise(resolve => { window.releaseScheduleResponse = resolve; }); return response;
+        if (window.scheduleRequests === 2) await new Promise(resolve => { window.releaseScheduleResponse = resolve; });
+        if (window.scheduleRequests === 3 && response.ok) throw new TypeError("Lost the reply after creation");
+        return response;
       }
       return original(url, options);
     };
@@ -145,4 +162,66 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.click('[data-schedule-act="new"]');
   await child.waitFor(form);
   assert.deepEqual(await child.evaluate(`[${form}.elements.title.value, document.querySelector('${save}').disabled, document.querySelector('.sch-panel').inert]`), ['', false, false]);
+
+  // The new editor gets its own task. Losing its receipt and changing the time must not schedule a third.
+  await child.click('[data-schedule-mode="once"]');
+  await child.evaluate(`${form}.elements.title.value = '核对发货'; ${form}.elements.instructions.value = '列出还未发货的订单'; ${form}.elements.time.value = '09:30'`);
+  await child.click(save);
+  const failed = "document.querySelector('.sch-panel [data-schedule-error]:not([hidden])')?.textContent";
+  await child.waitFor(failed);
+  await child.evaluate(`${form}.elements.time.value = '11:15'`);
+  await child.click(save);
+  // Quitting during the receipt lookup must leave the changed time for the person to confirm.
+  await waitFor("Boolean(window.releaseLookup)");
+  assert.equal(await evaluate('globalThis.molisWorkQuit("start", true)'), "waiting");
+  await child.waitFor("document.body.inert");
+  await evaluate('window.releaseLookup()');
+  await waitFor('globalThis.molisWorkQuit("status", true) === "stay"');
+  await evaluate('globalThis.molisWorkQuit("resume", true)');
+  await child.waitFor("!document.body.inert");
+  const current = '.sch-row[aria-current=true]';
+  await child.waitFor(`document.querySelector('${current} .sch-title')?.textContent === '核对发货' && ${form}?.elements.time?.value === '11:15'`);
+  const writes = () => evaluate('[window.scheduleRequests, window.scheduleUpdates]');
+  assert.deepEqual(await writes(), [3, 0]);
+  const task = await child.evaluate<string>(`document.querySelector('${current}').dataset.scheduleRow`);
+  const notice = "document.querySelector('dialog[open] .sch-panel > [role=status]')?.textContent";
+  assert.match(await child.evaluate<string>(notice), /9:30/);
+  assert.match(await child.evaluate<string>(`document.querySelector('${current} .sch-when').textContent`), /9:30/);
+  // Another window changes the words before the person confirms the new time.
+  const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  const client = typedActionClient(b.localHost.actionClient(ref)), person = await b.localHost.localPersonContext(ref);
+  const saved = async () => (await client.invoke(person, scheduleActions.get, { id: task })).item;
+  const time = (at: string) => child.evaluate<string>(`new Date(${form}.elements.date.value + 'T${at}').toISOString()`);
+  const title = '核对发货\n和退货', instructions = '同时列出\r\n已退货的订单';
+  await client.invoke(person, scheduleActions.update, { task_id: task, title, instructions });
+  await child.click(save);
+  await child.waitFor(failed);
+  assert.equal((await saved()).run_at, await time('11:15'));
+  // After losing the edit reply the person changes back. Compare with the actual task before another write.
+  await child.evaluate(`${form}.elements.time.value = '09:30'`);
+  await child.click(save);
+  await child.waitFor(`${notice}?.includes('11:15')`);
+  assert.deepEqual(await writes(), [3, 1]);
+  assert.equal(await child.evaluate(`${form}.elements.time.value`), '09:30');
+  const later = await time('13:00');
+  await client.invoke(person, scheduleActions.update, { task_id: task, at: later });
+  await client.invoke(person, scheduleActions.setEnabled, { id: task, enabled: false });
+  await child.click(save);
+  await child.waitFor(`${notice}?.includes('13:00')`);
+  const paused = await saved();
+  assert.deepEqual([paused.state, paused.run_at, await writes()], ['paused', later, [3, 1]]);
+  assert.match(await child.evaluate<string>(notice), /已停用/);
+  assert.equal(await child.evaluate(`${form}.elements.time.value`), '09:30');
+  await child.evaluate(`${form}.elements.time.value = '11:15'`);
+  await child.click(save);
+  await child.waitFor(`!${form} && document.querySelector('${current} .sch-when')?.textContent.includes('11:15')`);
+  assert.equal(await child.evaluate(`document.querySelector('${current}').dataset.scheduleRow`), task);
+  const updated = await saved();
+  assert.deepEqual([updated.state, updated.title, updated.instructions, await writes()], ['on', title, instructions, [3, 2]]);
+  assert.deepEqual(await child.evaluate("[document.querySelector('.sch-open > h1').textContent, document.querySelector('.sch-open .sch-said').textContent]"),
+    [title, '同时列出\n已退货的订单']);
+  await child.click('[data-schedule-act="close"]');
+  await child.waitFor("document.querySelector('.sch-main .sch-notice')?.checkVisibility()");
+  assert.ok(await child.evaluate("document.querySelector('.sch-notice p')?.textContent.includes('第二轮交互检查')"), "the earlier task is still next");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 2);
 });

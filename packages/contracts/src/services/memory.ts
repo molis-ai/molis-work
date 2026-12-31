@@ -22,7 +22,7 @@ export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgett
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
 export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
-  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryNightCalls, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
 export { isMemorySessionTarget };
 
@@ -57,8 +57,8 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
 /** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
-export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "conflicts_with" | "other_work">, here: string | null) =>
-  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
+export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work, pattern, told_in }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "pattern" | "told_in" | "conflicts_with" | "other_work">, here: string | null) =>
+  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(pattern ? { summed_up: true as const } : {}), ...(told_in ? { told_in } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
 
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
@@ -75,9 +75,9 @@ export type MemoryBasis = "explicit" | "repeated" | "inferred";
 export type MemoryState = "active" | "disabled";
 /**
  * Why a memory is switched off, stored as the runtime's `disabled.reason`: the person; the Assistant at their request; its expiry;
- * or what it rests on is gone. Only `basis-gone` comes back on by itself when its basis is readable again.
+ * or what it rests on is gone, or a later lesson says otherwise. Only `basis-gone` comes back on by itself when its basis is readable again, or in use again for a pattern, of which it is never stored: it is asked at every read.
  */
-export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone"] as const;
+export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned"] as const;
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
 export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
@@ -155,6 +155,10 @@ export interface MemoryItem {
   check_first?: true;
   /** 每次都参考: every round that may read it is given it from the start. Only the person chooses it. */
   always?: true;
+  /** AI 归纳: summed up at night from the memories it names, as far as they are still there. An AI is told only that it is one. One the person reworded is theirs and has none. */
+  pattern?: { rests_on: string[] };
+  /** For the Assistant, of the account of a matter: the conversation it was told in, as `conversations.read` takes it. */
+  told_in?: string;
   /** Those an AI may read here that say otherwise, until the person settles which holds. Only an AI's listing names them. */
   conflicts_with?: string[];
   /** Kept for another plugin's scene or applies-when outside this reader's runtime expansion; answered inline after standing verification. */
@@ -229,6 +233,8 @@ export interface MemoryCandidate {
   hold_reason: string | null;
   /** An existing memory it would replace or merge into. */
   supersedes: string | null;
+  /** A formed correction may only apply to this original version. Shown to the person for review. */
+  fixed_target_version?: number;
   /** The card it goes on once accepted; null: unfiled, or on `new_card`. */
   card_id: string | null;
   /** The card the AI suggests with it, for none there fits: accepting the suggestion makes it. */
@@ -239,7 +245,7 @@ export interface MemoryCandidate {
 }
 
 export type MemoryChangeKind = "kept" | "auto_kept" | "replaced" | "auto_replaced" | "merged" | "edited" | "restored" | "spaces"
-  | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared";
+  | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared" | "filed";
 
 /** One change to the memories, for 最近变动. Undoing an automatic write deletes it; the text of deleted ones is not kept. */
 export interface MemoryChange {
@@ -257,6 +263,12 @@ export interface MemoryChange {
   by: MemoryActor;
   /** At night, from what the person said over several rounds: the account of one matter. It belongs to no answer of the conversation. */
   account?: true;
+  /** At night, summed up from several memories. */
+  pattern?: true;
+  /** `kind: "filed"`: at night, how many memories went on this card. `made`: it was new then. */
+  filed?: { card_id: string; count: number; made?: true };
+  /** Switched off at night because this one, noted later, says otherwise. */
+  overturned_by?: string;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */
@@ -274,7 +286,7 @@ export interface MemoryChange {
 }
 
 /** A change with where its memory is used by now: null once it is gone, absent when that could not be read. */
-export type MemoryKept = MemoryChange & { now?: MemorySpaces | null };
+export type MemoryKept = MemoryChange & { now?: MemorySpaces | null; /** Added while nobody was there (整理和归纳), and told under this answer. */ night?: true };
 
 /* ---- memory.recall: the person's memories by card, for who does not open them in a round: a selection's suggestions, an outside tool ---- */
 
@@ -328,7 +340,7 @@ export interface MemoryRecallResponse {
 export interface MemorySignalReport {
   /** Unique per interface event: the same event reported twice counts once. */
   event_id: string;
-  signal: "accepted" | "ignored" | "rewritten" | "undone";
+  signal: "accepted" | "ignored";
   /** Which suggestion it was about: the offered capability and its title (not the person's content). */
   subject: { capability_id: string; label: string };
   /** `label`: where, in words for the person (e.g. “Pages 的选中文字”); display only. */
@@ -446,7 +458,11 @@ export interface MemoryForgetting { forget_id: string; memory_ids: string[]; unt
 
 export interface MemoryHistoryResponse { memory_id: string; pruned_through_version?: number; revisions: MemoryRevisionView[] }
 
-export interface MemoryCandidateDecision { candidate_id: string; expected_version?: number; text?: string }
+export interface MemoryCandidateDecision {
+  candidate_id: string; expected_version?: number; text?: string;
+  /** For a correction the person confirms both the suggestion and the original they saw. */
+  expected_target_version?: number;
+}
 
 /* ---- upkeep: pairs for the person, and the report of one pass (spec §6.4) ---- */
 
@@ -461,6 +477,9 @@ export interface MemoryPair {
   created_at: string;
 }
 
+/** What most waits for the person's word. `other`: of a pair, the second. */
+export interface MemoryWaitingQuestion { kind: "habit" | "pair"; text: string; other?: string; why: string }
+
 export interface MemoryUpkeepReport {
   at: string;
   expired: number;
@@ -471,6 +490,10 @@ export interface MemoryUpkeepReport {
   pairs: number;
   /** Whether the model was asked to find duplicates and conflicts this pass (only when something changed). */
   tidied: boolean;
+  /** Summed up from several, put on a card, and the cards made for them. */
+  patterns: number; filed: number; new_cards: number;
+  /** Lessons a later one says otherwise than. */
+  overturned: number;
 }
 
 /* ---- export / import / clear ---- */
@@ -571,7 +594,7 @@ const itemSchema = { type: "object", properties: {
 const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text, title: text }, required: ["work_id", "title"] }] };
 const candidateSchema = { type: "object", properties: {
   candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
-  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, card_id: nullableText,
+  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, fixed_target_version: { type: "integer", minimum: 1 }, card_id: nullableText,
   new_card: { anyOf: [{ type: "null" }, { type: "object", properties: { category_id: text, name: text, keeps: text, open_when: text }, required: ["category_id", "name", "keeps", "open_when"] }] },
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },
   required: ["candidate_id", "version", "spaces", "character_id", "kind", "text", "applies", "basis", "why", "from", "work", "hold_reason", "supersedes", "card_id", "new_card", "state", "created_at", "memory_id"],
@@ -609,7 +632,7 @@ const guideFields = { name: text, keeps: text, open_when: text, everywhere: { ty
 const guideKeys = ["name", "keeps", "open_when", "everywhere", "ai_adds", "suggests_everywhere", "category_id"] as const;
 const categoriesSchema = { type: "array", items: { type: "object", properties: { ...guideFields,
   from: { anyOf: [{ type: "null" }, { type: "object", properties: { provider_id: text, name: text, installed: { type: "boolean" } }, required: ["provider_id", "name", "installed"] }] },
-  cards: { type: "array", items: { type: "object", properties: { ...guideFields, card_id: text }, required: [...guideKeys, "card_id"] } } }, required: [...guideKeys, "from", "cards"] } } as const;
+  cards: { type: "array", items: { type: "object", properties: { ...guideFields, card_id: text, always: { type: "boolean" } }, required: [...guideKeys, "card_id", "always"] } } }, required: [...guideKeys, "from", "cards"] } } as const;
 const cardReadersSchema = { type: "object", properties: { readers: { type: "array", items: { type: "object", properties: { reader: text, name: text, opens: { type: "boolean" },
   because: { enum: ["own", "asked", "usual", "person"] }, reason: nullableText }, required: ["reader", "name", "opens", "because", "reason"] } } }, required: ["readers"] } as const;
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
@@ -692,8 +715,8 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ spaces?: MemorySpaces; work_id?: string }>()({ type: "object", properties: { spaces: spacesSchema, work_id: { type: "string", maxLength: 200 } } }),
     output_schema: { type: "object", properties: { candidates: { type: "array", items: candidateSchema } }, required: ["candidates"] } } } as ActionDefinition<{ spaces?: MemorySpaces; work_id?: string }, { candidates: MemoryCandidate[] }>,
   accept: { capability_id: "memory.candidates.accept", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
-    title: "Accept a memory suggestion", description: "Approve a pending suggestion, optionally after editing it. It takes effect immediately.",
-    input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
+    title: "Accept a memory suggestion", description: "Accept the suggestion as written or edit it first.",
+    input_schema: inputSchemaFor<MemoryCandidateDecision>()({ type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 }, expected_target_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] }),
     output_schema: { type: "object", properties: { candidate: candidateSchema, memory: { anyOf: [{ type: "null" }, itemSchema] } }, required: ["candidate", "memory"] } } } as ActionDefinition<MemoryCandidateDecision, { candidate: MemoryCandidate; memory: MemoryItem | null }>,
   discard: { capability_id: "memory.candidates.discard", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Decline a memory suggestion", description: "Decline a pending suggestion and suppress future suggestions with the same content.",
@@ -725,7 +748,7 @@ export const memoryActions = {
   changeCards: { capability_id: "memory.cards.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Change memory categories and cards", description: "Add, edit, remove or bring back a category or card, or put memories on a card and take them off. Removing one never deletes a memory.",
     input_schema: inputSchemaFor<MemoryCardChange>()({ type: "object", properties: { action: { enum: ["add-category", "add-card", "edit", "remove", "restore", "file", "unfile"] }, id: cardId, category_id: cardId,
-      name: { type: "string", minLength: 1 }, keeps: text, open_when: text, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" },
+      name: { type: "string", minLength: 1 }, keeps: text, open_when: text, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" }, always: { type: "boolean" },
       memory_ids: { type: "array", minItems: 1, maxItems: 500, uniqueItems: true, items: memoryId } }, required: ["action"] }),
     output_schema: { type: "object", properties: { id: nullableText, categories: categoriesSchema }, required: ["id", "categories"] } } } as ActionDefinition<MemoryCardChange, MemoryCardChangeResult>,
   cardReaders: { capability_id: "memory.cards.readers.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
@@ -740,7 +763,7 @@ export const memoryActions = {
   signal: { capability_id: "memory.signals.report", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION], scheduling: "concurrent" as const,
     title: "Report a suggestion interaction", description: "Count acceptance, dismissal, edits or undo by suggestion and context without storing content. One event cannot create a memory. Reaching the threshold only creates a suggestion for approval.",
     input_schema: inputSchemaFor<MemorySignalReport>()({ type: "object", properties: { event_id: { type: "string", minLength: 8, maxLength: 120, pattern: "^[A-Za-z0-9_.:-]+$" },
-      signal: { enum: ["accepted", "ignored", "rewritten", "undone"] },
+      signal: { enum: ["accepted", "ignored"] },
       subject: { type: "object", properties: { capability_id: { type: "string", minLength: 1, maxLength: 200 }, label: { type: "string", minLength: 1, maxLength: 80 } }, required: ["capability_id", "label"] },
       situation: { type: "object", properties: { plugin_id: { type: "string", maxLength: 200 }, object_kind: { type: "string", maxLength: 200 }, label: { type: "string", maxLength: 40 } } },
       occurrence: { type: "string", maxLength: 200 } }, required: ["event_id", "signal", "subject"] }),
@@ -751,12 +774,16 @@ export const memoryActions = {
     title: "Review possible memory conflicts", description: "Show pairs found during organization that may mean the same thing or contradict each other, awaiting the person's choice.",
     input_schema: inputSchemaFor<{ spaces?: MemorySpaces }>()({ type: "object", properties: { spaces: spacesSchema } }),
     output_schema: { type: "object", properties: { pairs: { type: "array", items: { type: "object" } } }, required: ["pairs"] } } } as ActionDefinition<{ spaces?: MemorySpaces }, { pairs: MemoryPair[] }>,
+  firstWaiting: { capability_id: "memory.waiting.first", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
+    title: "Read what most waits for the person's word on their memory", description: "For the end of a daily report: the one question about the person's memories that is most worth their word now, or none. `habit` is something seen in what they did and not kept until they agree; `pair` is two memories that say the same or disagree. They answer on the memory page, under its tidying record; it cannot be answered for them.",
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+    output_schema: { type: "object", properties: { question: { anyOf: [{ type: "null" }, { type: "object", properties: { kind: { enum: ["habit", "pair"] }, text, other: text, why: text }, required: ["kind", "text", "why"] }] } }, required: ["question"] } } } as ActionDefinition<Record<string, never>, { question: MemoryWaitingQuestion | null }>,
   resolvePair: { capability_id: "memory.pairs.resolve", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Choose which memories to keep", description: "Keep one and disable the other, which can be restored from history. Keeping both suppresses future suggestions about this pair.",
     input_schema: inputSchemaFor<{ pair_id: string; keep: "a" | "b" | "both" }>()({ type: "object", properties: { pair_id: memoryId, keep: { enum: ["a", "b", "both"] } }, required: ["pair_id", "keep"] }),
     output_schema: { type: "object", properties: { resolved: { type: "boolean" } }, required: ["resolved"] } } } as ActionDefinition<{ pair_id: string; keep: "a" | "b" | "both" }, { resolved: boolean }>,
   upkeep: { capability_id: "memory.upkeep.run", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "Organize memories now", description: "Disable expired or unsupported memories. Restore those whose evidence returns. Merge duplicate automatic entries, ask about possible conflicts and record the changes for undo.",
+    title: "Organize memories now", description: "Disable expired or unsupported memories. Restore those whose evidence returns. Merge duplicate automatic entries, put unfiled ones on cards, sum up what several have in common, ask about possible conflicts and record the changes for undo.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
     output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, merged: { type: "integer" }, basis_gone: { type: "integer" },
       resumed: { type: "integer" }, pairs: { type: "integer" }, tidied: { type: "boolean" } }, required: ["at", "expired", "merged", "basis_gone", "resumed", "pairs", "tidied"] } } } as ActionDefinition<Record<string, never>, MemoryUpkeepReport>,
@@ -857,7 +884,9 @@ export interface MemoryMetaRecord {
 
 /** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or switch the merged duplicate (`merged`) back on. */
 export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number; /** Where it was used before a move, so the page it left can still undo that. */ spaces?: MemorySpaces } | { action: "enable"; clear_expiry?: boolean }
-  | { action: "disable"; reason?: MemoryDisabledReason } | { action: "unmerge" };
+  | { action: "disable"; reason?: MemoryDisabledReason } | { action: "unmerge" }
+  /** `from`: the card each of these was on before. `made`: the card goes too, if nothing else is on it by then. */
+  | { action: "unfile"; card_id: string; memory_ids: string[]; from: Record<string, string>; made?: true };
 
 /**
  * One change as the log keeps it. The log holds no words of a memory: `text` always comes back empty, and `content` says
@@ -968,7 +997,7 @@ export interface MemoryLedgerPort {
     work_id?: string;
     /** Only those recorded at this time or later. */
     since?: string;
-    include?(change: Pick<MemoryChangeRecord, "spaces" | "memory_id" | "session_id">): boolean;
+    include?(change: MemoryChangeRecord): boolean;
   }): MemoryChangeRecord[];
   /** Every change recorded for one memory, newest first. */
   changesOf(memoryId: string): MemoryChangeRecord[];
@@ -982,6 +1011,7 @@ export interface MemoryLedgerPort {
   /** Every one of a profile, by name. */
   prefsNotes(actorId: string, profile: string): Array<{ name: string; body: unknown }>;
   savePrefsNote(actorId: string, profile: string, name: string, body: unknown): void;
+  dropPrefsNote(actorId: string, profile: string, name: string): void;
   /** Count one interface event once; `distinct` counts different occurrences under the same key. */
   countSignal(input: { actor_id: string; key: string; event_id: string; occurrence: string; at: string }): { state: "counted" | "duplicate"; count: number; distinct: number };
   /** Keeps the latest twenty pieces of work for each memory. */
@@ -990,7 +1020,7 @@ export interface MemoryLedgerPort {
   lastUse(memoryId: string, apartFrom?: string): MemoryUseRecord | null;
   /** The memories one piece of work was given, the latest first. */
   usedIn(work: string): string[];
-  /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by. */
+  /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by, if any. */
   noteName(actorId: string, given: MemoryNameGiven, memoryIds: readonly string[]): void;
   /** The names given since then that went by one memory, the latest first; `projectId`: in one place alone. */
   namesBy(actorId: string, memoryId: string, since: string, projectId?: string): MemoryNameGiven[];
@@ -998,6 +1028,8 @@ export interface MemoryLedgerPort {
   nameOf(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, since: string): { name: string; memory_ids: string[] } | undefined;
   /** One memory took another's place: what went by that one goes by it. */
   replaceInNames(actorId: string, was: string, now: string): void;
+  /** The names one plugin, or (null) the Assistant, was given since then. */
+  namesOf(actorId: string, by: string | null, since: string): MemoryNameGiven[];
   /** What was named is gone. */
   dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void;
   /** The name a Character had when a memory of its own was last kept. */

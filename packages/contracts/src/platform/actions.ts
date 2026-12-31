@@ -17,7 +17,7 @@ export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffe
 export * from "./judgment-uses.js";
 export { ACTION_RESULT_LINK_KEYS, ACTION_RESULT_SUMMARY_KEYS, type ActionResultLinkKey, type ActionResultLinkRef, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultLinkRef, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { ACTION_CHANGE_TEXT_SCHEMA, actionDotPathValue, type ActionChangeText, declaredChangeView, type DeclaredChangeView, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
-export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
+export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor, tellsOf } from "./action-types-meta.js";
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
 export { assertCallerCurrent, checkAll, type CheckPart, errorCode, errorMessage, type CallerCurrentCheck, requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
@@ -31,7 +31,7 @@ export { type ChangedObject, changedObjects } from "./changed-objects.js";
 export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, type DueReminder, type DueReminderCollection, type DueReminderWindow, withinDueReminderWindow } from "./work-schedule-types.js";
 export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
-export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
+export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagePart, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
 export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, actionSubjectKey, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, receivesText, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
@@ -545,6 +545,12 @@ export interface ActionMetadata {
    * What the person starts in the Host's own surface stays theirs where a plugin only hands it on.
    */
   readonly explicit_plugin_permissions?: readonly string[];
+  /**
+   * The person's own content an answer tells of, by the permission that content is read by, where the action is not read by it itself: the title of a
+   * conversation, the text of a file as a change left it, a letter in a connected account. Nobody has to hold it to call this; a call that goes without
+   * it (`reads_without`) is refused.
+   */
+  readonly tells_of?: readonly string[];
   readonly subject_kinds: readonly string[];
   /** Manifest work-event source: event kinds this source contributes to Home's Recent list. No declaration means no Recent events. */
   readonly recent_event_kinds?: readonly string[];
@@ -797,9 +803,9 @@ export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "d
 }
 
 
-/** Whether an action reads by something its caller goes without (`reads_without`). */
-export function readsWithout(caller: Pick<ActionCallContext, "reads_without">, { permissions, explicit_plugin_permissions = [] }: Pick<ActionMetadata, "permissions" | "explicit_plugin_permissions">): boolean {
-  return caller.reads_without?.some(permission => permissions.includes(permission) || explicit_plugin_permissions.includes(permission)) === true;
+/** Whether an action reads by, or tells of, something its caller goes without (`reads_without`). */
+export function readsWithout(caller: Pick<ActionCallContext, "reads_without">, { permissions, explicit_plugin_permissions = [], tells_of = [] }: Pick<ActionMetadata, "permissions" | "explicit_plugin_permissions" | "tells_of">): boolean {
+  return caller.reads_without?.some(permission => [permissions, explicit_plugin_permissions, tells_of].some(named => named.includes(permission))) === true;
 }
 
 /** Whether a plugin is behind a call. How the person's matters bear on each other is not told to one here (S-plugin-context). */

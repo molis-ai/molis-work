@@ -4,9 +4,10 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget, UiSurfaceCardOutcome, UiSurfaceCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
+export type { UiSurfaceCardOutcome, UiSurfaceCardTarget } from "./ui-surface-types.js";
 export type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
 export type { UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
@@ -201,7 +202,12 @@ export interface UiPageView<Element = unknown> {
 
 /** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
 export interface UiPageActions {
-  invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
+  /**
+   * An own action whose declared effect is `read` is sent as a read: with no answer the person is told that it can be tried again. Any
+   * other call may have done something, so its lost answer is an unknown outcome. The page does not hold another provider's declaration:
+   * say `readOnly` when what is called there only reads. It changes what a lost answer means, never what is allowed.
+   */
+  invokeAction<Output = unknown>(reference: ActionReference, input: unknown, options?: Pick<UiRequestInit, "readOnly">): Promise<Output>;
   /** Metadata under this page's actual caller, grants and provider; no action is executed. */
   actionAvailability(reference: ActionReference): Promise<ActionAvailability>;
 }
@@ -824,6 +830,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    */
   checksCard(place: Element, target: UiChecksCardTarget, options?: { signal?: AbortSignal }): Promise<UiChecksCardOutcome>;
   /**
+   * The platform's card about the page or the computer of a round, at `place` (115-4): the person gives back what they took while the round waits for it
+   * (`AgentRunView.surface_wait`), or turns on what kept the browser from a round that has ended (`AgentRunView.no_browser`). The platform reads which it
+   * is, draws it and takes the press. With nothing to press it answers `none` and draws nothing. One card at a time on a page. Rejects as `sendCard` does.
+   */
+  surfaceCard(place: Element, target: UiSurfaceCardTarget, options?: { signal?: AbortSignal }): Promise<UiSurfaceCardOutcome>;
+  /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys
    * it needs and the button that installs are the person's own in the trusted sheet; asking installs nothing. Resolves once the
@@ -844,6 +856,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    */
   readonly transfer: UiPageTransfer<Element>;
   recordGone?(itemId: string): void;
+  /**
+   * Closes this page's own tab, on the item it shows; asked with any other item it does nothing. What was in front before comes back, or `show`,
+   * another of the plugin's items, wherever that stands. `said` tells the person so, and the toast's 撤销 opens the same item beside again: a new
+   * page, so what it is to bring back it has kept itself.
+   */
+  closeItem?(itemId: string, after?: { readonly said?: string; readonly show?: { readonly itemId: string; readonly title: string } }): void;
   recordSelected?(itemId: string, title: string): void;
   setTitle?(title: string): void;
   pluginTitle?(surface: string): string | undefined;
@@ -917,6 +935,8 @@ export interface UiRequestInit {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A query carried by POST has no business effect. A lost reply is a read failure. HTTP credentials still follow the verb. */
   readonly readOnly?: boolean;
+  /** Set false for a relay whose caller tracks the save or a background task with its own exit policy. */
+  readonly waitOnQuit?: boolean;
   /** Sent as JSON. A `GET` carries none. */
   readonly body?: unknown;
   /**
@@ -969,6 +989,8 @@ export interface UiRequestFailure extends Error {
 
 /** The request half: what `createUiRequest` returns. */
 export interface UiRequestCall {
+  /** Wait for this page's current writes without resubmitting them. Reject on the first failure. */
+  waitForWrites(): Promise<void>;
   <T = unknown>(url: string, init?: UiRequestInit): Promise<T>;
   /** Uses the same origin/control headers and refuses an incomplete or malformed stream. */
   stream<T = unknown>(url: string, init?: UiStreamRequestInit): Promise<T>;

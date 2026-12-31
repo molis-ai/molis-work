@@ -19,7 +19,7 @@ import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
 import { codingWorkEventsAction } from "./work-events.js";
 import { CODING_PLUGIN_ID, codingResultDocument, codingRoundMaterials } from "./contract.js";
-import { ActionError, bindActionHandler, type ActionCallContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, tellsOf, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { sessionTitleFor, CODING_SESSION_MARKS } from "./words.js";
@@ -100,6 +100,12 @@ export const codingPresentation = {
   }],
   overview: { capability_id: overview.capability_id, start: [start] },
 } as const satisfies PresentationDeclaration;
+
+/** What gives files as a round left them, or as a passage was taken from one. */
+const TELLS_OF_FILES: ReadonlySet<string> = new Set(["coding.changesets.read", "coding.excerpts.read", "coding.artifacts.preview"]);
+/** All that is read here is of the person's conversations with an AI, down to a title: whoever goes without those is given none of it. */
+const tellsOfWork = (definition: ActionDefinition): ActionDefinition => definition.operation !== "query" ? definition
+  : tellsOf(definition, "sessions:history", ...(TELLS_OF_FILES.has(definition.capability_id) ? ["workspace:read"] : []));
 
 /** The session list, stage and presentation reads all belong to the local owner. */
 export function createCodingPresentationHandlers(projectId: string, sessions: Pick<CodingSessionStore, "get" | "begun">, ownerActorId: string | undefined, knownTitle: (goalId: string) => string | undefined) {
@@ -248,7 +254,7 @@ export const codingManifest: PluginManifest = {
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,
   // 可承接上手材料 (batch12-design §7): onboarding hands Coding the person's code folder through this action, never by name.
-  actions: [{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingRoundMaterials, codingWriteDraft, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
+  actions: ([{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingRoundMaterials, codingWriteDraft, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction] as readonly ActionDefinition[]).map(tellsOfWork),
   routes: [
     { route_id: "coding.read-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
     { route_id: "coding.wait-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/live" },
@@ -306,6 +312,9 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.symbols", method: "GET", path: "/sessions/:sessionId/symbols" },
     { route_id: "coding.pick", method: "GET", path: "/sessions/:sessionId/pick" },
     { route_id: "coding.compact", method: "POST", path: "/sessions/:sessionId/compact" },
+    { route_id: "coding.fork-session", method: "POST", path: "/sessions/:sessionId/fork" },
+    { route_id: "coding.ask-beside", method: "POST", path: "/sessions/:sessionId/ask" },
+    { route_id: "coding.export-session", method: "GET", path: "/sessions/:sessionId/export" },
     { route_id: "coding.command-output", method: "GET", path: "/sessions/:sessionId/runs/:runId/commands/:callId" },
     { route_id: "coding.update-session", method: "PATCH", path: "/sessions/:sessionId" },
     { route_id: "coding.start-run", method: "POST", path: "/sessions/:sessionId/runs" },

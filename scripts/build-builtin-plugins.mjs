@@ -4,7 +4,7 @@
 // Manifests (`apps/local-host/src/preinstalled-packages.ts`). Every plugin's code is one self-contained `index.mjs` that runs in the
 // confined ExtensionHost like any installed package's.
 import { build } from "esbuild";
-import { checkCatalogActionSchemas } from "@molis-ai/molis-work-kernel";
+import { checkCatalogActionSchemas, checkedSchemaDigests } from "@molis-ai/molis-work-kernel";
 import { codePackageFiles, manifestAdvisories, manifestSvgIconPaths, promptBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginPackagePath, parsePluginPackage, pluginManifestDigest, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
@@ -185,7 +185,20 @@ for (const entry of await readdir(outRoot, { withFileTypes: true })) {
     if (release !== digest) await rm(join(outRoot, entry.name, release), { recursive: true, force: true });
   }
 }
-await writeFile(join(outRoot, LIST_FILE), `${JSON.stringify({ plugins: listed })}\n`, "utf8");
+/** The platform's own action definitions, as its contract modules and service packages export them. One this misses is checked as the Host registers it. */
+async function platformContracts() {
+  const contracts = join(root, "packages/contracts/dist"), definitions = new Set();
+  const collect = (value, depth) => {
+    if (!value || typeof value !== "object") return;
+    if (typeof value.capability_id === "string" && value.action?.input_schema) definitions.add(value);
+    else if (depth) for (const child of Object.values(value)) collect(child, depth - 1);
+  };
+  const files = [...(await readdir(contracts, { recursive: true })).filter(name => name.endsWith(".js")).map(name => join(contracts, name)),
+    ...WORKSPACE_PACKAGES.filter(({ path }) => /^(?:horizontal|modules)\//u.test(path)).map(({ path }) => join(root, path, "dist/index.js")).filter(file => existsSync(file))];
+  for (const file of files.sort()) collect({ ...await import(pathToFileURL(file).href) }, 3);
+  return [...definitions];
+}
+await writeFile(join(outRoot, LIST_FILE), `${JSON.stringify({ plugins: listed, checked_contracts: checkedSchemaDigests(await platformContracts()) })}\n`, "utf8");
 process.stdout.write(`preinstalled plugins: ${listed.length} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);
 // The reminder a plugin author gets from `pack`, for the plugins shipped here. It stops nothing.
 const unnamed = listed.flatMap(({ manifest }) => manifestAdvisories(manifest).filter(note => note.code === "unnamed-action-object")

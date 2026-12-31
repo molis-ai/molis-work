@@ -1,48 +1,53 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fixWords } from "../../round-checks.js";
+import { fixWords, roundChecks } from "../../round-checks.js";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
 import { showHome } from "./home.js";
 import { wayOfRole } from "../../words.js";
 import type { ClickRule } from "./helpers.js";
-import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
-import { refreshState } from "./configuration.js";
+import { continueRound, currentSelection, followStarted, recoverAndContinue, refreshState, startRound } from "./configuration.js";
 import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 import { sendBeside } from "./composer-mount.js";
 
 
-async function rerunChecks(page: Page, target: HTMLButtonElement) {
-  const { s } = page;
-  if (sessionSending(page)) return;
-  const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
-  if (!run || run.light) return;
-  const call = target.dataset.codingCheckCall;
-  if (!call) { status(page, uiText.text("coding.turn.redo-unavailable"), true); return; }
-  const id = s.current, modelValue = page.refs.composerModels.value();
+/** Use the session's selections without sending the words waiting in its composer. */
+async function startFromRound(page: Page, intent: string, extra: Record<string, unknown>, skills?: RoundSelection["skills"]) {
+  const { s } = page, id = s.current;
+  if (!id || sessionSending(page)) return;
   (s.sendingSessions ??= new Set()).add(id);
   controls(page);
   try {
-    await startRound(page, id, undefined, "execute", modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: call, continuation_line: uiText.text("coding.round.card.rerun-check") });
-    s.follow.resume();
-    await refreshState(page);
-    await readCurrent(page);
+    const selection = currentSelection(page, id);
+    await startRound(page, id, undefined, intent, page.refs.composerModels.value(), skills ? { ...selection, skills } : selection, extra);
+    if (s.current !== id || !page.lifetime.alive) return;
+    await followStarted(page);
   } catch (error) {
-    status(page, { error });
+    if (s.current === id) status(page, { error });
   } finally {
     s.sendingSessions?.delete(id);
     controls(page);
   }
+}
+
+function readOnlyCheck(page: Page, target: HTMLButtonElement) {
+  const { s } = page, { codingReadCheck, codingCheckCall: call } = target.dataset;
+  const run = s.allRuns.find(item => item.ref.run_id === codingReadCheck);
+  const checks = run && !run.light ? roundChecks(run) : undefined;
+  if (!run || !checks || (call ? checks.rerun !== call : !checks.none || run.ref.run_id !== s.lastRun?.ref.run_id)) {
+    status(page, uiText.text("coding.round.card.check-changed"), true);
+    return;
+  }
+  return startFromRound(page, "discuss", { continued_from: run.ref, read_check: call ? { call_id: call } : "project" });
 }
 
 /** The choice of MCP material sources opens on the session's own choices, read fresh from the Host's list. */
@@ -157,14 +162,9 @@ export function bindSkillRedo(page: Page) {
     const { s } = page, detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: RoundSelection["skills"][number] }> }>).detail;
     const run = s.allRuns.find(item => "coding:" + item.ref.run_id === detail?.reply);
     if (!run || run.light || sessionSending(page)) return;
-    const task = roundRequest(run), id = s.current;
-    if (!task) { status(page, uiText.text("coding.turn.request-unavailable"), true); return; }
-    (s.sendingSessions ??= new Set()).add(id); controls(page);
-    void startRound(page, id, undefined, wayOfRole(run.frozen.role_id) ?? s.intent, page.refs.composerModels.value(),
-      { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
-      .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
-      .catch(error => status(page, { error }))
-      .finally(() => { s.sendingSessions?.delete(id); controls(page); });
+    if (!roundRequest(run)) { status(page, uiText.text("coding.turn.request-unavailable"), true); return; }
+    void startFromRound(page, wayOfRole(run.frozen.role_id) ?? s.intent,
+      { auto_skills: false, repeat_run_id: run.ref.run_id }, (detail.named ?? []).map(skill => skill.ref));
   });
 }
 
@@ -209,9 +209,7 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
   ["[data-coding-mcp-settings-link],[data-coding-mcp-close]", page => page.q<HTMLDialogElement>("[data-coding-mcp-dialog]").close()],
-  ["[data-coding-rerun-checks]", rerunChecks],
-  // Asked for in words the person sees in the conversation: which checks a project has is the AI's to find.
-  ["[data-coding-run-check]", page => sendBeside(page, page.s.current, uiText.text("coding.round.run-check-prompt"), () => undefined).catch(error => status(page, { error }))],
+  ["[data-coding-read-check]", readOnlyCheck],
   ["[data-coding-fix-check]", fixCheck],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {

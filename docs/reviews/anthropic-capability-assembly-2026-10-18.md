@@ -158,14 +158,14 @@ Host 侧新增一个 **SkillPackRegistry**：
 
 | 装配内容 | 计划 |
 | --- | --- |
-| Skill Pack、渐进披露、助理/Coding 共用目录 | [skill-packs](../../specs/skill-packs/spec.md) |
+| Skill Pack、渐进披露、助理/Coding 共用目录 | [skill-packs](../../specs/archive/skill-packs/spec.md) |
 | Coding 侧的 LSP、钩子、评审、批准门、结构化输出、计划页 | [coding-plugin/next-requirements](../../specs/coding-plugin/next-requirements.md) §9 |
 | 多代理评审、置信分、安全评审、有界迭代、对抗验证 | [coding-quality-assurance](../../specs/coding-quality-assurance/spec.md) |
 | 工作记忆、每日例程、前门路由、从对话生成 Skill、跨源搜索 | [proactive-assistant](../../specs/proactive-assistant/spec.md) §5.7–5.11 |
 | living page、一页式脉搏、使用回顾、交互式报告 | [work-brief](../../specs/work-brief/spec.md) §3.1–3.4 |
 | 连接器类别占位符、未支持工具接入 | [assistant-service-connections](../../specs/assistant-service-connections/spec.md) §12 |
 | 插件声明里的 Skill Pack、目录元数据、hooks、LSP | [plugin-platform-v2](../../specs/archive/plugin-platform-v2/spec.md) 补充节 |
-| 作者/评测/校验 | [ai-development-handbook](../../specs/ai-development-handbook/spec.md) §10 |
-| 真人批准门 | [agent-approval](../../specs/agent-approval/spec.md) |
-| 自动化建议 | [automation-recommender](../../specs/automation-recommender/spec.md) |
+| 作者/评测/校验 | [ai-development-handbook](../../specs/archive/ai-development-handbook/spec.md) §10 |
+| 真人批准门 | [agent-approval](../../specs/archive/agent-approval/spec.md) |
+| 自动化建议 | [automation-recommender](../../specs/archive/automation-recommender/spec.md) |
 | 现代化工作流 | [code-modernization](../../specs/code-modernization/spec.md) |

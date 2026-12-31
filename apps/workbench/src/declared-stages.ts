@@ -1,5 +1,5 @@
 import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
-import { readFileSync } from "node:fs";
+import { lazyClientScript } from "./client-script.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -70,19 +70,11 @@ function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ??
   return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${settingsSlot ? "" : " data-deferred-surface"}${platformPage?.personal ? " data-personal-page" : ""}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
 }
 
-let frameClient: string | undefined;
-
 /** The frame program already includes its shared controls and lifecycle. */
-export function renderPluginFrameClientScript(): string {
-  return frameClient ??= readFileSync(new URL("./plugin-frame-client.js", import.meta.url), "utf8");
-}
-
-let sandboxPreviewClient: string | undefined;
+export const renderPluginFrameClientScript = lazyClientScript("./plugin-frame-client.js", import.meta.url);
 
 /** The program of the page around Studio's sandbox preview. That page carries it inline; it is no shared asset. */
-export function renderSandboxPreviewClientScript(): string {
-  return sandboxPreviewClient ??= readFileSync(new URL("./sandbox-preview-client.js", import.meta.url), "utf8");
-}
+export const renderSandboxPreviewClientScript = lazyClientScript("./sandbox-preview-client.js", import.meta.url);
 
 export { stageOpeningView };
 

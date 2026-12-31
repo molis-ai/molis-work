@@ -161,7 +161,7 @@ export function attentionReader({ db, home, project_id: projectId, owners }: Att
       return owner ? records(owner, rows => rows.subject(subject.subject_type, subject.subject_id)) : [];
     },
     findActiveForSubject(subject) {
-      const active = reader.findForSubject(subject).filter(entry => entry.status === "open" || entry.status === "in_progress");
+      const active = reader.findForSubject(subject).filter(isActiveAttention);
       return active.sort((left, right) => compareCodeUnits(right.updated_at, left.updated_at) || compareCodeUnits(left.entry_id, right.entry_id))[0] ?? null;
     },
     getWaiting(reference) {
@@ -174,7 +174,7 @@ export function attentionReader({ db, home, project_id: projectId, owners }: Att
   return reader;
 }
 
-const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
+export const isActiveAttention = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
 
 /**
  * What else is the same content as a subject: the object an Inbox entry stands as, and every entry that stands as that object. An entry stands
@@ -203,7 +203,7 @@ export function sameAttentionContent(partition: AttentionPartition): (subject: A
 
 /** What waits on the person as the overview's rows; `null` when an owner could not be read, so the overview asks again. */
 export function attentionOverviewNotificationRows(partition: AttentionPartition, request: { cursor?: string | null }) {
-  const page = attentionReader(partition).page(request, active);
+  const page = attentionReader(partition).page(request, isActiveAttention);
   if (page.unavailable?.length) return null;
   return { next_cursor: page.next_cursor, items: page.items.map(entry => ({
     kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
@@ -222,7 +222,7 @@ export function attentionSurfaceEntries(partition: AttentionPartition,
     const type = owner?.declaration.subjects.find(subject => subject.object_kind === selected.subject.kind)?.type;
     if (!type) return [];
     try {
-      entries = reader.findForSubject({ owner_plugin_uuid: selected.owner_plugin_id, subject_type: type, subject_id: selected.subject.id }).filter(active);
+      entries = reader.findForSubject({ owner_plugin_uuid: selected.owner_plugin_id, subject_type: type, subject_id: selected.subject.id }).filter(isActiveAttention);
     } catch (error) {
       if (error instanceof ActionError) return [];
       throw error;
@@ -230,7 +230,7 @@ export function attentionSurfaceEntries(partition: AttentionPartition,
   } else {
     let cursor: string | undefined;
     do {
-      const page = reader.page({ cursor }, active);
+      const page = reader.page({ cursor }, isActiveAttention);
       entries.push(...page.items);
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined);

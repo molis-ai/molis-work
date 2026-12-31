@@ -517,7 +517,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   let issues: IssuesPart | undefined;
   const page = briefPage(host, view => { if (issues) draw(view, drawn, issues); });
   if (!page) return;
-  const scheduled = issues = issuesPart(page, () => open(null, false, undefined, "brief"));
+  const scheduled: IssuesPart = issues = issuesPart(page, () => open(null, false, undefined, "brief"));
   const { scope, body, state } = page;
   // Not quiet: a check that cannot read says so, with its own retry, rather than leaving the old view as if checked.
   page.recheck = () => state.mode === "issues" ? scheduled.load() : loadHead(page, { finishWrite: true });

@@ -1,5 +1,5 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import { ACTION_SUBJECT_SCHEMA, defineSubjectContextAction, type ActionDefinition, type ActionSubject, type OpenTarget, type WorkEvent } from "../platform/actions.js";
+import { ACTION_SUBJECT_SCHEMA, defineSubjectContextAction, type ActionDefinition, type ActionSubject, type WorkEvent } from "../platform/actions.js";
 import { MAINLINE_READ_PERMISSION } from "./mainline.js";
 import { mergeInOrder, reasonOrder, type WorkPathAhead, type WorkPathReason } from "./work-line.js";
 

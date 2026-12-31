@@ -272,8 +272,9 @@ function leftEntry(left: LeftAgreements): AuthorizationEntry {
 }
 
 const isInstalledComputerGrant = (name: string): boolean =>
-  name.startsWith("local:") || name.startsWith(capability.service("")) || name.startsWith(capability.pluginDir(""))
-  || name.startsWith(capability.readPredecessor("" as never)) || name.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX);
+  name !== capability.pluginContext && !name.startsWith(`${capability.pluginContext}:`)
+  && (name.startsWith("local:") || name.startsWith(capability.service("")) || name.startsWith(capability.pluginDir(""))
+    || name.startsWith(capability.readPredecessor("" as never)) || name.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX));
 
 /** One row for each installed plugin that holds something of this computer: it is agreed to with the install, and goes by turning the plugin off. */
 function installedEntries(home: string, stored: readonly PermissionGrantRecord[], held: readonly HeldInstall[]): AuthorizationEntry[] {

@@ -382,7 +382,7 @@ test("P1-9B P1-10 P1-11: briefing report authority enforces live for_plugins rea
   }), { permissions: { service } });
   const project = { project_id: "proj-brief", storage_key: "memory:proj-brief" };
   const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => service);
-  let otherEnabled = true, reportWrites = 0;
+  let ownerEnabled = true, otherEnabled = true, reportWrites = 0;
   const reportDef: ActionDefinition = { capability_id: "brief.report.submit", operation: "command", action: {
     title: "Submit report", description: "Submit", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } } }, output_schema: { type: "object" },
@@ -401,10 +401,16 @@ test("P1-9B P1-10 P1-11: briefing report authority enforces live for_plugins rea
   await service.recordGrant(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${OWNER}`, capability: capability.service(WORK_RECORDS_READ_PERMISSION), origin: "explicit_grant", source: "install_consent" });
 
   const hostWithReach = Object.assign(local, {
-    currentProjectPluginReach: () => (id: string) => id === OTHER ? otherEnabled : true,
-    projectPluginReach: async () => (id: string) => id === OTHER ? otherEnabled : true,
+    currentProjectPluginReach: () => (id: string) => id === OWNER ? ownerEnabled : id === OTHER ? otherEnabled : true,
+    projectPluginReach: async () => (id: string) => id === OWNER ? ownerEnabled : id === OTHER ? otherEnabled : true,
     assistantStore: () => store,
   }) as unknown as Parameters<typeof scheduledRoundReport>[0];
+
+  // P2-1: disabling the owner plugin itself fails stillReadsBy even when by.permissions is empty.
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [], project.project_id, { permissions: [], ticks: [] }), true);
+  ownerEnabled = false;
+  assert.equal(stillReadsBy(hostWithReach, OWNER, [], project.project_id, { permissions: [], ticks: [] }), false, "disabled owner plugin must fail stillReadsBy even when by.permissions is empty");
+  ownerEnabled = true;
 
   // P1-9B: disabling a for_plugins plugin mid-run blocks report.submit with zero DB write even when shared is empty.
   const report1 = await scheduledRoundReport(hostWithReach, "prologue", ownerCaller, project, { action: reportDef.capability_id }, { plugins: [OTHER], without: [] });

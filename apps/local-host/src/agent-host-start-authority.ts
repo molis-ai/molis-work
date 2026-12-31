@@ -172,7 +172,8 @@ export function stillReadsBy(host: Pick<MolisWorkLocalHost, "permissions"> & Par
   const ticks = by.ticks.length ? new Set(personalSpaceTicks(service)) : undefined;
   const initialDenies = projectId === PERSONAL_SPACE_PROJECT_ID ? new Set(by.denies ?? []) : undefined;
   const noNewDeny = !initialDenies || personalSpaceTicks(service, "deny").every(denied => initialDenies.has(denied));
-  return by.permissions.every(permission => readsBy(service, plugin, projectId, permission)) && by.ticks.every(tick => ticks!.has(tick)) && noNewDeny
+  return pluginReachable(host, service, plugin, projectId)
+    && by.permissions.every(permission => readsBy(service, plugin, projectId, permission)) && by.ticks.every(tick => ticks!.has(tick)) && noNewDeny
     && others.every(other => pluginReachable(host, service, other, projectId) && (by.shared ?? []).every(permission => readsBy(service, other, projectId, permission)));
 }
 

@@ -390,14 +390,17 @@ function sameActionGrant(asked: string, candidate: string): boolean {
   return candidate === capabilities.action(target.capability_id);
 }
 
+const isAgentActionSubject = (subjectKey: string): boolean =>
+  subjectKey === "assistant" || subjectKey === ALL_AGENTS_SUBJECT_KEY || subjectKey.startsWith("plugin:");
+
 function applyAnswerInTx(state: GrantState, db: DatabaseSync, { answer, ...key }: Parameters<UnifiedPermissionService["setAnswer"]>[1]): void {
   const scopeKey = permissionScopeKey(key.scope);
   const slot = state.index.get(keyOf(scopeKey, key.subjectKey, key.capability)), rows = [slot?.deny, slot?.ask, slot?.allow].filter(row => row !== undefined);
   if (answer === null) { for (const row of rows) removeRow(state, db, row); return; }
-  // Setting "ask every time" for all AIs in Home clears prior lasting allows for the same action across spaces and accounts in the same transaction (C-09).
+  // Setting "ask every time" for all AIs in Home clears prior lasting allows for built-in AI subjects on the same action across spaces and accounts in the same transaction (C-09).
   if (answer === "ask" && key.scope.kind === "home" && key.subjectKey === ALL_AGENTS_SUBJECT_KEY && key.capability.startsWith(capabilities.action(""))) {
     for (const row of [...state.byId.values()]) {
-      if (row.effect === "allow" && sameActionGrant(key.capability, row.capability)
+      if (row.effect === "allow" && isAgentActionSubject(row.subject_key) && sameActionGrant(key.capability, row.capability)
         && !(row.scope_key === scopeKey && row.subject_key === key.subjectKey && row.capability === key.capability)) {
         removeRow(state, db, row);
       }

@@ -7,6 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionView } from "@
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ALL_AGENTS_SUBJECT_KEY, capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AssistantActionPolicies } from "../horizontal/assistant/dist/assistant-requests.js";
+import { clientCheck } from "../apps/local-host/dist/mcp-action-client.js";
 import { randomUUID } from "node:crypto";
 import { BrowserSiteDecisions, commandTierActions, ComputerSettings, ensureSystemAgentService, homeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
@@ -535,20 +536,34 @@ test("P1-2 P2-2: global action ask atomically clears partition/account allows; d
     await assert.rejects(service.recordGrant(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault(kind), origin: "explicit_grant", source: "ui_toggle" }), { code: "actions.input_invalid" });
   }
 
-  // 2. Partition-level and account-suffixed allow grants are atomically cleared when (home, agents, action:*, "ask") is set.
+  // 2. Partition-level and account-suffixed allow grants for built-in AI subjects are atomically cleared when (home, agents, action:*, "ask") is set, while external mcp_client allows survive (P1-B).
+  const mcpClientId = "runtime:external-client";
+  const mcpSubjectKey = `mcp_client:${mcpClientId}`;
   await service.setAnswer(me, { scope: partitionScope, subjectKey: "assistant", capability: baseCap, answer: "allow" });
   await service.setAnswer(me, { scope: partitionScope, subjectKey: "assistant", capability: acctCap, answer: "allow" });
+  await service.setAnswer(me, { scope: partitionScope, subjectKey: `plugin:${pluginId}`, capability: baseCap, answer: "allow" });
   await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: acctCap, answer: "allow" });
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: mcpSubjectKey, capability: baseCap, answer: "allow" });
+  await service.patchToggle(me, { scope: partitionScope, subjectKey: mcpSubjectKey, capability: permissionCapability.clientUse, enabled: true });
+  await service.setAnswer(me, { scope: partitionScope, subjectKey: mcpSubjectKey, capability: baseCap, answer: "allow" });
   const revoked: PermissionRevokedEvent[] = [];
   t.after(service.onRevoked(event => revoked.push(event)));
 
   await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: baseCap, answer: "ask" });
-  assert.deepEqual(service.listGrantsSync({ capabilityPrefix: baseCap.slice(0, -1), effect: "allow" }), [], "all partition and account-suffixed allows must be cleared atomically");
-  assert.ok(revoked.length >= 3, `expected revocations for cleared allows + ask, got ${revoked.length}`);
+  const remainingAllows = service.listGrantsSync({ capabilityPrefix: baseCap.slice(0, -1), effect: "allow" });
+  assert.deepEqual(remainingAllows.map(row => row.subjectKey), [mcpSubjectKey, mcpSubjectKey], "built-in AI allows are cleared atomically while external mcp_client allows survive");
+  assert.ok(revoked.length >= 4, `expected revocations for cleared AI allows + ask, got ${revoked.length}`);
   assert.equal(service.check({
     scope: partitionScope, subject: { kind: "assistant" }, caller: { principal: { kind: "assistant" }, project_id: project.project_id },
     capability: permissionCapability.action(capId), provider_id: pluginId, object: "acct-1", effect: "local_write", by_agent: { undoable: true },
   }).verdict, "prompt");
+  const mcpActionRow: Omit<ActionView, "availability"> = {
+    capability_id: capId, operation: "command", provider: { provider_id: pluginId, kind: "plugin", title: "Todo" },
+    action: { title: "Create", description: "Create", kind: "operation", effect: "external_send", scope: "project", audiences: ["mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+  };
+  const mcpHomeActionRow: Omit<ActionView, "availability"> = { ...mcpActionRow, action: { ...mcpActionRow.action, scope: "home" } };
+  assert.equal(clientCheck(service, { actor_id: mcpClientId, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: mcpClientId }, permissions: [] }, mcpActionRow).verdict, "allow", "partition external mcp_client allow must survive ALL_AGENTS ask");
+  assert.equal(clientCheck(service, { actor_id: mcpClientId, project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: mcpClientId }, permissions: [] }, mcpHomeActionRow).verdict, "allow", "home external mcp_client allow must survive ALL_AGENTS ask");
 
   // 3. default:local_write = "allow" never bypasses rule.unset.local_write === "refuse" or account-scoped requests (object !== undefined).
   await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault("local_write"), answer: "allow" });
@@ -619,6 +634,12 @@ test("P2-1 P2-2: renewTrial does not create duplicate installed-plugin row, and 
   assert.deepEqual(after, before, "plugin:renew-trial must not add or inflate installed plugin computer-permissions row");
   const trialRows = (await settingsRead<AuthorizationList>(f, { owner: "trial-renewal" })).entries;
   assert.ok(trialRows.some(row => row.id === grantId), "plugin:renew-trial remains listed under trial-renewal");
+
+  // P2-2: service:context and service:context:* grants must not create or inflate installed-plugin computer-permissions row.
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${todoUuid}`, capability: permissionCapability.pluginContext, origin: "explicit_grant", source: "ui_toggle" });
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${todoUuid}`, capability: `${permissionCapability.pluginContext}:page`, origin: "explicit_grant", source: "ui_toggle" });
+  const afterContext = (await settingsRead<AuthorizationList>(f, { owner: "plugin" })).entries.find(row => row.id === todoUuid);
+  assert.deepEqual(afterContext, before, "service:context grants must not add or inflate installed plugin computer-permissions row");
 
   // nothing_to_undo local_write command is marked reversible: true and accepts confirm_always toggle.
   const nothingToUndo: ActionDefinition = { capability_id: "sample.focus.mark", operation: "command", action: {

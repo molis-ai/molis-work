@@ -79,7 +79,10 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
       if (conversationReader(caller) !== "assistant" || caller.acting_for?.kind !== ASSISTANT_WORK_KIND) {
         return { available: false, code: "actions.forbidden", reason: "Only a conversation of the Assistant's arranges a space", text_key: "common.error.forbidden" };
       }
-      const id = host.arrangementOf(caller.acting_for.id);
+      if (!teamAllows) return { available: true };
+      let id: string | undefined;
+      try { id = host.arrangementOf(caller.acting_for.id); }
+      catch (error) { if (!(error instanceof ActionError) || error.code !== "assistant.not_found") throw error; }
       const journey = id === undefined ? null : open(withContextJourneys(home, store => store.find(id)));
       if (!mayWrite(id === undefined ? caller.project_id : journey && journey.arrangement!.target !== "new_project" ? journey.project_id : null)) {
         return { available: false, code: "actions.forbidden", reason: "Read-only project members cannot arrange this space", text_key: "common.error.team-policy-denied" };

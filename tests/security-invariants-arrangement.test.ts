@@ -129,6 +129,11 @@ test("P1-17 & P2-8⑦ ?proposal=1 verifies account and project visibility, and t
   const managerView = await managerRound.discoverOne!(proposeRef);
   assert.equal(viewerView?.availability.available ?? false, false, "viewer must not be offered arrangement.propose");
   assert.equal(managerView?.availability.available, true, "manager is offered arrangement.propose");
+  // Missing work_id in localHost's store must not crash availability discovery in team spaces and still enforces mayWrite(caller.project_id).
+  const missingViewer = await (await assistantRoundActions(localHost, { ...viewerWork, work_id: randomUUID() }).actions!("prologue")).discoverOne!(proposeRef);
+  const missingManager = await (await assistantRoundActions(localHost, { ...managerWork, work_id: randomUUID() }).actions!("prologue")).discoverOne!(proposeRef);
+  assert.equal(missingViewer?.availability.available ?? false, false, "unknown work_id in viewer project stays unavailable without throwing");
+  assert.equal(missingManager?.availability.available, true, "unknown work_id in manager project stays available without throwing");
   await assert.rejects(
     viewerRound.invoke(proposeRef, { understanding: "x", title: "x", plugins: [pages], first_task: "x" }),
     (error: unknown) => ["assistant.action_revoked", "actions.forbidden", "TEAM_POLICY_DENIED"].includes((error as { code?: string }).code ?? ""),

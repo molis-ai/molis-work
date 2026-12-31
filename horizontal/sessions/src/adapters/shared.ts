@@ -474,7 +474,8 @@ const NEWS_TAIL_BYTES = 1024 * 1024;
 
 /**
  * `readNews` of a file that grows by whole lines. `entriesOf` tells what one line says. `overOf`, for a tool that writes down when a turn
- * begins and ends: `false` and `true` at those lines, `null` at any other. The last of them holds until the next.
+ * begins and ends: `false` and `true` at those lines, `null` at any other. The last of them holds until the next. A turn that has begun and
+ * not ended may also have been cut off, which nobody writes down: that is `null`, and its silence decides.
  */
 export async function readLineNews(
   files: SessionsPorts["files"], root: string, relative: string, from: { cursor: string } | { since: string }, signal: AbortSignal,
@@ -493,7 +494,7 @@ export async function readLineNews(
   const since = "since" in from ? from.since : "", mark = markOf(lines) ?? known;
   const over = overOf ? lines.reduce<boolean | null>((last, line) => overOf(line) ?? last, lost ? null : known?.over ?? null) : null;
   return {
-    cursor: JSON.stringify(mark && { at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }), lost, over,
+    cursor: JSON.stringify(mark && { at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }), lost, over: over || null,
     added: lost ? [] : lines.flatMap(entriesOf).filter(({ at }) => !since || at !== null && at > since),
   };
 }

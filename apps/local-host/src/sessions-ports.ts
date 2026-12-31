@@ -127,7 +127,7 @@ function minimalToolEnv(
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { PATH: searchPath, HOME: homeRoot, NO_COLOR: "1" };
   const inherited = inheritableEnvironment(sourceEnv, LOCAL_SEARCH_PATH_SYNTAX);
-  for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"]) {
+  for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]) {
     const val = inherited[safeKey];
     if (typeof val === "string" && !val.includes("\0")) out[safeKey] = val;
   }

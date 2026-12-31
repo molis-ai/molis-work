@@ -7,7 +7,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { getSessionAdapter } from "../horizontal/sessions/dist/adapters/index.js";
 import { createSessionFilesPort } from "../horizontal/sessions/dist/index.js";
-import type { AdapterSourceContext, SessionCommandResult, SessionsPorts } from "../horizontal/sessions/dist/ports.js";
+import { readSessionSourceFailure, type AdapterSourceContext, type SessionCommandResult, type SessionsPorts } from "../horizontal/sessions/dist/ports.js";
 
 // The lines below are what real installs wrote on 2026-12-31 (the versions named in the register), cut down to the fields a reader meets.
 // Gemini CLI's follow its own source of v0.74.1; Qoder's follow its documentation.
@@ -49,6 +49,10 @@ test("Qwen Code: the person's words, the steps and a subagent's record are told 
       { uuid: "d", ...about, timestamp: at(4), type: "tool_result", message: { role: "user", parts: [{ functionResponse: { id: "call-1", name: "run_shell_command", response: { output: "hi" } } }] }, toolCallResult: { status: "success" } },
       { uuid: "e", ...about, timestamp: at(5), type: "user", subtype: "mid_turn_user_message", message: { role: "user", parts: [{ text: "<context>…</context> and be brief" }] }, systemPayload: { displayText: "and be brief" } },
       { uuid: "f", ...about, timestamp: at(6), type: "user", subtype: "notification", message: { role: "user", parts: [{ text: "a background task ended" }] } },
+      { uuid: "f2", ...about, timestamp: at(6), type: "user", provenance: "mod_prompt", message: { role: "user", parts: [{ text: "sent by a mod" }] } },
+      { uuid: "f3", ...about, timestamp: at(6), type: "system", subtype: "at_command", systemPayload: { filesRead: ["README.md"], status: "success", userText: "look at @README.md please" } },
+      { uuid: "f4", ...about, timestamp: at(7), type: "user", provenance: "real_user", message: { role: "user", parts: [{ text: "look at @README.md please" }, { text: "\n--- Content from referenced files ---" }, { text: "\nContent from README.md:\n" }, { text: "demo\n" }, { text: "\n--- End of content ---" }] } },
+      { uuid: "f5", ...about, timestamp: at(7), type: "user", provenance: "real_user", message: { role: "user", parts: [{ text: "go on" }, { text: "what a hook added" }] }, systemPayload: { displayText: "go on" } },
       { uuid: "g", ...about, timestamp: at(7), type: "system", subtype: "custom_title", systemPayload: { customTitle: "One command", titleSource: "auto" } },
     ));
     await write(".qwen/projects/-work-demo/subagents/q-1/agent-explore-7f.jsonl", lines({ uuid: "s", ...about, timestamp: at(8), type: "user", isSidechain: true, agentId: "explore-7f", message: { role: "user", parts: [{ text: "look around" }] } }));
@@ -56,9 +60,9 @@ test("Qwen Code: the person's words, the steps and a subagent's record are told 
     const qwen = reader(home, "qwen-code"), { sessions } = await qwen.find();
     assert.deepEqual(sessions.map(({ native_id, title, directory, last_activity_at, forked_from_native_id, subagent }) => ({ native_id, title, directory, last_activity_at, forked_from_native_id, subagent })).sort((a, b) => a.native_id.localeCompare(b.native_id)), [
       { native_id: "agent-explore-7f", title: "look around", directory: "/work/demo", last_activity_at: at(8), forked_from_native_id: "q-1", subagent: true },
-      { native_id: "q-1", title: "One command", directory: "/work/demo", last_activity_at: at(5), forked_from_native_id: null, subagent: undefined },
+      { native_id: "q-1", title: "One command", directory: "/work/demo", last_activity_at: at(7), forked_from_native_id: null, subagent: undefined },
     ]);
-    assert.deepEqual(await qwen.said("q-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step run_shell_command ok: {"command":"echo hi"}\nhi', "you: and be brief"]);
+    assert.deepEqual(await qwen.said("q-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step run_shell_command ok: {"command":"echo hi"}\nhi', "you: and be brief", "you: look at @README.md please", "note: [附件未读取]", "you: go on"]);
     const first = await qwen.news("q-1");
     await appendFile(file, lines({ uuid: "h", ...about, timestamp: at(9), type: "assistant", message: { role: "model", parts: [{ text: "Done." }] } }));
     const next = await qwen.news("q-1", { cursor: first.cursor });
@@ -77,12 +81,16 @@ test("CodeBuddy Code: items are read as messages and steps, and what the program
       { id: "3", timestamp: time + 4, type: "message", role: "assistant", content: [{ type: "output_text", text: "I will run one command first." }], ...about },
       { id: "4", timestamp: time + 5, type: "function_call", callId: "call-1", name: "Bash", arguments: '{"command":"echo hi"}', ...about },
       { id: "5", timestamp: time + 6, type: "function_call_result", callId: "call-1", name: "Bash", status: "completed", output: { type: "text", text: "Stdout: hi" }, ...about },
+      { id: "7", timestamp: time + 7, type: "message", role: "user", content: [{ type: "input_text", text: "<system-reminder data-role=\"tool-hint\"> Called the Read tool </system-reminder>" }, { type: "input_text", text: "\n<system-reminder data-role=\"tool-hint\">Result of calling the Read tool: demo</system-reminder>" }, { type: "input_text", text: "look at @README.md please" }], ...about },
       { id: "6", type: "topic", topic: "One command", timestamp: time + 7 },
     ));
     const codebuddy = reader(home, "codebuddy"), { sessions, skipped_count } = await codebuddy.find();
     assert.deepEqual(sessions.map(({ native_id, title, directory }) => [native_id, title, directory]), [["cb-1", "One command", "/work/demo"]]);
     assert.equal(skipped_count, 0);
-    assert.deepEqual(await codebuddy.said("cb-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step Bash ok: {"command":"echo hi"}\nStdout: hi']);
+    assert.deepEqual(await codebuddy.said("cb-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step Bash ok: {"command":"echo hi"}\nStdout: hi', "you: look at @README.md please"]);
+    await write(".codebuddy/projects/work-demo/cb-1.jsonl", lines({ id: "1", timestamp: time, type: "turn", body: "a newer shape", ...about }));
+    await assert.rejects(codebuddy.said("cb-1"), refusal("sessions.version_unreadable"));
+    await assert.rejects(codebuddy.find(), (error: unknown) => readSessionSourceFailure(error)?.kind === "version_mismatch", "a format not known is said, and is no empty list");
   });
 });
 
@@ -96,8 +104,13 @@ test("Copilot CLI: a session is its folder, its events are read, and a record of
       { type: "assistant.message", data: { content: "I will run one command first.", toolRequests: [{ toolCallId: "call-1", name: "bash", arguments: { command: "echo hi" } }] }, timestamp: at },
       { type: "tool.execution_start", data: { toolCallId: "call-1", toolName: "bash" }, timestamp: at },
       { type: "tool.execution_complete", data: { toolCallId: "call-1", success: false, error: { message: "denied" } }, timestamp: at },
+      { type: "user.message", data: { content: "the text of a skill", source: "skill-pdf" }, timestamp: at }, { type: "user.message", data: { content: "keep going", isAutopilotContinuation: true }, timestamp: at },
+      { type: "user.message", data: { content: "a subagent's task" }, agentId: "explore-1", timestamp: at }, { type: "assistant.message", data: { content: "a subagent's answer" }, agentId: "explore-1", timestamp: at },
+      { type: "user.message", data: { content: "please run one command" }, checkpoint: true, timestamp: at },
       { type: "session.shutdown", data: {}, timestamp: at }));
+    await write(".copilot/session-state/cp-empty/events.jsonl", lines({ ...start(1), data: { ...start(1).data, sessionId: "cp-empty" } }));
     const copilot = reader(home, "copilot-cli");
+    assert.equal((await copilot.find()).skipped_count, 0, "one nobody has spoken to hides no session");
     assert.deepEqual((await copilot.find()).sessions.map(({ native_id, title, directory }) => [native_id, title, directory]), [["cp-1", "please run one command", "/work/demo"]]);
     assert.deepEqual(await copilot.said("cp-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step bash failed: {"command":"echo hi"}\ndenied']);
     await writeFile(file, lines(start(2), { type: "user.message", data: { text: "a newer shape" }, timestamp: at }));
@@ -119,16 +132,20 @@ test("Kimi Code: the journal of the main agent is the conversation, a subagent a
       step({ type: "tool.call", toolCallId: "call-1", name: "Bash", args: { command: "echo hi" } }), step({ type: "tool.result", toolCallId: "call-1", result: { output: "hi\n", isError: false } })));
     await write(".kimi-code/sessions/wd_demo_1/session_empty/state.json", JSON.stringify({ id: "session_empty", version: 2, cwd: "/work/demo" }));
     await write(".kimi-code/sessions/wd_demo_1/session_empty/agents/main/wire.jsonl", lines({ type: "metadata", protocol_version: "1.5" }));
-    const kimi = reader(home, "kimi-code"), { sessions } = await kimi.find();
+    const kimi = reader(home, "kimi-code"), { sessions, skipped_count } = await kimi.find();
+    assert.equal(skipped_count, 0, "one nobody has spoken to hides no session");
     assert.deepEqual(sessions.map(({ native_id, title, directory }) => [native_id, title, directory]), [["session_k1", "One command", "/work/demo"]]);
     assert.deepEqual(await kimi.said("session_k1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step Bash ok: {"command":"echo hi"}\nhi\n']);
     const running = await kimi.news("session_k1");
-    assert.equal(running.over, false);
+    assert.equal(running.over, null, "under way or cut off: the record cannot tell, so its silence decides");
     await appendFile(wire, lines({ type: "turn.ended", agentId: "main", turnId: 0, reason: "completed", time }));
     const over = await kimi.news("session_k1", { cursor: running.cursor });
     assert.deepEqual([over.added.length, over.over], [0, true]);
     await appendFile(wire, lines({ type: "usage.record", time }));
-    assert.equal((await kimi.news("session_k1", { cursor: over.cursor })).over, true, "what is written after a turn does not make it unknown again");
+    const after = await kimi.news("session_k1", { cursor: over.cursor });
+    assert.equal(after.over, true, "what is written after a turn does not make it unknown again");
+    await appendFile(wire, lines({ type: "turn.prompt", input: [{ type: "text", text: "go on" }], origin: user, turnId: 1, time }));
+    assert.equal((await kimi.news("session_k1", { cursor: after.cursor })).over, null, "the next turn does");
     await write(`${session}/agents/agent-0/wire.jsonl`, lines({ type: "metadata", protocol_version: "1.5" }));
     assert.ok((await kimi.find()).sessions[0]!.last_activity_at >= sessions[0]!.last_activity_at);
     await writeFile(wire, lines({ type: "metadata", protocol_version: "2.0", min_protocol_version: "2.0" }, { type: "turn.begin", time }));
@@ -139,20 +156,24 @@ test("Kimi Code: the journal of the main agent is the conversation, a subagent a
 test("Gemini CLI: the journal is played back by its own rules, and the project's folder comes from the file beside it", async () => {
   await withHome(async (home, write) => {
     const at = (second: number) => `2026-12-31T10:00:0${second}.000Z`, message = (id: string, second: number, type: string, content: unknown, more = {}) => ({ id, timestamp: at(second), type, content, ...more });
+    const setup = message("m0", 0, "user", [{ text: "<session_context>\nThis is the Gemini CLI. We are setting up the context" }]);
     const call = { id: "call-1", name: "run_shell_command", args: { command: "echo hi" }, status: "executing", timestamp: at(3) };
     await write(".gemini/tmp/demo/.project_root", "/work/demo\n");
     const file = await write(".gemini/tmp/demo/chats/session-2026-12-31T10-00-g1.jsonl", lines(
-      { sessionId: "g-1", projectHash: "h", startTime: at(0), lastUpdated: at(0), kind: "main" },
+      { sessionId: "g-1", projectHash: "h", startTime: at(0), lastUpdated: at(0), kind: "main" }, setup,
       message("m1", 1, "user", [{ text: "please run one command" }]), message("m2", 2, "gemini", "I will run one command first."),
       message("m2", 2, "gemini", "I will run one command first.", { toolCalls: [call] }), message("m2", 2, "gemini", "I will run one command first.", { toolCalls: [{ ...call, status: "success", resultDisplay: "hi" }] }),
-      message("m3", 4, "user", [{ text: "never mind" }]), message("m4", 5, "gemini", "Fine."), { $rewindTo: "m3" }, message("m5", 6, "user", [{ text: "again" }])));
+      message("m3", 4, "user", [{ text: "never mind" }]), message("m4", 5, "gemini", "Fine."), { $rewindTo: "m3" },
+      message("m2r", 5, "user", [{ functionResponse: { id: "call-1", name: "run_shell_command", response: { output: "hi" } } }]), message("w", 5, "warning", "the model was slow"),
+      message("m5", 6, "user", [{ text: "explain @a.ts" }, { text: "\n--- Content from referenced files ---\nsecret" }], { displayContent: "explain @a.ts" })));
     // The same session as an older version left it, and one that was opened and never spoken to.
     await write(".gemini/tmp/demo/chats/session-old.json", JSON.stringify({ sessionId: "g-old", messages: [message("o1", 1, "user", "before")], lastUpdated: at(1) }));
     await write(".gemini/tmp/demo/chats/session-old.jsonl", lines({ sessionId: "g-old", projectHash: "h", lastUpdated: at(1) }, message("o1", 1, "user", "before"), message("o2", 2, "user", "after")));
-    await write(".gemini/tmp/demo/chats/session-empty.jsonl", lines({ sessionId: "g-empty", projectHash: "h", lastUpdated: at(1) }));
-    const gemini = reader(home, "gemini-cli"), { sessions } = await gemini.find();
+    await write(".gemini/tmp/demo/chats/session-empty.jsonl", lines({ sessionId: "g-empty", projectHash: "h", lastUpdated: at(1) }, setup));
+    const gemini = reader(home, "gemini-cli"), { sessions, skipped_count } = await gemini.find();
+    assert.equal(skipped_count, 0, "one nobody has spoken to hides no session");
     assert.deepEqual(sessions.map(({ native_id, title, directory, last_activity_at }) => [native_id, title, directory, last_activity_at]).sort(), [["g-1", "please run one command", "/work/demo", at(6)], ["g-old", "before", "/work/demo", at(2)]]);
-    assert.deepEqual(await gemini.said("g-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step run_shell_command ok: {"command":"echo hi"}\nhi', "you: again"]);
+    assert.deepEqual(await gemini.said("g-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step run_shell_command ok: {"command":"echo hi"}\nhi', "note: the model was slow", "you: explain @a.ts"]);
     assert.deepEqual(await gemini.said("g-old"), ["you: before", "you: after"]);
     const first = await gemini.news("g-1");
     await appendFile(file, lines({ $rewindTo: "m5" }, message("m6", 7, "user", [{ text: "one more" }])));
@@ -188,12 +209,13 @@ test("OpenCode: each version is asked in its own words, from no project's folder
       [["ses_1", "One command", "/work/demo", "idle", false, null], ["ses_2", null, "/work/demo", "unknown", true, "ses_1"]]);
     assert.deepEqual(await now.said("ses_1"), conversation);
     assert.equal((await now.news("ses_1")).over, true);
+    assert.equal((await reader(home, "opencode", answers("2.7", {}, { messages: [{ id: "msg_1", time: { created: time }, text: "please run one command", type: "user" }] })).news("ses_1")).over, null, "under way or cut off");
     assert.deepEqual((await before.find()).sessions.map(({ native_id, activity }) => [native_id, activity]), [["ses_1", "unknown"]]);
     assert.deepEqual(await before.said("ses_1"), conversation);
     assert.equal((await before.news("ses_1")).over, null, "1.x writes nothing of a turn's end");
     for (const one of [now, before]) await assert.rejects(one.said("ses_gone"), refusal("sessions.not_found"));
   });
-  assert.deepEqual(asked.map(argv => argv.slice(0, 3).join(" ")), ["--standalone api session.list", "--standalone session export", "--standalone session export", "db --format json", "export ses_1", "export ses_1", "--standalone session export", "export ses_gone"]);
+  assert.deepEqual(asked.map(argv => argv.slice(0, 3).join(" ")), ["--standalone api session.list", "--standalone session export", "--standalone session export", "--standalone session export", "db --format json", "export ses_1", "export ses_1", "--standalone session export", "export ses_gone"]);
 });
 
 test("Qoder CLI, international: its own folder, read as the Chinese build's", async () => {

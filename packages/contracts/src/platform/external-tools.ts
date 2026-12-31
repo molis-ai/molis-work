@@ -124,9 +124,12 @@ const KIMI_SESSIONS = { base: "home", segments: [".kimi-code", "sessions"] } as 
 const MINIMAX_HOME = { base: "home", segments: [".minimax"] } as const;
 const GEMINI_CHATS = { base: "home", segments: [".gemini", "tmp"] } as const;
 
-/** Fixed in full: nothing of the person's is put in. Neither goes on with a session that was under way. */
-const OPENCODE_LIST = { via: "command", argv: ["--standalone", "api", "session.list", "--param", "limit=1000", "--param", "archived=false"], output: "json", trust: "help", older: { before: "2.0",
-  argv: ["db", "--format", "json", "select id, title, directory, parent_id, time_updated from session where time_archived is null order by time_updated desc limit 1000"] } } as const;
+/**
+ * Fixed in full: nothing of the person's is put in. Neither goes on with a session that was under way. 2.x gives 50 when it is not told how many;
+ * the number is only there to ask for all, and what bounds the answer is the size a command's output may have.
+ */
+const OPENCODE_LIST = { via: "command", argv: ["--standalone", "api", "session.list", "--param", "limit=100000", "--param", "archived=false"], output: "json", trust: "help", older: { before: "2.0",
+  argv: ["db", "--format", "json", "select id, title, directory, parent_id, time_updated from session where time_archived is null order by time_updated desc"] } } as const;
 const OPENCODE_EXPORT = { via: "command", argv: ["--standalone", "session", "export", "{session_id}"], output: "json", trust: "help", older: { before: "2.0", argv: ["export", "{session_id}"] } } as const;
 
 /**

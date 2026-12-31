@@ -58,21 +58,21 @@ function saidBefore(message: Record<string, unknown>): Said[] {
   });
 }
 
-/** The conversation, and whether its last turn is over; `null` where the version writes nothing of that. */
-async function transcript(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<ParsedTranscriptResult & { over: boolean | null }> {
+/** The conversation, and `over` once its last turn is. Without that it is under way, or was cut off, or the version writes nothing of it: nobody can tell. */
+async function transcript(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<ParsedTranscriptResult & { over: true | null }> {
   if (!isValidNativeId(nativeId)) throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
   const { said: exported, missing } = await ask(context, context.tool.sessions.read, signal, nativeId);
   if (missing) throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
   if (!isRecord(exported) || !Array.isArray(exported.messages)) throw errors.version_unreadable("Unsupported OpenCode export", { key: "workbench.sessions.reason-version-mismatch" });
   const entries: ExternalSessionEntry[] = [], entry_segments: Array<readonly string[] | undefined> = [];
-  let over: boolean | null = null;
+  let over: true | null = null;
   for (const message of records(exported.messages)) {
     const info = isRecord(message.info) ? message.info : message, at = normalizeIsoTimestamp(recordAt(info, "time").created);
     (isRecord(message.info) ? saidBefore(message) : said(message)).forEach(({ segments, ...entry }, part) => {
       entries.push(makeEntry({ ...entry, position: `${String(info.id)}:${part}`, at }));
       entry_segments.push(segments);
     });
-    if (message.type === "idle" || message.type === "user") over = message.type === "idle";
+    if (message.type === "idle" || message.type === "user") over = message.type === "idle" || null;
   }
   return { entries, entry_segments, activity: over ? "idle" : "unknown", partial_stop: null, over };
 }

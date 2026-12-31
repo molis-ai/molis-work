@@ -79,8 +79,10 @@ export function createJsonlAdapter<TCheck extends { candidate: boolean; stem: st
           });
           if (spec.skipIfStopped && stopped) { skippedCount++; continue; }
           if (meta.validJsonCount === 0 || (spec.skipSidechainOnly && meta.sidechainOnly) || !meta.hasSessionContent) {
-            if (!meta.hasSessionContent && meta.unsupportedVersionCount > 0) unsupportedVersionFiles++;
-            skippedCount++;
+            const unsupported = !meta.hasSessionContent && meta.unsupportedVersionCount > 0;
+            if (unsupported) unsupportedVersionFiles++;
+            // A file that was read and holds no session hides none. One that could not be read may.
+            if (unsupported || meta.validJsonCount === 0) skippedCount++;
             continue;
           }
           const nativeId = spec.nativeIdFor
@@ -359,10 +361,15 @@ function replayGeminiJournal(text: string): Record<string, unknown> {
   return { ...about, lastUpdated: times.at(-1), messages: said };
 }
 
+/** Gemini CLI starts every session with a message of its own as the person's, and hooks add more. Its own page leaves out the same two (decision 90: third-party text without a code; only at the start). */
+const isGeminiSetup = (message: Record<string, unknown>) => (message.type === "user" || message.type === "human")
+  && /^\s*<(?:session_context|hook_context)>/u.test(extractFirstUserText(message.displayContent ?? message.content, false) ?? "");
+
 async function readGeminiRecord(files: SessionsPorts["files"], root: string, relative: string, signal: AbortSignal): Promise<unknown> {
   const { text, truncated } = await readWholeTextBounded(await files.open(root, relative, signal), signal);
   if (truncated) throw sessionFileTooLarge();
-  return relative.endsWith(".jsonl") ? replayGeminiJournal(text) : JSON.parse(text) as unknown;
+  const record: unknown = relative.endsWith(".jsonl") ? replayGeminiJournal(text) : JSON.parse(text);
+  return isRecord(record) && Array.isArray(record.messages) ? { ...record, messages: record.messages.filter(isRecord).filter(message => !isGeminiSetup(message)) } : record;
 }
 
 /** The session files of a pass. One taken up again by a current version is there twice, and the older copy no longer grows. */
@@ -383,6 +390,8 @@ const isSizeRefusal = (error: unknown) => error instanceof ActionError && error.
 function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptResult {
   const rawMessages = Array.isArray(rawObj.messages) ? rawObj.messages : [];
   const entries: ExternalSessionEntry[] = [], sourceBytes: number[] = [], entrySegments: Array<readonly string[] | undefined> = [];
+  // A step's result is with its call, and once more in the message that goes back to the model.
+  const steps = new Set(rawMessages.filter(isRecord).flatMap(({ toolCalls }) => (Array.isArray(toolCalls) ? toolCalls.filter(isRecord).map(({ id }) => id) : [])));
   for (let msgIdx = 0; msgIdx < rawMessages.length; msgIdx++) {
     const msg = rawMessages[msgIdx];
     if (!isRecord(msg)) continue;
@@ -390,7 +399,9 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
     const name = isValidNativeId(msg.id) ? msg.id : msgIdx;
     const at = normalizeIsoTimestamp(msg.timestamp ?? msg.createdAt ?? msg.time);
     const rawType = typeof msg.type === "string" ? msg.type : typeof msg.role === "string" ? msg.role : "gemini";
-    const role: ExternalSessionEntry["role"] = rawType === "user" || rawType === "human" ? "you" : rawType === "info" || rawType === "system" || rawType === "error" ? "note" : "tool";
+    const role: ExternalSessionEntry["role"] = rawType === "user" || rawType === "human" ? "you" : rawType === "info" || rawType === "system" || rawType === "error" || rawType === "warning" ? "note" : "tool";
+    // What was typed, where the message carries more than that (the text of a file named with @).
+    const content = msg.displayContent ?? msg.content;
     let partIdx = 0;
     const push = (entry: Omit<ExternalSessionEntry, "position" | "truncated">, rawByteLen: number, segments?: readonly string[]) => {
       entries.push(makeEntry({ ...entry, position: `msg:${name}:${partIdx++}` }));
@@ -398,11 +409,11 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
       entrySegments.push(segments);
     };
     // Explicitly skip `msg.thoughts` so hidden reasoning never enters transcripts.
-    if (typeof msg.content === "string" && msg.content.trim()) {
-      push({ role, at, text: msg.content }, Buffer.byteLength(msg.content, "utf8"));
-    } else if (Array.isArray(msg.content)) {
-      for (const part of msg.content) {
-        if (!isRecord(part) || ("thought" in part && part.thought === true)) continue;
+    if (typeof content === "string" && content.trim()) {
+      push({ role, at, text: content }, Buffer.byteLength(content, "utf8"));
+    } else if (Array.isArray(content)) {
+      for (const part of content) {
+        if (!isRecord(part) || (isRecord(part.functionResponse) && part.functionResponse.id !== undefined && steps.has(part.functionResponse.id)) || ("thought" in part && part.thought === true)) continue;
         if (typeof part.text === "string" && part.text.trim()) push({ role, at, text: part.text }, Buffer.byteLength(part.text, "utf8"));
         else if ("inlineData" in part || "fileData" in part) push({ role: "note", at, text: "[附件未读取]" }, 16);
         else if (isRecord(part.functionCall)) {
@@ -463,7 +474,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
             if (!isRecord(m)) continue;
             const mType = typeof m.type === "string" ? m.type : m.role;
             if (mType === "user" || mType === "human") {
-              firstUserTitle = extractFirstUserText(m.content, false);
+              firstUserTitle = extractFirstUserText(m.displayContent ?? m.content, false);
               if (firstUserTitle) break;
             }
           }
@@ -478,7 +489,8 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
           };
         });
         if (typeof session !== "string") sessions.push(session);
-        else { skippedCount++; if (session === "unsupported") unsupportedVersionFiles++; }
+        // One that says itself it holds no session hides none.
+        else if (session === "unsupported") { skippedCount++; unsupportedVersionFiles++; }
       } catch (error) {
         if (signal.aborted) throw error;
         if (isSizeRefusal(error)) fileGrewPastLimit = true;

@@ -24,10 +24,12 @@ const qwenRecord: RecordOf = record => {
   const parts = records(isRecord(record.message) ? record.message.parts : null);
   const about = { sessionId: record.sessionId, cwd: record.cwd, isSidechain: record.isSidechain, ...(isRecord(record.forkedFrom) ? { forkedFrom: record.forkedFrom.sessionId } : {}) };
   if (type === "user") {
-    // Said while a turn was running, the message carries more than was typed; the typed words are kept beside it.
-    if (subtype === "mid_turn_user_message") return message(timestamp, "user", [{ type: "text", text: payload.displayText }], about);
-    if (subtype !== undefined) return null;
-    return message(timestamp, "user", parts.map(part => ("text" in part ? { type: "text", text: part.text } : NOT_READ)), about);
+    if (subtype !== undefined && subtype !== "mid_turn_user_message" || record.provenance !== undefined && record.provenance !== "real_user") return null;
+    // Where the message carries more than was typed (a hook's words, a turn that was running), the typed words are kept beside it.
+    if (typeof payload.displayText === "string") return message(timestamp, "user", [{ type: "text", text: payload.displayText }], about);
+    // Files named with @ follow the typed words, after a part of their own that says so and nothing else (decision 90: third-party text without a code; matched whole).
+    const files = parts.findIndex(part => part.text === "\n--- Content from referenced files ---");
+    return message(timestamp, "user", [...parts.slice(0, files < 0 ? undefined : files).map(part => ("text" in part ? { type: "text", text: part.text } : NOT_READ)), ...(files < 0 ? [] : [NOT_READ])], about);
   }
   if (type === "assistant") {
     return message(timestamp, "assistant", parts.flatMap((part): Record<string, unknown>[] => part.thought === true ? [] : isRecord(part.functionCall)
@@ -56,6 +58,9 @@ export const qwenCodeAdapter = createJsonlAdapter({
   allowMetadataFallback: () => false,
 });
 
+/** What CodeBuddy writes down besides the conversation. A line of any other type is of a format not known here. */
+const CODEBUDDY_KEEPS: ReadonlySet<unknown> = new Set(["file-history-snapshot", "session-meta", "reasoning", "summary", "system"]);
+
 /** CodeBuddy Code: an item per line, as the responses API has them. */
 const codebuddyRecord: RecordOf = record => {
   const { type, timestamp } = record, about = { sessionId: record.sessionId, cwd: record.cwd }, how = isRecord(record.providerData) ? record.providerData : {};
@@ -63,7 +68,11 @@ const codebuddyRecord: RecordOf = record => {
     // Put in by the program itself, for the model or for a summary of what came before.
     if (how.isMeta === true || how.isCompactInternal === true || how.agent === "compact") return null;
     return message(timestamp, record.role, typeof record.content === "string" ? record.content
-      : records(record.content).map(part => (part.type === "input_text" || part.type === "output_text" ? { type: "text", text: part.text } : NOT_READ)), about);
+      : records(record.content).flatMap((part): Record<string, unknown>[] => {
+        if (part.type !== "input_text" && part.type !== "output_text") return [NOT_READ];
+        // A file named with @ is read in as parts before the typed words (decision 90: third-party text without a code; the tag with its own attribute, at the start).
+        return typeof part.text === "string" && part.text.trimStart().startsWith("<system-reminder data-role=") ? [] : [{ type: "text", text: part.text }];
+      }), about);
   }
   if (type === "function_call") return message(timestamp, "assistant", [{ type: "tool_use", id: record.callId, name: record.name, input: givenIn(record.arguments) }], about);
   if (type === "function_call_result") {
@@ -71,7 +80,7 @@ const codebuddyRecord: RecordOf = record => {
     return message(timestamp, "user", [{ type: "tool_result", tool_use_id: record.callId, is_error: record.status !== "completed", content: typeof said === "string" ? said : "" }], about);
   }
   if (type === "ai-title" || type === "topic") return { type: "summary", summary: record.aiTitle ?? record.topic };
-  return type === undefined ? record : null;
+  return CODEBUDDY_KEEPS.has(type) ? null : { type };
 };
 
 export const codebuddyAdapter = createJsonlAdapter({
@@ -81,13 +90,16 @@ export const codebuddyAdapter = createJsonlAdapter({
   allowMetadataFallback: () => false,
 });
 
-/** Copilot CLI: an event per line, what happened in its `data`. */
-const copilotRecord: RecordOf = ({ type, data: raw, timestamp }) => {
+/** Copilot CLI: an event per line, what happened in its `data`. A subagent's events are in the same file under its `agentId`, and what a checkpoint repeats is marked. */
+const copilotRecord: RecordOf = ({ type, data: raw, timestamp, agentId, checkpoint }) => {
   const data = isRecord(raw) ? raw : {};
+  if (agentId !== undefined || checkpoint === true) return null;
   switch (type) {
+    // Where it was started. On its own it is a session nobody has spoken to.
     case "session.start": return typeof data.version === "number" && data.version > 1 ? NEWER_FORMAT
-      : { type: "session", id: data.sessionId, cwd: isRecord(data.context) ? data.context.cwd : undefined, timestamp };
-    case "user.message": return message(timestamp, "user", [{ type: "text", text: data.content }, ...records(data.attachments).map(() => NOT_READ)]);
+      : { type: "progress", sessionId: data.sessionId, cwd: isRecord(data.context) ? data.context.cwd : undefined, timestamp };
+    // `source` names what sent a message in the person's place: a skill, another agent.
+    case "user.message": return data.source !== undefined && data.source !== "user" || data.isAutopilotContinuation === true ? null : message(timestamp, "user", [{ type: "text", text: data.content }, ...records(data.attachments).map(() => NOT_READ)]);
     case "assistant.message": return message(timestamp, "assistant", [{ type: "text", text: data.content },
       ...records(data.toolRequests).map(call => ({ type: "tool_use", id: call.toolCallId, name: call.name, input: call.arguments }))]);
     case "tool.execution_complete": return message(timestamp, "user", [{ type: "tool_result", tool_use_id: data.toolCallId, is_error: data.success === false,
@@ -144,12 +156,15 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
     const at = { ...context, root: context.root }, previous = discoveryCursor(cursor, alreadyRead);
     const walked = await passFiles(at, previous.offset === 0, 4, signal), files = new Map(walked.files.map(file => [file.relative, file.entry]));
+    // A subagent at work is the session at work: the newest of its agents' journals says when something last happened. The files come newest first.
+    const newest = new Map<string, number>();
+    for (const { relative, entry } of walked.files) {
+      const [workspace, session, agents] = relative.split("/"), key = `${workspace}/${session}`;
+      if (agents === "agents" && entry.name === "wire.jsonl" && !newest.has(key)) newest.set(key, entry.mtime_ms);
+    }
     const candidates = walked.files.flatMap(({ relative, entry }) => {
-      const [workspace, session, name, more] = relative.split("/");
-      if (name !== "state.json" || more !== undefined || !files.has(`${workspace}/${session}/agents/main/wire.jsonl`)) return [];
-      // A subagent at work is the session at work: the newest of its agents' journals says when something last happened.
-      const journals = walked.files.filter(file => file.relative.startsWith(`${workspace}/${session}/agents/`) && file.entry.name === "wire.jsonl");
-      const written = Math.max(...journals.map(file => file.entry.mtime_ms));
+      const [workspace, session, name, more] = relative.split("/"), written = newest.get(`${workspace}/${session}`);
+      if (name !== "state.json" || more !== undefined || written === undefined || !files.has(`${workspace}/${session}/agents/main/wire.jsonl`)) return [];
       return [{ relative, session: session!, written, stamp: `${entry.size}:${entry.mtime_ms}:${written}` }];
     });
     const batch = candidates.slice(previous.offset, previous.offset + DISCOVERY_BATCH_SIZE), sessions: AdapterDiscoveryBatch["sessions"] = [];
@@ -169,8 +184,9 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
             forked_from_native_id: isValidNativeId(state.forkedFrom) ? state.forkedFrom : null, return_target: buildCliResumeTarget(context.tool, id),
           };
         });
-        if (typeof found !== "string") { sessions.push(found); continue; }
-        if (found === "unsupported") unsupported++;
+        if (typeof found !== "string") sessions.push(found);
+        if (found !== "unsupported") continue;
+        unsupported++;
       } catch (error) { if (signal.aborted) throw error; }
       skipped++;
     }

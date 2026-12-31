@@ -13305,8 +13305,20 @@
     "workbench.sessions.group-work": "Can be read and take work",
     "workbench.sessions.group-read": "Can be read",
     "workbench.sessions.group-gap": "Can't be read yet",
-    "workbench.sessions.tools-gone": "{count} more aren't on this computer",
-    "workbench.sessions.gaps-elsewhere": "{count} more desktop, editor and cloud entries",
+    "workbench.sessions.tools-gone": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more isn't on this computer",
+        "other": "{count} more aren't on this computer"
+      }
+    },
+    "workbench.sessions.gaps-elsewhere": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more desktop, editor or cloud entry",
+        "other": "{count} more desktop, editor and cloud entries"
+      }
+    },
     "workbench.sessions.tool-tried": "Tested with {versions}",
     "workbench.sessions.tool-not-tried": "Not tested on a computer",
     "workbench.sessions.tool-list-only": "Listed only, content can't be read",

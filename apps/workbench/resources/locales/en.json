@@ -2095,6 +2095,14 @@
         "other": "Saved {count} memories"
       }
     },
+    "workbench.memory-page.noted-night-one": "Saved while tidying overnight: “{text}”",
+    "workbench.memory-page.noted-night-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Saved {count} memory while tidying overnight",
+        "other": "Saved {count} memories while tidying overnight"
+      }
+    },
     "workbench.memory-page.noted-undone": "Undone. Nothing was saved",
     "workbench.memory-page.ack-undone": "This change isn’t in effect.",
     "workbench.memory-page.ack-everywhere-do": "Use in all spaces",
@@ -4915,7 +4923,7 @@
     "workbench.agent-memory-prompt.memory-patterns.purpose": "At night, sum up what several of your memories have in common on top of their card, and put memories without a card where they fit, on a new card where none does. All of it can be undone.",
     "workbench.agent-memory-prompt.memory-patterns.title": "Sum up patterns and file memories on cards",
     "workbench.agent-memory-prompt.memory-patterns.used-by-1": "Memory",
-    "workbench.agent-memory-prompt.memory-renames.purpose": "At night, look at how you changed the names AI gave, and if they were all changed the same way, ask whether to remember it.",
+    "workbench.agent-memory-prompt.memory-renames.purpose": "At night, look at how you changed the names AI gave, and if they were changed the same way, remember it and tell you in the conversation.",
     "workbench.agent-memory-prompt.memory-renames.title": "Learn from names you changed",
     "workbench.agent-memory-prompt.memory-renames.used-by-1": "Memory",
     "workbench.agent-memory-prompt.memory-tidy.purpose": "Periodically identify pairs of duplicate or conflicting memories within the same scope. You choose which to keep.",
@@ -17183,7 +17191,7 @@
     "workbench.settings-memory.by-itself": "Remember automatically",
     "workbench.settings-memory.by-itself-hint": "Automatically notes preferences, habits, and lessons as you work, marking inferred items. When off, anything you explicitly ask AI to remember is still saved.",
     "workbench.settings-memory.from-changes": "Learn from your choices",
-    "workbench.settings-memory.from-changes-hint": "When you repeatedly accept or skip the same kind of page suggestion, or change several names from AI in the same way, AI asks whether to remember that preference. A single action won’t trigger it.",
+    "workbench.settings-memory.from-changes-hint": "When you change several names from AI in the same way, AI remembers it and tells you. When you repeatedly accept or skip the same kind of page suggestion, it asks whether to remember that preference. A single action won’t trigger either.",
     "workbench.settings-memory.tidy": "Tidy and sum up when idle",
     "workbench.settings-memory.tidy-hint": "Each night, merge duplicate memories, put them on fitting cards, and sum up patterns and lessons. You can undo all of it. When off, tidying never calls a model. Your own text stays unchanged.",
     "workbench.settings-memory.nightly-calls": "Most model calls per night",

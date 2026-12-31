@@ -284,7 +284,7 @@ export interface MemoryChange {
 }
 
 /** A change with where its memory is used by now: null once it is gone, absent when that could not be read. */
-export type MemoryKept = MemoryChange & { now?: MemorySpaces | null };
+export type MemoryKept = MemoryChange & { now?: MemorySpaces | null; /** Added while nobody was there (整理和归纳), and told under this answer. */ night?: true };
 
 /* ---- memory.recall: the person's memories by card, for who does not open them in a round: a selection's suggestions, an outside tool ---- */
 

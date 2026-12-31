@@ -14,12 +14,12 @@ import { looksLikeInstruction } from "./text.js";
 /*
  * 夜里归纳 (decision 145, specs/memory-redesign/step-116-4.md §7): what several memories have in common is summed up as one pattern on top of its
  * card, and what is on no card is put on the one it fits, or on a new one where none does. A pattern is a memory like any other with one more mark.
- * What it rests on is kept beside it (`pattern-basis.ts`): which belong together is the model's to say, that there are enough of them, from more
- * than one piece of work, each still there and in the person's words, is checked here.
+ * What it rests on is kept beside it (`pattern-basis.ts`). What is worth summing up is the model's to say (decision 149): the person is told of it and has
+ * it in their hands. Checked here is only that it rests on several memories that are there, each in the person's words.
  */
 
-/** A pattern rests on at least this many memories, from at least this many pieces of work. */
-export const PATTERN_RESTS_ON = 3, PATTERN_WORKS = 2;
+/** Several: one memory alone is no pattern. */
+export const PATTERN_RESTS_ON = 2;
 /** The most memories one request shows, the latest changed first. */
 const MOST_SHOWN = 50;
 
@@ -31,13 +31,13 @@ function worksOf({ entry, meta }: LocatedMemory, sources: readonly { event_id: s
 }
 const inTheirWords = ({ meta }: LocatedMemory): string[] => meta.evidence.flatMap(one => one.kind === "said" && one.text ? [one.text] : []);
 
-/** What holds for a time, for one conversation, or for some things only would be told of all of them for good in a pattern. */
-const passing = ({ entry, meta: { applies, expires_at } }: LocatedMemory): boolean => !!(expires_at || entry.meta.session_ref || applies.from || applies.until) || limited(applies);
+/** It holds for a time or for some things only, which a pattern resting on it has to say. */
+const holdsPartly = ({ meta: { applies, expires_at } }: LocatedMemory): boolean => !!(expires_at || applies.from || applies.until) || limited(applies);
 
 /* ---- What the model sees and says ---- */
 
 export interface PatternsAsked {
-  /** `when`: the situation the person limited it to. `limited`: it holds for a time, one conversation or one kind of thing, and no pattern rests on it. */
+  /** `when`: the situation the person limited it to. `limited`: it holds for a time or for some things only. */
   memories: { id: string; kind: string; text: string; noted_on?: string; when?: string; limited?: true; said?: string[]; work: string; card?: string }[];
   /** `changed`: one of those it rests on says something else by now. */
   patterns?: { id: string; rests_on: string[]; changed?: true }[];
@@ -61,7 +61,7 @@ function shownTo(group: readonly LocatedMemory[], patterns: readonly LocatedMemo
   const pattern = new Map(patterns.map((one, index) => [`p${index}`, one])), category = new Map(input.categories.map((one, index) => [`k${index}`, one.category_id])), works: string[] = [];
   const work = (one: LocatedMemory) => { const first = input.worksOf(one)[0]!; if (!works.includes(first)) works.push(first); return `w${works.indexOf(first)}`; };
   return { memory, pattern, card, category, asked: {
-    memories: [...memory].map(([short, one]) => { const said = inTheirWords(one), on = cardId.get(input.cardOf(one.entry.memory_id) ?? ""); return { id: short, kind: one.meta.kind, text: one.entry.text, ...(one.meta.updated_at ? { noted_on: one.meta.updated_at.slice(0, 10) } : {}), ...(one.meta.applies.task ? { when: one.meta.applies.task } : {}), ...(passing(one) ? { limited: true as const } : {}), ...(said.length ? { said } : {}), work: work(one), ...(on ? { card: on } : {}) }; }),
+    memories: [...memory].map(([short, one]) => { const said = inTheirWords(one), on = cardId.get(input.cardOf(one.entry.memory_id) ?? ""); return { id: short, kind: one.meta.kind, text: one.entry.text, ...(one.meta.updated_at ? { noted_on: one.meta.updated_at.slice(0, 10) } : {}), ...(one.meta.applies.task ? { when: one.meta.applies.task } : {}), ...(holdsPartly(one) ? { limited: true as const } : {}), ...(said.length ? { said } : {}), work: work(one), ...(on ? { card: on } : {}) }; }),
     ...(pattern.size ? { patterns: [...pattern].map(([short, one]) => ({ id: short, rests_on: input.basisOf(one.entry.memory_id).flatMap(basis => id.get(basis) ?? []), ...(input.changed.has(one.entry.memory_id) ? { changed: true as const } : {}) })) } : {}),
     cards: input.cards.map((one, index) => ({ id: `c${index}`, category: one.category, name: one.name, keeps: one.keeps })),
     categories: input.categories.map((one, index) => ({ id: `k${index}`, name: one.name, keeps: one.keeps })),
@@ -90,11 +90,10 @@ export function createMemoryPatterns(ports: {
   isForgotten(memoryId: string): boolean; beforeEffect?: MemoryServicePorts["beforeEffect"]; now(): Date; newId(): string;
 }) {
   const { ledger, basis } = ports;
-  /** Whether these may bring a pattern: enough of them, from enough work, each in the person's words and without limits, and not what brought another already. */
+  /** Whether these may bring a pattern: several, each in the person's words and kept for more than one conversation, and not what one the person has or turned down rests on. */
   const enough = (actorId: string, on: readonly LocatedMemory[], itself?: string): boolean => {
-    const ids = on.map(one => one.entry.memory_id), works = new Set(on.flatMap(one => worksOf(one, ledger.sources(actorId, one.entry.memory_id))));
-    return new Set(ids).size >= PATTERN_RESTS_ON && works.size >= PATTERN_WORKS && on.every(one => !passing(one) && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0))
-      && !basis.known(actorId, ids, itself);
+    const ids = on.map(one => one.entry.memory_id);
+    return new Set(ids).size >= PATTERN_RESTS_ON && on.every(one => !one.entry.meta.session_ref && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0)) && !basis.known(actorId, ids, itself);
   };
   const metaOf = (run: PatternsRun, on: readonly LocatedMemory[], kind: MemoryFormalKind, check_first: boolean, was?: AgentMemoryMeta): AgentMemoryMeta => {
     const evidence: MemoryEvidence[] = on.flatMap(one => one.meta.evidence.filter(item => item.kind === "said" && item.text).slice(0, 1)).slice(0, 6);
@@ -232,13 +231,30 @@ export function createMemoryPatterns(ports: {
 }
 export type MemoryPatternsApi = ReturnType<typeof createMemoryPatterns>;
 
+/** Something the night found by itself that rests on no memory. */
+export interface NightlyGuess { text: string; kind: MemoryFormalKind; space: string; card_id: string | undefined; why: string; evidence: MemoryEvidence[] }
+type NightlyWrites = { ledger: MemoryLedgerPort; backend: MemoryBackendPort; cards: Pick<MemoryCardsApi, "has" | "file">; recordChange: Parameters<typeof recordOf>[0]["recordChange"]; beforeEffect?: MemoryServicePorts["beforeEffect"]; now(): Date; newId(): string };
+/** Kept as the person's own maintenance, with its card and its line in the tidying record, by which it is taken back. */
+export async function keepGuess(ports: NightlyWrites, caller: MemoryCaller, { text, kind, space, card_id, why, evidence }: NightlyGuess): Promise<void> {
+  const operation_id = `guess:${ports.newId()}`, at = ports.now().toISOString(), meta = toEntryMeta({ kind, source: "auto", basis: "inferred", evidence, applies: {}, expires_at: null,
+    approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, plugin_id: null, spaces: [space], character_id: null }, { classification: { scenes: ["common"], lifecycle: "long-term" } });
+  await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+  const entry = await ports.backend.withCaller(caller).write({ text, origin: why, tags: ["auto", kind], meta, operation_id, ...optSignal(caller.signal) });
+  ports.ledger.transaction(() => {
+    ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "created", by: "maintenance", at });
+    if (card_id && ports.cards.has(caller.actor_id, card_id)) ports.cards.file(caller.actor_id, card_id, [entry.memory_id]);
+    recordOf(ports)(caller, entry, undefined, why);
+  });
+}
+
 /** Its line in the tidying record: undone, a new one is forgotten and a rewritten one goes back. */
 function recordOf(ports: { recordChange(caller: MemoryCaller, input: { kind: "auto_kept" | "auto_replaced"; spaces: string[]; character_id: string | null; memory_id: string; text: string; by: "maintenance"; rule: string;
-  policy: { policy: string; version: number }; reason: string; undo: { action: "remove" } | { action: "restore"; version: number }; applied_version: number; memory_kind: MemoryFormalKind; pattern: true }): unknown }) {
-  return (caller: MemoryCaller, entry: MemoryBackendEntry, was: LocatedMemory | undefined): void => {
+  policy: { policy: string; version: number }; reason: string; undo: { action: "remove" } | { action: "restore"; version: number }; applied_version: number; memory_kind: MemoryFormalKind; pattern?: true }): unknown }) {
+  /** `why`: of what rests on no memory. */
+  return (caller: MemoryCaller, entry: MemoryBackendEntry, was: LocatedMemory | undefined, why?: string): void => {
     const facts = fromEntryMeta(entry)!;
     ports.recordChange(caller, { kind: was ? "auto_replaced" : "auto_kept", spaces: facts.spaces, character_id: facts.character_id, memory_id: entry.memory_id, text: entry.text, by: "maintenance", rule: memoryUpkeepRuleText(),
-      policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, reason: tryUiText("workbench.memory.pattern.reason") ?? "Summed up from several of your memories", undo: was ? { action: "restore", version: was.entry.version } : { action: "remove" },
-      applied_version: entry.version, memory_kind: facts.kind, pattern: true });
+      policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, reason: why ?? tryUiText("workbench.memory.pattern.reason") ?? "Summed up from several of your memories", undo: was ? { action: "restore", version: was.entry.version } : { action: "remove" },
+      applied_version: entry.version, memory_kind: facts.kind, ...(why === undefined ? { pattern: true as const } : {}) });
   };
 }

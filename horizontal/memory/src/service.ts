@@ -10,6 +10,7 @@ import type {
   MemoryScope, MemorySignalReport, MemorySignalResult, MemoryNightCalls, MemoryWaitingQuestion, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type CardReader, createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
@@ -18,9 +19,9 @@ import { lastKnownOf, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, me
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning, type LocatedMemory } from "./formation.js";
 import { accountsOf, type MatterRound } from "./matters.js";
-import { createNightlyCalls, type MemoryNightlyApi } from "./nightly.js";
+import { createNightlyCalls, type MemoryNightlyApi, tellOfNight } from "./nightly.js";
 import { createPatternBasis, patternsOn, type PatternBasisApi } from "./pattern-basis.js";
-import { createMemoryPatterns } from "./patterns.js";
+import { createMemoryPatterns, keepGuess } from "./patterns.js";
 import { withoutPattern } from "./policy.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
@@ -142,7 +143,7 @@ export class MemoryService {
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
-    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, propose: (caller, input) => this.candidateFacts.propose(caller, input), stands: actorId => this.patternBasis.stands(actorId), now });
+    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit), stands: actorId => this.patternBasis.stands(actorId), now });
     this.maintenance = createMemoryUpkeep({
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
@@ -283,6 +284,17 @@ export class MemoryService {
   async keptInSession(caller: MemoryCaller, session: { session_id: string }, since: string): Promise<MemoryKept[]> {
     const changes = await this.changes(caller, { session_id: session.session_id, since, limit: 20 });
     if (!changes.length) return [];
+    return this.whereNow(caller, changes);
+  }
+  /** What the night added, told once: under the first answer the person gets after it where it is used (`tellOfNight`). `caller`: where that conversation is. */
+  async addedAtNight(caller: MemoryCaller, under: { conversation: string; since: string }): Promise<MemoryKept[]> {
+    const here = [spaceOf(caller), MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID], anywhere = { ...caller, project_id: null };
+    const { since, change_ids } = tellOfNight(this.ports.ledger, caller.actor_id, spaces => usedIn(spaces, here), under, this.ports.now?.() ?? new Date());
+    if (!change_ids.size) return [];
+    const changes = (await this.changes(anywhere, { since, limit: 200 })).filter(one => change_ids.has(one.change_id));
+    return (await this.whereNow(anywhere, changes)).map(one => ({ ...one, night: true as const }));
+  }
+  private async whereNow(caller: MemoryCaller, changes: readonly MemoryChange[]): Promise<MemoryKept[]> {
     const now = new Map((await this.list(caller)).items.map(item => [item.memory_id, item.spaces]));
     return changes.map(change => ({ ...change, now: now.get(change.memory_id ?? "") ?? null }));
   }

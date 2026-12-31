@@ -1,27 +1,27 @@
 import type { MemoryLedgerPort, MemoryNameGiven } from "@molis-ai/molis-work-contracts/services/memory";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { MemoryCandidatesApi } from "./candidates.js";
 import type { MemoryCardsApi } from "./cards.js";
 import { memoryNamesSince } from "./facts.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryScopeCommandsApi } from "./scope-commands.js";
 import { spaceOf } from "./spaces.js";
-import { isErrorCode, type MemoryBackendEntry, type MemoryCaller } from "./support.js";
+import type { NightlyGuess } from "./patterns.js";
+import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
-import { looksLikeInstruction } from "./text.js";
+import { looksLikeInstruction, sameText } from "./text.js";
 
 /*
  * What the person makes of the names an AI gives (从改名里学, decision 103, specs/memory-redesign/step-116-4.md §7.2). By day only what a thing is called
- * after they changed it is noted, beside the name it was given. At night, once enough things of one kind and one project were renamed, the model is
- * asked whether they were all changed the same way, and the person whether to keep that: a guess from what they did takes effect only with their word.
+ * after they changed it is noted, beside the name it was given. At night, once several things of one kind and one project were renamed, the model is
+ * asked whether they were changed the same way. That is kept as the AI's guess, and the person is told of it (decision 149).
  */
 
 export type NamedThing = Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">;
 /** Several things, each once, however often it was changed. */
-export const RENAMES_ASK = 4;
+export const RENAMES_SHOWN = 2;
 const SHOWN_KEPT = 50, EXAMPLES = 3;
-/** `used`: it stood behind a question already, whatever the answer was. */
+/** `used`: it stood behind a habit already, whatever the person made of that. */
 interface Renamed { was: string; now: string; used?: true }
 type Group = { thing: Pick<NamedThing, "project_id" | "by" | "kind">; key: string; one: Renamed }[];
 /** Beside the switches, one row for each thing. `CARDS`: the card the names of one kind go by. */
@@ -42,12 +42,10 @@ export interface RenamesRun {
   /** One kind of name that cannot be learned from does not keep the others from it. */
   attempt(work: () => Promise<void>): Promise<void>;
 }
-/** What it would ask was asked before, or is kept already: that answers it. */
-const settled = (error: unknown): boolean => isErrorCode(error, "memory.invalid") && ["already-suggested", "already-kept"].includes(String((error as { details?: { reason?: unknown } }).details?.reason));
-
 export function createMemoryRenames(ports: {
   ledger: MemoryLedgerPort; preferences: MemoryPreferencesApi; scopes: Pick<MemoryScopeCommandsApi, "located">; cards: MemoryCardsApi;
-  propose: MemoryCandidatesApi["propose"]; now(): Date;
+  /** Kept at once, as the AI's guess. */
+  keep(caller: MemoryCaller, habit: NightlyGuess): Promise<void>; now(): Date;
   /** A pattern that is out of use with what it rests on is told of to no model. */
   stands(actorId: string): (entry: MemoryBackendEntry) => boolean;
 }) {
@@ -64,9 +62,9 @@ export function createMemoryRenames(ports: {
   const learnFrom = async ({ caller, at, ask, alive }: Omit<RenamesRun, "workName" | "attempt">, group: string, all: Group): Promise<boolean> => {
     caller.signal?.throwIfAborted();
     const { actor_id } = caller, { thing } = all[0]!, project_id = thing.project_id === PERSONAL_SPACE_PROJECT_ID ? null : thing.project_id, there: MemoryCaller = { ...caller, project_id, work: null }, space = spaceOf(there);
-    const on = () => ports.preferences.tidiesIn(actor_id, [space]) && ports.preferences.prefsIn(actor_id, space).learn_from_ui && ports.preferences.formAllowed(actor_id, space);
+    const on = () => ports.preferences.tidiesIn(actor_id, [space]) && [ports.preferences.prefsIn(actor_id, space)].every(prefs => prefs.learn_from_ui && prefs.auto) && ports.preferences.formAllowed(actor_id, space);
     const id = JSON.stringify({ spaces: [space], renames: group }), fingerprint = all.map(({ key, one }) => `${key}:${one.now}`).sort().join("|");
-    if (all.length < RENAMES_ASK || !on() || readTask(ledger, "tidy", actor_id, id)?.fingerprint === fingerprint || !await alive([space])) return true;
+    if (all.length < RENAMES_SHOWN || !on() || readTask(ledger, "tidy", actor_id, id)?.fingerprint === fingerprint || !await alive([space])) return true;
     const stands = ports.stands(actor_id), kept = (await ports.scopes.located(there)).filter(one => one.meta.state === "active" && stands(one.entry) && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
       .sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, SHOWN_KEPT).map(one => one.entry.text);
     const shown = new Map(all.map((one, index) => [`r${index}`, one])), told = await ask({ renames: [...shown].map(([short, { one }]) => ({ id: short, was: one.was, now: one.now })), kept }, project_id);
@@ -75,11 +73,11 @@ export function createMemoryRenames(ports: {
     // Without an answer it is asked again the next night.
     if (!told || !on()) return true;
     const text = told.habit?.text.trim() ?? "", behind = [...new Set(told.habit?.shown_by)].flatMap(short => shown.get(short) ?? []);
-    if (text && behind.length >= RENAMES_ASK && behind.length === new Set(told.habit!.shown_by).size && !looksLikeInstruction(text)) {
+    if (text && behind.length >= RENAMES_SHOWN && behind.length === new Set(told.habit!.shown_by).size && !looksLikeInstruction(text)) {
       const card = (ledger.prefsNote(actor_id, CARDS, group) as { card_id: string } | null)?.card_id, examples = behind.slice(0, EXAMPLES).map(({ one }) => tryUiText("workbench.memory.rename.example", { was: one.was, now: one.now }) ?? `“${one.was}” → “${one.now}”`);
-      await ports.propose({ ...there, operation_id: `renames:${at}:${group}`.slice(0, 200) }, { text, kind: "preference", basis: "inferred", from: "signal", ...(ports.cards.chosen(there, card) ? { card_id: card! } : {}),
+      if (!kept.some(one => sameText(one, text))) await ports.keep(there, { text, kind: "preference", space, card_id: ports.cards.chosen(there, card)?.card_id,
         why: tryUiText("workbench.memory.rename.why", { count: behind.length, examples: listArg(examples) }) ?? `You changed ${behind.length} names an AI gave this way: ${examples.join("; ")}`,
-        evidence: behind.slice(0, 6).map(({ one }) => ({ kind: "signal" as const, text: `${one.was} → ${one.now}`, at })) }).catch(error => { if (!settled(error)) throw error; });
+        evidence: behind.slice(0, 6).map(({ one }) => ({ kind: "signal" as const, text: `${one.was} → ${one.now}`, at })) });
       for (const { key, one } of behind) ledger.savePrefsNote(actor_id, RENAMED, key, { ...one, used: true } satisfies Renamed);
     }
     saveTask(ledger, "tidy", actor_id, id, { fingerprint }, at);

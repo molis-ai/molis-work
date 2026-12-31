@@ -187,13 +187,16 @@ export class AssistantMemoryBridge {
     // What a plugin that carries the work draws from the person's words there names its conversation, not this work.
     const carried = work.executor.kind === "plugin" ? this.conversationOf(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, since: work.created_at, limit: 20 }) : [];
     const changes = [...new Map([...own, ...there].map(one => [one.change_id, one])).values()].sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0).slice(0, 20);
-    if (!facts.size && !changes.length) return { changes: [] };
+    // What the night added is told under the answer to what the person said last, here if nowhere before.
+    const spoken = [...rounds].reverse().find(one => !one.written_by && !one.goes_on) ?? rounds[0];
+    const night = spoken ? await memory.addedAtNight({ ...caller, project_id: work.scope.project_id }, { conversation: `work:${work.work_id}`, since: spoken.started_at }) : [];
+    if (!facts.size && !changes.length) return { changes: night };
     const listed = await memory.list(caller).catch(() => null), items = new Map((listed?.items ?? []).map(item => [item.memory_id, item]));
     for (const round of rounds) {
       const fact = facts.get(round.run_id), trail = fact && assistantMemoryTrail(fact, items);
       if (trail) round.memories_used = trail;
     }
-    return { changes: changes.map(change => ({ ...change, ...(listed ? { now: items.get(change.memory_id ?? "")?.spaces ?? null } : {}) })) };
+    return { changes: [...changes.map(change => ({ ...change, ...(listed ? { now: items.get(change.memory_id ?? "")?.spaces ?? null } : {}) })), ...night] };
   }
 }
 

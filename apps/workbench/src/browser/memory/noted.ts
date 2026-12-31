@@ -27,17 +27,20 @@ export function notedUnder(rounds: readonly NotedRound[]): { id: string; since: 
   return latest?.over && spoken ? { id: latest.id, since: spoken.started_at } : undefined;
 }
 
-/** What was kept from `since` on, one for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say, and what came of the night is no answer's. */
+/** What was kept from `since` on, one for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say, and what came of the night is told on a line of its own. */
 export function keptSince(kept: readonly MemoryKept[], since: string): MemoryKept[] {
   const last = new Map<string, MemoryKept>();
   for (const one of kept) {
-    if (!one.memory_id || one.account || !SAID.has(one.kind) || one.at < since || one.now === null && !takenBack(one)) continue;
+    if (!one.memory_id || one.account || one.night || !SAID.has(one.kind) || one.at < since || one.now === null && !takenBack(one)) continue;
     // Changed again after it was kept and only that taken back: what it said before is what is kept.
     const later = last.get(one.memory_id);
     if (!later || takenBack(later) && !takenBack(one)) last.set(one.memory_id, one);
   }
   return [...last.values()].reverse();
 }
+
+/** What the night added, told once under the first answer after it. */
+export const addedAtNight = (kept: readonly MemoryKept[]): MemoryKept[] => kept.filter(one => one.night && one.memory_id && (one.now !== null || takenBack(one))).reverse();
 
 function placeWords({ now, spaces }: MemoryKept, place: NotedPlace): string {
   const used = now ?? spaces;
@@ -48,15 +51,18 @@ function placeWords({ now, spaces }: MemoryKept, place: NotedPlace): string {
 const wordsOf = (one: MemoryKept): string => one.text || forgotten.get(one.change_id)?.text
   || say(one.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : one.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept");
 
-/** The line, and behind it each memory with what can be done about it. Nothing kept draws nothing. */
-export function notedLine(kept: readonly MemoryKept[], place: NotedPlace): string {
+/** Both lines under an answer: what was kept of what they just said, and what the night added before it. */
+export const notedLines = (kept: readonly MemoryKept[], since: string, place: NotedPlace): string => notedLine(keptSince(kept, since), place) + notedLine(addedAtNight(kept), place, true);
+/** One line, and behind it each memory with what can be done about it. Nothing kept draws nothing. */
+export function notedLine(kept: readonly MemoryKept[], place: NotedPlace, night = false): string {
   if (!kept.length) return "";
   const button = (label: string, act: string, { change_id }: MemoryKept, variant: "secondary" | "ghost" = "secondary") => renderButton({ label, size: "sm", variant, attrs: { "data-memory-noted": act, "data-memory-change": change_id } });
   const here = kept.filter(one => !takenBack(one));
   // What replaced an older one and was taken back left the older one in force: then it is not said that nothing is kept.
   const text = !here.length ? say(kept.every(one => KEPT.has(one.kind)) ? "workbench.memory-page.noted-undone" : "workbench.memory-page.ack-undone")
-    : kept.length > 1 ? say("workbench.memory-page.noted-n", { count: here.length }) : say("workbench.memory-page.noted-one", { text: wordsOf(here[0]!) });
-  return renderProcessLine({ state: "ended", brief: true, text, attrs: { "data-reading-key": "noted" }, steps: kept.map(one => {
+    : kept.length > 1 ? night ? say("workbench.memory-page.noted-night-n", { count: here.length }) : say("workbench.memory-page.noted-n", { count: here.length })
+      : night ? say("workbench.memory-page.noted-night-one", { text: wordsOf(here[0]!) }) : say("workbench.memory-page.noted-one", { text: wordsOf(here[0]!) });
+  return renderProcessLine({ state: "ended", brief: true, text, attrs: { "data-reading-key": night ? "noted-night" : "noted" }, steps: kept.map(one => {
     const widened = (one.now ?? one.spaces).includes(MEMORY_EVERYWHERE);
     const detail = takenBack(one) ? `<span>${escapeHtml(say("workbench.memory-page.ack-undone"))}</span>${mayComeBack(one) ? button(say("workbench.memory-page.ack-again"), "again", one) : ""}`
       : `<span>${escapeHtml(placeWords(one, place))}</span>${widened ? "" : button(say("workbench.memory-page.ack-everywhere-do"), "everywhere", one)}${KEPT.has(one.kind) || one.undoable ? button(say("common.control.undo"), "undo", one, "ghost") : ""}`;
@@ -101,7 +107,7 @@ export function notedAnswers({ post, find, reload: reread, opened }: NotedPorts)
   return { mine, takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener("toggle", event => {
       const line = event.target as HTMLDetailsElement;
-      if (!line.open || !line.closest('[data-reading-key="noted"]')) return;
+      if (!line.open || !line.closest('[data-reading-key="noted"], [data-reading-key="noted-night"]')) return;
       if (opened) opened(); else line.scrollIntoView({ block: "nearest" });
     }, { signal, capture: true });
     root.addEventListener("click", event => {
@@ -121,7 +127,7 @@ export function notedAnswers({ post, find, reload: reread, opened }: NotedPorts)
  */
 export function mountNoted(place: HTMLElement, signal: AbortSignal, opened: () => void): (about: { session: MemorySessionTarget; since: string }) => Promise<void> {
   let about: { session: MemorySessionTarget; since: string } | undefined, read: MemoryKeptHere | undefined, asked = 0;
-  const draw = () => { if (about && read) paintReading(place, notedLine(keptSince(read.kept, about.since), read.place)); };
+  const draw = () => { if (about && read) paintReading(place, notedLines(read.kept, about.since, read.place)); };
   const reread = async () => {
     if (!about) return;
     const mine = ++asked, found = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since), { signal });

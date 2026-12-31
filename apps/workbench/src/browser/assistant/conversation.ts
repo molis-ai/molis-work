@@ -9,7 +9,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { keptSince, notedLine, notedUnder } from "../memory/noted.js";
+import { notedLines, notedUnder } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
@@ -604,7 +604,7 @@ export function createConversation(options: Options) {
     const view = session.view;
     if (!view?.memory_changes?.length) return "";
     const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
-    return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
+    return under?.id === round.run_id ? notedLines(view.memory_changes, under.since, { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
   };
   const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {

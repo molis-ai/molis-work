@@ -886,7 +886,6 @@ test("91-3: conversation re-render keeps the fold button right after its user su
       glyph: () => new MiniElement("svg"),
       retries: { mark: noop, line: () => "" },
     },
-    nightly: { under: () => [] },
     session, reading: () => ({ objects: [], asked: new Map(), reports: new Map(), dismissedAiRead: new Set(), surface: () => "", glyph: () => "", undone: () => 0 }),
   });
 
@@ -2801,6 +2800,7 @@ test("P2-8② conversation renderReviewGroup routes inTool delegated reviews to 
     get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
   };
   const conv = assistantModule("conversation", globals).createConversation({
+    nightly: { under: () => [] },
     paintJump: noop, reaskQuestion: async () => {}, showError: noop,
     reviews: { mountWorkReview: noop, bindDrawn: noop },
     adoptView: () => true, poll: noop, render: noop, refresh: async () => {}, reload: async () => {}, input: new GroupElement("textarea"),

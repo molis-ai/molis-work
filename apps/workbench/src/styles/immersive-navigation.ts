@@ -444,7 +444,6 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench .mw-stage-item.is-open .mw-stage-entry { height: 28px; min-height: 28px; overflow: visible; }
   body.immersive-workbench .plugin-stage-detail-bar { min-height: 32px; padding: 4px 12px; gap: 8px; }
   body.immersive-workbench .plugin-stage-detail-bar > h1 { font-size: 13px; line-height: 1.3; }
-  body.immersive-workbench .mw-reference-detail > .plugin-stage-detail-bar { min-height: 32px; }
   body.immersive-workbench .plugin-stage-detail-bar[data-stage-back-only] { min-height: 32px; height: 32px; padding: 4px 12px; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { padding: 8px 16px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) h2 { font-size: 15px; }

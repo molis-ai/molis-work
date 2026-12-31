@@ -48,6 +48,19 @@ test('independent client modules preserve public methods, optional chains, write
   assert.equal(compactPluginModule(withNamedExport), withNamedExport);
 });
 
+test('an installed client shares dictionary prefixes and passes each complete key and value', async () => {
+  const keys = Array.from({ length: 16 }, (_, i) => `documents.confirmation.action-${i}`);
+  const calls = keys.map(key => `words?.t("${key}", text)`).join(',');
+  const source = transformSync(`export default (words, text) => [${calls}];`, { format: 'esm', target: 'es2022', minify: true }).code;
+  const code = compactPluginModule(source);
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(source));
+  const { default: draw } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const text = '  文件 / 記録 🙂\nnext.line  ';
+  const words = { t(key, value) { assert.equal(this, words); return [key, value]; } };
+  assert.deepEqual(draw(words, text), keys.map(key => [key, text]));
+  assert.deepEqual(draw(null, text), keys.map(() => undefined));
+});
+
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
   const calls = Array(16).fill('host.encodeURIComponent(String(value))').join(',');
   const source = `const String = n => "标签 " + n;

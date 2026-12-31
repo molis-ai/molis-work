@@ -4,9 +4,11 @@ The person's own assistant: a conversation it always answers for, the rounds of 
 
 ## Integration and boundaries
 
-**A conversation** (`StoredWork`, `assistant-store.ts`) is one piece of work with its rounds, cards, drafts and settings, in ten tables of the Home block `home` (`ASSISTANT_HOME_TABLES`, `assistant-tables.ts`). What it started from, used and produced are relations in the Context Ledger (`assistant-relations.ts`), and what it changed can be taken back from the change records it shares with the plugins (`change-undos.ts`).
+**A conversation** (`StoredWork`, `assistant-store.ts`) is one piece of work with its rounds, cards, drafts and settings, in twelve tables of the Home block `home` (`ASSISTANT_HOME_TABLES`, `assistant-tables.ts`). What it started from, used and produced are relations in the Context Ledger (`assistant-relations.ts`), and what it changed can be taken back from the change records it shares with the plugins (`change-undos.ts`).
 
 **A round** begins in `AssistantService` (`assistant-service.ts`): `assistant-send.ts` takes the person's message, `assistant-round-materials.ts` puts together what the round is given, `assistant-dispatch-rounds.ts` starts it on the Agent Host, and `assistant-round-actions.ts` says which actions it may see and run. `assistant-round-projection.ts` and `assistant-present.ts` read rounds back for the page. The instructions are in `prompts/` and are registered in `assistant-agent.ts`.
+
+**Proactive help** (`assistant-proactive.ts`, [decision 141](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-141)): `ProactiveGate` is the one gate for work the Assistant begins with nobody asking. It says whether a project may be looked over now, keeps each look and what it said, and counts both by the person's own day over every project. It is asked again inside the write that begins a look, so two windows never begin one too many. A look that is over, or whose permission is gone, hands in nothing.
 
 **A part it hands out** (`assistant-delegation.ts`) goes to one of its own sub-tasks, to a role, or to a plugin found by protocol and plugin id (`work-executor.ts`), never by name. The conversation stays the Assistant's: what comes back is told there, and it goes on by itself when what it waited for is here (`assistant-continuations.ts`).
 

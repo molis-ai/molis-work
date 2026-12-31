@@ -12,7 +12,7 @@ import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { hostWorkTitler } from "../work-titles.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
+import { attachPlatformDue, partitionHeldUntil, platformDueEntries } from "../partition-platform-services.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -70,6 +70,8 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
+import { arriveAtProject, changeProactive, lookedLately, startSuggestion } from "./assistant-proactive-http.js";
+import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
@@ -150,7 +152,7 @@ export function homeAssistant(home: string): AssistantService {
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */
-const services = new WeakMap<object, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals; reports: AssistantTaskReports; workChanges: () => void }>();
+const services = new WeakMap<object, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals; defaultFolder: HoldFolder; reports: AssistantTaskReports; workChanges: () => void }>();
 
 /** The Host owns the shared Assistant; closing a borrowed HTTP transport does not release it. */
 export function closeAssistantService(host: MolisWorkLocalHost): void {
@@ -162,7 +164,7 @@ export function closeAssistantService(host: MolisWorkLocalHost): void {
   services.delete(host);
 }
 
-export function assistantServiceFor(ports: AssistantHttpPorts): { service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals } {
+export function assistantServiceFor(ports: AssistantHttpPorts): { service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals; defaultFolder: HoldFolder } {
   const existing = services.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing;
   const store = ports.localHost.assistantStore?.();
@@ -217,6 +219,13 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     defaultFolder, chosenFolder,
     scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
+    proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
+      // Told by what has a new version since: a look only reads, so it is never the change itself. Without the records, or with a stretch of them missing, nobody can tell.
+      changedSince: async (project, at) => {
+        const found = await ports.localHost.observation?.layer.objectTouches(await personContext(project), at, { changed: true });
+        return !found ? null : found.touches.length > 0 || (found.missing.length ? null : false);
+      },
+      lately: async (project, since) => lookedLately(ports.localHost.observation?.layer, await personContext(project), since) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
@@ -334,7 +343,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   let letGoPlace = () => {}, letGoScheduled = () => {};
   const workChanges = () => { progressClosed = true; letGoPlace(); letGoScheduled(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); stopLearned(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
-  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
+  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, defaultFolder, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
@@ -348,7 +357,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
-    runningActions = assistantRunningRegistration(() => service.followUps);
+    runningActions = assistantRunningRegistration(() => service.followUps, () => ({ gate: service.gate, looks: service.looks, enabled: () => store.preferences.proactive(WEB_ACTOR).enabled }));
   // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
   // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
   const records = computerRecordFileSource(ports.homeDirectory);
@@ -461,6 +470,12 @@ const ofSubtaskReview = { ...ofSubtask, properties: { ...ofSubtask.properties, i
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: reviewDecision, required: ["decision", "version"] } } } as const;
 
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
+
+/** The project the workbench is on; a plugin's page has no part in what the Assistant says by itself. */
+const workbenchPartition = (entry: AssistantPageEntry) => {
+  if (entry.page) throw assistantErrors.scope("Only the workbench answers proactive help", { key: "common.error.forbidden" });
+  return pagePartition(entry);
+};
 
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);
@@ -670,6 +685,14 @@ export const assistantPanelActions = {
         beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
+  proactiveArrive: panel("proactive.arrive", "local_write", "Look over the project just opened", ofPanel, async (entry, _input, caller) => arriveAtProject(of(entry), await workbenchPartition(entry), caller), true),
+  proactiveStart: panel("proactive.start", "local_write", "Start on a suggestion", ofPanel, async (entry, { body }, caller) => {
+    const project = await workbenchPartition(entry), control = assistantPermissionCaller(caller, entry.page);
+    return startSuggestion(entry.ports, of(entry), project, String(body.suggestion_id ?? ""), { ...folderAccess(entry), ...entry.language(),
+      beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, { signal: caller.signal, assertCurrent: control.assertCurrent });
+  }, true),
+  proactiveChange: panel("proactive.change", "local_write", "Answer or arrange proactive help", ofPanel, async (entry, { body }, caller) =>
+    changeProactive(entry.ports, of(entry), await workbenchPartition(entry), pageBody<ProactiveChange>(body), caller, { signal: caller.signal, assertCurrent: assistantPermissionCaller(caller, entry.page).assertCurrent })),
 };
 
 export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "Assistant panel", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
@@ -688,6 +711,10 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts.length === 1) {
     const top = named<Panel<typeof ofPanel>>({ send: a.send, cards: a.cards, attachments: a.attachments }, parts[0]);
     return top && run(top.definition, { body });
+  }
+  if (parts.length === 2 && parts[0] === "proactive") {
+    const own = named<Panel<typeof ofPanel>>({ arrive: a.proactiveArrive, start: a.proactiveStart, change: a.proactiveChange }, parts[1]);
+    return own && run(own.definition, { body });
   }
   if (parts.length === 2 && parts[0] === "followups" && parts[1] === "remove") return run(a.followupRemove.definition, { body });
   if (parts[0] !== "works" || !parts[1]) return undefined;

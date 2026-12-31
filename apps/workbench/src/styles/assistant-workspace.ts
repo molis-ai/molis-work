@@ -200,21 +200,21 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-hello > svg { width:72px; height:auto }
   & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
-  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
+  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; gap:7px; border-color:transparent; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
   & .talk-offers > .mw-btn:hover { background:var(--nav-hover); color:var(--ink) }
   & .talk-offers .assistant-glyph-icon { display:grid; flex:none }
   & .talk-offers svg { width:15px; height:15px }
   & .talk-offers > .mw-btn > span:last-child { line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   & .talk-offers > .mw-btn:has(small) { height:auto }
   & .talk-offers small { display:block; line-height:1.3; white-space:normal; overflow-wrap:anywhere }
-  & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional)) > .talk-offers, &[data-assistant-start] .assistant-panel[data-posting] ~ :is(.talk-hello,.talk-offers) { display:none }
+  & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional),[data-dictating]) > .talk-offers, &[data-assistant-start] .assistant-panel[data-posting] ~ :is(.talk-hello,.talk-offers) { display:none }
   & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
   &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }
   /* Sent again: the old reason goes with the words. */
   & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island][data-receiver=page] > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
-  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent-strong); background:none; box-shadow:none; font-size:13px; font-weight:500 }
+  & .talk-unsent .mw-btn { display:inline-flex; padding:0 5px; border-color:transparent; color:var(--accent-strong); background:none; box-shadow:none; font-size:13px; font-weight:500 }
   & .talk-unsent .mw-btn:hover { background:var(--nav-hover) }
   & .talk-unsent [data-molis-call-id] { display:flex; margin:4px auto 0; color:var(--muted); font-weight:400 }
   & .talk-unsent:not([data-diagnostics]) [data-molis-call-id] { display:none }
@@ -300,6 +300,7 @@ ${TALK_EDITOR_FIRST}  }
   & .home-hello { position:absolute; inset:auto 0 calc(100% + 22px); padding-inline:19px; pointer-events:none }
   & .home-hello > h2 { margin:0; color:var(--ink); font-size:30px; font-weight:600; line-height:1.3; letter-spacing:-.01em; overflow-wrap:anywhere; text-wrap:balance }
   & .home-offers { position:absolute; inset:calc(100% + 16px) 0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding-inline:11px }
+  & [data-assistant-island]:has([data-dictating]) > .home-offers { display:none }
   & .home-offer { appearance:none; display:inline-flex; align-items:center; gap:7px; min-height:30px; padding:0 8px; border:0; border-radius:8px; background:none; color:var(--ink-soft); font:inherit; font-weight:var(--weight-control,500); cursor:pointer; transition:color var(--dur-hover) var(--ease-quint),background-color var(--dur-hover) var(--ease-quint) }
   & .home-offer > svg { flex:none; width:15px; height:15px }
   & .home-offer:is(:hover,:focus-visible) { background:var(--nav-hover); color:var(--ink) }

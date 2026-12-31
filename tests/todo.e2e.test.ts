@@ -9,7 +9,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { TODO_ACTION_PERMISSIONS, TODO_BATCH_SUBJECT_KIND, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots, specEvidenceDirectory } from "./fixtures/review-evidence.js";
 import { untilPasses } from "./fixtures/until-passes.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
@@ -184,6 +184,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click(`${rowOf("明天前给王总回电话")} .todo-title`);
   await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '明天前给王总回电话'");
   assert.equal(await evaluate("JSON.parse(document.querySelector('[data-todo=workbench]').dataset.assistantContext).object.id"), call.id);
+  // The overflow key is a summary, on the same line as the ordinary actions in a wide pane.
+  const faces = await evaluate<number[]>(`[...document.querySelectorAll('[data-todo-pop-open=status], .todo-acts [data-todo-complete], .todo-more > summary')].map(el =>
+    matchMedia('(pointer: coarse)').matches ? el.clientHeight : el.offsetHeight)`);
+  assert.deepEqual(faces, [28, 28, 28], "status, complete and more");
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");
@@ -860,4 +864,65 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
     top = document.querySelector('[data-todo-batch-review="${last}"]').getBoundingClientRect().top; return { scrolled: list.scrollTop, gap: Math.round(top - box.top), below: Math.round(box.bottom - top) }; })()`);
   assert.ok(seen.scrolled > 0, `the list was scrolled down to the batch: ${JSON.stringify(seen)}`);
   assert.ok(seen.gap >= -1 && seen.below > 120, `the batch sits at the top of what the person sees, not scrolled away again: ${JSON.stringify(seen)}`);
+});
+
+test("the Assistant's work on a to-do that cannot be read is not taken for none: what was read stays, and nothing is handed over again", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser, todo = builtinPluginUuid("todo");
+  const store = openTodoStore(homeDirectory, undefined, projectId!);
+  let id: string;
+  try { id = store.create({ title: "复核交付" }, { actor: "user", actorId: "test" }).item.id; } finally { store.close(); }
+  // No conversation runs here, so what the Assistant would list is stood in for.
+  browser.observePageClient(todo, `
+    window.reads = "off"; window.asked = 0; window.sent = []; window.works = [{ work_id: "w1", title: "复核交付", state: "waiting-input", results: [] }];
+    window.addEventListener("molis:assistant-message", event => { if (event.detail.purpose === "delegate") window.sent.push(event.detail.work_id ?? "new"); });
+    const real = host.invokeAction.bind(host);
+    host = new Proxy(host, { get: (target, key) => key !== "invokeAction" ? Reflect.get(target, key, target) : async (ref, input) => {
+      if (ref.capability_id !== "assistant.works.related") return real(ref, input);
+      window.asked++;
+      if (window.reads === "off") throw new Error("连不上服务");
+      return { works: window.works };
+    } });`);
+  const page = await pluginFrameBrowser(t, browser, todo);
+  const shown = () => page.evaluate<{ alert: string; work: boolean; delegate: boolean }>(`(() => { const seen = selector => { const node = document.querySelector(selector); return node?.checkVisibility() ? node.textContent.trim() : ""; };
+    return { alert: seen("[data-todo-works-alert-text]"), work: !!seen("[data-todo-continue-work=w1]"), delegate: !!seen("[data-todo-delegate]") }; })()`);
+  const asked = () => page.evaluate<number>("window.asked"), idle = "!document.querySelector('[data-todo-delegate]').disabled";
+  const failed = "助理工作刷新失败：连不上服务";
+  await browser.setViewport(1440, 950);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${todo}` }, sessionId));
+  await browser.surfaceReady(todo);
+  await page.click("[data-todo-view=all]");
+  await page.waitFor(`!!document.querySelector('[data-todo-row="${id}"]')`);
+  await page.click(`[data-todo-row="${id}"] .todo-title`);
+  await page.waitFor("document.querySelector('[data-todo-works-alert]').checkVisibility()");
+  assert.deepEqual(await shown(), { alert: failed, work: false, delegate: true });
+
+  let before = await asked();
+  await page.click("[data-todo-delegate]");
+  await page.waitFor(`window.asked > ${before} && ${idle}`);
+  assert.deepEqual(await page.evaluate("window.sent"), [], "nothing is handed over while it is not known whether work is going on");
+
+  await page.evaluate("window.reads = 'on'");
+  await page.click("[data-todo-works-retry]");
+  await page.waitFor("!document.querySelector('[data-todo-works-alert]').checkVisibility()");
+  assert.deepEqual(await shown(), { alert: "", work: true, delegate: false });
+
+  await page.evaluate("window.reads = 'off'");
+  notifyPluginPage(browser, todo);
+  await page.waitFor("document.querySelector('[data-todo-works-alert]').checkVisibility()");
+  assert.deepEqual(await shown(), { alert: failed, work: true, delegate: false }, "the work read earlier stays");
+
+  await page.evaluate("window.reads = 'on'; window.works = []");
+  notifyPluginPage(browser, todo);
+  await page.waitFor("document.querySelector('[data-todo-delegate]').checkVisibility()");
+  assert.deepEqual(await shown(), { alert: "", work: false, delegate: true });
+
+  // Begun elsewhere since: pressing goes on with that work.
+  await page.evaluate("window.works = [{ work_id: 'w1', title: '复核交付', state: 'running', results: [] }]");
+  before = await asked();
+  await page.click("[data-todo-delegate]");
+  await page.waitFor("window.sent.length > 0");
+  assert.deepEqual(await page.evaluate("window.sent"), ["w1"]);
+  assert.ok(await asked() > before);
 });

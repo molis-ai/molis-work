@@ -142,16 +142,27 @@ test("Images: deleting a local copy refuses an edit committed after the snapshot
   assert.deepEqual(service.listJobs("p"), []);
 });
 
-test("S12 Images reports a committed deletion even if removing its image file fails afterwards", async t => {
+test("Images brings back a deleted job until its time is over or its place is taken", async t => {
   const { database, notices, service, add } = localGenerations(t);
   add("gone");
   const images = [{ id: "picture", filename: "picture.png", mime_type: "image/png", byte_length: 10 }];
   database.raw.prepare("UPDATE jobs SET status = 'succeeded', images_json = ?, finished_at = created_at WHERE id = ?").run(JSON.stringify(images), "gone");
-  const control = { beforeEffect: async () => {} };
-  await assert.rejects(service.deleteJob("p", "gone", control), { message: "image file cleanup failed" });
+  const control = { beforeEffect: async () => {} }, before = service.getJob("p", "gone");
+  // The file writer of this fixture refuses every write: a deletion leaves the files where they are.
+  const first = await service.deleteJob("p", "gone", control);
   assert.deepEqual(service.historyPage("p", {}), { items: [], next_cursor: null });
   await assert.rejects(service.deleteJob("p", "gone", control), { code: "images.not_found" });
+  assert.deepEqual(await service.restoreJob("p", "gone", first.deleted_at, control), before);
+  assert.deepEqual(service.getJob("p", "gone"), before);
   assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "gone" }] }]);
+  await assert.rejects(service.restoreJob("p", "gone", first.deleted_at, control), { code: "images.request_conflict" });
+
+  const second = await service.deleteJob("p", "gone", control);
+  add("gone");
+  await assert.rejects(service.restoreJob("p", "gone", second.deleted_at, control), { code: "images.request_conflict" });
+  database.raw.exec("DELETE FROM jobs; UPDATE deleted_jobs SET deleted_at = 1");
+  await service.recover(control);
+  assert.deepEqual(database.all("SELECT id FROM deleted_jobs"), []);
 });
 
 test("An uncaptioned saved picture can cross spaces only with the picture and a valid identity mapping", () => {
@@ -278,7 +289,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
     const authority = aiReadingAuthority(cards, agent, edit, input)!;
     assert.throws(() => authority.assertCurrent(), { code: "knowledge.excluded" });
   }
-  const edited = await harness.actions.invoke(agent, { capability_id: edit.capability_id }, input);
+  const edited = await harness.actions.invoke(agent, { capability_id: edit.capability_id }, input) as { update?: { previous: { prompt: string; revision: string } } };
   const { subject, revision } = await call.invoke(imagesActions.subject, { subject_id: draft.id });
   assert.deepEqual(actionInputSubject(edit.action, input), subject);
   assert.deepEqual(actionResultSubject(edit.action, input, edited), { subject, revision });
@@ -291,6 +302,10 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.deepEqual(records.round([edit, input, same]), []);
   assert.equal(actionResultSubject(edit.action, input, same), null);
   assert.deepEqual(changedObjects(edit, input, same), []);
+  const { previous } = edited.update!;
+  assert.equal((await call.invoke(imagesActions.restore, { id: draft.id, previous })).job.prompt, "雪山");
+  await assert.rejects(call.invoke(imagesActions.restore, { id: draft.id, previous }), { code: "images.request_conflict" });
+  await call.invoke(edit, input);
   assert.equal((await copy(recipe)).open.id, draft.id);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
   // Reusing a settled request_id for a different version (across picture/recipe kinds) must reject with 409 conflict.
@@ -339,7 +354,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.equal(fileWrites, writes);
   assert.equal(files.size, 1);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
-  assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
+  assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, draft.id, draft.id, picture.id], "the edit, its undo and the edit again each say so");
   // Another window saved both copies after this page opened its editor and deletion dialog.
   assert.ok(context.services);
   const routes = imagesRoutes({ ...context, actor_id: "me", services: { ...context.services, actions: {
@@ -359,7 +374,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const staleEdit = await save(draft.revision), staleDelete = await remove(picture.revision);
   const stored = (await call.invoke(imagesActions.list, {})).items;
   assert.deepEqual([staleEdit.status, staleDelete.status, stored.find(j => j.id === draft.id)?.prompt,
-    stored.find(j => j.id === picture.id)?.prompt, files.size, notices.length], [409, 409, "雪山日出", "封面", 1, 4]);
+    stored.find(j => j.id === picture.id)?.prompt, files.size, notices.length], [409, 409, "雪山日出", "封面", 1, 6]);
   assert.equal((staleEdit.body as { text_key: string }).text_key, "images.error.copy-changed");
   assert.equal((staleDelete.body as { text_key: string }).text_key, "images.error.job-changed");
   const latest = stored.find(j => j.id === draft.id)!;
@@ -370,12 +385,12 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.notEqual(changed.revision, revision);
   assert.equal(changed.revision, (await call.invoke(imagesActions.subject, { subject_id: draft.id })).revision);
   assert.equal((await save(latest.revision)).status, 200, "retrying the same edit makes no second change");
-  assert.equal(notices.length, 5);
+  assert.equal(notices.length, 7);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "我的草稿\r\n🌄");
   assert.equal((await remove(current.revision)).status, 200);
   await assert.rejects(copy(uuid), { code: "images.not_found" });
   assert.equal(fileWrites, writes);
-  assert.equal(files.size, 0);
+  assert.equal(files.size, 1, "Recently deleted keeps the image available for restore");
 });
 
 // P2-4 (WLN-39): restored from mainline-missed-runs.test.ts — Images background.tasks -> background.tasks.command stop & stale task refusal.

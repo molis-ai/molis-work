@@ -37,5 +37,7 @@ export const IMAGES_DATABASE: PartitionPluginDatabaseDeclaration = {
     created_at TEXT NOT NULL, finished_at TEXT, runner_id TEXT
   );
   CREATE INDEX jobs_created ON jobs(created_at DESC, id DESC);
+  -- A deleted job, whole, until its time to be taken back is over; its files stay as long. This device's own: it is not synced.
+  CREATE TABLE deleted_jobs (id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL, job_json TEXT NOT NULL);
   ${OVERVIEW_TABLE_SQL}
 ` };

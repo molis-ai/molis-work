@@ -84,12 +84,15 @@ interface Clients {
   crossSpace: typeof import("./cross-space.js");
   sync: typeof import("./sync/entry.js");
   storage: typeof import("./storage/entry.js");
+  deleted: typeof import("./deleted/entry.js");
   usage: typeof import("./usage/entry.js");
   subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");
   checks: typeof import("./checks/entry.js");
+  proactive: typeof import("./proactive/entry.js");
   notices: typeof import("../notifications/entry.js");
   matters: typeof import("../matters/entry.js");
+  suggestions: typeof import("../suggestions/entry.js");
 }
 
 // Keep the synchronous path for an already opened section. Concurrent requests share

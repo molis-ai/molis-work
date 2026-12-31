@@ -8,7 +8,7 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_REQUEST, SCHEDULED_UNAVAILABLE } from "./assistant-agent.js";
+import { ASSISTANT_LOOK_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_REQUEST, SCHEDULED_UNAVAILABLE } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import type { AssistantDispatch, AssistantDispatchLinks } from "./assistant-dispatch.js";
 import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./assistant-errors.js";
@@ -20,7 +20,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import { assertSubtaskRun } from "./assistant-work-control.js";
-import { assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantAgentWork, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ended_at"> | null | undefined, intent?: SendIntent) {
@@ -29,7 +29,8 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
   if (intent?.schedule_label && latest && !agentRoundOver(latest))
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-  if (intent?.steer_run_id && intent.steer_run_id !== latest?.ref.run_id)
+  const target = intent?.steer_run_id ?? intent?.only_after;
+  if (target && (!latest || latest.ref.run_id !== target || (intent?.only_after && !isTerminalAgentPhase(latest.phase))))
     throw assistantErrors.stale("The addressed run is no longer current", { key: "workbench.assistant-send.run-changed" });
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !agentRoundOver(latest)))
     throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
@@ -44,6 +45,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
+  if (intent?.event?.source === "look") return { kind: "look" };
   if (intent?.event?.source === "delegation" && intent.event.person_said?.length) return { kind: "delegation", person_said: intent.event.person_said };
   if (intent?.event?.source === "folder-answer") return { kind: "folder-answer" };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
@@ -73,7 +75,7 @@ type ReportTurnAdapter = Parameters<typeof stopAndWait>[0] & { readSession(ref: 
 export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRef, session: AgentSessionView, reports: (runId: string) => boolean): Promise<AgentSessionView> {
   const running = session.latest_run && !agentRoundOver(session.latest_run) ? session.latest_run.ref : undefined;
   const role = session.latest_run?.frozen?.role_id;
-  if (!running || (role !== ASSISTANT_REPORT_ROLE_ID && role !== ASSISTANT_SCHEDULED_ROLE_ID && !reports(running.run_id))) return session;
+  if (!running || (role !== ASSISTANT_REPORT_ROLE_ID && role !== ASSISTANT_SCHEDULED_ROLE_ID && role !== ASSISTANT_LOOK_ROLE_ID && !reports(running.run_id))) return session;
   await stopAndWait(adapter, running);
   const after = await adapter.readSession(ref);
   if (after.latest_run && !agentRoundOver(after.latest_run)) throw assistantErrors.state("Report round still active", { key: "workbench.assistant.error.report-running" });
@@ -207,7 +209,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   });
   // A time that came and nobody there: this round and those the Host goes on with from it only read, and hand on to whom the person chose.
   const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
-  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen }) : authority; };
+  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -248,7 +250,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     beforeEffect: async () => { await authority.beforeStart?.(); },
     assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
   };
-  const role = only_reads && !work.reply_target ? intent?.schedule_label || chosen ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
+  const role = only_reads && !work.reply_target ? intent?.event?.source === "look" ? ASSISTANT_LOOK_ROLE_ID : intent?.schedule_label || chosen ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
   if (!work.session_id) {
     work = await deps.openSession(host, work, authority, role, stillHeld);
     assertStartCurrent();
@@ -262,11 +264,15 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   assertSendCurrent(stillCurrent);
   const snapshot = await adapter.readSession(sessionRef(work));
   assertFreshReport(Boolean(snapshot.latest_run));
-  const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
+  // Finishing a setup cannot stop a report another window has since started.
+  const session = intent?.only_after ? snapshot : await reportTurn(adapter, sessionRef(work), snapshot, runId => store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
   if (session.recovery) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
   assertSendCurrent(stillCurrent);
   const latest = session.latest_run;
   assertDispatchTarget(latest, intent);
+  // Starting a round takes the queue. An automatic follow-up needs to know it is empty.
+  if (intent?.only_after && (session.queued_inputs?.length !== 0 || session.unsettled_write || session.unsettled_below || session.checkpoint_busy))
+    throw assistantErrors.stale("The conversation has pending work", { key: "workbench.assistant-send.run-changed" });
   // A round that ended on a write nobody knows the outcome of is over: the person is heard, and only writing waits for their word on it.
   if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
     if (latest.phase === "reconcile-required" && !agentRoundOver(latest)) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
@@ -317,7 +323,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, chosen, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
   // Before the wait is withdrawn: what the person says now may take up what it was for.
-  const waiting = intent?.byHost ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
+  const waiting = intent?.byHost && !intent.only_after ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
+  if (intent?.only_after && waiting.length)
+    throw assistantErrors.stale("The conversation is waiting for a reply", { key: "workbench.assistant-send.run-changed" });
   const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "The user updated the task; proceed with the latest instructions", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);
@@ -355,9 +363,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     handle = await link.delegations.dispatches.placeRound(conversationOf(work), inputEffect, async () => {
       assertSendCurrent(stillCurrent);
       dispatchHanded = true;
-      const permission = (!intent?.report_only || chosen) && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
-      // The permission is the conversation's, whichever narrower role this one round runs as.
-      const delegation = permission && chosen ? { ...permission, round_role_id: role } : permission;
+      const whole = (!intent?.report_only || chosen) && host.workLifetimes?.(RUNTIME) ? assistantAgentWork(work) : undefined;
+      // The work is the conversation's, whichever narrower role this one round runs as.
+      const agentWork = whole && chosen ? { ...whole, round_role_id: role } : whole;
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
       // What a round is held to goes with its own rules and is gone with it: a report only reads, and the person's next round does not. What to
@@ -371,7 +379,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
-        { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => true } : {}),
+        { ...authority, ...intent?.folder?.authority, ...(agentWork ? { work: agentWork } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => true } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
           round_instructions: directives, ...(event && !intent?.report_only ? { task_instruction: event.prompt } : {}), prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });

@@ -621,11 +621,12 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         return { ...(contents ? { pieces } : {}), stays_here };
       };
       if (intent.kind === "layout") {
-        const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, {
+        // The page steps back by itself; which change an undo names is for whoever made it elsewhere.
+        const { change_id: _change, ...state } = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, {
           layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}),
           ...(intent.replacing !== undefined ? { replacing: intent.replacing } : {}),
           ...(intent.reviewed_layout !== undefined ? { reviewed_layout: intent.reviewed_layout } : {}),
-        }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
+        }) : layoutCall<{ change_id?: string }>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
         deliver({ ...state, ...shownPieces(state, intent.change !== "save" || Boolean(intent.replacing)) } satisfies HomeLayoutAnswer);

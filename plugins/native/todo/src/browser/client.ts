@@ -119,7 +119,10 @@ const detailPaneHtml = () => `
               </div>
             </section>
             <section class="todo-works" data-todo-works-section aria-label="${uiText("todo.link.work")}" hidden>
-              <p class="todo-none" data-todo-works-error role="status" hidden></p>
+              <div class="mw-alert mw-alert--warning" data-todo-works-alert role="status" aria-live="polite" hidden>
+                <p data-todo-works-alert-text></p>
+                <div class="mw-alert__actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-todo-works-retry>${uiText("common.recovery.retry")}</button></div>
+              </div>
               <div data-todo-works></div>
             </section>
             <textarea class="todo-notes" data-fit data-todo-field="notes" rows="2" aria-label="${uiText("todo.field.notes")}" placeholder="${uiText("todo.field.notes-placeholder")}"></textarea>

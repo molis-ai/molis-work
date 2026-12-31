@@ -132,7 +132,7 @@ components:
 - 总结以正文和引用为主体；采用后保留摘要、材料与下一步。
 - 浅深主题共用结构；窄屏保留主操作、新建与项目切换。
 
-事实来源：[需求](../../../../../specs/archive/molis-work-onboarding-prototype/spec.md)、[方向契约](index.html)、[样式](style.css)、[交互](app.js)。根 PRODUCT.md 仅提供品牌和可访问性背景；本文件不更新其产品定位。浅深配色、字号和焦点等局部差异按原型实际代码记录，不反向修改根规范。
+事实来源：[需求](../../../../../specs/archive/molis-work-onboarding-prototype/spec.md)；方向契约 `index.html`、样式 `style.css` 与交互 `app.js` 已从工作树移除并保留在 Git 历史 `a45ddf09fc`。根 PRODUCT.md 仅提供品牌和可访问性背景；本文件不更新其产品定位。浅深配色、字号和焦点等局部差异按原型实际代码记录，不反向修改根规范。
 
 当前完成等级为可交互原型：全部来源、连接、模型和项目都是演示；规则生成总结，localStorage 保存本浏览器状态，未接真实读取、模型或项目数据库。详见 [模拟边界](README.md) 与 [验证记录](review/verification.md)。独立审阅最终 `ship` 仅确认窄屏项目切换修复，不能作为生产发布或用户验收结论。
 
@@ -170,7 +170,7 @@ components:
 
 ## Elevation & Depth
 
-默认表面平整，通过背景层次与细线分区。清单、建议和项目正文不使用装饰阴影；dialog 才使用柔和投影与遮罩，具体值保存在 [sidecar](.impeccable/design.json)。Toast 以反色短暂反馈，不遮挡核心内容。
+默认表面平整，通过背景层次与细线分区。清单、建议和项目正文不使用装饰阴影；dialog 才使用柔和投影与遮罩，具体值曾保存在原 `.impeccable/design.json`（已移入 Git 历史）。Toast 以反色短暂反馈，不遮挡核心内容。
 
 ## Shapes
 
@@ -187,7 +187,7 @@ components:
 
 交互过渡以 150–180ms 背景/位移反馈为主；进度条用 650ms transform，读取图标缓慢旋转。减少动态效果偏好会停用动画与过渡；切换页面不重复入场动画。
 
-字体复用 `packages/design-system/fonts/`，Lucide 复用已安装库，Gmail/飞书标识复用 `apps/workbench/src/assets/connector-icons/`；映射见 [server.mjs](server.mjs)。没有随页面交付的栅格装饰资产。以下是 CUA 实际浏览器原始输出，仅为审阅证据，没有后期加工：[桌面清单](review/sources-selected-desktop.png)、[窄屏清单](review/sources-mobile.png)、[深色清单](review/sources-desktop-dark.png)、[总结](review/summary-desktop.png)、[窄屏项目](review/workspace-mobile.png)、[深色项目切换](review/project-switch-mobile-dark.png)。捕获尺寸说明见验证记录。
+字体复用 `packages/design-system/fonts/`，Lucide 复用已安装库，Gmail/飞书标识复用 `apps/workbench/src/assets/connector-icons/`；映射原见 `server.mjs`（Git 历史 `a45ddf09fc`）。没有随页面交付的栅格装饰资产。以下 CUA 实际浏览器原始审阅截图均已移入 Git 历史 `a45ddf09fc`：`review/sources-selected-desktop.png`（桌面清单）、`review/sources-mobile.png`（窄屏清单）、`review/sources-desktop-dark.png`（深色清单）、`review/summary-desktop.png`（总结）、`review/workspace-mobile.png`（窄屏项目）、`review/project-switch-mobile-dark.png`（深色项目切换）。捕获尺寸说明见验证记录。
 
 ## Do's and Don'ts
 

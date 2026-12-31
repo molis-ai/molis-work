@@ -8,7 +8,7 @@ import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterChoiceRef, type Cha
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
-import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog, type PluginRoleSource } from "@molis-ai/molis-work-module-characters";
+import { bindCharactersActions, bindOriginalUsages, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, originalUsagesAction, type CharactersActionPorts, type CharactersAgentCatalog, type PluginRoleSource } from "@molis-ai/molis-work-module-characters";
 import { charactersManageLink } from "./agent-definitions/kit-report.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { createCharacterDiscovery } from "./character-import-discovery.js";
@@ -38,12 +38,18 @@ export function charactersActionProvider(runtime: MolisWorkProjectRuntime, optio
   }, permissions);
 }
 
+const PROVIDER = { provider_id: CHARACTER_PLUGIN_ID, title: "Characters", title_text: { owner: "workbench", key: "workbench.provider.characters" }, kind: "system" } as const;
+
+/** What belongs to the person and to no project. */
+export const characterOriginalsProvider = (homeDirectory: string): ActionProviderRegistration => ({ provider: PROVIDER, definitions: [originalUsagesAction],
+  handlers: [bindOriginalUsages(LOCAL_PERSON_ACTOR_ID, () => charactersOwner.open(resolveConfiguredHome(homeDirectory), LOCAL_PERSON_ACTOR_ID))] });
+
 export type CharactersProject = Pick<MolisWorkProjectRuntime, "project_id">;
 
 export function charactersProvider(project: CharactersProject, actionPorts: CharactersActionPorts, agent?: CharactersAgentCatalog, permissions?: UnifiedPermissionService): ActionProviderRegistration {
   const trackedPermissions = permissions as RevocationTrackedPermissionService | undefined;
   return {
-    provider: { provider_id: CHARACTER_PLUGIN_ID, title: "Characters", title_text: { owner: "workbench", key: "workbench.provider.characters" }, kind: "system", project_id: project.project_id },
+    provider: { ...PROVIDER, project_id: project.project_id },
     definitions: CHARACTERS_ACTIONS,
     handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => {
       const hold = holdAssetEditPermission(trackedPermissions, "character", trackedPermissions?.revocationEpoch?.());

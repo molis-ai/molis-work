@@ -286,19 +286,17 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
         ...(context.passive ? {} : { actions: [...fix, check ? open(check.run.check_id) : setting] }), ...rowKey(run, `own-check:${key}`) };
     });
     const unlooked = uncheckedLines(run.checks).map(({ key, name, meta }): MwMadeRow => ({ name, meta, mark: "idle", ...(context.passive ? {} : { actions: [setting] }), ...rowKey(run, `own-check:${key}`) }));
-    // A previous command remains evidence for its own round. Reading code never produces a new command result.
-    if (run.frozen?.role_id === "reader" && run.frozen.text_materials?.some(item => item.material_id === "rerun-check")) {
-      return [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle", attention: true, ...rowKey(run, "read-only-check") }];
-    }
     const offer = rerun || none && context.goesOn ? {
       attention: true,
-      ...(!context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.card.rerun-check"),
-        attrs: { "data-coding-rerun-checks": run.ref.run_id, ...(rerun ? { "data-coding-check-call": rerun } : {}) } }] } : {}),
       meta: passed ? uiText.text("coding.round.card.read-previous", { result: checkWords(passed) }) : uiText.text("coding.round.card.read-project"),
+      ...(!context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.card.rerun-check"),
+        attrs: { "data-coding-read-check": run.ref.run_id, ...(rerun ? { "data-coding-check-call": rerun } : {}) } }] } : {}),
     } : {};
+    const inspected = run.frozen?.role_id === "reader" && run.frozen.text_materials?.some(item => item.material_id === "rerun-check");
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true })), ...mine.filter(row => row.attention),
       ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...offer })] : []), ...mine.filter(row => !row.attention), ...unlooked,
-      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...offer, ...rowKey(run, "check:none") }] : [])];
+      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...offer, ...rowKey(run, "check:none") }] : []),
+      ...(inspected ? [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle" as const, attention: true, ...rowKey(run, "read-only-check") }] : [])];
   };
 
   /** Why it did not come to its end, and the way on. Only the newest round can be gone on from; one that was cut off is closed first. */

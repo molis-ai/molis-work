@@ -21,7 +21,7 @@ import { MEMORY_TOOLS } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
-const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", CARDS = ["notices", "working", "naming"].map(id => `system.assistant/conversation/${id}`);
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", CARDS = ["notices", "getting-around", "naming"].map(id => `system.assistant/conversation/${id}`);
 type Block = { type?: string; text?: string };
 /** The words of memories in a request, as often as they are said. */
 const words = (request: CodingProviderRequest) => recalledMemories(request).map(entry => entry.text);

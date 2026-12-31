@@ -204,9 +204,13 @@ export class DueRegistry {
     });
   }
 
+  private lastHold(partitionId: string) {
+    return this.db.prepare("SELECT since, until FROM due_holds WHERE partition_id = ?").get(partitionId) as { since: string; until: string } | undefined;
+  }
+
   /** Until when what this partition does by itself is held back, or null. */
   heldUntil(partitionId: string): string | null {
-    const until = (this.db.prepare("SELECT until FROM due_holds WHERE partition_id = ?").get(partitionId) as { until: string } | undefined)?.until;
+    const until = this.lastHold(partitionId)?.until;
     return until !== undefined && until > this.now().toISOString() ? until : null;
   }
   /** Keep a rule until its last occurrence, even when the person may need to resume it early to use it. */
@@ -535,19 +539,22 @@ export class DueRegistry {
           expired.push({ ...row, expired_at: at });
           continue;
         }
-        // The initial occurrence may predate a hold and still be in the registry when the Host returns.
-        const hold = this.db.prepare("SELECT since, until FROM due_holds WHERE partition_id = ?").get(row.partition_id) as { since: string; until: string } | undefined;
+        // An outstanding wake may predate a hold that ended while the Host was away.
+        const hold = this.lastHold(row.partition_id);
         let missed: string | null = row.due_at;
         while (missed !== null && Date.parse(missed) < oldest) {
           this.note({ ...row, due_at: missed }, "expired", at);
           expired.push({ ...row, due_at: missed, expired_at: at });
           // A Home closed for years is not walked day by day: only the times still kept are noted, and an interval's gap is noted once.
-          // nextTime is exclusive. For intervals take the latest eligible tick, including the exact grace boundary.
+          // nextTime is exclusive. Seek the latest tick, including one exactly at the start of the grace period.
           const after = isInterval(row.repeat)
             ? Math.max(oldest - 1, now.getTime() - row.repeat.every_minutes * 60_000)
             : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS);
           missed = nextTime(row.repeat, after);
-          if (hold && missed && missed > hold.since && missed < hold.until) missed = nextTime(row.repeat, Date.parse(hold.until) - 1);
+          // Keep earlier missed dates, but only the original outstanding wake may still run from before a hold.
+          if (hold && missed && missed < hold.until && (missed > hold.since || Date.parse(missed) >= oldest)) {
+            missed = nextTime(row.repeat, Date.parse(hold.until) - 1);
+          }
         }
         this.advance(row, missed ? { due_at: missed } : this.nextHeld(row.partition_id, row.repeat, now.getTime()));
         if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });
@@ -765,7 +772,6 @@ export class DueTimer {
     } catch (error) {
       if (this.closed && woken) return;
       const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
-      // Neither waiting for this owner's turn nor time spent attempting delivery pays down the retry delay.
       this.putOff.set(key, { entry, until: Math.max(now.getTime(), this.now()) + wait, wait });
       this.options.failed?.(entry, error);
     }

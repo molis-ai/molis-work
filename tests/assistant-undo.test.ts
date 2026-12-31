@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -31,18 +32,6 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
-}
-
-function reply(tool?: { name: string; input: unknown }, text = "Done."): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name: tool.name, input: {} } : { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
 const noteSchema = { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] };
@@ -90,16 +79,16 @@ test("a change that can be undone runs when asked without a confirmation, and th
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
-    return (script[turn++] ?? (() => reply()))(JSON.parse(body));
+    return (script[turn++] ?? (() => reply(undefined, "Done.")))(JSON.parse(body));
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => local.permissions.service);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
-      undefined, undefined, undefined, () => store.confirmAlways("web-user")),
+    authority: async work => assistantRoundActions(local, work, undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
+      undefined, undefined, undefined, store.policies.forRound("project")),
     // The person's own actions, for taking a change back by their click.
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
@@ -196,18 +185,18 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
-    return (script[turn++] ?? (() => reply()))(JSON.parse(body));
+    return (script[turn++] ?? (() => reply(undefined, "Done.")))(JSON.parse(body));
   }));
   const flags = { model: true }, wordReads: string[] = [];
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => local.permissions.service);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     stepWords: async work => { wordReads.push(work.work_id); return capabilityStepReader({ homeDirectory: home }); },
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
-      undefined, undefined, undefined, () => store.confirmAlways("web-user")),
+    authority: async work => assistantRoundActions(local, work, undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
+      undefined, undefined, undefined, store.policies.forRound("project")),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
@@ -217,7 +206,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
 }
 
 test("an assistant snapshot resolves a round and its changes in the same project and language once", async t => {
-  const f = await undoFixture(t, [() => reply()]);
+  const f = await undoFixture(t, [() => reply(undefined, "Done.")]);
   try {
     const { work: { work_id } } = await f.service.send({ text: "Show changes", request_id: "undo-title" }, { project_ref: f.project });
     await until(async () => (await f.service.read(work_id)).work.state === "completed", "round");

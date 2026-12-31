@@ -240,7 +240,7 @@ flowchart LR
 | 37-1 | 原等 07、16、19、20；页面改归首页服务以后，19 是否仍等，开工前重核（#1806 统筹评论）。统筹推断还要等 15-2 的公共呈现组件，开工前一并核 | #1806、#1808 |
 | 25-1 | 已随第 25 批 #2034 于 2026-11-12 合入（`3d844d493a`）；第一片 #1815 先行，其余连同「错过」数据的主人、C 轨合同、BL-108 一起完成（BL-108 已删，编号不复用） | [25](batches/25.md)、#1815、#2034 |
 | 45、52 | 45 第 2 项等 20 第 2 项；GitHub 连接开发阶段用测试应用，正式授权在 REL-1（原 26-2）；官方包开发版签名在 26-9、正式签名在 REL-2（#1794；2026-11-14 改）；52 第 3 项等 45 第 2 项 | [45](batches/45.md)、[52](batches/52.md)、#1794 第 13 节 |
-| 08 | 02 交接后可先落 C-1/C-2，不等 U1/SQLite 第二步；动表实现仍守 02③ 分界与 05 存储前置；C-3 排在 C-1 之后，不等 20 的 P-3b/P-3c（用户 2026-11-07 定），和共用 `platform/plugin.txt` 的片先准备好的先落；随包签名：开发版 26-9、正式 REL-2（2026-11-14 改，原为 26-1） | [技能包合同稿](../../skill-packs/contract-design.md)第 11、13 节、[技能包需求第 9 节](../../skill-packs/spec.md#9-决策记录)、#1794 |
+| 08 | 02 交接后可先落 C-1/C-2，不等 U1/SQLite 第二步；动表实现仍守 02③ 分界与 05 存储前置；C-3 排在 C-1 之后，不等 20 的 P-3b/P-3c（用户 2026-11-07 定），和共用 `platform/plugin.txt` 的片先准备好的先落；随包签名：开发版 26-9、正式 REL-2（2026-11-14 改，原为 26-1） | [技能包合同稿](../../archive/skill-packs/contract-design.md)第 11、13 节、[技能包需求第 9 节](../../archive/skill-packs/spec.md#9-决策记录)、#1794 |
 | 14 | TextRef 在 02 共享核心交接后先行，是 05② C-2、C-3 和 20 P-1、P-3b 的输入（它们的 SDK 校验等 14 的 T4）；14 的 T3 与 08 C-1 不互等，08 先合时，白名单收 `ui.locales` 这一行随 T3 补；不能硬等整个 05②。其他消费 05 的片仍逐片核输入，SDK／服务／真实消费者验收不缩减 | [14](batches/14.md)、[场景合同](../../scene-and-page-contract/spec.md)第 10 节 |
 | 05-4 | 02 共享核心已交接；N14 已随 #1961 合入，N22 余片按决定 29 归 56-3 | [05](batches/05.md)、[56](batches/56.md) |
 | 06 | 已合入（[#2009](https://github.com/molis-ai/molis-work/pull/2009)，`a720834a09`，2026-11-13）。Files 退役、平台资料服务、N12、SDK 共用实现、N56/N42 首片/N43/46/N44/BL-943/N45/N55、N47～51 均已交付；剩余真实 Home 采用（另授权）、本人验收。N52 已随本批做完，`BL-side-files-merged-reads` 已删除 | [06 现行方案](batches/06.md#batch-06-plan-2026-11-08)、[合入记录](batches/06.md#batch-06-audit) |
@@ -303,13 +303,13 @@ flowchart LR
 
 ### 11-13 按插件同等地位复查后续批次
 
-用户 2026-11-13 要求把和 Goals 耦合深的后续批次都按最新设计（[插件同等地位](../../plugin-equal-standing/spec.md)，[决定 42](decisions.md#decision-42)）复查、改方案、理顺依赖。统筹分四组读了 12～90 与服务端批的批次文件和来源需求书，共 66 处冲突：多数是「默认项目里有 Goals」「要求、证据、决定存在 Goals 里」「平台合同或通用操作写死 Goal」「靠胶囊、CLI 的 Goals 命令或 `goal-advance`」。批次文件与需求书已按新设计改写（每处带出处），四个需要拍板的由用户定（[决定 43](decisions.md#decision-43)）。依赖上的变化：
+用户 2026-11-13 要求把和 Goals 耦合深的后续批次都按最新设计（[插件同等地位](../../archive/plugin-equal-standing/spec.md)，[决定 42](decisions.md#decision-42)）复查、改方案、理顺依赖。统筹分四组读了 12～90 与服务端批的批次文件和来源需求书，共 66 处冲突：多数是「默认项目里有 Goals」「要求、证据、决定存在 Goals 里」「平台合同或通用操作写死 Goal」「靠胶囊、CLI 的 Goals 命令或 `goal-advance`」。批次文件与需求书已按新设计改写（每处带出处），四个需要拍板的由用户定（[决定 43](decisions.md#decision-43)）。依赖上的变化：
 
 | 交付项 | 改成 | 原因 |
 | --- | --- | --- |
 | 12-2 | 先落「插件声明可承接上手材料」的最小形式（从 44-1 前移），Coding 第一个声明 | 不在上手服务里再写死一个插件名（决定 43） |
 | 31-2 | 先落记忆 `applies` 的通用对象引用 `objects`（从 44-1 的 C3 前移，已随 [31](batches/31.md#batch-31-item-2) 完成） | 导出 v2 一开始就不带 `goal_ids` |
-| 32-2、39-1 | 第 39 批先交的共用审查合同已由 [#2069](https://github.com/molis-ai/molis-work/pull/2069) 合入；32-2 已随 [#2093](https://github.com/molis-ai/molis-work/pull/2093) 拥有要求、证据关联和认可等业务事实，39-2 将 `acceptance.decide@1` 与助理任务决定统一接到平台通用决定入口并完成 APR-15／16 验证 | [授权需求 §3.5](../../agent-approval/spec.md#review-contract)、[决定 43 补充](decisions.md#decision-43-review-order) |
+| 32-2、39-1 | 第 39 批先交的共用审查合同已由 [#2069](https://github.com/molis-ai/molis-work/pull/2069) 合入；32-2 已随 [#2093](https://github.com/molis-ai/molis-work/pull/2093) 拥有要求、证据关联和认可等业务事实，39-2 将 `acceptance.decide@1` 与助理任务决定统一接到平台通用决定入口并完成 APR-15／16 验证 | [授权需求 §3.5](../../archive/agent-approval/spec.md#review-contract)、[决定 43 补充](decisions.md#decision-43-review-order) |
 | 46-1 | 加 44-1；覆盖门禁（W4-7）另等 44-6 | 情境焦点（C4）与外壳替 Goals、Feed 声明对象 |
 | 46-2、73、SRV-2-3 | 加 44-5（SRV-2-3 另加 44-2、39-2） | 资产包、导出、同步按插件声明的段，不带固定 goals 段 |
 | 53-1 | 32 改为 32-2；加 44-1；`goals.events.acknowledge` 的拆分等 39-2、44-3 | 对话输入关联用主人声明的关联类型 |
@@ -943,7 +943,7 @@ flowchart LR
 | `65-0` + `116` | `65-0`（位于 `BASE`）：**正式退役已随 `113-7` `HOST_PROTOCOL_MAJOR = 3` 落地的 `C3`（Tauri `"hook"` 通道与 `OutputWindow`）**，保留 `stderrCursor` 在 `P1-5`；一次完成 `P1-1` `ScenarioPack→DynamicTool` 预设合流；约束 `P1-2` `WaitRegistry` `{ kind: "session" }` 为纯等待观测 + `"settled"` 事件（不造第二套 `ContinuationDriver`，子代理仍绑 `board-step`）；同步 `P0-2` `memory/` 通用 `tags` 瘦身（核验上游已存在的 `HARD_SECRET_PATTERNS` 与 WAL 失效解码 LRU 完整保留，守 `C-02`）、`P0-3 pt2` 按行存储、`P1-3`、`P1-5` 持久 MCP OAuth `refresh_token`（`destroy` 原子清除）、`P2-1`、`P2-3 pt2`，配合 `116` 压平 `horizontal/memory` 14 管理器（保留独立 `project-guidance`） | [65](batches/65.md#batch-65-item-0)、[116](batches/116.md) |
 | `119-2` / `119-5` / `124-6` | `119-2`（前置 `62-4B`，消费 `91B-0` 统一侧栏槽，不重复迁）将保留的划选自动推荐 Context Bus（Jev）路由至 `62-4B` 默认模型二级函数口；`119-5`（前置 `62-4A`/`62-4B`）交付 Opt-In `services.materials.extract(blobHandle)` 合同与 SDK；`124-6` 不建新合同（[决定 123](decisions.md#decision-123)） | [119](batches/119.md)、[124](batches/124.md) |
 | `121-2` / `121-3` + `122-2/3` | `121-2`（前置 `62-4B`）**独占** 5→1 `AgentReviewCard`、3→1 `ReconcileRecoveryPanel`及从 `127` 迁入的 `modules/acceptance` `weigh()`/`state.ts` 清理；`121-3` + `122-2/3` 承接 113 缓建的**项目常驻板（`molis-project:<id>`）界面**，融入项目首页实时区块与主线工作线并喂给跨对话冲突检测（不建第三张列表） | [121](batches/121.md#batch-121-item-2)、[122](batches/122.md#batch-122-item-2) |
-| `127` | 严守 `G-2` 纯洁聚焦提示词/技能/文案/文档（零 `acceptance`/`CharacterMembers` 越界）；113 唯一任务板提示词登记为 `internal`（取消 `board-wait` 拆 Skill 与已删 `goals.work_prompt` 改 Skill）；集中 11+ 插件分散中文 `prompts.ts`、`projectGuidancePromptPrefix` 与 `packages/kernel/src/contextual.ts` 划选自动推荐词入 `horizontal/prompts`；保留独立 `project-guidance` 与划选自动推荐体验 | [127](batches/127.md)、[提示词治理](../../prompt-governance/spec.md) |
+| `127` | 严守 `G-2` 纯洁聚焦提示词/技能/文案/文档（零 `acceptance`/`CharacterMembers` 越界）；113 唯一任务板提示词登记为 `internal`（取消 `board-wait` 拆 Skill 与已删 `goals.work_prompt` 改 Skill）；集中 11+ 插件分散中文 `prompts.ts`、`projectGuidancePromptPrefix` 与 `packages/kernel/src/contextual.ts` 划选自动推荐词入 `horizontal/prompts`；保留独立 `project-guidance` 与划选自动推荐体验 | [127](batches/127.md)、[提示词治理](../../archive/prompt-governance/spec.md) |
 
 <a id="deps-2026-12-03-decision-79-audit"></a>
 

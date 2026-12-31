@@ -223,6 +223,8 @@ export function createWebStorageResources(options: {
       if (!driver) drivers.set(page, driver = createBrowserSurfaceDriver(page, origin => sites.blocked(origin), () => sites.enabled));
       return driver;
     },
+    off: () => !sites.enabled,
+    handBack(projectId, conversation) { browserHost.current()?.existingPage(projectId, conversation)?.handBack(); },
     personPage(projectId) {
       const page = sites.enabled ? browserHost.current()?.existingPage(projectId) : undefined;
       if (!page?.opened) return null;

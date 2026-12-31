@@ -36,7 +36,7 @@ for (const answer of ["stopped", "finished", "refused"]) test(`WFPRV-03: a stop 
   t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("workflows") }));
   const reply = Promise.withResolvers<RunView>(), calls: string[] = [], errors: unknown[] = [];
   const original = view([{ step_id, state: "running" }]);
-  const page = { nav: 1, host: { pluginId: "studio" }, root: { setAttribute() {} }, settled() {},
+  const page = { nav: 1, host: { pluginId: "studio" }, root: { setAttribute() {} }, settled() {}, held: new Map(),
     ui: { run: original, flow: { workflow_id: "flow" }, list: [], runs: [] },
     async api(path: string, body?: unknown) {
       if (body) { calls.push(path); return reply.promise; }

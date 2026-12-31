@@ -1,7 +1,7 @@
 import type { FormRecord } from "../contract.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formPath, formTitle, make, type FormPage } from "./status.js";
-import { buildFields, collectAnswers, loadResults, missingRequired, submitAnswers, type Results } from "./results.js";
+import { answerSheet, collectAnswers, loadResults, missingRequired, type Results } from "./results.js";
 
 const uiText = globalThis.t;
 
@@ -12,7 +12,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const displayTitle = formTitle(record);
   stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + displayTitle);
   const sheet = make("form", "form-fill-sheet");
-  const pending = new Map<string, string>();
+  let active: ReturnType<typeof answerSheet> | undefined;
   let closed = false, asking = false, fields: HTMLElement | null = null;
   const cleanup = () => {
     if (closed) return;
@@ -26,9 +26,9 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   /** Esc and 「退出填写页」: answers typed and not submitted are asked about first. */
   const leave = async () => {
     if (closed || asking) return;
-    if (pending.size || answering()) {
+    if (active?.pending || answering()) {
       asking = true;
-      const title = pending.size ? uiText.text("form.fill.leave-pending") : uiText.text("form.fill.leave-confirm");
+      const title = active?.pending ? uiText.text("form.fill.leave-pending") : uiText.text("form.fill.leave-confirm");
       const left = await page.host.confirm({ title, confirmLabel: uiText.text("form.dialog.discard"), cancelLabel: uiText.text("form.fill.keep"), tone: "danger" })
         .finally(() => { asking = false; });
       if (!left) return;
@@ -39,69 +39,63 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   // Esc pressed again and again closes a dialog without asking the page. With answers still in it, it comes back and asks.
   stage.addEventListener("close", () => {
     if (closed) return;
-    if (!pending.size && !answering()) return close();
+    if (!active?.pending && !answering()) return close();
     stage.showModal();
     void leave();
   });
-  const thanks = () => {
-    pending.clear();
+  const thanks = async () => {
     fields = null;
+    active = undefined;
     sheet.onsubmit = null;
-    const count = make("p", "form-fill-lede");
-    count.hidden = true;
+    const total = make("p", "form-fill-lede");
+    total.hidden = true;
     const next = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.next")); next.type = "button"; next.onclick = draw;
     const quit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); quit.type = "button"; quit.onclick = close;
     const row = make("div", "form-fill-actions"); row.append(quit, next);
-    sheet.replaceChildren(make("h1", "", uiText.text("form.fill.done-title")), row, count);
+    sheet.replaceChildren(make("h1", "", uiText.text("form.fill.done-title")), total, row);
     next.focus();
-    // The receipt is complete. A late count can only update its own paragraph, never the next person's fields.
-    void request<Results>("GET", formPath(record.id, "/results")).then(({ analysis }) => {
-      if (closed || fields) return;
-      count.textContent = uiText.text("form.fill.done-count", { count: analysis.submission_count });
-      count.hidden = false;
-    }, () => { /* The total is optional. */ });
+    // The optional count only updates this receipt, even if the next person has already started.
+    const results = await request<Results>("GET", formPath(record.id, "/results"), undefined, page.host.scope.signal).catch(() => null);
+    const count = results?.analysis?.submission_count;
+    if (typeof count === "number") {
+      total.textContent = uiText.text("form.fill.done-count", { count });
+      total.hidden = false;
+    }
   };
   const draw = () => {
     sheet.replaceChildren();
     sheet.append(make("p", "form-fill-kicker", uiText.text("form.fill.kicker")), make("h1", "", displayTitle));
     if (record.description) sheet.append(make("p", "form-fill-lede", record.description));
     const asked = fields = make("div", "form-fill-fields");
-    buildFields(asked, record.questions || []);
+    const response = active = answerSheet(page, record, asked, "fill");
+    const status = make("p", "form-fill-lede"); status.setAttribute("role", "status"); status.hidden = true;
     const error = make("p", "form-fill-error"); error.setAttribute("role", "alert");
-    const receipt = make("p", "form-fill-lede");
-    receipt.setAttribute("role", "status");
-    receipt.hidden = true;
     const actions = make("div", "form-fill-actions");
     const exit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); exit.type = "button"; exit.onclick = () => void leave();
     const submit = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.submit")); submit.type = "submit";
     actions.append(exit, submit);
-    sheet.append(asked, receipt, error, actions);
+    sheet.append(asked, status, error, actions);
     sheet.onsubmit = async (event) => {
       event.preventDefault();
-      if (submit.disabled || closed) return;
+      if (closed || submit.disabled || !page.host.scope.alive) return;
+      status.hidden = true;
       const answers = collectAnswers(asked);
-      const missing = missingRequired(record.questions || [], answers);
+      const missing = missingRequired(response.questions, answers);
       if (missing) { error.textContent = uiText.text("form.fill.missing-required-title", { title: missing.title }); return; }
-      let fingerprint: string;
-      submit.disabled = true;
-      error.textContent = "";
-      receipt.hidden = true;
+      submit.disabled = true; error.textContent = "";
+      let edited: boolean;
       try {
-        fingerprint = await submitAnswers(request, record.id, "fill", answers, pending);
+        edited = await response.submit(answers);
       } catch (failure) {
-        if (closed) return;
+        if (!closed && page.host.scope.alive && !isAbort(failure)) molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
+        return;
+      } finally {
         submit.disabled = false;
-        if (isAbort(failure)) return;
-        molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
-        return;
       }
-      if (closed) return;
-      if (JSON.stringify(collectAnswers(asked)) !== fingerprint) {
-        receipt.textContent = uiText.text("form.fill.later-edits");
-        receipt.hidden = submit.disabled = false;
-        return;
-      }
-      thanks();
+      if (closed || !page.host.scope.alive) return;
+      if (!edited) return thanks();
+      status.textContent = uiText.text("form.fill.edits-unsubmitted");
+      status.hidden = false;
     };
     requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus());
   };

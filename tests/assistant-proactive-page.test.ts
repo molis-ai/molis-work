@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { mkdtemp, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE, type ProactiveChange, type ProactiveStanding, type ProactiveStart, type ProactiveStatus, type ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+type Block = { type: "text"; text: string } | { type: "tool_use"; name: string; input: object };
+function reply(block: Block): Response {
+  const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
+  emit("content_block_start", { index: 0, content_block: block.type === "text" ? { type: "text", text: "" } : { type: "tool_use", id: "call-1", name: block.name, input: {} } });
+  emit("content_block_delta", { index: 0, delta: block.type === "text" ? { type: "text_delta", text: block.text } : { type: "input_json_delta", partial_json: JSON.stringify(block.input) } });
+  emit("content_block_stop", { index: 0 });
+  emit("message_delta", { delta: { stop_reason: block.type === "text" ? "end_turn" : "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
+  emit("message_stop", {});
+  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+}
+const until = async <T>(read: () => Promise<T>, what: string): Promise<NonNullable<T>> => {
+  for (let tries = 0; tries < 600; tries++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 50)); }
+  throw new Error(`not reached: ${what}`);
+};
+
+test("117-5 opening a project has it looked over once, and what is said is answered, taken back or started from the page", { timeout: 120_000 }, async t => {
+  const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
+  const asked: string[] = [];
+  let found: object[] = [], misquoted: object[] = [], hands = 0;
+  const endpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
+    const text = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array), { tools = [] } = JSON.parse(text) as { tools?: { name: string }[] };
+    asked.push(text);
+    const tool = hands === 2 ? undefined : tools.find(one => one.name === "report-round");
+    if (!tool) return reply({ type: "text", text: "好的。" });
+    return reply({ type: "tool_use", name: tool.name, input: { suggestions: hands++ ? found : misquoted } });
+  });
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-proactive-")));
+  await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], endpoint);
+  const f = await serveHomeRuntime(t, { homeDirectory: home }), project = await f.project("河岸放映会", [builtinPluginUuid("pages")]), api = `/projects/${project.project_id}/api/assistant`;
+  const ask = async <T>(path: string, body?: object): Promise<T> => {
+    const response = await f.request(api + path, body ? { method: "POST", body } : {}), answer = await response.json() as T;
+    assert.equal(response.status, 200, JSON.stringify(answer));
+    return answer;
+  };
+  const stands = async () => (await ask<{ suggestions: ProactiveSuggestion[] }>("/proactive")).suggestions, change = <T = object>(body: ProactiveChange) => ask<T>("/proactive/change", body);
+  const prefer = async (enabled: boolean) => {
+    const { values } = await ask<{ values: { key: string; revision: string }[] }>("/preferences"), now = values.find(one => one.key === ASSISTANT_PROACTIVE_SETTING)!;
+    await ask("/preferences", { key: now.key, layer: "personal", expected_revision: now.revision, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled } }, request_id: crypto.randomUUID() });
+  };
+  const person = await f.host.localPersonContext(project.reference), client = f.host.actionClient(project.reference);
+  const page = async (title: string, markdown: string) => (await client.invoke(person, { capability_id: "pages.create" } as never, { title, markdown } as never) as { document: { id: string } }).document.id;
+  const reminder = await page("志愿者提醒", "17:30 在南门集合。"), letter = await page("场地来信", "入口改到东门。");
+  found = [{ kind: "reconcile-facts", words: "提醒里还写着南门，场地已改到东门", first_step: "把提醒改成东门", sources: [{ kind: "pages_document", id: reminder, quote: "在南门集合" }, { kind: "pages_document", id: letter, quote: "入口改到东门" }] }];
+  misquoted = [{ ...found[0], sources: [{ kind: "pages_document", id: reminder, quote: "在北门集合" }] }];
+
+  assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "off" });
+  // The project library writes its cards of the two documents with the same model, whenever it gets to them.
+  const ofLook = () => asked.filter(body => body.includes('"report-round"'));
+  assert.equal(ofLook().length, 0, "off, no look begins");
+  await prefer(true);
+  assert.deepEqual(await ask("/proactive/arrive", {}), { look: true });
+  const [one] = await until(async () => { const now = await stands(); return now.length ? now : undefined; }, "a suggestion");
+  assert.deepEqual([one!.kind.name, one!.unspoken, one!.sources.map(source => [source.title, source.quote])], ["两边对不上", true, [["志愿者提醒", "在南门集合"], ["场地来信", "入口改到东门"]]]);
+  assert.match(ofLook()[1]!, /does not say .{0,4}在北门集合/u, "the round is told what is wrong with what it handed in, and hands in again");
+  await until(async () => (await ask<ProactiveStatus>("/proactive/status")).today.tokens || undefined, "the look's use is known");
+  assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "looked" });
+  assert.deepEqual((await ask<{ items: unknown[] }>("/works")).items, [], "the look is no conversation of the person's");
+  const id = one!.suggestion_id;
+
+  const { all } = f.host.assistantStore!().notices;
+  all.saveQuietRule({ rule_id: "here", kind: "places", except: [], surfaces: ["pages"], enabled: true, created_at: new Date().toISOString() });
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id], surface: "pages" }), { speaks: [] }, "quiet with this page in front, and not used up by it");
+  all.saveQuietRule({ rule_id: "all", kind: "pause", except: [], enabled: true, created_at: new Date().toISOString() });
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id], surface: "git" }), { speaks: [] });
+  all.removeQuietRule("all");
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id, "made-up"], surface: "git" }), { speaks: [id] });
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id], surface: null }), { speaks: [] }, "one window says it, once");
+  await change({ do: "decline", suggestion_id: id }); assert.deepEqual(await stands(), []);
+  await change({ do: "reopen", suggestion_id: id }); assert.equal((await stands()).length, 1);
+  const kind = async () => (await ask<ProactiveStatus>("/proactive/status")).kinds.find(each => each.skill_id === "reconcile-facts")!.on;
+  await change({ do: "mute", suggestion_id: id }); assert.deepEqual([await stands(), await kind()], [[], false]);
+  await change({ do: "unmute", suggestion_id: id }); assert.deepEqual([(await stands()).length, await kind()], [1, true]);
+  await prefer(false); assert.deepEqual(await stands(), []);
+  await prefer(true); assert.equal((await stands()).length, 1, "switched back on, what stood is there again");
+
+  const runs = async () => (await client.invoke(person, { capability_id: "assistant.followups.running" } as never, {} as never) as { items: { when: object; state: string; last?: { state: string }; stop?: unknown }[] }).items.map(({ when, state, last, stop }) => [when, state, last?.state, Boolean(stop)]);
+  assert.deepEqual(await runs(), [[{ on_open: true }, "on", "done", true]], "it is listed with everything else that runs by itself here");
+  await client.invoke(person, { capability_id: "assistant.proactive.leave-out" } as never, {} as never);
+  assert.deepEqual([await runs(), await stands()], [[[{ on_open: true }, "off", "done", false]], []]);
+  await change({ do: "leave-out", project_id: project.project_id, out: false });
+  assert.equal((await stands()).length, 1);
+
+  const before = asked.length, started = await ask<ProactiveStart>("/proactive/start", { suggestion_id: id });
+  assert.ok(started.state === "started");
+  assert.deepEqual(await ask("/proactive/start", { suggestion_id: id }), started, "pressed twice, it is the same conversation");
+  const view = await until(async () => { const now = await ask<{ work: { state: string }; rounds: { text: string }[] }>(`/works/${started.work_id}`); return now.work.state === "completed" ? now : undefined; }, "the round it started");
+  assert.deepEqual([view.rounds.length, view.rounds[0]!.text], [1, "从建议开始\n提醒里还写着南门，场地已改到东门"]);
+  const told = asked.slice(before).find(body => body.includes("把提醒改成东门"))!;
+  assert.ok(told.includes(reminder), "the model gets what it rests on");
+  assert.ok(!told.includes("从建议开始"), "and none of the page's own words");
+  assert.deepEqual(await stands(), []);
+  assert.deepEqual((await ask<{ items: { work_id: string; title: string }[] }>("/works")).items.map(work => [work.work_id, work.title.includes("从建议开始")]), [[started.work_id, false]]);
+});
+
+test("117-5 one whose source changed is withdrawn where the person presses Start, and a start that reaches no model leaves nothing behind", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("无模型", [builtinPluginUuid("pages")]), api = `/projects/${project.project_id}/api/assistant`;
+  const person = await f.host.localPersonContext(project.reference), client = f.host.actionClient(project.reference), run = async <T>(capability_id: string, input: object) => await client.invoke(person, { capability_id } as never, input as never) as T;
+  const { document } = await run<{ document: { id: string } }>("pages.create", { title: "提醒", markdown: "在南门集合。" });
+  const { skills } = await run<{ skills: { ref: { skill_id: string }; name: string }[] }>("skills.catalog.list", { applies_to: "assistant" }), skill = skills.find(one => one.ref.skill_id === "reconcile-facts")!;
+  const { passageOf } = await import("@molis-ai/molis-work-plugin-sdk"), store = f.host.assistantStore!(), gate = store.proactiveGate(person.actor_id, () => "Asia/Shanghai"), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true };
+  store.preferences.set(person.actor_id, "proactive", JSON.stringify(on));
+  const answer = await gate.begin({ project_id: project.project_id, preference: on, skills: true, held_until: null, changedSince: async () => true });
+  assert.ok("look" in answer);
+  const say = (quote: string) => gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "w", first_step: "s", occasions: [], sources: [{ subject: { kind: "pages_document", id: document.id }, title: "提醒", passage: passageOf(quote, { quote, mark: quote }) }] }], on)[0]!.suggestion_id;
+  const stale = say("在北门集合。"), sound = say("在南门集合。"), post = (path: string, body: object) => f.request(api + path, { method: "POST", body });
+  assert.deepEqual(await (await post("/proactive/start", { suggestion_id: stale })).json(), { state: "gone" });
+  assert.equal(gate.suggestion(project.project_id, stale)!.answer, "withdrawn");
+  const refused = await post("/proactive/start", { suggestion_id: sound });
+  assert.match(String(((await refused.json()) as { code?: string }).code), /model/u, "no model is set up, and that is what it says");
+  assert.equal(gate.suggestion(project.project_id, sound)!.answer, null, "it can be pressed again");
+  assert.deepEqual(((await (await f.request(api + "/works")).json()) as { items: unknown[] }).items, []);
+  // The person says something in the conversation of a look under way: from there it is theirs, and it holds up no other.
+  const looked = store.create({ actor_id: person.actor_id, title: "看一遍", scope: project.project_id, project_ref: project.reference, look: { look_id: answer.look.look_id } } as never);
+  gate.runsIn(answer.look.look_id, looked.work_id);
+  assert.equal(gate.underWay().length, 1);
+  await post("/send", { work_id: looked.work_id, text: "接着看", request_id: crypto.randomUUID() });
+  assert.deepEqual([gate.underWay(), store.get(person.actor_id, looked.work_id).look], [[], undefined]);
+  const elsewhere = await f.project("别的项目");
+  assert.equal((await f.request(`/projects/${elsewhere.project_id}/api/assistant/proactive/change`, { method: "POST", body: { do: "decline", suggestion_id: sound } })).status, 404, "answered only where it was said");
+});
+
+test("117-5 the project's own suggestions stand there as one, speak up once and go when the person skips them", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("项目建议"), api = `/projects/${project.project_id}/api/assistant`;
+  const store = f.host.assistantStore!(), actor = (await f.host.localPersonContext(project.reference)).actor_id, at = new Date().toISOString();
+  const get = async () => await (await f.request(api + "/proactive")).json() as ProactiveStanding, post = async (path: string, body: object) => (await f.request(api + path, { method: "POST", body })).json();
+  const nothing = await get();
+  assert.deepEqual([nothing.suggestions, nothing.project], [[], undefined]);
+  assert.deepEqual(await (await f.request(`${api}/proactive?known=${nothing.known}`)).json(), { same: true });
+  const work = store.create({ actor_id: actor, title: "项目建议", scope: project.project_id, project_ref: project.reference } as never);
+  store.setSetting(actor, `host-card-work:automation:${project.project_id}`, work.work_id);
+  store.addCard({ card_id: "offer-1", work_id: work.work_id, revision: 1, run_id: null, title: "开启", summary: "", provider: "", capability_title: "", effect: "local_write", runs_as: "person", from: { surface: "automation-recommendations" },
+    reference: { capability_id: "automation.adoption.adopt", provider_id: "p" }, input: { adopt: ["a", "b"] }, input_schema: { type: "object", properties: { adopt: { type: "array", items: { type: "string" } } } }, editable: ["adopt"], missing: [],
+    choices: { adopt: [{ value: "a", label: "读代码库的技能" }, { value: "b", label: "连接 GitHub" }] }, status: "ready", created_at: at, updated_at: at } as never);
+  assert.deepEqual((await get()).project, { work_id: work.work_id, card_id: "offer-1", things: ["读代码库的技能", "连接 GitHub"], unspoken: true });
+  const speak = { do: "speak", suggestion_ids: [], card_id: "offer-1", surface: null };
+  assert.deepEqual([await post("/proactive/change", speak), await post("/proactive/change", speak)], [{ speaks: ["offer-1"] }, { speaks: [] }]);
+  assert.equal((await get()).project!.unspoken, false);
+  assert.notEqual((await get()).known, nothing.known);
+  await post(`/works/${work.work_id}/cards/offer-1/dismiss`, {});
+  assert.deepEqual(await get(), nothing);
+});

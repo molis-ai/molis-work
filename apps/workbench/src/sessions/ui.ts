@@ -212,6 +212,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-handoff h2{margin:0;font-size:15px;font-weight:var(--weight-title);outline:none}
 .sessions-handoff-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 20px 14px}
 .sessions-handoff footer{display:grid;flex:none;gap:12px;padding:12px 20px 18px}
+.sessions-handoff footer:empty{display:none}
 .sessions-handoff h3{margin:18px 0 8px;font-size:12px;font-weight:var(--weight-control);color:var(--muted)}
 .sessions-handoff-form h3:first-child{margin-top:4px}
 .sessions-handoff-to{display:flex;flex-wrap:wrap;gap:6px}
@@ -238,6 +239,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-handoff-task{margin:4px 0 0;font-weight:var(--weight-control);white-space:pre-wrap;overflow-wrap:anywhere}
 .sessions-handoff-steps{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .sessions-handoff-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.sessions-handoff-body>.sessions-handoff-actions{margin-top:12px}
 .sessions-handoff-waiting{display:grid;gap:12px;margin:12px 0 8px}
 .sessions-handoff-waiting i{height:10px;border-radius:5px;background:var(--wash)}
 .sessions-handoff-waiting i:nth-child(1){width:86%}

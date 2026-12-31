@@ -19,8 +19,8 @@ export interface CodingRound {
   readonly replay?: {
     readonly opening?: MaterialText;
     readonly reask?: ReaskRef;
-    /** The Host round that requested a read-only check. A call identifies the one earlier command to inspect. */
-    readonly read_check?: { readonly run_id: string; readonly command?: Pick<AgentToolActivity, "call_id" | "name" | "target"> };
+    /** Which original turn to read. A call narrows this to one earlier command. */
+    readonly read_check?: { readonly run_id: string; readonly call_id?: string };
     /** The round went on from where this earlier round of its session stopped (`resume: "from-stop"`); a repeat does the same. */
     readonly resume_from?: string;
     readonly images?: readonly AgentImageMaterial[];

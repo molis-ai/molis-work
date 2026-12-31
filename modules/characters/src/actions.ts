@@ -3,7 +3,7 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterRoleActions, type CharacterRecord, type CharacterState } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CHARACTER_CHANGE_SCHEMA, CHARACTER_UNDO, characterRoleActions, type CharacterChange, type CharacterRecord, type CharacterState } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { CharacterNativeRun } from "./open.js";
 
 const text = { type: "string" } as const;
@@ -50,6 +50,11 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     title, description, audiences, ...(audiences.includes("plugin") ? {} : { plugin: false as const }), permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
   });
 
+/** `undo`: absent when nothing changed. */
+type CharacterChanged = { character: CharacterRecord; undo?: CharacterChange };
+const changed = object({ character, undo: CHARACTER_CHANGE_SCHEMA }, ["character"]);
+const undoable = <I>(definition: ActionDefinition<I, CharacterChanged>): ActionDefinition<I, CharacterChanged> => ({ ...definition, action: { ...definition.action, undo: CHARACTER_UNDO } });
+
 /** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-handlers.ts). */
 export const charactersActions = {
   /** The roles (role-service-design §3), defined in the contracts where the Assistant, Coding and plugins find them. */
@@ -66,13 +71,14 @@ export const charactersActions = {
   memberSection: characterRoleActions.memberSection,
   memberState: characterRoleActions.memberState,
   defaults: characterRoleActions.defaults,
+  restore: characterRoleActions.restore,
   actions: define<{ actions: unknown[] }>()("actions.catalog", "角色可选能力", "List capabilities available to built-in AI as choices when setting a role's allowed capabilities.",
     "query", object({}), object({ actions: { type: "array" } }), ["artifact:read"]),
-  create: define<{ character: CharacterRecord }>()("create", "新建角色",
+  create: undoable(define<CharacterChanged>()("create", "新建角色",
     "Create a personal role using the supplied name, working instructions and tool scope. It becomes available on save.", "local_write",
-    createInput, object({ character }), []),
-  update: define<{ character: CharacterRecord }>()("update", "保存角色", "Save a role's title, working instructions and tool scope. New tasks use the changes immediately.",
-    "local_write", updateInput, object({ character }), []),
+    createInput, changed, [])),
+  update: undoable(define<CharacterChanged>()("update", "保存角色", "Save a role's title, working instructions and tool scope. New tasks use the changes immediately.",
+    "local_write", updateInput, changed, [])),
   state: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord; previous_state: CharacterState }>("characters.state", "local_write", {
     title: "启用或停用角色", description: "Enable or disable an original role that the caller may edit. A disabled role takes no new tasks until enabled again.",
     description_text: { key: "workbench.capability-library.system-characters--characters-state.description" },
@@ -104,7 +110,7 @@ export const charactersActions = {
   sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", sourceFileInput, { type: "object" }, [], LOCAL),
   execution: define<unknown>()("execution", "角色运行准备", "查看外部工具与项目目录",
     "query", executionInput, { type: "object" }, [], LOCAL),
-  /** Where a capability sits in this person's Character scopes; the capability library reads it next to other owners' references. */
+  /** Where a capability, or a plugin, sits in this project's roles; the capability library reads it next to other owners' references. */
   usages: defineActionUsagesAction("characters.usages", "角色里的使用位置", []),
   /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/archive/capability-pack/contract-design.md §4.8). */
   kitReport: defineKitReportAction("characters.kit.report", "角色的能力包条目", [], { scope: "project", title_text: { key: "workbench.kit-report.characters.title" } }),
@@ -128,6 +134,9 @@ export const charactersActions = {
     };
   })(),
 };
+const originalUsages = defineActionUsagesAction("characters.originals.usages", "本人的角色里的使用位置", [], "home");
+/** The same for the person's originals. They are kept once for the Home, so they are answered there, whichever project is open or none. */
+export const originalUsagesAction: typeof originalUsages = { ...originalUsages, action: { ...originalUsages.action, space: "home" } };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */
 export const CHARACTER_ACTION_PERMISSIONS: readonly string[] = [...new Set(CHARACTERS_ACTIONS.flatMap(definition => definition.action.permissions))];

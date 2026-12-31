@@ -1,14 +1,14 @@
 import type { ContentAdoptionInput, ContentAdoptionReadInput, ContentAdoptionRevertInput } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { activeUiLocale, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
-  ActionError, bindActionHandler, referencesAction, validActionResultLinkRef, validActionResultSummaryRef, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionUsage, type InferActionInput, type SearchEntriesPage,
+  ActionError, bindActionHandler, validActionResultLinkRef, validActionResultSummaryRef, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type SearchEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { controlOf, OBJECTS_AT_ONCE, undoInput, workflowPublication, workflowsActions, type ItemView, type RunView, type WorkflowsActionPorts } from "./actions.js";
+import { controlOf, OBJECTS_AT_ONCE, undoInput, workflowPublication, workflowsActions, type ItemView, type RunView, type WorkflowsActionPorts, type WorkflowUndo } from "./actions.js";
 import { asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf } from "./catalog.js";
 import { createCarried, type CarriedWorkflow } from "./carried.js";
-import { movedOn, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
+import { changedSince, movedOn, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { agreedKeys } from "./auto.js";
 import type { ActionReach } from "./execute.js";
 import { beganAgain, currentStep, endedAt, goesByItself, goesOn, isSettled, jobSteps, leftOut, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
@@ -18,8 +18,9 @@ import { createWorkflowsSearchHandlers } from "./search.js";
 import { choicePage, type WorkflowsStore } from "./store.js";
 import { resultName } from "./shape.js";
 import { stopEffects } from "./stop-effects.js";
-import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds } from "./steps.js";
+import { definitionAt, flatSteps, parseStart, parseSteps, withFreshIds } from "./steps.js";
 import { abilitiesNow, abilityNow, assertRunnable, gapsOf, namedBlanks, rolesNow, stepTitle, usedBy } from "./uses.js";
+import { workflowUsages } from "./usages.js";
 
 type Runs = ReturnType<typeof createRuns>;
 type ActionInput<D> = D extends ActionDefinition<infer I, infer _O> ? I : never;
@@ -79,25 +80,43 @@ async function undoRunStep(ports: WorkflowsActionPorts, runs: Runs, input: Infer
   return buildRunView(ports, runs, ports.read(store => runs.standing(store, input.id)), caller);
 }
 
-async function updateWorkflow(ports: WorkflowsActionPorts, runs: Runs, input: UpdateInput, caller: ActionExecutionContext, reach: ActionReach): Promise<{ workflow: Workflow; previous?: Workflow }> {
+async function updateWorkflow(ports: WorkflowsActionPorts, runs: Runs, input: UpdateInput, caller: ActionExecutionContext, reach: ActionReach, expected?: number): Promise<{ workflow: Workflow; previous?: Workflow; undo: WorkflowUndo }> {
   const definition = input.steps === undefined ? undefined : parseSteps(input.steps), start = input.start === undefined ? undefined : input.start && parseStart(input.start);
   for (;;) {
     const { before, record } = ports.read(store => ({ before: store.get(input.id), record: store.auto(input.id) })), steps = definition ?? before.steps;
     // Another name adds nothing, whatever can be asked about its steps just now.
     const keys = record && (definition || start !== undefined ? agreedKeys(steps, start === undefined ? before.start : start ?? undefined, await abilityNow(reach, steps)) : record.now);
     const answer = await ports.write(store => {
+      const stood = store.get(input.id);
+      if (expected !== undefined && stood.revision !== expected) throw changedSince();
       // Saved from elsewhere since it was weighed: what this makes of it is weighed again.
-      if (keys ? store.get(input.id).revision !== before.revision : store.auto(input.id) !== undefined) return undefined;
-      const previous = input.revision === undefined ? undefined : store.get(input.id);
+      if (keys ? stood.revision !== before.revision : store.auto(input.id) !== undefined) return undefined;
+      const previous = input.revision === undefined ? undefined : stood;
       const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}), ...(start === undefined ? {} : { start }) });
       if (keys) runs.auto.edited(store, input.id, caller, keys, before.start);
-      return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
+      return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}),
+        undo: { workflow_id: input.id, revision: saved.revision, before: { title: stood.title, steps: stood.steps, ...(stood.start ? { start: stood.start } : {}) } } };
     });
     // More to do than the person agreed to, or changed by someone else: what it was doing by itself stops with it.
     if (!answer) continue;
     if (keys) { await runs.auto.keep(input.id); if (!runs.auto.starts(input.id)) await runs.auto.stopOwn(input.id); }
     return answer;
   }
+}
+
+/** Takes one change to a workflow back. An edit goes back the way any edit goes in: what starts by itself is weighed again. */
+async function restoreWorkflow(ports: WorkflowsActionPorts, runs: Runs, { workflow_id: id, revision, before, deleted }: WorkflowUndo, caller: ActionExecutionContext, reach: ActionReach): Promise<{ ok: true }> {
+  if (before) {
+    await updateWorkflow(ports, runs, { id, title: before.title, steps: before.steps as unknown as UpdateInput["steps"], start: before.start ?? null }, caller, reach, revision);
+    return { ok: true };
+  }
+  await ports.write(store => {
+    if (deleted) { store.restore(id, revision); return; }
+    if (store.get(id).revision !== revision || store.auto(id) || store.runsPage(id, { page_size: 1 }).total) throw changedSince();
+    store.delete(id);
+  });
+  await runs.auto.keep(id);
+  return { ok: true };
 }
 
 async function answerRunStep(ports: WorkflowsActionPorts, runs: Runs, input: AnswerInput, caller: ActionExecutionContext): Promise<RunView> {
@@ -251,10 +270,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.judgments, async (input, _caller, reach) => choicePage(judgeRulesOf(await reach.discover()), input, one => [one.title, one.action.provider_id, one.action.capability_id])),
     bind(workflowsActions.create, async input => {
       const definition = parseSteps(input.steps ?? []);
-      return { workflow: await ports.write(store => store.create({ title: input.title ?? "", steps: definition, ...(input.start ? { start: parseStart(input.start) } : {}) })) };
+      const workflow = await ports.write(store => store.create({ title: input.title ?? "", steps: definition, ...(input.start ? { start: parseStart(input.start) } : {}) }));
+      return { workflow, undo: { workflow_id: workflow.workflow_id, revision: workflow.revision } };
     }),
+    bind(workflowsActions.restore, ({ undo }, caller, reach) => restoreWorkflow(ports, runs, undo as unknown as WorkflowUndo, caller, reach)),
     bind(workflowsActions.update, (input, caller, reach) => updateWorkflow(ports, runs, input, caller, reach)),
-    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); await auto.keep(input.id); await auto.stopOwn(input.id); await auto.dealt(input.id); return { ok: true as const }; }),
+    bind(workflowsActions.delete, async input => {
+      const { revision, title } = await ports.write(store => { const { revision, title } = store.get(input.id); store.delete(input.id); return { revision, title }; });
+      await auto.keep(input.id); await auto.stopOwn(input.id); await auto.dealt(input.id);
+      return { ok: true as const, undo: { workflow_id: input.id, revision, deleted: true as const }, title };
+    }),
     bind(workflowsActions.runs, async input => ports.read(store => {
       const page = store.runsPage(input.id, input);
       return { ...page, items: page.items.map(item => OPEN_RUN_STATES.includes(item.state) ? { ...item, state: standing(store, item.run_id).state } : item) };
@@ -311,7 +336,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       () => reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null))),
     bind(workflowsActions.carriedRead, async (input, _caller, reach) => carried.read(input as unknown as ContentAdoptionReadInput<CarriedWorkflow>, await namedBlanks(reach))),
     bind(workflowsActions.carriedRevert, async input => carried.revert(input as unknown as ContentAdoptionRevertInput)),
-    bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
+    bind(workflowsActions.usages, async (input, _caller, reach) => ({ usages: await workflowUsages(input, ports.read(store => ({ workflows: store.list(), runs: store.openRuns() })), auto.starts, reach) })),
     ...createWorkflowsSearchHandlers(projectId, ports.read, standing),
     bindWorkflowsPresentation(ports.read, standing),
   ];
@@ -325,12 +350,3 @@ const byPerson = (stored: WorkflowRun, input: { readonly step: string; readonly 
   const step = flatSteps(stored.definition).find(one => one.step_id === input.step), stands = stored.steps.find(one => one.step_id === input.step);
   return input.answer === "again" && (step?.type === "ai" && step.how === "work" || !!stands?.press);
 };
-
-/** Where a workflow names an action: a step that runs it, or a judge step that decides by it. */
-function usagesOf(flow: Workflow, action: ActionReference): ActionUsage[] {
-  return flatSteps(flow.steps).flatMap(step => {
-    const named = step.type === "ability" ? step.action : step.type === "judge" ? step.rule : undefined;
-    return named && referencesAction(named, action) ? [{ usage_id: `${flow.workflow_id}:${step.step_id}`, enabled: true, detail: stepTitle(step),
-      title: uiText.text("workflows.usage.step", { workflow: flow.title || uiText.text("workflows.flow.untitled"), step: numberOf(flow.steps, step.step_id)! }) }] : [];
-  });
-}

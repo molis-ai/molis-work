@@ -16,7 +16,6 @@ import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer, AgentOfferCard } from "./agent-host-run-view.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegation-types.js";
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {
@@ -87,13 +86,31 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
-  delegation?: {
-    readonly subject: Extract<AgentDelegationSubject, { kind: "work" }>;
-    /** The narrower role this one round of the conversation runs as, where it is not the subject's own (a round nobody is there for only reads). The permission stays the conversation's. */
+  work?: {
+    readonly subject: AgentWorkSubject;
+    /** The narrower role this one round of the conversation runs as, where it is not the subject's own (a round nobody is there for only reads). The lifetime stays the conversation's. */
     readonly round_role_id?: string;
     /** Runtime ownership key for a personal session, whose work project is null. */
     readonly session_owner_id: string;
   };
+}
+
+/** One piece of an Agent's work: whom it is for, who does it, and its owner's own id for it. Its owner verifies the original session on every run; a work may precede its first session. */
+export interface AgentWorkSubject {
+  readonly actor_id: string;
+  readonly project_id: string | null;
+  readonly executor: { readonly plugin_id: string; readonly install_id: string; readonly installation_generation: string; readonly role_id: string };
+  readonly work: { readonly owner_id: string; readonly id: string };
+}
+
+/** How long a work goes on: `epoch` names one stretch of it, from its beginning or the person's going on with it to its end. */
+export interface AgentWorkLifetime {
+  readonly subject: AgentWorkSubject;
+  readonly version: number;
+  readonly epoch: string;
+  readonly lifecycle: "open" | "ending" | "ended";
+  readonly ended_at: string | null;
+  readonly ended_reason: string | null;
 }
 
 /** An authorized directory. The Host resolves and verifies it; the Plugin never passes a raw path. */
@@ -593,7 +610,7 @@ export interface AgentSessionOwner {
 export type AgentChosenNow = Required<Pick<AgentStartInput, "character">> & Pick<AgentStartInput, "character_skill_ids">;
 
 /** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
-export interface AgentCreateSessionInput { title: string; role_id?: string }
+export interface AgentCreateSessionInput { title: string; role_id?: string; /** What the plugin's page knows it by, as a round says it (`AgentStartInput.session_item`): so that it is known before its first one. */ session_item?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
 export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner & {
@@ -727,7 +744,9 @@ export interface AgentHandoutOriginal {
 }
 
 /** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. `original`: what they were shown goes along. Made by `permit` and used by the call it was made for. */
-export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly tool?: never; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
+/** The same for a part that goes to another AI tool on this computer (`tool`, an entry of the external tool registry). It always works in a folder. */
+export interface AgentToolPermit { readonly role: string; readonly tool: string; readonly plugin_id?: never; readonly workspace_id: string; readonly once: boolean; readonly original?: AgentHandoutOriginal }
 
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
@@ -738,13 +757,13 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true; /** The model's call this is. */ call_id?: string }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: AgentHandoutInput & { role?: string; permit?: AgentHandoutPermit | AgentToolPermit; for_event?: { kind: string; id: string }; track?: true; /** The model's call this is. */ call_id?: string }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit | AgentToolPermit, call_id?: string): Promise<AgentDelegatedWork>;
   /**
    * What the person has said since the part was last given anything of theirs goes to it as they wrote it: into the round it is at work in, or beside its
    * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Refused where nothing of the
@@ -752,11 +771,11 @@ export interface AgentDelegation {
    */
   pass_on?(workId: string, signal?: AbortSignal, call_id?: string): Promise<AgentDelegatedWork>;
   /**
-   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
+   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's or another tool, what the
    * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
    * nothing half done. It is given all that `start` is, so the person reads what goes. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.
    */
-  permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
+  permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | AgentToolPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The same for a round whose role changes nothing: a part goes only to a role another plugin declares to read only, and is told more, answered or stopped only while it works so there. Absent, such a round hands nothing on. */
   looking?(): AgentDelegation;
@@ -838,16 +857,10 @@ export interface AgentActionReviewControl {
   beforeEffect(): void | Promise<void>; assertCurrent(): void;
 }
 
-/** The Host's original installed provider and actual target owners, resolved with the original action registration. */
+/** The Host's original installed provider, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
-  resolveDelegation?(): Promise<{
-    /** Direct MCP resolves a tool for UPS, never an action scope for the work. */
-    readonly mcp_tool: import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean };
-  } | {
-    confirmationRequired(): boolean;
-    assertProviderCurrent(): void;
-    readonly target_owners: Readonly<Record<string, { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void }>>;
-  }>;
+  /** A direct MCP tool's own facts, for the permission service. Absent for every other action. */
+  mcpTool?(): Promise<import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean }>;
 }
 
 /** A single report tool bound to the launching installation and run. Its input cannot name a target. */
@@ -921,6 +934,8 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
+  /** Trusted Host composition only: it would have the side panel, had the person not taken the plugin's permission for it back (`AgentRunView.no_browser`). */
+  side_panel_off?: true;
   /** The round answers one call of its plugin's (`frozen.one_call`). */
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */

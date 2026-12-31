@@ -80,9 +80,17 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.storage.title", what: "workbench.settings-help.storage.what",
     how: "workbench.settings-help.storage.how", scope: "workbench.settings-help.storage.scope",
   },
+  deleted: {
+    title: "workbench.recent-deletions.title", what: "workbench.settings-help.deleted.what",
+    how: "workbench.settings-help.deleted.how", scope: "workbench.settings-help.deleted.scope",
+  },
   notifications: {
     title: "workbench.settings-help.notifications.title", what: "workbench.settings-help.notifications.what",
     how: "workbench.settings-help.notifications.how", scope: "workbench.settings-help.notifications.scope",
+  },
+  proactive: {
+    title: "workbench.settings-help.proactive.title", what: "workbench.settings-help.proactive.what",
+    how: "workbench.settings-help.proactive.how", scope: "workbench.settings-help.proactive.scope",
   },
   capabilities: {
     title: "workbench.settings-help.capabilities.title", what: "workbench.settings-help.capabilities.what",

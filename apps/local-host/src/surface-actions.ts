@@ -21,7 +21,9 @@ import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { releaseHomePictures } from "./surface-home-pictures.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
+import { homeUsages } from "./surface-home-usages.js";
+import { pluginReachDirectory } from "./effective-plugin-manifests.js";
+import { projectPluginJudge, projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import { objectStageLocation, retainSurfaceDirectory, surfaceHomeDirectory, surfaceSampleFor, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -174,7 +176,12 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
         const { layouts, control, now } = layout(caller);
         return arranged(caller, layouts.save(input, control, now));
       }),
-      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now)); }),
+      bindActionHandler(homeLayoutActions.undo, (input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now, input)); }),
+      bindActionHandler(homeLayoutActions.usages, (input, caller) => {
+        const home = ports.homeDirectory, manifest = home && input.plugin_id ? pluginReachDirectory(home).get(input.plugin_id)?.manifest : undefined;
+        const on = manifest !== undefined && ports.readCatalog(catalog => projectPluginJudge(catalog, projectId, home)(manifest.plugin_uuid)) === true;
+        return { usages: homeUsages(input, layout(caller).layouts, manifest && home ? { manifest, home, on } : undefined, caller.locale) };
+      }),
       bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.reset(control, now)); }),
     ],
   };

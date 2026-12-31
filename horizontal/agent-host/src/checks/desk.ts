@@ -8,7 +8,7 @@ import { isDirectPerson, type UnifiedPermissionService } from "@molis-ai/molis-w
 import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, standingCheckRuns, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors, notThePerson } from "../errors.js";
 import type { RoundChecks } from "../adapters/prologue-checks.js";
-import { checkIsOn, checkRows, claudeHooks, rememberSeen, repositoryChecks, turnChecks, unseenHooks, type RepositoryChecks } from "./folder-checks.js";
+import { checkIsOn, checkRows, claudeHooks, rememberSeen, repositoryChecks, turnChecks, unreadableHooks, unseenHooks, type RepositoryChecks } from "./folder-checks.js";
 import { PROJECT_COMMAND_FILES, projectCommands } from "./project-commands.js";
 import { fileInCode } from "./command-line.js";
 import { FILE_ENDING, HooksFileBroken, addHook, checkOf, matcherOf, removeHook, replaceHook } from "./hooks-file.js";
@@ -80,7 +80,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
   const writable = (at: AgentChecksAt) => { if (at.read_only) throw agentErrors.check_invalid("The folder is read-only", { key: "workbench.checks.refusal.read-only" }); };
   const edited = <T>(work: () => T): T => {
     try { return work(); }
-    catch (error) { if (error instanceof HooksFileBroken) throw agentErrors.check_invalid("The hooks file cannot be read", { key: "workbench.checks.refusal.broken" }); throw error; }
+    catch (error) { if (error instanceof HooksFileBroken) throw unreadableHooks(); throw error; }
   };
   const placesOf = (repository: RepositoryChecks, id: string) => repository.hooks.filter(hook => hook.check.check_id === id).map(hook => hook.place);
 
@@ -118,7 +118,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
 
   const save = async (at: AgentChecksAt, caller: ActionExecutionContext, change: Extract<AgentChecksChange, { save: unknown }>) => {
     const input = checkedInput(change.save), check = checkOf(change.shared ? "repository" : "own", input), { replaces } = change;
-    const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]);
+    const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder, change.shared)]);
     const before = replaces === undefined ? undefined : kept.own.find(one => one.check_id === replaces) ?? repository.hooks.find(hook => hook.check.check_id === replaces)?.check;
     if (replaces !== undefined && !before) throw missing();
     // Changed while off, it stays off: only a new check, or one that was on, runs from now on.

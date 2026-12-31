@@ -63,6 +63,15 @@ export type ConfigureFeedSourceScheduleInput = InferActionInput<typeof schedule>
 export const addAccountInput = object({ service: { type: "string", minLength: 1 }, integration_id: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]);
 export type AddFeedAccountSourceInput = InferActionInput<typeof addAccountInput>;
 export const updateSourceInput = object({ source_id: sourceId, name: text, description: text, scope: text, values }, ["source_id"]);
+/** What a change of a source replaced: its settings, and how far its pulls had come. `values` are the person's own fields, checked again when they come back. */
+export const sourceBefore = object({ name: text, description: text, scope: { type: ["string", "null"] }, values: { anyOf: [values, { type: "null" }] },
+  status: { enum: ["active", "paused", "error", "disconnected"] }, enabled: { type: "boolean" },
+  schedule: { oneOf: [object(manual), object({ ...interval, next_pull_at: { type: ["string", "null"] } })] },
+  cursor: {}, last_sync_at: { type: ["string", "null"] }, last_outcome: { type: ["string", "null"] }, last_error_code: { type: ["string", "null"] } });
+export type FeedSourceBefore = InferActionInput<typeof sourceBefore>;
+/** What adding a source made. `former`: the same source deleted earlier with its history, whose capture rules the new one took over. */
+export const sourceMade = object({ updated_at: id, former: { type: ["string", "null"] } });
+export type FeedSourceMade = InferActionInput<typeof sourceMade>;
 export type UpdateFeedSourceInput = Omit<InferActionInput<typeof updateSourceInput>, "source_id">;
 
 export const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] } as const;

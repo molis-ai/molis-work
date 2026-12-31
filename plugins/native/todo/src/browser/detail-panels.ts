@@ -1,5 +1,5 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderRunState, listArg, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink, type TodoSource } from "../contract.js";
 import { iconSvg, isoDay, make, monthDay, weekday, type AssistantWork, type TodoPage } from "./page.js";
 
@@ -156,13 +156,20 @@ export function renderSources(page: TodoPage, item: TodoItem): void {
   }
 }
 
+/** Works that could not be read again stay as they were last read, with why beside them: a failed read is not "no work". */
+function paintWorksAlert(page: TodoPage): void {
+  const { works, worksError } = page.state, text = page.$("[data-todo-works-alert-text]");
+  page.$("[data-todo-works-section]").hidden = !works.length && !worksError;
+  page.$("[data-todo-works-alert]").hidden = !worksError;
+  if (!worksError) { text.textContent = ""; return; }
+  molisWorkRequest.show(text, worksError);
+  text.prepend(uiText.text("todo.work.refresh-failed"));
+}
+
 export function renderWorks(page: TodoPage): void {
   const { state } = page, box = page.$("[data-todo-works]");
   box.replaceChildren();
-  const failure = page.$("[data-todo-works-error]");
-  failure.hidden = true;
-  failure.replaceChildren();
-  page.$("[data-todo-works-section]").hidden = !state.works.length;
+  paintWorksAlert(page);
   for (const work of state.works) {
     const yours = work.state === "waiting-review" || work.state === "waiting-input";
     const block = make("div", "todo-now"), line = make("div", "todo-work");
@@ -190,27 +197,29 @@ export function renderWorks(page: TodoPage): void {
 }
 
 export function installWorks(page: TodoPage): void {
-  const { state } = page, failure = page.$("[data-todo-works-error]");
-  let sequence = 0;
-  page.loadWorks = async (item, signal) => {
-    const ticket = ++sequence;
-    const here = () => page.host.scope.alive && state.selected?.id === item.id;
-    const current = () => ticket === sequence && !signal?.aborted && here();
+  const { state } = page;
+  let sequence = 0, latest = Promise.resolve(false);
+  const read = async (item: TodoItem, ticket: number, signal?: AbortSignal): Promise<boolean> => {
+    const current = () => page.host.scope.alive && !signal?.aborted && state.selected?.id === item.id;
     let found: AssistantWork[];
-    try { ({ works: found } = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })); }
+    try { found = (await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })).works; }
     catch (error) {
-      if (!current() || isAbort(error)) return;
-      // The status receipt and its Undo belong to the to-do, even if this section needs a retry.
-      page.$("[data-todo-works-section]").hidden = failure.hidden = false;
-      molisWorkRequest.show(failure, error, uiText.text("todo.error.works"), { retry: () => { if (here() && !failure.hidden) void page.loadWorks(item); } });
-      return;
+      if (ticket !== sequence) return latest;
+      if (!current() || isAbort(error)) return false;
+      state.worksError = error;
+      paintWorksAlert(page);
+      return false;
     }
-    if (!current()) return;
+    if (ticket !== sequence) return latest;
+    if (!current()) return false;
+    state.worksError = null;
     const unique = found.filter((work, index) => found.findIndex(other => other.work_id === work.work_id) === index);
-    if (failure.hidden && JSON.stringify(state.works) === JSON.stringify(unique)) return;
-    state.works = unique;
-    renderWorks(page);
+    if (JSON.stringify(state.works) === JSON.stringify(unique)) paintWorksAlert(page);
+    else { state.works = unique; renderWorks(page); }
+    return true;
   };
+  // One read overtaken by another answers as that one does.
+  page.loadWorks = (item, signal) => latest = read(item, ++sequence, signal);
 }
 
 interface LinkRow { link?: TodoLink; text: string; target: string; kind: string; detail: string }

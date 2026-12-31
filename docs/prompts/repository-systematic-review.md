@@ -112,7 +112,7 @@ For each plugin check:
 - the user task forms a complete loop; no placeholders, half implementations, unreachable or broken features;
 - registration, protocols, events and external entries are in place; inputs, outputs, persistence and artifacts agree;
 - it does not cross a domain owner or import another plugin's implementation; it does not duplicate a platform capability or miss one it should share;
-- install, first run, configuration change, disable and uninstall behave correctly; an upgrade is a new plugin (an optional `supersedes` migration only when the new plugin declares it); uninstalling and reinstalling keeps granted permissions;
+- install, first run, configuration change, disable and uninstall behave correctly; an upgrade that comes from elsewhere may be a new plugin, and one the person makes in Studio stays the same plugin, decision 150 (an optional `supersedes` migration only when the new plugin declares it); uninstalling and reinstalling keeps granted permissions;
 - permission revocation, failure, cancellation, concurrency and recovery are complete; empty data, first use, missing dependencies and no configured model have a reasonable path;
 - tests cover real behaviour.
 
@@ -143,7 +143,7 @@ Check model and credentials, context, tools, identity, permission, side-effect c
 
 Reply language is set in exactly one place by the platform (`replyLanguageLine` in `horizontal/prompts`, `AgentStartAuthority.reply_language`). Flag prompts, Skills, methods or plugins that hard-code a reply language or branch on language. Every prompt declares `reply_language` (`"follow"` for text a person reads, `"none"` for structured extraction), and untrusted user-side material is isolated with `fencedMaterials`.
 
-Prompts ([PROLOGUE-AI.md §13.6](../platform/PROLOGUE-AI.md), [prompt governance](../../specs/prompt-governance/spec.md)):
+Prompts ([PROLOGUE-AI.md §13.6](../platform/PROLOGUE-AI.md), [prompt governance](../../specs/archive/prompt-governance/spec.md)):
 
 - every instruction, agent role, base and helper prompt, judgement prompt and system skill is registered in one of three classes: `editable`, `internal` (never shown, never exported, every write path refuses) or `user-owned`; no unregistered hard-coded prompts or bare strings in modules, platform services or the host;
 - model-facing text is a single English copy; a content hash replaces version numbers; there are no `.en.md` pairs and no wording history;

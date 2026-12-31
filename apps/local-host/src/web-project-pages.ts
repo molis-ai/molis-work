@@ -35,6 +35,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { DirectorySelection } from "./plugin-directory-service.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { homeHasRows, pageHeaders, projectPageBegun } from "./project-opening.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { pinnedProjectGuidanceRead, projectGuidanceEntries } from "./project-guidance-actions.js";
@@ -200,9 +201,10 @@ export function createLocalProjectPagesHttp(ports: {
     if (homeDirectory && view.project?.project_id === PERSONAL_SPACE_PROJECT_ID
       && molisWorkOnboardingStatus(homeDirectory, view.projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID).length).first_run_required)
       view = { ...view, first_run: { resume: withContextJourneys(homeDirectory, store => store.latestIncomplete()) } };
-    const html = renderMolisWorkWeb(view, controlToken, eventCursor);
+    view = { ...view, home_rows: homeHasRows(homeDirectory, view.project?.project_id) };
+    const begun = projectPageBegun(response), html = renderMolisWorkWeb(view, controlToken, eventCursor, begun ? "opened" : "whole");
     match?.owner.assertCurrent();
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
+    if (!begun) response.writeHead(200, pageHeaders(PAGE_CSP));
     response.end(html);
     return true;
   }

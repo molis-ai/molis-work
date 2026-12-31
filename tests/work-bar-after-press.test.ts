@@ -545,6 +545,20 @@ test("a failed first read tells the matters menu to offer retry, a failed refres
   assert.equal(line.read().state, "ready");
 });
 
+test("122-4 a conversation the person just finished is among what is done at once, also when it was the latest already", () => {
+  const { env } = conversationBar(), done = () => env.doc.querySelector("[data-work-overview]")!.innerHTML;
+  const read = (left_open: boolean, occurred_at: string) => env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] }, line: { issues: [], events: [{ id: "e1", event_id: "w1", title: "找场地", summary: "14:20 已回复", content: "", facts: [], wing: "done", rank: 0, line_state: "done",
+    left_open, occurred_at, waiting: false, needs_attention: false, tasks: { running: 0, waiting: 0, refs: [] }, subject: { kind: "assistant_work", id: "w1" }, open: null, source: { provider_id: "assistant", capability_id: "events" }, origin: { surface: "assistant", title: "助理", icon: "sparkles" } }] } } });
+  read(true, "2026-12-30T06:20:00.000Z");
+  env.doc.dispatch("keydown", { code: "KeyL", altKey: true, target: env.doc.body });
+  env.doc.querySelector("[data-work-pop]")!.dispatch("click", { target: Object.assign(new FakeElement(env.doc, "[data-work-overview-open]")) });
+  env.flushTimers();
+  assert.doesNotMatch(done(), /找场地/u, "what they go on with is not done");
+  read(false, "2026-12-30T06:30:00.000Z");
+  env.flushTimers();
+  assert.match(done(), /找场地/u);
+});
+
 test("something new to read stays marked on the bar until its box is opened, whatever else it hears of the conversation", () => {
   const { bar, dot } = conversationBar();
   bar.conversation({});

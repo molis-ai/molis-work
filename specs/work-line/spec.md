@@ -18,14 +18,14 @@
 **类型与决策**（[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md) 第 1.2 节）：大需求。
 
 - 类型：产品线（工作台、助理）、横向能力（主线服务的线读取、呈现形态）、体验与效果。
-- 用到的横向能力：主线服务（[work-mainline](../work-mainline/spec.md)）、呈现声明与组合服务（[intelligent-surfaces](../intelligent-surfaces/spec.md)、[surface-composition](../surface-composition/spec.md)）、统一输入（[unified-input-voice](../unified-input-voice/spec.md)）、任务板（[prologue-adoption](../prologue-adoption/spec.md)）、输入回执（[ai-input-receipts](../ai-input-receipts/spec.md)）、工作记录（[observation-collection](../observation-collection/spec.md)）。
+- 用到的横向能力：主线服务（[work-mainline](../work-mainline/spec.md)）、呈现声明与组合服务（[intelligent-surfaces](../intelligent-surfaces/spec.md)、[surface-composition](../surface-composition/spec.md)）、统一输入（[unified-input-voice](../unified-input-voice/spec.md)）、任务板（[prologue-adoption](../archive/prologue-adoption/spec.md)）、输入回执（[ai-input-receipts](../ai-input-receipts/spec.md)）、工作记录（[observation-collection](../observation-collection/spec.md)）。
 - 相邻的线：主动助理的后台任务与结果回流（第 32 批）、主线（第 36、37、53、64 批）、智能呈现第二片（第 53 批）、子代理交互（第 58、59 批）都要用它的结果；它用上面各项的合同，不另存一份。
 - 要决策：外壳重排、线与焦点面板的定样（第 32 批开工时，用户看实物定）；§8 列出的三处已定项改动，用户 2026-11-12 弹窗已确认（§12）。
 - 红线：不改事实主人；不给任何插件开宿主私路；模型调用只经 `horizontal/agent-host`；`DESIGN.md` 的改动先给用户看。
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① 个人空间分区保留右栏「讨论 / IM」作为成员只有本人的群聊（与项目讨论同一套 IM，V12）（R21）；② 跨项目个人只读视图（原 `64-3`）并入 [`108`](../post-anticorruption-roadmap/reference/batches/108.md) 的 `overview_projection`（含 Attention 投影 R13），不再另造 Home 只读合同；③ 线与事件卡「放到…」走 M4 通用接收声明（含纯平台 `system.shelf`）。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① 个人空间分区保留右栏「讨论 / IM」作为成员只有本人的群聊（与项目讨论同一套 IM，V12）（R21）；② 跨项目个人只读视图（原 `64-3`）并入 [`108`](../post-anticorruption-roadmap/reference/batches/108.md) 的 `overview_projection`（含 Attention 投影 R13），不再另造 Home 只读合同；③ 线与事件卡「放到…」走 M4 通用接收声明（含纯平台 `system.shelf`）。
 
 ## 1. 要解决的问题
 
@@ -300,7 +300,7 @@
 - **模型不准时。** 不为个别说法加措辞禁令、正则或特例；靠三件事兜住：去处永远显示、一步能改；改不产生副作用；安放的工具只接受这个调用方读得到的事项与事件，别的引用被拒。
 - **后台任务总表。** 后台任务面板读一份总表（[平台能力审查](../../docs/reviews/platform-capability-audit-2026-11-14.md)第 3 项）：平台跑的后台作业与调度任务由平台自动报，插件自己的长任务用现有的首页聚合读取报，助理与 Character 派出的工作也报这一形状；暂停、停止沿用行里带的命令。面板和线读取是同一份事实的两种排法，不另存任务清单（PWA-138）。
 - **等你只读一处。** 线头的数字、事件上的等你、面板里的等你读同一份（平台能力审查第 4 项的读侧）；写侧的收拢在第 56 批。
-- **回流。** 任务的结果回到派出它的一方，由它判断并推进；归[主动助理](../proactive-assistant/spec.md) §7.5.4 与 [Prologue 采用](../prologue-adoption/spec.md) §4.6.11，这里不另造消息通道。
+- **回流。** 任务的结果回到派出它的一方，由它判断并推进；归[主动助理](../proactive-assistant/spec.md) §7.5.4 与 [Prologue 采用](../archive/prologue-adoption/spec.md) §4.6.11，这里不另造消息通道。
 
 ### 6.5 外壳
 
@@ -319,7 +319,7 @@
 - **事件标签。** 点线上的一个事件，线告诉助理对话框（`WorkBarHost.openEvent`），对话框开出这个事件的标签（标签上是登记方的图标与事件名），对话框反过来告诉线哪个事件的标签在前面，线给它描边（`aria-current`），事件不动位置。助理自己的工作登记成的事件，开的就是那件工作原来的标签。哪些事件开着只记在这一页里，刷新后回到这一页上次在前面的那段对话（没有就是一段新对话）。
 - **事件卡。** 标签里最上面是事件卡：页面向 `POST /api/mainline/event/surfaces` 要这个对象的组合呈现（和对话里的对象同一套组合服务、同一个页面部件 `host.positions.mount`），宿主先按本人读一次线，对象不在线上就拒绝（`actions.subject_unavailable`），插件页不能调。工作台里没有按事件种类或插件写的卡片内容（WLN-08）。
 - **在事件标签里说话。** 这个标签下面的对话是「为这个事件办的那件工作」：最近一件 `serves` 指向它、由用户自己说出来的助理工作。还没有时，第一句话带 `for_event`（事件对象的 kind 与 id），宿主核对这个事件确实在本人这个项目的线上，再建一件 `serves` 它的工作；它是这个事件背后的任务，不是线上新的事件（WLN-12），可以在面板里移开，移开后它自己成为事件。输入框的提示是「关于这件事」，「发给」显示事件名，旁边的叉回到一段新对话（WLN-03、WLN-07）。
-- **插件页交办。** 插件页把一个对象交给助理（如待办的「交给助理」）时，这句话是关于那个对象的，不进前面那段对话（WLN-33）：对象在线上，就开它的事件标签，接着那里已有的对话说；不在线上，另起一件工作，这件工作自己成为线上的事件。页面点名了某件工作的，仍回到那件工作。
+- **插件页交办。** 插件页把一个对象交给助理（如待办的「交给助理」）时，这句话是关于那个对象的，不进前面那段对话（WLN-33）：对象在线上，就开它的事件标签，接着那里已有的对话说；不在线上，另起一件工作，这件工作自己成为线上的事件。页面点名了某件工作的，仍回到那件工作。打开目标时换到它的草稿属于这次交办。材料条跟着草稿切换，无需再点输入框，页面交来的消息只带这次交办的材料。等待对话加载时本人又切走，即使回来也不补发或追加材料。用 `tests/assistant-island-script.test.ts` 和 `tests/assistant-navigation.e2e.test.ts` 核对两种打开方式、迟到结果和原消息的提交标识。
   - 本人点交办后，打开指定对话或新对话是这次交办的一部分。打开期间另去一处，哪怕又回到同一段对话，也不补发或放入迟到的材料。只带页面本次交来的内容，输入框里本人另写的话、添加和移除的材料仍由本人决定。同一页面消息只接一次。没有本人操作的提示仍先给本人看。用 `tests/assistant-page-delegate.test.ts` 对照对话切换、材料与实际发送请求。
 - **键盘。** Alt+L 把焦点放到线上：有事件标签在前面就落在那个事件上，否则落在紧挨「现在」的那件；左右键按线上的顺序在事件间移动，回车就是按下这个事件，Esc 回到现在（光标回到输入框）（WLN-17）。
 - **草稿。** 有工作的标签，草稿跟着那件工作（宿主存）；还没有工作的事件标签，草稿按事件各存一份在这台设备上，和别的对话、新工作的草稿互不串（WLN-13）。
@@ -359,11 +359,11 @@
 | [统一输入](../unified-input-voice/spec.md) | 输入框组件、收件人登记、来源、补充／排队／打断 | 聚焦事件即选收件人；多行让位；手边 |
 | [输入回执](../ai-input-receipts/spec.md) | 送达、进入上下文、生效的事实 | 在事件卡的对话里显示 |
 | [AI 交互体验](../ai-interaction-experience/spec.md) | 交互卡的语义：选项、推荐、确认、结果 | 这些卡出现在事件卡里 |
-| [Prologue 采用](../prologue-adoption/spec.md) | 任务板：任务、世代、等待、结果引用 | 只读，不另存进度；拆解画的就是任务板 |
+| [Prologue 采用](../archive/prologue-adoption/spec.md) | 任务板：任务、世代、等待、结果引用 | 只读，不另存进度；拆解画的就是任务板 |
 | [逐项交付与返工](../proactive-assistant/spec.md)（PWA-144～147，第 32 批第 2 项） | 逐项产物、认可、返工、复核 | 已办事件的卡里逐项看、逐项认可或退回 |
 | [子代理交互](../archive/subagent-interaction/spec.md) | 父子关系、直接对话、输入归属 | 子代理是任务拆解里的一步；直接对话就是聚焦那一步。直接对一个 Character 说话的入口随第 32 批先做（§2「对话的对方」） |
 | [side-shelf](../context-program/side-shelf.md)、[情境动作](../context-program/spec.md) | Shelf 的拿起放下、浮条、快速创建 | 手边是 Shelf 在输入框旁的入口；侧边保留 |
-| [显式人审](../agent-approval/spec.md) | 授权复用、人审、谁能批 | 等你事件上的同意照它的规则，线不放宽 |
+| [显式人审](../archive/agent-approval/spec.md) | 授权复用、人审、谁能批 | 等你事件上的同意照它的规则，线不放宽 |
 | [状态机平台能力](../state-machine-platform/spec.md) | 状态家族与词表 | 事件的状态词与颜色取自家族，不自造 |
 | [观测和采集层](../observation-collection/spec.md) | 工作记录 | 「整条线」读它；线上的操作写给它 |
 | [产品治理](../product-flow-governance/spec.md) §4.6 | 标签、分屏、右侧、底栏的同一份工作台状态 | 焦点与停到侧边记在这份状态里；底栏的分区改动见 §8 |
@@ -551,7 +551,7 @@
 
 ## 15. 开工前检查（第 32 批，2026-11-14）
 
-第 32 批三项交付的开工前检查写在这一处（[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节、第 4.1 节）；[主动助理](../proactive-assistant/spec.md) §7.5.4 与 [Prologue 采用](../prologue-adoption/spec.md) §4.6.11 不另写。现状核对在 main `392f3bdd71` 上做，文件位置是当时的。逐条的做法在合同设计稿里细化，设计稿评审后提交到本批分支，这里只定方向。
+第 32 批三项交付的开工前检查写在这一处（[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节、第 4.1 节）；[主动助理](../proactive-assistant/spec.md) §7.5.4 与 [Prologue 采用](../archive/prologue-adoption/spec.md) §4.6.11 不另写。现状核对在 main `392f3bdd71` 上做，文件位置是当时的。逐条的做法在合同设计稿里细化，设计稿评审后提交到本批分支，这里只定方向。
 
 ### 15.1 十五项
 

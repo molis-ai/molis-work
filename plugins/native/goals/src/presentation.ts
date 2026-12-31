@@ -27,8 +27,9 @@ const start = { capability_id };
  * A Goal can become a work item on the mainline (specs/work-mainline/contract-design.md §4): 「建成目标」 makes one through Goals' own
  * create, keyed by the mainline's request id so a retry makes one; the next step is the Goal's own answer, read in one call for many.
  */
-const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", { kind: "goal", title: "建成目标",
+const itemCreateBase = affectsGoalSlices(defineItemCreateAction("goals.items.create", { kind: "goal", title: "建成目标",
   description: "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.", permissions: ["goals:write"] }), "home", "search", "mainline");
+const itemCreate: typeof itemCreateBase = { ...itemCreateBase, action: { ...itemCreateBase.action, undo: { capability_id: "goals.discard", input: { goal_id: "subject.id" } } } };
 const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title: "目标的下一步",
   description: "Reads pending decisions or the latest next step for each open goal outside Archive and Trash.", permissions: ["goals:read"] });
 export const goalsPresentationActions = [values, overview, directoryList, itemCreate, itemNext];

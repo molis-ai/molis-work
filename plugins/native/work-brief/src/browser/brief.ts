@@ -3,7 +3,7 @@ import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-a
 import { escapeHtml as esc, icon, listArg, renderAlert, renderBadge, renderButton, renderDirectoryButton, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard,
   renderStatusMark, renderTextarea, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { READ_WORD } from "../model.js";
-import type { BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, SourceRow } from "../model.js";
+import type { BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, ProposalConflict, SourceRow } from "../model.js";
 import type { BriefView } from "../store.js";
 
 export type { BriefChange, BriefVersionHead, BriefView, NextMark };
@@ -19,6 +19,13 @@ export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogEleme
   & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord" | "confirm">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
+
+interface ProposalPick {
+  conflict: ProposalConflict;
+  editId: string | undefined;
+  changed: boolean;
+  take?: "mine" | "theirs";
+}
 
 export interface BriefPageState {
   /** What the page shows: the issues written at set times, which it opens with, or one of the other briefs. */
@@ -46,10 +53,10 @@ export interface BriefPageState {
   /** Each editor keeps its unanswered submissions while the person reads another sentence or version. */
   attempts: Map<string, Map<string | null, string>>;
   /** The edit on screen and the person's choice for it, by claim id. */
-  picks: Map<string, { editId: string; changed: boolean; take?: "mine" | "theirs" }>;
+  picks: Map<string, ProposalPick>;
   /** What the last refresh reported, until the page is left or refreshed again. */
   delta: { changed: boolean; version: number; changes: BriefChange[] } | null;
-  busy: "" | "refresh" | "write" | "claim";
+  busy: "" | "refresh" | "write" | "claim" | "open";
 }
 
 export interface BriefPage {
@@ -198,7 +205,7 @@ function banner(page: BriefPage, view: BriefView): string {
       actions: [actOptions(uiText.text("work-brief.old.back"), "back")] })}<div class="wb-thennow">${toggle}</div>`;
   }
   if (view.proposal) {
-    const count = view.proposal.conflicts.filter(conflict => !state.picks.get(conflict.claim_id)?.take).length;
+    const count = [...state.picks.values()].filter(pick => !pick.take).length;
     return renderAlert({ tone: count ? "warning" : "info", title: count ? uiText.text("work-brief.proposal.title", { count }) : uiText.text("work-brief.proposal.ready"),
       body: uiText.text("work-brief.proposal.body") });
   }
@@ -246,8 +253,8 @@ function claimEditor(claim: Claim | null, pending: BriefPageState["busy"]): stri
 function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<string, string>): string {
   const { state } = page, old = Boolean(state.old);
   if (!old && state.editing?.id === claim.claim_id) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${claimEditor(claim, state.busy)}</li>`;
-  const conflict = !old && state.head?.proposal?.conflicts.find(entry => entry.claim_id === claim.claim_id);
-  if (conflict) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)}</li>`;
+  const pick = !old && state.picks.get(claim.claim_id);
+  if (pick) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${conflictBlock(page, pick)}</li>`;
   const change = !old && state.delta?.changes.find(entry => (entry.kind === "claim" || entry.kind === "cite") && entry.claim_id === claim.claim_id);
   const gap = claim.cites.find(cite => cite.gap === "gone" || cite.gap === "unreadable")?.gap;
   const tags = [claim.supplied_by === "owner" ? badge(uiText.text("work-brief.claim.owner")) : "", claim.edited && claim.supplied_by !== "owner" ? badge(uiText.text("work-brief.claim.edited")) : "",
@@ -265,22 +272,25 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
   return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}"${change ? " data-craft-new" : ""}><div class="wb-claim__text">${tags}<span class="wb-words">${esc(claim.text)}</span>${footnotes(page, claim, index, names)}${edit}</div>${after}</li>`;
 }
 
-function conflictBlock(page: BriefPage, claimId: string, mine: string | null, theirs: string | null): string {
-  const choice = page.state.picks.get(claimId), pick = choice?.take, removed = uiText.text("work-brief.proposal.removed");
-  // A press that began on the old wording must not end on its replacement.
-  const key = JSON.stringify([page.state.head?.proposal?.proposal_id, claimId, choice?.editId]);
-  return `<div class="wb-conflict" data-wb-key="${esc(key)}"><p class="wb-conflict__title">${icon("circle-alert")}<span>${esc(uiText.text(choice?.changed ? "work-brief.proposal.changed" : "work-brief.proposal.conflict"))}</span></p>
+function conflictBlock(page: BriefPage, pick: ProposalPick): string {
+  const { claim_id: claimId, mine, theirs } = pick.conflict, removed = uiText.text("work-brief.proposal.removed");
+  const key = JSON.stringify([page.state.head?.proposal?.proposal_id, claimId, pick.editId]);
+  const title = uiText.text(pick.changed ? "work-brief.proposal.changed" : "work-brief.proposal.conflict");
+  const choose = (take: "mine" | "theirs", label: string) => act(label, "pick", {
+    variant: pick.take === take ? "primary" : "secondary", value: `${take}:${claimId}`, disabled: !pick.editId || Boolean(page.state.busy), attrs: { "aria-pressed": String(pick.take === take) },
+  });
+  return `<div class="wb-conflict" data-wb-key="${esc(key)}"${pick.changed ? ' data-wb-review tabindex="-1"' : ""}><p class="wb-conflict__title">${icon("circle-alert")}<span>${esc(title)}</span></p>
     <div class="wb-conflict__pair">${renderPreviewCard({ title: uiText.text("work-brief.proposal.mine"), body: mine ?? removed })}${renderPreviewCard({ title: uiText.text("work-brief.proposal.theirs"), body: theirs ?? removed })}</div>
-    <div class="wb-actions">${act(uiText.text("work-brief.proposal.keep"), "pick", { variant: pick === "mine" ? "primary" : "secondary", value: `mine:${claimId}`, disabled: Boolean(page.state.busy), attrs: { "aria-pressed": String(pick === "mine") } })}${
-      act(uiText.text("work-brief.proposal.take"), "pick", { variant: pick === "theirs" ? "primary" : "secondary", value: `theirs:${claimId}`, disabled: Boolean(page.state.busy), attrs: { "aria-pressed": String(pick === "theirs") } })}</div></div>`;
+    <div class="wb-actions">${choose("mine", uiText.text("work-brief.proposal.keep"))}${choose("theirs", uiText.text("work-brief.proposal.take"))}</div></div>`;
 }
 
 /** Conflicts on sentences the current version no longer shows in place (a sentence the person added or took out), then the two ways to settle. */
 function proposalFoot(page: BriefPage, proposal: BriefProposal, version: BriefVersion): string {
   const placed = new Set(version.claims.map(claim => claim.claim_id));
-  const loose = proposal.conflicts.filter(conflict => !placed.has(conflict.claim_id)).map(conflict => conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)).join("");
-  const ready = proposal.conflicts.every(conflict => page.state.picks.get(conflict.claim_id)?.take);
-  return `${loose}<div class="wb-actions" data-wb-key="${esc(proposal.proposal_id)}">${act(uiText.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}${
+  const picks = [...page.state.picks.values()];
+  const loose = picks.filter(pick => !placed.has(pick.conflict.claim_id)).map(pick => conflictBlock(page, pick)).join("");
+  const ready = picks.every(pick => pick.take);
+  return `${loose}<div class="wb-actions" data-wb-key="${esc(proposal.proposal_id)}:${version.version}">${act(uiText.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}${
     act(uiText.text("work-brief.proposal.apply"), "resolve", { variant: "primary", disabled: !ready || Boolean(page.state.busy) })}</div>`;
 }
 

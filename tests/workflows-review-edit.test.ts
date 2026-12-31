@@ -17,7 +17,7 @@ const waiting = (run_id: string): RunView => ({ run: {
 function pageWithReview() {
   const calls: unknown[] = [], failures: unknown[] = [], reply = Promise.withResolvers<RunView>(), list = Promise.withResolvers<void>();
   const page = {
-    nav: 1, host: { pluginId: "studio" }, root: { setAttribute() {} }, settled() {}, reviews: new Map(),
+    nav: 1, host: { pluginId: "studio" }, root: { setAttribute() {} }, settled() {}, held: new Map(), reviews: new Map(),
     ui: { flow: { workflow_id: "studio" }, list: [], runs: [], run: waiting("one"), opened: null },
     async api(path: string, body?: unknown) {
       if (body) { calls.push({ path, body }); return reply.promise; }
@@ -30,7 +30,7 @@ function pageWithReview() {
   const field = (run: string, value: string) => ({ dataset: { wfRead: step, wfReview: reviewKey(run, step) }, readOnly: false, value } as unknown as HTMLTextAreaElement);
   const confirm = (box?: HTMLTextAreaElement) => pressed(page, {
     dataset: { wf: "read", step }, getAttribute: () => null,
-    closest: () => box && ({ querySelector: () => box }),
+    closest: (selector: string) => selector === ".wf-review" && box ? { querySelector: (field: string) => field === "[data-wf-read]" ? box : null } : null,
   } as unknown as HTMLElement);
   return { page, field, confirm, reply, list, calls, failures };
 }

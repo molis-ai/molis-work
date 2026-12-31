@@ -509,7 +509,7 @@ export const SHELF_STYLES = `
     .shelf-act-wrap .shelf-act, .shelf-act-wrap .shelf-act span { max-width: 100%; min-width: 0; box-sizing: border-box; }
     .shelf-act span { overflow: hidden; text-overflow: ellipsis; }
     [data-shelf-extra] :is(.shelf-act-wrap, .shelf-act) { width: 100%; }
-    [data-shelf-extra] .shelf-act { padding: 6px 12px; height: auto; min-height: 32px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+    [data-shelf-extra] .shelf-act { padding: 0 12px; height: auto; min-height: var(--compact-h); white-space: normal; text-align: left; overflow-wrap: anywhere; }
     .shelf-act-wrap {
       display: inline-flex; align-items: center; flex: none;
     }

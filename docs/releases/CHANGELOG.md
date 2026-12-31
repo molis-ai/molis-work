@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+### 助理和 Coding 能把活交给 Codex、Claude Code（2026-12-30，第 115 批 115-12）
+
+- **说一声「交给 Codex」，或者在输入框里 `@` 它**：和交给别的插件是同一份名单、同一张卡。卡上写清要做什么、怎么算做完、在哪个文件夹，也写明它用的是你自己的账号和额度、按它自己的设置运行。
+- **每个项目里每个工具第一次都问你**，点「始终允许」以后不再问，在「权限」里随时收回。
+- **它另开一段自己的会话来做**，不碰你原来开着的那些。中途要你点头的，同一段对话里就能答；过程点开能看，也能叫停。
+- **做完自己回来，助理核对过再告诉你**。
+- **同一个文件夹同时只让一方改**：Coding 正在改，就先排着；它在改的时候，Coding 和助理只看不改。
+- **这几种情况不会交出去**：联网关着、定时的事到点没人在、这轮只许看。关掉应用时它会一起停下，已经改了的文件还在。
+
+### 等你交还页面、没看成页面时，在对话里就能按（2026-12-30，第 115 批 115-4 复审）
+
+- **AI 等你交还浏览器或电脑时，对话里也有「交还」**，不用再去右栏找。
+- **Coding 改完页面却没能打开看**，对话末尾会写明是哪个开关关着，按一下就打开，并接着看一遍。
+- **AI 去改代码的时候，页面你可以先用**，不算接手；你停手 10 秒后它再回来看。
+- 你带着附件、选中的文字或 @ 说话时，AI 也不再等页面，先看你说的。
+- 你在右栏写网址时，AI 打开的页面不会抢过去；后退以后，地址跟着页面变。
+
 ### Codex、Claude Code 那边有新内容，Molis 自己去看（2026-12-30，第 115 批 115-12）
 
 - **在「外部 AI 会话」页打开一次「持续跟进」就行**：这个项目的外部会话，包括以后新开的，每分钟看一次有没有新内容。只看，不回话，也不启动它们。看的时候不用模型，只记几条和看到哪，不另存对方说的话。
@@ -18,6 +35,17 @@
 - **第一件事先把手上的事记下来**：输入框里已经写好开头，接着打字或用语音往下说。要办的进待办，约好时间的进日历，助理再说今天先做哪件。
 - **第一期简报从首页的「生成简报」开始**：在简报页可以先写一期看看，也可以打开定时，到点自动写。按之前能看到它会读哪些内容。
 - **不连账号也能用**。想让邮件和日历自己进来，在「订阅」里添加来源。
+
+### 夜里把记忆归纳成规律，放进合适的卡片（第 116 批 116-4）
+
+- **「工作方式」卡片上的记忆，每轮对话都会带上**，不用 AI 想起来才去翻。每张卡片的设置里都有「每次都参考」，想带哪张就开哪张。
+- **几次都说到的，归纳成一条规律**，排在卡片最上面，标着是 AI 归纳的。点开看得到归纳自哪几条；不对就忘掉。忘掉其中一条，AI 写的规律跟着忘掉，1 分钟内能撤销；停用其中一条，规律也暂不参考，恢复就一起恢复。
+- **没归类的记忆自己进合适的卡片**，没有合适的就新建一张。AI 放错的会挪，你放的不动。每张卡片在「整理记录」里有一行，能撤销。
+- **AI 起的名字，你有几个改成了同一种样子**，会记下来，以后照这样起。
+- **夜里新增了什么，下一次对话里说一声**：第一条回答下面一行「夜里整理时记录了…」，点开能撤销，能在所有空间使用。只说一次。
+- **「自动合并重复记忆」改叫「空闲时整理和归纳」**。关掉后，整理不再调用模型。设置里还能定每晚最多调用几次，默认不限；调用了几次、有没有没整理完的，「整理记录」里都写着。
+- AI 记的经验被它后来记的推翻了，旧的停用，能恢复。经验和规律上多了「做成技能」。
+- 日报最后可能带一句最值得你定的，没有就不提。
 
 ### 来回几轮才办成的事，夜里合成一条经验（第 116 批 116-4）
 
@@ -836,7 +864,7 @@
 - **动作卡片的 `outcome` 改成文字引用**（2026-11-17，阶段一不留兼容）：合同 `AssistantCard.outcome` 与 SDK `ActionCard.outcome` 现在是 `OwnedTextRef`，不再是句子；自己读它的插件改用 `say.text(card.outcome)`，交给 Host 的卡片只许 `{ literal }` 或平台 `common.action-card.*` 键。助理库升到 2、项目库升到 5、Work Brief 库升到 2，旧句子在升级时原样转成 `{ literal }`，打开 Home 时自动完成；已固定进成果库的简报版本不改。
 
 - **第 36 批：角色的版本、项目成员与默认（阶段一不留兼容）**：固定引用 `characters.list@1`、`characters.runnable@1` 的工作流或插件改用 `characters.roles.list@1`／`characters.roles.resolve@1`；向 `agent.run.start@1` 传成果引用作 `character` 的调用改传 `{kind:"personal",character_id}` 或 `{kind:"project",member_id}`。升级后已有的角色草稿在设置 › 角色里显示「还没保存过」，打开保存一次即成第 1 版，才能被选。
-- **第 39 批把项目审批移到平台。** 调用管理 MCP `molis_work_v1_event_decide`、`molis_work_v1_goal_tree_decide` 或 CLI `goal-tree-decide` 的脚本，先用 `molis_work_v1_review_request` 或 `review-request` 读取原请求，再用 `molis_work_v1_review_decide` 或 `review-decide` 提交当前审查引用、选项与本次请求键；`acceptance.decide@1` 同样改为经 `acceptance.review@1` 与通用可信决定入口兑现。读取或修改原 `goals.policy.history@1`、`goals.policy.save@1` 的调用改用 `project.approvals.rules.read@1`、`project.approvals.rules.change@1`。调用 `agent.reviews.decide@1` 时带上原审查的 `reference.version` 作为 `version`。页面从「授权与审批」查看原决定和修改规则。正常升级把项目库从 v3 升到 v4，把 Goals 私有库从 v1～v4 升到 v5，保留原记录和归属。使用同步的项目按已确认的交接窗口升级。[管理 CLI](../cli-and-development.md) · [项目审批移交](../../specs/agent-approval/trusted-decisions-design.md)
+- **第 39 批把项目审批移到平台。** 调用管理 MCP `molis_work_v1_event_decide`、`molis_work_v1_goal_tree_decide` 或 CLI `goal-tree-decide` 的脚本，先用 `molis_work_v1_review_request` 或 `review-request` 读取原请求，再用 `molis_work_v1_review_decide` 或 `review-decide` 提交当前审查引用、选项与本次请求键；`acceptance.decide@1` 同样改为经 `acceptance.review@1` 与通用可信决定入口兑现。读取或修改原 `goals.policy.history@1`、`goals.policy.save@1` 的调用改用 `project.approvals.rules.read@1`、`project.approvals.rules.change@1`。调用 `agent.reviews.decide@1` 时带上原审查的 `reference.version` 作为 `version`。页面从「授权与审批」查看原决定和修改规则。正常升级把项目库从 v3 升到 v4，把 Goals 私有库从 v1～v4 升到 v5，保留原记录和归属。使用同步的项目按已确认的交接窗口升级。[管理 CLI](../cli-and-development.md) · [项目审批移交](../../specs/archive/agent-approval/trusted-decisions-design.md)
 
 - **第 31 批：记忆适用情境 `applies.goal_ids` 改为 `applies.objects`，导出包拒绝旧 `goal_ids`（阶段一不留兼容）**（#2081 及复查修复，2026-11-15）：`memory.write@1`、`memory.change@1`、`memory.recall@1`、`memory.list@1`、`memory.page@1`、`memory.candidates.list@1`、`memory.candidates.accept@1`、`memory.candidates.discard@1`、`memory.history@1` 的适用条件删掉 `goal_ids`，改为通用关联对象 `objects: [{ plugin_id, kind, id }]`；固定构造旧字段的调用方与工作流绑定要改用 `objects`，带 `applies.goal_ids` 的旧导出包在导入预检即整包拒绝。`memory/memory.db` 由升级链自动走 `2 → 3` 清洗重复历史正文，无需手工操作。
 

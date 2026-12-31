@@ -57,6 +57,26 @@ test("a workflow joins what real plugins can do: one makes a document, the next 
   assert.match(String((run.steps[1]!.output as { body: string }).body), /只有大表会失败/u);
 });
 
+test("S-agent-undo a workflow's creation, edit and deletion are each taken back, and refused once it changed or ran since", async t => {
+  const { project } = await publishingProject(t, workflowsManifest), a = workflowsActions, conflict = { code: "workflows.conflict" };
+  const step = { step_id: "step-write", type: "ai", how: "write", instructions: "One page", uses: [] };
+  const made = await project.invoke(a.create, { title: "周报", steps: [step] }), id = made.workflow.workflow_id;
+  const edited = await project.invoke(a.update, { id, title: "月报", steps: [] });
+  await assert.rejects(project.invoke(a.restore, { undo: made.undo } as never), conflict);
+  await project.invoke(a.restore, { undo: edited.undo } as never);
+  const back = (await project.invoke(a.get, { id })).workflow;
+  assert.deepEqual([back.title, back.steps, back.start], ["周报", made.workflow.steps, undefined]);
+  await assert.rejects(project.invoke(a.restore, { undo: edited.undo } as never), conflict);
+  const gone = await project.invoke(a.delete, { id });
+  await assert.rejects(project.invoke(a.get, { id }), { code: "workflows.not_found" });
+  await project.invoke(a.restore, { undo: gone.undo } as never);
+  assert.equal((await project.invoke(a.get, { id })).workflow.title, "周报");
+  await assert.rejects(project.invoke(a.restore, { undo: gone.undo } as never), conflict);
+  const second = await project.invoke(a.create, { title: "另一条" });
+  await project.invoke(a.restore, { undo: second.undo } as never);
+  assert.deepEqual((await project.invoke(a.list, {})).items.map(item => item.workflow_id), [id]);
+});
+
 test("publishing an editable workflow definition creates no run and never overwrites a project edit", async t => {
   const { personal, project, publish, home } = await publishingProject(t, workflowsManifest);
   // A step whose plugin is not installed any more is still a definition the person can publish.

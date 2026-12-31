@@ -6,7 +6,7 @@ import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partit
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardStepWork, type AgentDelegation, type AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
+import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService, AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
@@ -29,14 +29,16 @@ import { AssistantOffers } from "./assistant-offers.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
 import { recoveryView, stateOf } from "./assistant-present.js";
 import { AssistantRoundMaterials } from "./assistant-round-materials.js";
+import type { ProactiveGate } from "./assistant-proactive.js";
+import { createProactiveLooks, type ProactiveLooks } from "./assistant-proactive-looks.js";
 import { createScheduledWorks, type ScheduledWorks } from "./assistant-scheduled.js";
 import { chooseCharacter, defaultCharacter, executeAssistantSend, type CreateWorkFn } from "./assistant-send.js";
 import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
-import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
+import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
-import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import { AssistantWorkReads, listWorkViews, readRoundChanges, readWorkView, type WorkSnapshotOptions } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantSubtaskReports, AssistantWorkSubtasks, subtaskInputSessions, type PartTakeBack } from "./assistant-work-subtasks.js";
 import { AssistantSubtasks } from "./assistant-subtasks.js";
@@ -48,8 +50,8 @@ export { titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./as
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
 const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
 
-/** Whether the person stopped this work and nothing has ended it since: their own act goes on with it. A part they stopped has its own way on. */
-async function stoppedByPerson(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
+/** Whether the person stopped this work or brought it back from the archive: their own act goes on with it. A part of another conversation has its own way on. */
+async function goesOnByAct(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
   if (existing.archived || existing.delegated_by) return false;
   const host = await ports.host().catch(() => null);
   return Boolean(host && await assistantWorkEnding(host, existing)?.mayResume());
@@ -213,8 +215,8 @@ abstract class AssistantRuntimeOperations {
     const work = workId ? this.store.get(this.actorId, workId) : undefined;
     if (work && (work.executor.kind === "plugin" || work.reply_target || work.delegated_by)) return [];
     // Who takes work first: asking wakes a plugin, and its roles are there from then on.
-    const takers = await this.ports.takers?.list(work ? workPartition(work) : (await this.partitionOf(page)).project_id, true) ?? [];
-    return nameableRoles(await this.characters(workId, page), { plugin_id: ASSISTANT_PLUGIN_ID, takers });
+    const space = work ? workPartition(work) : (await this.partitionOf(page)).project_id, takers = await this.ports.takers?.list(space, true) ?? [];
+    return nameableRoles(await this.characters(workId, page), { plugin_id: ASSISTANT_PLUGIN_ID, takers, tools: await this.ports.outside?.list(space) ?? [] });
   }
 }
 
@@ -236,6 +238,9 @@ export class AssistantService extends AssistantRuntimeOperations {
   readonly followUps: AssistantFollowUps<StoredWork>;
   /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
   readonly scheduled: ScheduledWorks;
+  /** Looks it takes by itself (decision 141), and the gate they and what comes after them go through. */
+  readonly looks: ProactiveLooks;
+  readonly gate: ProactiveGate;
   /** What a conversation needs that a plugin has a piece of its work done in (`hostedPlace`). */
   readonly hosted: HostedPlacePorts;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
@@ -268,10 +273,10 @@ export class AssistantService extends AssistantRuntimeOperations {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtasks: this.subtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, hosted: this.hosted } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtasks: this.subtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, looks: this.looks, gate: this.gate, hosted: this.hosted } = wired);
   }
 
-  list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
+  list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId).filter(work => !work.look), this.ports, this.reads, this.notices); }
 
   async workPage(request: PageRequest & { archived?: boolean }, readable: (works: readonly StoredWork[]) => ReadonlySet<string>): Promise<Page<AssistantWork>> {
     const page = this.store.workPage(this.actorId, request);
@@ -315,7 +320,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     return withManagedBillingTask(() => executeAssistantSend({
       service: this, store: this.store, ports: this.ports, actorId: this.actorId, background: this.background,
       materials: this.materials, createWork: (...args) => createWork(this.store, this.ports, this.actorId, ...args),
-      stoppedByPerson: existing => stoppedByPerson(this.ports, existing),
+      goesOnByAct: existing => goesOnByAct(this.ports, existing),
     }, input, caller, writtenBy, stillCurrent));
   }
 
@@ -488,7 +493,7 @@ function wireAssistantCollaborators(
     answer: (...args) => service.outcomes.answer(...args),
     givenText: (...args) => materials.givenText(...args),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
-    ...(ports.takers ? { takers: ports.takers } : {}), watch: (work, run) => continuations.watch(work, run),
+    ...(ports.takers ? { takers: ports.takers } : {}), ...(ports.outside ? { outside: ports.outside } : {}), pluginTitle: id => ports.pluginTitle?.(id) ?? undefined, watch: (work, run) => continuations.watch(work, run),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
     replyOf: async (work, attempt) => {
       const round = (await service.reads.assistantPart(work)).rounds.find(one => one.run_id === attempt);
@@ -527,7 +532,7 @@ function wireAssistantCollaborators(
   const reads = new AssistantWorkReads(store, ports, actorId, now, { citedMaterials: (...a) => host.citedMaterials(...a), startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
   const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { replyLanguage: locale => host.replyLanguage(locale), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), keepRemembering: (...a) => memory.keepRemembering(...a), notice: (...a) => notices.notice(...a), continuations, delegations });
-  const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, parentOf: work => delegations.parentOf(work), given: (work, at) => delegations.given(work, at), executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
+  const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, parentOf: work => delegations.parentOf(work), given: (work, at) => delegations.given(work, at), inTool: (work, key) => delegations.inTool(work, key), executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), inLine: work => delegations.inLine(work), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
@@ -535,7 +540,7 @@ function wireAssistantCollaborators(
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations, delegations });
   const usage = createUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
-  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations, scheduled: { lost: work => scheduled.lost(work) } }, background.signal);
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations, scheduled: { lost: work => scheduled.lost(work) }, lookOver: work => looks.over(work) }, background.signal);
   const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, background.signal, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
@@ -583,9 +588,17 @@ function wireAssistantCollaborators(
       : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
     handedOut: work => delegations.handedOut(work), partsAsk: work => delegations.partsAsk(work), worksFor: (...args) => delegations.worksFor(...args), hold: (work, control) => delegations.hold(work, control), waitedFor: work => continuations.waiting(work),
     stop };
+  const gate = store.proactiveGate(actorId, () => ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  // One an earlier Host left under way did not go on, and is not made up for.
+  gate.endOpen();
+  const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
+    changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, lately: async (project, since) => await ports.proactive?.lately(project, since) ?? { changed: [], by_hand: [] }, settleUse: () => usage.today(),
+    reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); } });
+  // Switched off, whoever changed it: what is under way ends at once.
+  store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),
     send: (...args) => service.send(...args), takeBack: (...args) => service.takeBack(...args) });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, hosted: forPlugins };
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, looks, gate, hosted: forPlugins };
 }
 
 /**

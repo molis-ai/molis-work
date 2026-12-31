@@ -6,7 +6,7 @@ import { automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work
 import { createActionDefinition, definePrimaryPageContribution, defineSelfRunningAction, localizeManifestActions, objectSchema as object, withResultItems, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { scheduleTracking } from "./replication.js";
 import { schedulePrompts, scheduleSentenceAction } from "./sentence.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, handTo, id, listInput, scheduleDirectoryAction, taskFields, text, timing, updateTaskInput, wakeInput, type ScheduleHand, type ScheduleTiming } from "./shared.js";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, handTo, id, listInput, reviewedTask, scheduleDirectoryAction, text, timing, updateTaskInput, wakeInput, type ScheduleHand, type ScheduleTiming } from "./shared.js";
 import type { ScheduleProblem } from "./store.js";
 
 export { SCHEDULE_PLUGIN_ID } from "./shared.js";
@@ -21,6 +21,8 @@ export interface ScheduleItem extends ScheduleTiming {
   id: string; revision: string; title: string; next_at: string | null;
   /** `ended`: no time is left. */
   state: "on" | "paused" | "ended"; updated_at: string;
+  /** Paused after a stop during setup. Only the person can turn it on after reviewing it. */
+  needs_review: boolean;
   instructions: string; subject: { kind: string; id: string } | null;
   /** The plugin that set the task for the person; null when the person or an AI did. */
   set_by: string | null;
@@ -31,31 +33,31 @@ export interface ScheduleItem extends ScheduleTiming {
 /** Who can make the changes of a task. `lets`: the person lets the Assistant's work go there for good; until then its times only read. `problem`: why it can take none now. */
 export type ScheduleTaker = AssistantScheduledTaker;
 /** A task that was written. `lets` comes with one that is handed on, where an Agent wrote it: false, and its times only read for now. */
-export interface ScheduleWritten { item: ScheduleItem; lets?: boolean }
+export interface ScheduleWritten { item: ScheduleItem; lets?: boolean; change_id?: string }
 
 const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { type: "null" }] }) as const;
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "missed", "gone"] }, work_id: nullable(text), problem, reply: nullable(text) });
 const item = object({ id, revision: id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
-  instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
+  needs_review: { type: "boolean", description: "Setup was interrupted. Leave it paused for the person to review and turn on." }, instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
 const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
 /** Its times ran, or one was decided about: the task is what it was, so its answer names it without a new version. */
 const ran = { invalidates: upcoming.invalidates, result_subject: { id: "item.id" } } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
-  options: Pick<Partial<ActionDefinition["action"]>, "audiences" | "plugin" | "invalidates" | "result_subject" | "removes_subject" | "input_subject" | "scheduling" | "execution"> = {}) =>
+  options: Pick<Partial<ActionDefinition["action"]>, "audiences" | "plugin" | "invalidates" | "result_subject" | "removes_subject" | "deletes" | "input_subject" | "scheduling" | "execution" | "undo"> = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`schedule.${name}`, operation, { title, description, audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? READ : WRITE, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options });
 
+/** What a change to a task was is kept, and taken back by its id. An answer without one changed nothing. */
+const changeId = { change_id: { ...id, description: "Names this change for schedule.tasks.revert." } } as const;
+const undo = { undo: { capability_id: "schedule.tasks.revert", input: { change_id: "change_id" } } } as const;
 /** What others run by themselves is theirs: an id here is of another owner's work, never of a task kept here. */
 const OTHERS = { result_subject: false } as const;
 const PAGE_ONLY = { audiences: ["user"], plugin: false, scheduling: "concurrent", execution: { cost: "none" } } as const satisfies Parameters<ReturnType<typeof define>>[6];
 
-const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
-export interface CreatedOnPage { item: ScheduleItem; creation_token?: string }
-
-const written = object({ item, lets: { type: "boolean", description: "Only where the task has hand_to: false when the person does not let the Assistant's work go there, so its times only read for now." } }, ["item"]);
+const written = object({ item, lets: { type: "boolean", description: "Only where the task has hand_to: false when the person does not let the Assistant's work go there, so its times only read for now." }, ...changeId }, ["item"]);
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
 export const scheduleActions = {
   list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "查看定时任务列表",
@@ -67,21 +69,21 @@ export const scheduleActions = {
   hold: define<{ held_until: string | null }>()("others.hold", "暂停所有自动任务", "Pause this project’s automatic tasks until the specified time, or resume them early.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
   running: defineSelfRunningAction("schedule.tasks.running", "已启用的定时任务", READ),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看定时任务", "Read a scheduled task by ID and its recent runs, including missed runs. Include the last conversation’s reply when permitted.", "query", object({ id }), object({ item })),
+  created: define<{ item: ScheduleItem | null }>()("tasks.created", "核对已添加的任务", "Find the current task created by this page request. Return null only if there is no receipt.",
+    "query", object({ request_id: id }), object({ item: nullable(item) }), PAGE_ONLY),
   takers: define<{ takers: readonly ScheduleTaker[] }>()("takers.list", "谁能动手改", "List the plugins that can make the changes a scheduled task needs in this project (hand_to), with their folders and whether the person already lets the Assistant's work go there.", "query", object({}, []),
     assistantScheduledActions.takers.action.output_schema!, { audiences: ["user", "agent"], result_subject: false }),
-  create: define<ScheduleWritten>()("tasks.create", "新建定时",
-    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads: when the person wants something changed at that time, name in hand_to the plugin that makes the changes. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, written, upcoming),
-  createOnPage: define<CreatedOnPage>()("tasks.create_on_page", "在自动页新建定时任务", "Schedule a task from the workbench. Only the original creation returns a one-use token. Repeating the request reads back the task.", "local_write",
-    object({ ...taskFields, request_id: { ...id, maxLength: 160, pattern: "\\S" } }, ["title", "instructions", "request_id"]), object({ item, creation_token: creationToken }, ["item"]), { ...PAGE_ONLY, ...upcoming }),
-  discard: define<{ discarded: true }>()("tasks.discard", "撤销新建定时任务", "Undo this workbench creation with its one-use token only while the task is unchanged and has no run history.", "local_write",
-    object({ id, creation_token: creationToken }), object({ discarded: { const: true } }), { ...PAGE_ONLY, invalidates: upcoming.invalidates, removes_subject: true }),
-  update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, written, { ...upcoming, input_subject: { id: "task_id" } }),
+  create: define<ScheduleWritten & { replayed?: boolean }>()("tasks.create", "新建定时",
+    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads: when the person wants something changed at that time, name in hand_to the plugin that makes the changes. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ ...written.properties, replayed: { type: "boolean" } }, ["item"]), { ...upcoming, ...undo }),
+  update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on, except when needs_review is true.", "local_write", updateTaskInput, written, { ...upcoming, ...undo, input_subject: { id: "task_id" } }),
   let: define<ScheduleWritten>()("tasks.let", "允许到点动手改", "Ask the person to let the Assistant's work go to the plugin chosen for this task, for the Schedule page. Waits for their answer.", "local_write", object({ id }), written, { ...PAGE_ONLY, ...ran }),
-  setEnabled: define<{ item: ScheduleItem }>()("tasks.enabled", "停用或启用定时任务", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first.", "local_write",
-    object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
-  run: define<{ item: ScheduleItem }>()("tasks.run", "立即运行一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
-  remove: define<{ deleted: true }>()("tasks.delete", "删除定时任务", "Permanently delete a scheduled task and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
-    object({ id, expected_revision: id }, ["id"]), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
+  setEnabled: define<{ item: ScheduleItem; reviewed?: true; change_id?: string }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first. Only the person can enable a task with unfinished setup after reviewing it.", "local_write",
+    object({ id, enabled: { type: "boolean" }, ...reviewedTask }, ["id", "enabled"]), object({ item, ...changeId, reviewed: { const: true, description: "This call completed the interrupted setup." } }, ["item"]), { ...upcoming, ...undo }),
+  run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is. A task with unfinished setup cannot run.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
+  remove: define<{ deleted: true; change_id: string; title: string }>()("tasks.delete", "删除定时", "Delete a scheduled task and the list of its runs. The conversations it opened stay. schedule.tasks.revert puts it back within 30 days.", "local_write",
+    object({ id, expected_revision: id }, ["id"]), object({ deleted: { const: true }, ...changeId, title: text }), { invalidates: upcoming.invalidates, removes_subject: true, deletes: true, ...undo }),
+  revert: define<{ reverted: true }>()("tasks.revert", "撤销对定时的改动", "Take back one creation, edit, switch or deletion of a scheduled task by its change_id. Refused when the task changed or a new one ran or missed a time.", "local_write",
+    object({ change_id: id }), object({ reverted: { const: true } }), { invalidates: upcoming.invalidates, result_subject: false }),
   entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
@@ -100,16 +102,18 @@ const SCHEDULE_SCHEMA = `
   CREATE TABLE schedule_tasks (
     task_id TEXT PRIMARY KEY, title TEXT NOT NULL, instructions TEXT NOT NULL, run_at TEXT, repeat TEXT,
     subject_kind TEXT, subject_id TEXT, set_by TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    local_revision INTEGER NOT NULL DEFAULT 1,
+    needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review = 0 OR (needs_review = 1 AND enabled = 0)),
     CHECK ((run_at IS NULL) <> (repeat IS NULL))
   );
   CREATE INDEX schedule_tasks_subject ON schedule_tasks (subject_kind, subject_id);
-  -- Local only: neither the receipt nor its comparison revision travels to another device.
-  CREATE TABLE schedule_creations (token TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, actor_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE schedule_runs (
     timer_id TEXT NOT NULL, due_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('starting', 'opened', 'failed')),
     work_id TEXT, problem TEXT, started_at TEXT NOT NULL, finished_at TEXT,
     PRIMARY KEY (timer_id, due_at)
+  );
+  -- What a change to a task replaced, kept a while so the person can take it back (single use). No before: it made the task. No after: it deleted it.
+  CREATE TABLE schedule_changes (
+    change_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_by TEXT, before_json TEXT, after_json TEXT, hand_json TEXT, runs_json TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE TABLE schedule_pending_notifications (key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
@@ -129,15 +133,15 @@ export const scheduleUiContribution: UiPageContribution = definePrimaryPageContr
 const ACTION_TEXT = {
   "schedule.tasks.list": ["schedule.actions.tasks-list.title", "schedule.actions.tasks-list.description"],
   "schedule.tasks.get": ["schedule.actions.tasks-get.title", "schedule.actions.tasks-get.description"],
+  "schedule.tasks.created": ["schedule.actions.tasks-created.title", "schedule.actions.tasks-created.description"],
   "schedule.tasks.create": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
-  "schedule.tasks.create_on_page": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
-  "schedule.tasks.discard": ["schedule.actions.tasks-discard.title", "schedule.actions.tasks-discard.description"],
   "schedule.tasks.update": ["schedule.actions.tasks-update.title", "schedule.actions.tasks-update.description"],
   "schedule.takers.list": ["schedule.actions.takers-list.title", "schedule.actions.takers-list.description"],
   "schedule.tasks.let": ["schedule.actions.tasks-let.title", "schedule.actions.tasks-let.description"],
   "schedule.tasks.enabled": ["schedule.actions.tasks-enabled.title", "schedule.actions.tasks-enabled.description"],
   "schedule.tasks.run": ["schedule.actions.tasks-run.title", "schedule.actions.tasks-run.description"],
   "schedule.tasks.delete": ["schedule.actions.tasks-delete.title", "schedule.actions.tasks-delete.description"],
+  "schedule.tasks.revert": ["schedule.actions.tasks-revert.title", "schedule.actions.tasks-revert.description"],
   "schedule.others.read": ["schedule.actions.others-read.title", "schedule.actions.others-read.description"],
   "schedule.others.stop": ["schedule.actions.others-stop.title", "schedule.actions.others-stop.description"],
   "schedule.others.hold": ["schedule.actions.others-hold.title", "schedule.actions.others-hold.description"],

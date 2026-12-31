@@ -180,6 +180,14 @@ test("a plain interval goes on by itself past the times the Host was off for, wh
   assert.equal(due.repeat(owner, "source", { ...interval })?.due_at, "2026-12-15T06:40:00.000Z", "said again at a start, it is not moved back");
   await at("2026-12-15T06:45:00.000Z");
   assert.deepEqual([woken.at(-1), due.next()], ["2026-12-15T06:40:00.000Z", "2026-12-15T07:10:00.000Z"], "within the grace it runs");
+  // The same gap leaves one source exactly ten minutes late, and several ticks of a faster one.
+  due.repeat(owner, "fast", { ...interval, every_minutes: 2 });
+  await at("2026-12-15T07:50:00.000Z");
+  assert.deepEqual(woken.slice(2).sort(), ["2026-12-15T07:40:00.000Z", "2026-12-15T07:50:00.000Z"]);
+  assert.equal(due.next(), "2026-12-15T07:52:00.000Z");
+  assert.deepEqual(due.expired().items.map(row => row.due_at).sort(), [
+    "2026-12-14T00:40:00.000Z", "2026-12-15T06:46:00.000Z", "2026-12-15T07:10:00.000Z",
+  ], "one missed time per gap, including one for each source this time");
   for (const every_minutes of [0, 1.5, -5]) assert.throws(() => due.repeat(owner, "bad", { every_minutes, from: interval.from }), { code: "actions.input_invalid" });
 });
 
@@ -282,10 +290,13 @@ test("an overdue change or overview refresh is still delivered and never counts 
 
 test("124-8 a change the Host was off for is handed over once by the timer, and one whose wake keeps failing is tried again later, not at once", async t => {
   const home = mkdtempSync(join(tmpdir(), "due-watch-timer-")), OWNER = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" }, form = { plugin_uuid: "form", kind: "form", id: "signups" };
-  let now = Date.parse("2026-12-20T10:00:00.000Z"), fails = false, looks = 0;
+  let now = Date.parse("2026-12-20T10:00:00.000Z"), failuresLeft = 0, looks = 0;
   const registry = openDueRegistry(home, { now: () => new Date(now) }), woken: string[] = [], dueNow = registry.dueNow.bind(registry);
   registry.dueNow = (...asked) => { looks += 1; return dueNow(...asked); };
-  const timer = new DueTimer(registry, { now: () => new Date(now), wake: async entry => { woken.push(entry.entry_key); if (fails) throw new Error("not now"); } });
+  const timer = new DueTimer(registry, { now: () => new Date(now), wake: async entry => {
+    woken.push(entry.entry_key);
+    if (failuresLeft) { failuresLeft--; now += 90_000; throw new Error("not now"); }
+  } });
   t.after(() => { timer.close(); registry.close(); rmSync(home, { recursive: true, force: true }); });
   registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
   registry.changed("p1", form);
@@ -293,14 +304,20 @@ test("124-8 a change the Host was off for is handed over once by the timer, and 
   await timer.fire();
   assert.deepEqual([woken, registry.entries().items], [["watch:a"], []]);
   registry.changed("p1", form);
-  now += 60 * 60_000; fails = true; looks = 0;
+  now += 60 * 60_000; failuresLeft = 2; looks = 0;
   await timer.fire();
   // The timer is its own now: what cannot be handed over does not keep it looking.
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual([woken.length, looks <= 3], [2, true], `looked ${looks} times`);
-  now += 60 * 60_000; fails = false;
-  await timer.fire();
-  assert.deepEqual([woken.length, registry.entries().items], [3, []]);
+  for (const [attempts, delay] of [[2, 60_000], [3, 120_000]] as const) {
+    now += delay - 1;
+    await timer.fire();
+    assert.equal(woken.length, attempts, "the 90s spent delivering are not part of the wait");
+    now += 1;
+    await timer.fire();
+    assert.equal(woken.length, attempts + 1);
+  }
+  assert.deepEqual([woken, registry.entries().items], [["watch:a", "watch:a", "watch:a", "watch:a"], []]);
   // A time kept under the same name before it waits for an object is no time of the object's.
   registry.register(OWNER, { entry_key: "watch:b", due_at: new Date(now + 1000).toISOString() });
   registry.watch(OWNER, "watch:b", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
@@ -466,6 +483,16 @@ test("R-46 a repeat that was due before the hold and could not be woken goes on 
     now = new Date("2026-12-24T11:11:00.000Z");
     const { due: ready, expired } = due.dueNow();
     assert.deepEqual([ready, expired.map(({ due_at }) => due_at), due.readyAt(owner, "hourly"), due.readyAt(owner, "daily")], [[], [first, first], until, "2026-12-25T11:00:00.000Z"]);
+    now = new Date("2026-12-25T00:05:00.000Z");
+    due.hold("personal", "2026-12-25T01:03:00.000Z");
+    now = new Date("2026-12-25T01:04:00.000Z");
+    const resumed = due.dueNow();
+    assert.deepEqual([resumed.due, resumed.expired.map(e => e.due_at), due.readyAt(owner, "hourly")],
+      [[], [until], "2026-12-25T02:00:00.000Z"], "the 01:00 tick inside the hold stays skipped after the hold ends");
+    now = new Date("2026-12-25T03:01:00.000Z");
+    due.hold("personal", "2026-12-25T04:00:00.000Z");
+    assert.deepEqual(due.dueNow().due, [], "a gap from 02:00 cannot create a 03:00 wake during another hold");
+    assert.equal(due.readyAt(owner, "hourly"), "2026-12-25T04:00:00.000Z");
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -480,42 +507,6 @@ test("R-46 letting go of a hold early brings every time back to where it was", (
     assert.deepEqual([due.missedAt(owner, "hourly", "2026-12-24T10:00:00.000Z"), due.missedAt(owner, "hourly", "2026-12-24T09:00:00.000Z")], [false, true], "only a time that fell into the hold was not missed");
     assert.deepEqual([due.heldUntil("personal"), due.readyAt(owner, "hourly"), due.readyAt(owner, "work")], [null, "2026-12-24T11:00:00.000Z", "2026-12-24T12:00:00.000Z"]);
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
-});
-
-test("a slow failed wake waits a full minute after failure, then twice that after the next failure", async t => {
-  const home = mkdtempSync(join(tmpdir(), "due-retry-from-failure-"));
-  let clock = Date.parse("2026-12-14T01:00:00.000Z"), calls = 0;
-  const now = () => new Date(clock), due = openDueRegistry(home, { now });
-  const timer = new DueTimer(due, { now, wake: async () => {
-    if (++calls <= 2) {
-      clock += 90_000;
-      throw new Error("delivery timed out");
-    }
-  } });
-  t.after(async () => { await timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
-  due.register({ install_id: "planner", plugin_id: "planner", partition_id: "p" }, { entry_key: "daily", due_at: now().toISOString() });
-  await timer.fire();
-  for (const [attempt, delay] of [[1, 60_000], [2, 120_000]] as const) {
-    clock += delay - 1;
-    await timer.fire();
-    assert.equal(calls, attempt);
-    clock += 1;
-    await timer.fire();
-    assert.equal(calls, attempt + 1);
-  }
-  assert.equal(due.next(), null);
-});
-
-test("a gap in an interval keeps the latest occurrence within the grace, including its exact boundary", t => {
-  const home = mkdtempSync(join(tmpdir(), "due-grace-edge-"));
-  let now = new Date("2026-12-14T00:00:00.000Z");
-  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
-  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
-  for (const every_minutes of [30, 2]) due.repeat(owner, String(every_minutes), { every_minutes, from: "2026-12-14T00:10:00.000Z" });
-  now = new Date("2026-12-14T00:50:00.000Z");
-  const ready = due.dueNow();
-  assert.deepEqual(ready.due.map(row => row.due_at).sort(), ["2026-12-14T00:40:00.000Z", now.toISOString()]);
-  assert.equal(ready.expired.length, 2);
 });
 
 test("catching up with an overdue interval does not run it inside a project hold", t => {

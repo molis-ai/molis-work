@@ -18,7 +18,9 @@ test("Inbox names open and in-progress entries across pages in time order, witho
     updated_at: "2026-12-0" + day + "T10:00:00Z",
   });
   let unavailableOn: "first" | "middle" | "last" | undefined;
-  const attention = { listWaiting: ({ cursor }: { cursor: string | null }) => {
+  const asked = new Set<boolean>();
+  const attention = { listWaiting: ({ cursor, active = false }: { cursor: string | null; active?: boolean }) => {
+    asked.add(active);
     const page = cursor ?? "first";
     const next_cursor = page === "first" ? "middle" : page === "middle" ? "last" : null;
     if (unavailableOn === page) return { items: [], unavailable: [FEED_PLUGIN_ID], next_cursor };
@@ -52,6 +54,7 @@ test("Inbox names open and in-progress entries across pages in time order, witho
   const list = (limit: number) => boundActions.invoke(inboxDirectoryListAction, { limit });
   const { tools, ...result } = await list(10);
   assert.deepEqual(requested, [["object-new", "object-missing"]]);
+  assert.deepEqual([...asked], [true], "the open entries are asked for without those already handled");
   assert.equal(tools?.add?.target, "intake");
   assert.equal(tools?.add?.id, "inbox");
   assert.deepEqual(tools?.filters?.[0]?.choices.map(choice => choice.value), ["open", "done", "dismissed", "all"]);

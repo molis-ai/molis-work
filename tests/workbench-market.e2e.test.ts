@@ -135,6 +135,8 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
   await waitFor(`document.querySelector('${card} [data-market-upgrade]:enabled')?.checkVisibility()`);
   await checkActions(3);
   await setViewport(390, 840, true);
+  // The list opened just above rises into place for 250ms; mid-move its position is fractional and a 44px box can read 43.99998.
+  await waitFor(`!document.querySelector('${installed}').getAnimations({ subtree: true }).length`);
   assert.ok(await evaluate(`(() => {
     const card = document.querySelector('${card}');
     return card.scrollWidth <= card.clientWidth + 1 && [...card.querySelectorAll("button")].every(button => button.checkVisibility());

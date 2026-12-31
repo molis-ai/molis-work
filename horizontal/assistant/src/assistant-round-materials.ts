@@ -1,4 +1,4 @@
-import { catalogueRoles, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { catalogueRoles, outsideRole, toolOfRole, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, givenWith, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
@@ -162,7 +162,7 @@ type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "re
  * collaborators come through `link`.
  */
 export class AssistantRoundMaterials {
-  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "confirmAlways" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "policies" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
 
   chosenMethods(work: StoredWork, materials: AssistantMaterial[]) {
     return chooseAssistantMethods(this.link, work, materials);
@@ -283,8 +283,8 @@ export class AssistantRoundMaterials {
       // material that names each source: read through a tool it would live on in the conversation after its source is archived.
       // The space's own list comes in full: it is short, and it is what the model needs to choose where to look.
       semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
-      const confirm = this.store.confirmAlways(this.actorId);
-      semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
+      const runsUnasked = (view: ActionView) => this.store.policies.runsUnasked(view, { kind: "assistant" }, workPartition(work));
+      semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, runsUnasked)));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", lists: true, ...quoting(directory.pieces) }, "knowledge", directory.text));
       if (directory.unread) semiStatic.push(unreadMaterial("knowledge", "Knowledge directory"));
       const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
@@ -294,12 +294,15 @@ export class AssistantRoundMaterials {
       if (delegates) semiStatic.push(delegates);
       if (named?.length) {
         const rows = listed?.catalog && catalogueRoles(listed.catalog, listed.places), parts = await this.link.delegations.dispatches.parts(conversationOf(work));
+        // Another tool is named as itself. One that is not on the list now can take nothing here, and nothing says more of it.
+        const tools = listed?.places?.tools ?? [], inTools = work.session_id && named.some(({ id }) => toolOfRole(id)) ? await this.ports.outside?.parts(work.session_id) ?? [] : [];
         // Why one can take nothing now is asked for only where there is such a one.
         const idle = rows && named.some(({ id }) => !rows.some(({ role, available }) => available && namesRole(id, characterRefKey(role.ref)))) ? await this.ports.takers?.list(workPartition(work), true).catch(() => undefined) : undefined;
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
           const roles = rows && rows.flatMap(({ role, available, changes_files, read_only }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}) }] : []);
           const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
           const takes_over = (materials as readonly ReadMaterial[]).some(({ handed_over }) => handed_over?.plugin_id && id === `plugin:${handed_over.plugin_id}`);
+          if (toolOfRole(id)) return { title, roles: tools.filter(({ tool }) => outsideRole(tool) === id).map(({ title: name }) => ({ id, title: name, changes_files: true })), parts: inTools.flatMap(({ handout, state }) => handout.role === id ? [{ work_id: handout.part_id, title: handout.title, role: id, state }] : []) };
           return { title, ...(takes_over ? { takes_over } : {}), ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.archived ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));
       }

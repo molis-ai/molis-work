@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { bindActionHandler, defineItemCreateAction, defineWorkEventsAction, assertWorkEventWindow, type ActionHandlerBinding, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineItemCreateAction, defineWorkEventsAction, assertWorkEventWindow, WORK_ITEM_CREATE_OUTPUT_SCHEMA, type ActionHandlerBinding, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationValuesAction, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { clockInstant, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -16,7 +16,9 @@ export const jellyWorkEventsAction = defineWorkEventsAction("jelly.events", [JEL
 const itemCreate = (() => {
   const made = defineItemCreateAction("jelly.work-item.create", { kind: JELLY_ITEM_SUBJECT_KIND, title: "添加到日历", date: "required", permissions: WRITE,
     description: "Creates an all-day calendar entry with this title on the given day and binds it to a work item. Retrying the same request creates no second entry." });
-  return { ...made, action: { ...made.action, result_subject: { id: "subject.id" }, invalidates: calendarTopics } };
+  // Only the call that made the entry gets the token that takes it back; a retry answers with the entry as it is now.
+  return { ...made, action: { ...made.action, result_subject: { id: "subject.id" }, invalidates: calendarTopics, output_schema: { ...WORK_ITEM_CREATE_OUTPUT_SCHEMA, properties: { ...WORK_ITEM_CREATE_OUTPUT_SCHEMA.properties, creation_token: { type: "string" } } },
+    undo: { capability_id: "jelly.item.discard", input: { id: "subject.id", creation_token: "creation_token" } } } };
 })();
 export const jellyPresentationActions = { values, events: jellyWorkEventsAction, itemCreate };
 
@@ -71,7 +73,7 @@ export function jellyWorkEvents(store: JellyStore, window: { now: string; to: st
     });
 }
 
-export function createJellyPresentationHandlers(stores: JellyStores, make: (input: { id: string; title: string; date: string }) => Promise<JellyItem>): ActionHandlerBinding[] {
+export function createJellyPresentationHandlers(stores: JellyStores, make: (input: { id: string; title: string; date: string }) => Promise<{ id: string; creation_token?: string }>): ActionHandlerBinding[] {
   const shown = (row: JellyItem | JellySeries) => ({ title: row.title, status: "completed_at" in row && row.completed_at !== null ? "done" : "open",
     starts_at: row.start_time === null ? row.start_date : `${row.start_date}T${clock(row.start_time)}` });
   return [
@@ -86,8 +88,8 @@ export function createJellyPresentationHandlers(stores: JellyStores, make: (inpu
     // A request ID may include @ or exceed a calendar ID's length. Keep it distinct from other requests and ordinary entries.
     bindActionHandler(itemCreate, async input => {
       const id = "work-" + createHash("sha256").update(input.request_id).digest("hex");
-      const entry = await make({ id, title: input.name, date: input.date! });
-      return { subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: entry.id } };
+      const { id: entryId, ...token } = await make({ id, title: input.name, date: input.date! });
+      return { subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: entryId }, ...token };
     }),
   ];
 }

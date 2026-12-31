@@ -164,8 +164,9 @@ function notIssue(brief: BriefRecord | null): BriefRecord | null {
 }
 
 type ShowBody = Awaited<ReturnType<typeof briefReader>>;
-function shownSaved({ brief, version, proposal }: BriefSaved, show: ShowBody): BriefSaved {
-  return { brief, version: version && show(version), proposal: proposal && { ...proposal, body: show(proposal.body) } };
+function shownSaved<Saved extends BriefSaved>(saved: Saved, show: ShowBody): Saved {
+  const { version, proposal } = saved;
+  return { ...saved, version: version && show(version), proposal: proposal && { ...proposal, body: show(proposal.body) } };
 }
 
 // Recheck access before a write so that a source failure cannot turn a committed edit into an apparent failure.
@@ -175,7 +176,7 @@ function editReader(ports: BriefPorts, briefId: string) {
   return briefReader(ports.directory(), version, proposal?.body);
 }
 
-async function writeBrief(ports: BriefPorts, show: ShowBody, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
+async function writeBrief<Saved extends BriefSaved>(ports: BriefPorts, show: ShowBody, update: (store: BriefStore) => { result: Saved; change?: "version" | "proposal" }): Promise<Saved> {
   const { result, change } = await ports.write(update);
   if (change) ports.invalidate(result.brief, change);
   return shownSaved(result, show);
@@ -274,14 +275,14 @@ export async function checkedDraft(draft: Draft, current: BriefVersion | null, v
 /** Where a draft and the person's own changes disagree, sentence by sentence; an edit the draft already agrees with is not a conflict. */
 function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[]) {
   const drafted = new Map(claims.map(claim => [claim.claim_id, claim.text]));
-  const conflicts: ProposalConflict[] = [], agreed: string[] = [], editIds = new Map<string, string>();
-  for (const edit of store.edits(briefId)) {
+  const conflicts: ProposalConflict[] = [], agreed: string[] = [];
+  const edits = store.edits(briefId);
+  for (const edit of edits) {
     const theirs = drafted.get(edit.claim_id) ?? null;
     if (theirs === edit.text) { agreed.push(edit.claim_id); continue; }
     conflicts.push({ claim_id: edit.claim_id, mine: edit.text, theirs });
-    editIds.set(edit.claim_id, edit.edit_id);
   }
-  return { conflicts, agreed, editIds };
+  return { conflicts, agreed, edits };
 }
 
 const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.target ? [copyBriefSubject(card.target)] : [];
@@ -356,7 +357,7 @@ type RefreshInput = typeof workBriefActions.refresh extends ActionDefinition<inf
 type EditInput = typeof workBriefActions.edit extends ActionDefinition<infer Input, unknown> ? Input : never;
 type ResolveInput = typeof workBriefActions.resolve extends ActionDefinition<infer Input, unknown> ? Input : never;
 
-async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
+async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExecutionContext): Promise<BriefSaved & { change_id: string }> {
   const request = JSON.stringify([caller.actor_id, input.request_id]), at = ports.now();
   const before = ports.read(store => {
     if (store.wasAnswered(request)) return null;
@@ -366,7 +367,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
   });
   if (!before) {
     // A replay keeps the original version, even when the caller can no longer read some of its sources.
-    const saved = await ports.write(store => store.answerOnce<BriefSaved>(request, input, () => {
+    const saved = await ports.write(store => store.answerOnce<BriefSaved & { change_id: string }>(request, input, () => {
       throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.unavailable" });
     }));
     return shownSaved(saved, await briefReader(ports.directory(), saved.version, saved.proposal?.body));
@@ -382,6 +383,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
     // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
     // proposal instead of being laid over (WBR-05); every other version stays in the list.
     const existing = input.new_topic ? null : targetBrief(store, input.brief_id);
+    const was = existing && { title: existing.title, version: existing.current_version, proposal: store.proposal(existing.brief_id), edits: store.edits(existing.brief_id) };
     let brief = existing ?? store.create({ brief_id: ports.newId("brief"), scope: input.new_topic ? "topic" : "home", title: input.new_topic ? input.title! : input.title ?? "" }, at);
     const { conflicts, agreed } = conflictsOf(store, brief.brief_id, body.claims);
     // A proposal that still waits does not hold this draft back: the newer draft supersedes it. One that disagrees with the person takes
@@ -394,7 +396,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
       store.clearEdits(brief.brief_id, agreed);
     }
     change = conflicts.length ? "proposal" : "version";
-    return savedView(store, brief);
+    return { ...savedView(store, brief), change_id: store.keepUndo(brief, was, at) };
   }), ...(change ? { change } : {}) }));
 }
 
@@ -474,16 +476,19 @@ async function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard,
       store.dropProposal(brief_id);
       return { result: savedView(store, brief), change: "proposal" };
     }
-    const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
+    const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice]));
     if (taken.size !== (choices?.length ?? 0) || taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
       throw workBriefErrors.invalid("Choices must cover exactly the proposal conflicts", { key: "work-brief.proposal.pick-all" }, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
-    // The proposal keeps its ID as the person edits. Each choice must still refer to the edit they saw, even after undoing a change.
-    if (choices?.some(choice => choice.expected_edit_id !== open.editIds.get(choice.claim_id)))
-      throw workBriefErrors.conflict("A choice no longer refers to the reviewed edit", { key: "work-brief.error.changed" }, { brief_id });
+    // Rewording a sentence updates the proposal in place. Only a choice made on that edit can replace it.
+    for (const edit of open.edits) {
+      const choice = taken.get(edit.claim_id);
+      if (choice && choice.expected_edit_id !== edit.edit_id)
+        throw workBriefErrors.conflict("A sentence changed after review", { key: "work-brief.error.changed" }, { brief_id });
+    }
     const current = store.version(brief) ?? emptyBriefBody();
     let claims = proposal.body.claims;
     for (const conflict of proposal.conflicts) {
-      if (taken.get(conflict.claim_id) === "theirs") continue;
+      if (taken.get(conflict.claim_id)?.take === "theirs") continue;
       if (conflict.mine === null) { claims = claims.filter(claim => claim.claim_id !== conflict.claim_id); continue; }
       const base = current.claims.find(claim => claim.claim_id === conflict.claim_id) ?? { claim_id: conflict.claim_id, cites: [], supplied_by: "owner" as const };
       const kept = { ...base, text: conflict.mine, edited: true as const };
@@ -492,7 +497,7 @@ async function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard,
     store.dropProposal(brief_id);
     // The sources are the newest read, not the proposal's: a refresh may have run while it waited.
     const next = store.append(brief, brief.revision, { ...proposal.body, sources: withTurns(current.sources, proposal.body.attention, []), claims }, proposal.produced_by, at);
-    store.clearEdits(brief_id, [...open.agreed, ...proposal.conflicts.filter(conflict => taken.get(conflict.claim_id) === "theirs").map(conflict => conflict.claim_id)]);
+    store.clearEdits(brief_id, [...open.agreed, ...proposal.conflicts.filter(conflict => taken.get(conflict.claim_id)?.take === "theirs").map(conflict => conflict.claim_id)]);
     return { result: savedView(store, next), change: "version" };
   });
 }
@@ -521,6 +526,10 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
     bindActionHandler(workBriefActions.save, (input, caller) => saveBrief(ports, input, caller)),
+    bindActionHandler(workBriefActions.revert, async ({ change_id }) => {
+      ports.invalidate(await ports.write(store => store.revertSave(change_id, ports.now())), "version");
+      return { reverted: true as const };
+    }),
     bindActionHandler(workBriefActions.refresh, (input, caller) => refreshBrief(ports, input, caller)),
     bindActionHandler(workBriefActions.edit, (input, caller) => editBrief(ports, input, caller)),
     bindActionHandler(workBriefActions.resolve, (input, caller) => resolveBrief(ports, input, caller)),

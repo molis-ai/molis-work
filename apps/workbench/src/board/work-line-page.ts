@@ -5,10 +5,13 @@ import {
   appearanceHead, assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup,
   renderInlinePageText, renderLanguageHead, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup,
   renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting,
-  renderStackAnswered, renderStackHeading, renderStackItem, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
+  renderSpeakUp, renderStackAnswered, renderStackHeading, renderStackItem, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderSuggestion, renderTaskSteps, renderWorkLine, SUGGESTION_STYLES,
   workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView, type WebLocale, type WorkbenchAppearance,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { CATALOG_FRAME_SCROLL, catalogBoardSay, catalogInlinePageText, studio } from "./board-text.js";
+
+/** The board draws a suggestion of nobody's. */
+const SAMPLE_KIND = { skill: { source: { kind: "plugin", plugin_id: "sample" }, install_id: "sample", skill_id: "sample" }, name: "" } as const;
 
 /**
  * Work-line concept in the development board only. Keep the workbench markup and
@@ -57,25 +60,6 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   & [data-wl-example] { min-width: 0; scroll-margin-top: 16px; }
   & [data-wl-example] > h3 { font-size: 13px; color: var(--wl-low); font-weight: 500; margin: 0 0 10px; grid-column: 1/-1; }
   &:not([data-notes]) .mw-wls__note, &:not([data-all]) [data-wl-example] > h3, &[data-all] .mw-wls__choices { display: none; }
-  /* Keep the mounted composer's own button insets and touch targets. */
-  & .mw-btn:not(.mw-btn--icon-only, [data-wl-page] *) {
-    min-height: 32px; height: auto; padding: 6px 13px; gap: 6px; font-size: 13px; line-height: 1.4; font-weight: 500;
-    border-radius: 8px; border: 0; box-shadow: none; color: var(--ink); background: var(--wl-fill);
-  }
-  & :is(.mw-btn--ghost,.mw-btn[data-place-change],.work-decision .mw-btn[data-decision-answer=reject],.work-reply-actions button:last-child):not(.mw-btn--icon-only) {
-    background: transparent; color: var(--wl-low); padding-inline: 7px;
-  }
-  & .mw-btn[data-place-change] { padding: 3px 7px; min-height: 24px; font-size: 12px; }
-  & .mw-btn:not(:disabled, [data-wl-page] *):hover { background: color-mix(in srgb, var(--ink) 9%, var(--paper)); color: var(--ink); }
-  & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled, [data-wl-page] *) {
-    background: var(--ink); color: var(--paper); box-shadow: var(--lift-1);
-  }
-  & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled, [data-wl-page] *):hover {
-    background: color-mix(in srgb, var(--ink) 85%, var(--paper));
-  }
-  & .mw-btn--icon-only:not(:where([data-wl-page] *)) { width: 30px; min-width: 30px; height: 30px; min-height: 30px; background: none; color: var(--wl-low); border: 0; box-shadow: none; }
-  & .mw-btn--icon-only:not(:where([data-wl-page] *)) svg { width: 16px; height: 16px; }
-
   /* Event rhythm and status marks. */
   & [data-wl-specimen=wl-event] [data-wl-example] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px 12px; }
   & [data-wl-specimen=wl-event] [data-wl-example]:not([data-wl-example="0"]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -644,6 +628,10 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
       + renderStackItem({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, from: e.talk.owner.name, open: true, said: e.talk.note || e.talk.stateLabel, later: true }) + closed(e.exported) + closed(e.merge))],
     [text("workbench.catalog.notifications.later"), pile(renderLaterGroup([{ id: "put-off-quote", title: e.quote.title, when: "18:00" }, { id: "put-off-talk", title: e.talk.title, when: uiText.text("workbench.notification.later-changed") }]))],
     [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3 }))],
+    [text("workbench.suggestions.title"), `<style>${SUGGESTION_STYLES}</style><div class="work-line-input" style="position:relative;height:42px;margin-bottom:14px"><div class="suggestion-up" style="bottom:0">${renderSpeakUp(text("workbench.proactive.example"), 1)}</div></div>${
+      pile(renderStackItem({ id: "suggestion", title: text("workbench.proactive.example"), owner: { name: "", glyph: "sparkles", hue: "" }, from: text("workbench.proactive.example-kind"), open: true, stays: true })
+        .replace('<div class="work-stack-object" data-work-stack-object></div>', `<div class="work-stack-object suggestion-slot">${renderSuggestion({ suggestion_id: "s", project_id: "p", said_at: "2026-12-30T09:00:00.000Z", unspoken: false, kind: SAMPLE_KIND, words: "", first_step: text("workbench.catalog-board.line.suggestion-step"),
+          sources: [{ subject: { kind: "sample", id: "1" }, title: e.quote.title, quote: e.quote.note ?? e.quote.stateLabel }, { subject: { kind: "sample", id: "2" }, title: e.talk.title }], occasions: [] }, {})}</div>`))}`],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [
     listName(id), `<section class="work-lists"><div class="work-lists-body"><div class="work-list" data-wl-list="${id}">${listRows(id)}</div></div></section>`,

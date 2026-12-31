@@ -64,7 +64,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const sent: AgentInputSend[] = [], send = adapter.inputs!.send.bind(adapter.inputs!);
   t.mock.method(adapter.inputs!, "send", async (...args: Parameters<typeof send>) => { sent.push(args[1]); return send(...args); });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work), timeZone: "Asia/Shanghai" }, "web-user");
   t.after(async () => { held.resolve(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
 
   // UIC-12: refused before anything is written — a new work, an answer, a value nobody knows.
@@ -88,6 +88,8 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   // An HTTP body is not typed: a value outside the three is refused, not taken as the default.
   const unknownValue = JSON.parse('{"delivery":"now"}') as { delivery: "interrupt" };
   await assert.rejects(service.send({ work_id: workId, text: "现在", request_id: id("unknown"), ...unknownValue }, {}), code("assistant.invalid"), "UIC-12 an unknown value is refused");
+  const goOn = (goes_on_run: string) => service.send({ work_id: workId, text: "继续整理周报", request_id: id("setup"), written_by: "page", goes_on_run, only_if_last: true }, {});
+  await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "a setup finishing early cannot steer a running round");
   await assert.rejects(service.send({ work_id: workId, text: "改方向", request_id: id("other-run"), delivery: "interrupt", steer_run_id: "previous-run" }, {}), code("assistant.stale"), "CUI-17 the wrong round cannot be interrupted");
   await assert.rejects(service.send({ work_id: workId, text: "下一轮", request_id: id("targetless"), delivery: "after-run", steer_run_id: "" }, {}), code("assistant.invalid"));
   assert.equal(sent.length, 0, "UIC-12 nothing reached the round");
@@ -110,6 +112,10 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   assert.deepEqual(sent.slice(3).map(input => [input.text, input.mode]), [["打断它", "interrupt"], ["排到下一轮", "after-run"]], "UIC-03 the mode reaches the runtime as chosen");
   const waiting = (await service.read(workId)).queued_inputs?.map(input => input.text) ?? [];
   assert.ok(["做完再加一页总结", "打断它", "排到下一轮"].every(text => waiting.includes(text)), `UIV-17 all three wait for the next round: ${JSON.stringify(waiting)}`);
+  await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "applying a setup cannot consume the person's next round");
+  const heldForNext = await service.read(workId);
+  assert.equal(heldForNext.rounds.length, rounds);
+  assert.deepEqual(heldForNext.queued_inputs?.map(input => input.text), waiting);
   // Redelivery after a lost response crosses the actual SDK boundary, bypassing the page request cache.
   const run = await adapter.read({ session_id: store.get("web-user", workId).session_id!, run_id: started.run_id! });
   const key = id("fixed");
@@ -126,11 +132,19 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const noticeUses = () => homePrompts(home).uses("system:agent-host/untrusted-materials").length;
   const before = noticeUses();
   const wireCount = wires.length;
-  assert.equal((await service.send({ work_id: workId, text: "开始下一轮", request_id: id("next"), delivery: "next-boundary" }, {})).outcome, "started", "补充 with nothing under way starts the next round, as with no delivery");
+  const next = await service.send({ work_id: workId, text: "开始下一轮", request_id: id("next"), delivery: "next-boundary" }, {});
+  assert.equal(next.outcome, "started", "补充 with nothing under way starts the next round, as with no delivery");
   await until(() => wires.length > wireCount, "the queued supplement reached the next request");
   assert.equal(wires[wireCount]!.split(original).length - 1, 1);
   assert.equal(noticeUses(), before + 1);
 
+  await until(async () => (await service.read(workId)).work.state === "completed", "the later round's end");
+  await assert.rejects(goOn(started.run_id!), code("assistant.stale"), "another window has already had a reply");
+  const question = t.mock.method(service.continuations, "waiting", async () => [next.run_id!]);
+  await assert.rejects(goOn(next.run_id!), code("assistant.stale"), "a completed round can still be waiting for an answer");
+  question.mock.restore();
+  assert.equal((await goOn(next.run_id!)).outcome, "started");
+  assert.equal((await service.read(workId)).rounds.length, rounds + 2);
 
   // UIV-17: a work that never had a round has nothing to interrupt or wait behind; refused before anything is written —
   // no session, no input hold, no link to the material it carried.

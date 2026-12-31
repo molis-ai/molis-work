@@ -1,4 +1,4 @@
-/* 项目封面，取自 91-0c 的 Mention 原型（docs/design/workbench-mention/Mention.html） */
+/* 项目封面，取自 91-0c 的 Mention 原型（原 docs/design/workbench-mention/Mention.html，已移入 Git 历史 a45ddf09fc） */
 const COVER = (title, when, label) => {
   return `<div class="cover" aria-label="${title}">
  <svg viewBox="0 0 900 190" role="img" aria-label="${label}" preserveAspectRatio="xMidYMid slice">

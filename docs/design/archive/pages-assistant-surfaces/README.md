@@ -8,7 +8,7 @@
 python3 -m http.server 4349 --bind 127.0.0.1 --directory docs/design/pages-assistant-surfaces
 ```
 
-然后打开 [本地切片](http://127.0.0.1:4349)。也可直接在浏览器打开本目录的 [index.html](index.html)，无需构建或安装依赖。
+然后打开 [本地切片](http://127.0.0.1:4349)。本目录静态原型文件（`index.html` 等）已从工作树移除并保留在 Git 历史 `a45ddf09fc` 中。
 
 ## 推荐体验路径
 

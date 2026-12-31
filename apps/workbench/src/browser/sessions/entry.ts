@@ -341,13 +341,23 @@ async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string): Promise<v
     void markSeen(ctx, hist, "");
     const first = hist.entries[0]?.position, joined = ctx.detail.entries.findIndex(entry => entry.position === first);
     const el = ctx.detailEl, top = el.scrollTop, low = el.scrollHeight - top - el.clientHeight < 80;
+    // Keep visible approval cards at the same place on screen when transcript entries arrive above them.
+    const pane = el.getBoundingClientRect();
+    const asksBefore = el.querySelector<HTMLElement>("[data-session-asks]");
+    const asksBox = asksBefore?.querySelector("[data-agent-review-item]") ? asksBefore.getBoundingClientRect() : null;
+    const keepAsks = asksBox && asksBox.bottom > pane.top && asksBox.top < pane.bottom ? asksBox.top : null;
     ctx.detail = { ...ctx.detail, row: hist.session, history: hist, error: null, leftOff: ctx.detail.leftOff ?? hist.session.news?.new_from ?? null,
       ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : {
         entries: hist.entries, olderCursor: hist.older_cursor,
         loadingEarlier: ctx.detail.loadingEarlier && ctx.detail.olderCursor === hist.older_cursor,
       }) };
     paintReader(ctx);
-    el.scrollTop = low ? el.scrollHeight : top;
+    const asksAfter = keepAsks === null ? null : el.querySelector<HTMLElement>("[data-session-asks]");
+    if (keepAsks !== null && asksAfter?.querySelector("[data-agent-review-item]")) {
+      el.scrollTop += asksAfter.getBoundingClientRect().top - keepAsks;
+    } else {
+      el.scrollTop = low ? el.scrollHeight : top;
+    }
   } catch (error) {
     if (current()) showError(error);
   }

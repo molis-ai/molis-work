@@ -32,6 +32,15 @@ export function homeSqlitePath(homeDirectory: string, storeName: string): string
   return join(homeDirectory, storeName, `${storeName}.db`);
 }
 
+/** What a file is right now, for telling whether it was written since. `database`: without its ctime, which moves when SQLite applies the file's mode again. */
+export function fileStamp(path: string, database = false): string {
+  const file = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return file ? [file.dev, file.ino, file.mode, file.uid, file.gid, file.size, database ? "" : file.ctimeNs, file.mtimeNs].join("/") : "-";
+}
+
+/** As `fileStamp`, for a database with its journals: it moves with every commit, whichever process made it, and nothing is opened. */
+export const databaseStamp = (path: string): readonly string[] => [path, ...["", "-wal", "-journal"].map(suffix => fileStamp(path + suffix, true))];
+
 export interface HomeSqliteOpenOptions {
   /** Busy lock wait timeout in milliseconds; applied before any DDL, space binding, or journal mode change. Defaults to 5000. */
   readonly busyTimeoutMs?: number;
@@ -449,8 +458,21 @@ export function releaseHeldHomeSqlite(home: string): void {
   }
 }
 
+/** The last schemas described: a plugin's own is asked about several times at every opening, and what a schema says never changes. */
+const describedTriggers = new Map<string, ReadonlyMap<string, string>>();
+const DESCRIBED_KEPT = 256;
+
 /** Describe only triggers created by the current schema, excluding trusted scratch-only platform tables. */
 export function sqliteBaselineTriggers(schema: string, prelude = ''): ReadonlyMap<string, string> {
+  const key = JSON.stringify([prelude, schema]), known = describedTriggers.get(key);
+  if (known) return known;
+  const described = describeTriggers(schema, prelude);
+  if (describedTriggers.size >= DESCRIBED_KEPT) describedTriggers.delete(describedTriggers.keys().next().value!);
+  describedTriggers.set(key, described);
+  return described;
+}
+
+function describeTriggers(schema: string, prelude: string): ReadonlyMap<string, string> {
   const reference = new DatabaseSync(':memory:');
   try {
     reference.exec(prelude);

@@ -28,6 +28,7 @@ import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
+import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
 import { createChecksDesk } from "../checks/desk.js";
@@ -54,8 +55,8 @@ import { createApprovals, createPendingPort, restoreReviewHistory } from "./prol
 import { registerChildDispatch } from "./prologue-round-children.js";
 import { keepPicture, registerLooks } from "./prologue-pictures.js";
 import { createPrologueReviewDecisions } from "./prologue-review-decisions.js";
-import { createPrologueDelegations } from "./prologue-delegations.js";
-import type { WorkDelegationStore } from "../delegations.js";
+import { createPrologueWorkLifetimes } from "./prologue-work-lifetimes.js";
+import type { WorkLifetimes } from "../work-lifetimes.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { createPrologueSurfaces, type PrologueSurfaces } from "./prologue-surfaces.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
@@ -288,7 +289,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
  */
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
-): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; delegations: WorkDelegationStore;
+): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; workLifetimes: WorkLifetimes;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
   activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
@@ -319,7 +320,7 @@ export function createPrologueNodeAdapter(
       throw agentErrors.storage_root_invalid("Agent storage root must be an absolute path", { key: "common.error.invalid" });
     }
     if (!options.permissions) {
-      throw agentErrors.delegation_invalid("Agent startup requires UnifiedPermissionService", { key: "common.error.invalid" });
+      throw agentErrors.work_invalid("Agent startup requires UnifiedPermissionService", { key: "common.error.invalid" });
     }
     release = acquirePrologueStorageOwner(options.storageRoot, options.storageOwner);
     try {
@@ -428,8 +429,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const effects = prologueEffects(host);
   const closeEffects = onFailureClose(() => effects.close());
   const decisions = createPrologueReviewDecisions(effects, options.app.appId);
-  const delegations = createPrologueDelegations(options.permissions);
-  const closeDelegations = onFailureClose(() => delegations.close());
+  const workLifetimes = createPrologueWorkLifetimes(effects, options.app.appId);
+  const closeWorkLifetimes = onFailureClose(() => workLifetimes.close());
   options.reviewQueue?.bindDecisionStore(decisions);
   options.reviewQueue?.bindPermissions(options.permissions);
   const schedule = createPrologueSchedule();
@@ -504,6 +505,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
   roundChecks.register(runtime);
+  if (options.folderAlone) registerFolderAlone({ runtime, index, state, alone: options.folderAlone });
   runtime.hooks.register({ id: "molis-network", event: "tool-before", blocking: true, handler: context => roundNetwork.toolVerdict(context) });
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
@@ -587,7 +589,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
-  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, delegations,
+  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();
@@ -596,7 +598,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.childActionControllers.clear(); state.childRoles.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
       await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks, closeRoundChecks, closeNetwork,
-        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeStarts, closeRoundResources, closeRuntime]);
+        closeReviews, closeCheckpoints, closePluginOperations, closeWorkLifetimes, closeStarts, closeRoundResources, closeRuntime]);
       for (const slot of state.childSlots.values()) slot.release();
       state.childSlots.clear();
     } });
@@ -638,7 +640,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return written;
     } });
 
-  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, delegations, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
+  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
     roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
@@ -647,6 +649,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
+    networkOpen: (session_id: string) => roundNetwork.open(session_id), onNetworkClosed: (heard: () => Promise<void>) => roundNetwork.onClosed(heard),
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {

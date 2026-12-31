@@ -280,7 +280,7 @@ const REVIEW_KIND = {
   rewind: ["workbench.assistant-review.change-data", "edit"],
 } satisfies Record<Exclude<AssistantPendingReview["kind"], "step-continuation">, readonly [string, string]>;
 
-const HAND_OVER_KIND = ["workbench.assistant-review.hand-over-kind", "external"] as const;
+const HAND_OVER_KIND = ["workbench.assistant-review.hand-over-kind", "external"] as const, TOOL_KIND = ["workbench.assistant-review.tool-kind", "external"] as const;
 
 const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
 /** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
@@ -340,7 +340,7 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   if (review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.step-asks")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
     + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}${approve.available && keep.includes("conversation") ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="conversation">${say("workbench.agent-review.step-no-more")}</button>` : ""}</div>${hint(keep.includes("conversation") ? "workbench.agent-review.step-choose-hint" : "workbench.agent-review.step-continue-hint")}`;
-  const { hand_over: handing } = review, [kind, kindIcon] = handing ? HAND_OVER_KIND : REVIEW_KIND[review.kind];
+  const { hand_over: handing } = review, [kind, kindIcon] = handing ? HAND_OVER_KIND : review.by_tool ? TOOL_KIND : REVIEW_KIND[review.kind];
   const fields = display?.fields ?? reviewFields(review);
   let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("common.run-state.needs-decision")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
   html += plainFieldsHtml(fields, parts);
@@ -355,7 +355,6 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   const lasting = handing?.lasting_only === true;
   const choices = (approve.available && !lasting ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
     + (approve.available ? keep.map(how => `<button class="mw-btn mw-btn--${lasting ? "primary" : "secondary"} mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="${how}">${say(keptWord(review, how))}</button>`).join("") : "")
-    + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "")
-    + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
-  return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? "workbench.assistant-review.decision-hint" : keep.length ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;
+    + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "");
+  return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? keep.includes("permanent") ? "workbench.assistant-review.decision-hint-keep" : "workbench.assistant-review.decision-hint" : keep.length ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;
 }

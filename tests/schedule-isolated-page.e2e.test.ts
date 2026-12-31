@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
@@ -300,7 +301,7 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   assert.deepEqual((await page.list()).map(item => [item.state, item.next_at]), [["paused", null]]);
   await child.click(act("on"));
   await child.waitFor(`document.querySelector('${act("off")}')`);
-  // Deleting cannot be undone (C-08): it is asked about, by its verb.
+  // The detail page asks about deletion by name. The creation undo is only offered on creation.
   await page.menu("delete");
   await page.confirm("cancel");
   assert.equal((await page.list()).length, 1);
@@ -331,7 +332,8 @@ test("restoring a repeat time before saving keeps a paused schedule off and pres
   const edit = async () => {
     await child.waitFor(`document.querySelector('${act("edit")}')?.checkVisibility()`);
     await child.click(act("edit"));
-    await child.waitFor("document.querySelector('[data-rec=time]')");
+    await child.click(".sch-repeat > summary");
+    await child.waitFor("document.querySelector('[data-rec=time]')?.checkVisibility()");
   };
   const set = (name: string, value: string) => child.evaluate(`(() => {
     const control = document.querySelector('[data-rec="${name}"]');
@@ -346,7 +348,7 @@ test("restoring a repeat time before saving keeps a paused schedule off and pres
     return saved;
   };
   for (const task of tasks) {
-    if (task !== tasks[0]) await child.click(`.sch-panel ${act("back")}`);
+    if (task !== tasks[0]) await child.click(act("close"));
     await child.click(row(task.id));
     await edit();
     if (task === tasks[0]) {
@@ -366,6 +368,7 @@ test("restoring a repeat time before saving keeps a paused schedule off and pres
     await set("time", "11:30");
     await child.click('[data-schedule-mode="once"]');
     await child.click('[data-schedule-mode="repeat"]');
+    await child.click(".sch-repeat > summary");
     await set("time", base.time);
     await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value = '报名进展'");
     const saved = await save(task.id);
@@ -642,9 +645,25 @@ test("Schedule keeps a task edited elsewhere when undoing its creation", { timeo
   await browser.click(undo);
   await child.waitFor(`document.querySelector('[data-failure-toast]')?.textContent || !document.querySelector('${row(task.id)}')`);
   assert.equal((await page.list())[0]?.title, title, "an old undo must not delete the updated task");
-  assert.ok((await page.text("[data-failure-toast]")).includes(pageText("zh", "schedule")("schedule.error.discard-changed")));
+  assert.ok((await page.text("[data-failure-toast]")).includes(pageText("zh", "schedule")("schedule.error.changed-since")));
   await child.waitFor(`document.querySelector('${row(task.id)} .sch-title')?.textContent === ${JSON.stringify(title)}`);
   assert.deepEqual((await page.list()).map(item => [item.id, item.title, item.next_at]), [[task.id, title, task.next_at]]);
+});
+
+test("117-5 what the Assistant looks over by itself is one row, and stopping it there leaves out this project", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page, store = browser.localHost!.assistantStore!(), row = "[data-schedule-row$=\":proactive\"]";
+  store.preferences.set(LOCAL_PERSON_ACTOR_ID, "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }));
+  await page.open();
+  await child.waitFor(`!!document.querySelector('${row}')`);
+  assert.deepEqual([await page.text(`${row} .sch-title`), (await page.text(`${row} .sch-when`)).trim()], ["看一遍手上的事", "打开项目后"]);
+  await child.click(row);
+  await child.waitFor(`document.querySelector('.sch-open ${act("stop-other")}')`);
+  await shot(browser, "proactive");
+  await page.menu("stop-other");
+  await page.accept();
+  await child.waitFor(`document.querySelector('${row}')?.dataset.group === 'off'`, 20_000);
+  assert.equal(store.proactiveGate(LOCAL_PERSON_ACTOR_ID, () => "Asia/Shanghai").leftOut(page.projectId), true);
 });
 
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {

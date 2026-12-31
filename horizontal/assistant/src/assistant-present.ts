@@ -16,7 +16,7 @@ import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantRoundChecks, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview, type AssistantWorkView, type AssistantCard, type AssistantReviewDisplay, type AssistantReviewField } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isReviewDocumentReadable, isReviewWords, reviewTextChange, actionCardView, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { compareTexts, isReviewDocumentReadable, isReviewWords, reviewTextChange, actionCardView, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -417,6 +417,7 @@ export function describeReview(document: Document): RawReview {
     case "rewind": return { summary: say.text(reviewText("workbench.assistant-review.rewind-checkpoint")), fields: document.files.map(file => ({ label: say.text(reviewText(REWIND_KEYS[file.change])), value: file.path })) };
     // The board's own titles: the next step is what the person lets start, the finished one is where it stands.
     case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: say.text(reviewText("workbench.assistant-review.field.finished-step")), value: document.finished.title }] : [] };
+    case "file-changes": case "operation": return { summary: say.text(document.title_text), fields: ownerFields(document).map(({ label, value, format }) => ({ label: reviewWordsText(label), value: typeof value === "string" ? value : reviewWordsText(value), ...(format === "diff" ? { format } : {}) })) };
     default: return { summary: say.text(reviewText("workbench.assistant-review.operation-needs-approval")), fields: [wholeDocument(document)] };
   }
 }
@@ -432,6 +433,15 @@ type ReviewKey = Parameters<typeof reviewText>[0];
 const plain = (key: ReviewKey, value: AgentReviewWords): AssistantReviewField => ({ label: [reviewText(key)], value });
 
 const code = (key: ReviewKey, value: string, format: "sh" | "json"): AssistantReviewField => ({ label: [reviewText(key)], value, format });
+
+/** A card in the words of whoever asks (another AI tool on this computer, a plugin): what it says, each file as what changes in it, and what a yes covers. */
+function ownerFields(document: Extract<Document, { kind: "file-changes" | "operation" }>): AssistantReviewField[] {
+  const files = document.kind === "file-changes" ? document.files.flatMap(({ path, before_text, after_text }): AssistantReviewField[] => [
+    { label: [reviewText(before_text === null ? REWIND_KEYS.create : after_text === null ? REWIND_KEYS.delete : "workbench.assistant-review.edit-file")], value: [path] },
+    ...reviewDiffFields(compareTexts(before_text ?? "", after_text ?? "")).map(({ label, value, format }) => ({ label: [label], value, format }))]) : [];
+  return [...(document.fields ?? []).map((field): AssistantReviewField => ({ label: [field.label_text], value: [field.value ?? field.value_text] })), ...files,
+    ...(document.boundary_text ? [plain("workbench.assistant-review.field.warning", [document.boundary_text])] : [])];
+}
 
 function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["grants"]>): AgentReviewWords {
   const requests = grants.paths.map(grant => uiText.text(grant.access === "write" ? "workbench.assistant-review.grant-write" : "workbench.assistant-review.grant-read", { path: grant.path }));
@@ -472,6 +482,7 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
     case "mcp": return { summary: [raw.summary], fields: [code("workbench.assistant-review.field.arguments", document.arguments_json, "json")] };
     case "rewind": return { summary: [reviewText("workbench.assistant-review.rewind-checkpoint")], fields: document.files.map(file => plain(REWIND_KEYS[file.change], [file.path])) };
     case "step-continuation": return { summary: [document.next.title], fields: document.finished ? [plain("workbench.assistant-review.field.finished-step", [document.finished.title])] : [] };
+    case "file-changes": case "operation": return { summary: [document.title_text], fields: ownerFields(document) };
     default: return { summary: [reviewText("workbench.assistant-review.operation-needs-approval")], fields: [plain("workbench.assistant-review.field.content", [raw.fields[0]!.value])] };
   }
 }
@@ -501,6 +512,8 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
     requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: { ...(document.folders ? { folders: document.folders } : {}), ...(document.lasting_only ? { lasting_only: true as const } : {}) } } : {}),
     ...(document.kind === "command" && document.same_files ? { same_files: document.same_files } : {}) };
   displays.set(pending, display);
+  if (request.later?.length) pending.later = request.later.map(({ step_id, version, document: other }) => Object.assign(
+    projectAssistantReview({ ...request, reference: { ...request.reference, version }, document: other, later: undefined }, titleOf, decisions), { step_id }));
   return pending;
 }
 

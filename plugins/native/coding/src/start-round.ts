@@ -174,7 +174,6 @@ function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBefo
 
 export function roleForIntent(intent: unknown, round?: CodingRound): (typeof CODING_WAYS)[CodingWay] {
   if (!isCodingWay(intent)) throw codingErrors.invalid("Missing or unsupported round intent", { key: "coding.server.pick-intent" });
-  // A check or its continuation stays read-only even when a replay asks for the composer's usual role.
   return round?.replay?.read_check ? CODING_WAYS.discuss : CODING_WAYS[intent];
 }
 
@@ -307,7 +306,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const receipt: CodingRound = { ...openedRest, ...(Object.keys(replay).length ? { replay } : {}) };
   const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
-  // The person may have switched folders since this turn. A check never changes their selection or follows it elsewhere.
   if (receipt.replay?.read_check) {
     if (!checkSource?.directory?.realpath_verified) throw codingErrors.invalid("Unknown check folder", { key: "coding.round.card.check-changed" });
     const place = checkSource.directories?.execution, samePath = checkSource.directory.canonical_path === directory.canonical_path;
@@ -367,7 +365,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (catalog) text_materials.push(catalog);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
-    : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
+    : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title, session_item: record.session_id }]);
   if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
   // A delegated Work resumes only its accepted answer (subagent-interaction §12.12).
   const answer = body.resume_answer as AgentStartRequest["resume_answer"];

@@ -54,7 +54,6 @@ export { compareSyncConflictPosition, createSyncConflictIndex } from './sync-doc
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { codePackageFiles, parsePluginPackageManifest } from "./content-package.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
-export { extractActionDelegation } from "./actions.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
 export { reviewTextChange, type ReviewTextChange } from "./text-diff.js";
@@ -83,7 +82,7 @@ export { askForRecord, judgmentNotAnswered, ruleStillServes } from "./judgments.
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
-export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, isExactAction, sameActionReference, sha256CanonicalJson, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
+export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, isExactAction, onlyTakesBack, sameActionReference, sha256CanonicalJson, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, ownerAvailability, createPluginRouteBinder, projectRouteFields, routeJsonObject, routePageQuery, type PluginRouteBinder, type PluginRouteBinderOptions } from "./routes.js";
@@ -93,12 +92,14 @@ export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRoutePro
 export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, errorCode, errorMessage, hasErrorCodePrefix, isAbortError, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
 export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
+export { type Passage, passageOf, plainText, type Quoted, readPassage } from "./passages.js";
+export { readsInside } from "./action-reads.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 // A kind that can become a work item on the mainline names up to three of its own actions in its presentation declaration (`item`).
 export { defineItemBelongingAction, defineItemCompleteAction, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, type WorkItemCompleteInput, type WorkItemCompleteResult, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextInput,
   type WorkItemNextResult, type WorkItemNextStep, type WorkItemBelongingInput, type WorkItemBelongingResult, type WorkItemRelatedInput, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineSubjectOffersAction } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineActionUsagesAction, referencesAction, type ActionUsage, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineActionUsagesAction, referencesAction, type ActionUsage, type ActionUsagePart, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Reporting what your plugin's pack holds on the AI kit page (能力包): its prompts, roles and MCP, found by type, stamped as yours by the Host. */
 export { defineKitReportAction, KIT_KINDS, KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export type {
@@ -358,6 +359,7 @@ export {
   type PartitionStores,
   type PartitionStoresOptions,
 } from "./partition-stores.js";
+export { moveRows, type MovedRows, type RowMove } from "./move-rows.js";
 export { ObjectChanges } from "./object-changes.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';

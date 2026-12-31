@@ -329,7 +329,7 @@ async function archiveWork(page: SendBrowser, id: string) {
   await page.waitFor(`!one('${row(id)}') && shown('[data-archive-undo]')`);
 }
 
-test("restoring a conversation preserves both kinds of pending material and requires a fresh explicit permission", { timeout: 90_000 }, async t => {
+test("restoring a conversation preserves both kinds of pending material, and it goes on by what the person sends next", { timeout: 90_000 }, async t => {
   const setup = await conversations(t);
   if (!setup) return;
   const { page, first, second } = setup;
@@ -354,14 +354,9 @@ test("restoring a conversation preserves both kinds of pending material and requ
   await click("[data-archive-undo]");
   await waitFor("editor.value==='请核对两份资料' && shown('[data-round]')");
   assert.ok(await evaluate(both));
-  const reopen = ".mw-composer-requirement button", dialog = "[data-assistant-permission-dialog]";
-  await click(reopen);
-  await waitFor(`one('${dialog}').open`);
-  await pressKey(page, "Escape", "Escape", 27);
-  await waitFor(`!one('${dialog}').open && shown('${reopen}')`);
   assert.equal((await readWork(page, first)).rounds.length, 1);
   await click(row(second) + " a");
-  await waitFor("editor.value==='' && !shown('.mw-composer-requirement')");
+  await waitFor("editor.value===''");
   assert.equal(await evaluate("shown('[data-assistant-composer] .mw-upload') || shown('[data-assistant-context-strip]')"), false);
   await click(row(first) + " a");
   await waitFor(both);
@@ -371,16 +366,10 @@ test("restoring a conversation preserves both kinds of pending material and requ
   await click("[data-archives]");
   await waitFor("shown('.conversation-list>button')");
   await click(".conversation-list>button");
-  await waitFor(`shown('${reopen}') && editor.value==='请核对两份资料'`);
+  await waitFor("editor.value==='请核对两份资料'");
   assert.ok(await evaluate(both));
   assert.equal(page.model!.requests.length, 2);
-  await click(reopen);
-  await waitFor(`one('${dialog}').open && !one('${dialog} [data-permission-save]').disabled`);
-  assert.equal(await evaluate(`one('${dialog} [name=mode]:checked').value`), "confirm");
-  await click(dialog + " [data-permission-save]");
-  await waitFor("!shown('.mw-composer-requirement')");
-  if (await evaluate(`one('${dialog}').open`)) await click(dialog + " [data-dialog-close]");
-  assert.equal(page.model!.requests.length, 2);
+  // Brought back from the archive, it goes on by what the person sends: nothing is asked of them first.
   await click("[data-assistant-composer] [data-composer-send]");
   await waitWork(page, first, v => v.rounds.length === 2 && v.work.state === "completed");
   const round = (await readWork(page, first)).rounds[1]!;
@@ -394,13 +383,13 @@ test("restoring a conversation preserves both kinds of pending material and requ
   assert.deepEqual(await search("待发文字的正文"), { items: [], next_cursor: null });
   await archiveWork(page, first);
   await click("[data-archive-undo]");
-  await waitFor(`shown('${reopen}')`);
+  await waitFor("shown('[data-round]')");
   await page.reloadPage();
   await waitFor("document.querySelector('[data-assistant-composer] textarea')");
   await openWork(page, first);
   await evaluate(helpers);
   await click("[data-assistant-expand]");
-  await waitFor(`shown('${reopen}') && shown('[data-round]')`);
+  await waitFor(`shown('[data-round]')`);
   assert.equal(page.model!.requests.length, 3);
 });
 
@@ -524,9 +513,15 @@ const atFoot = "innerHeight - bounds(capsule).bottom < 30";
 const send = "[data-assistant-composer] [data-composer-send]";
 
 async function project(page: SendBrowser) {
+  // On a wide empty Home the centered input has no bar keys (decision 147). Open the sheet from the narrow bar, then maximize at desktop width.
+  await page.setViewport(760, 960);
   await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
   await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
   await page.evaluate(talkHelpers);
+  if (!await page.evaluate("shown('[data-assistant-panel]')")) await page.click(".work-expand");
+  await page.waitFor("shown('[data-assistant-panel]')");
+  await page.setViewport(1440, 960);
+  await page.waitFor("shown('[data-assistant-expand]') && !document.body.hasAttribute('data-home-start')");
 }
 async function maximize(page: SendBrowser) {
   if (!await page.evaluate("shown('[data-assistant-expand]')")) await page.click(".work-expand");

@@ -7,10 +7,11 @@ import { say } from "./store.js";
  */
 export function spacesPicker(options: { value: readonly string[]; projects: ReadonlyArray<{ project_id: string; display_name: string }>; choose(spaces: string[]): void;
   /** Several projects are ticked before anything is done: the words of the button that does it. */
-  confirm?: string }): HTMLElement {
+  confirm?: string; draft?: { ticked?: Set<string> } }): HTMLElement {
   const node = document.createElement("div");
   node.className = "memory-places";
-  let chosen = options.value, mode: PlaceMode | "" = options.value.length ? placeMode(options.value) : "", ticked = new Set(mode === "projects" ? options.value : []);
+  let chosen = options.value, mode: PlaceMode | "" = options.draft?.ticked ? "projects" : chosen.length ? placeMode(chosen) : "";
+  const ticked = options.draft?.ticked ?? new Set(mode === "projects" ? chosen : []);
   // A project that is not in the list any more is said to be unavailable, never left out.
   const projects = [...options.projects, ...[...ticked].filter(id => !options.projects.some(one => one.project_id === id)).map(project_id => ({ project_id, display_name: say("common.text.unavailable") }))];
   const hint = () => mode === "projects" ? say(!projects.length ? "workbench.memory-page.where-no-project" : ticked.size ? "workbench.memory-page.where-one-copy" : "workbench.memory-page.where-tick")
@@ -27,7 +28,8 @@ export function spacesPicker(options: { value: readonly string[]; projects: Read
     event.stopPropagation();
     if (button.hasAttribute("data-memory-confirm")) { options.choose([...ticked]); return; }
     const tick = button.dataset.memoryTick, arg = button.dataset.memoryArg as PlaceMode;
-    if (tick) { ticked = new Set(ticked); if (!ticked.delete(tick)) ticked.add(tick); } else mode = arg;
+    if (tick) { if (!ticked.delete(tick)) ticked.add(tick); } else mode = arg;
+    if (options.draft && mode === "projects") options.draft.ticked = ticked;
     paint();
     node.querySelector<HTMLElement>(tick ? `[data-memory-tick="${CSS.escape(tick)}"]` : `[data-memory-arg="${arg}"]`)?.focus();
     const next = mode && mode !== "projects" ? spacesOf(mode) : tick && !options.confirm ? [...ticked] : [];

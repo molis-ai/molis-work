@@ -1,9 +1,9 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { codeOf, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
-import { formPath, make, pagePath, publishContext, setTab, showFailure, showNote, type FormAnswer, type FormPage, type FormRequest } from "./status.js";
+import { formPath, make, markTrial, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
 
 const uiText = globalThis.t;
 
@@ -58,7 +58,7 @@ const answerField = (question: FormQuestion) => {
   return input;
 };
 
-export const buildFields = (container: Element, questions: readonly FormQuestion[]) => {
+const buildFields = (container: Element, questions: readonly FormQuestion[]) => {
   questions.forEach((question) => {
     const field = make("div", "form-field");
     const isGroup = question.type === "singleChoice" || question.type === "multiChoice" || question.type === "rating";
@@ -109,16 +109,39 @@ export const collectAnswers = (container: Element) => {
 export const missingRequired = (questions: readonly FormQuestion[], answers: Record<string, string>) =>
   questions.find((question) => question.required && !String(answers[question.id] || "").trim());
 
-export const renderPreview = (page: FormPage, record: FormRecord) => {
+// Compare as the store does. Keep the original answers for display and submission.
+const answerKey = (answers: Record<string, string>) =>
+  JSON.stringify(answers, (_, value: unknown) => typeof value === "string" ? value.trim() : value);
+
+/** Per respondent, keep the request ID until acknowledged. Null means already accepted. */
+export const answerSheet = (page: FormPage, record: FormRecord, fields: HTMLElement, source: "preview" | "fill") => {
   const questions = record.questions || [];
-  page.previewQuestions = questions;
+  buildFields(fields, questions);
+  const receipts = new Map<string, string | null>();
+  return {
+    questions,
+    get pending() { return [...receipts.values()].some(id => id !== null); },
+    async submit(answers: Record<string, string>) {
+      const key = answerKey(answers);
+      const request_id = receipts.get(key);
+      if (request_id !== null) {
+        const id = request_id ?? crypto.randomUUID();
+        receipts.set(key, id);
+        await page.request("POST", formPath(record.id, "/submit"), { answers, request_id: id, source }, page.host.scope.signal);
+        receipts.set(key, null);
+      }
+      return answerKey(collectAnswers(fields)) !== key;
+    },
+  };
+};
+
+export const renderPreview = (page: FormPage, record: FormRecord) => {
+  page.previewEl.replaceChildren();
+  const empty = !record.questions.length;
   const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
-  if (submitBtn) submitBtn.hidden = !questions.length;
-  if (!questions.length) {
-    page.previewEl.append(make("p", "form-preview-empty", uiText.text("form.preview.empty")));
-    return;
-  }
-  buildFields(page.previewEl, questions);
+  if (submitBtn) submitBtn.hidden = empty;
+  if (empty) page.previewEl.append(make("p", "form-preview-empty", uiText.text("form.preview.empty")));
+  else page.trial = answerSheet(page, record, page.previewEl, "preview");
 };
 
 // --- Results & imports ---
@@ -284,58 +307,33 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
   return read;
 };
 
-/** Each respondent keeps the request for every unanswered submission, even after trying different answers. */
-export const submitAnswers = async (request: FormRequest, id: string, source: "fill" | "preview", answers: Record<string, string>, pending: Map<string, string>) => {
-  const fingerprint = JSON.stringify(answers);
-  const prior = pending.get(fingerprint);
-  const request_id = prior ?? crypto.randomUUID();
-  pending.set(fingerprint, request_id);
-  try {
-    await request("POST", formPath(id, "/submit"), { answers, request_id, source });
-  } catch (error) {
-    // A refusal of this attempt says nothing about a previous request whose reply went missing.
-    if (!prior && !isAbort(error) && stepOf(error) !== "check_result") pending.delete(fingerprint);
-    throw error;
-  }
-  pending.delete(fingerprint);
-  return fingerprint;
-};
-
-/** The preview's 提交: a trial answer, sent once per distinct set of answers. */
-export const submitPreview = async (page: FormPage) => {
-  const { sel, editorSeq } = page;
-  if (!sel || page.tab !== "preview") return;
+/** Capture the answers at the press. An earlier queued action can change the page before the POST runs. */
+export const submitPreview = (page: FormPage) => {
+  const { trial, sel } = page;
+  if (!trial || !sel) return;
   const answers = collectAnswers(page.previewEl);
-  const missing = missingRequired(page.previewQuestions, answers);
-  if (missing) { showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required"); return; }
-  const current = () => !page.host.scope.signal.aborted && page.editorSeq === editorSeq && page.tab === "preview";
-  await page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
+  const missing = missingRequired(trial.questions, answers);
+  if (missing) return showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required");
+  // Even an optional blank answer is a choice that a pending refresh must keep.
+  markTrial(page);
+  const current = () => page.trial === trial && !page.host.scope.signal.aborted;
+  return page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
     if (!current()) return;
-    let fingerprint: string;
+    let edited: boolean;
     try {
-      const sending = submitAnswers(page.request, sel.id, "preview", answers, page.pendingPreview);
-      // Even an empty answer has a request to keep until its result is known.
-      if (!page.answerRev) publishContext(page);
-      fingerprint = await sending;
+      edited = await trial.submit(answers);
     } catch (error) {
-      // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
-      // preview was drawn, say so plainly; what was filled in stays on the page.
       if (!current()) return;
-      if (!page.answerRev) publishContext(page);
       const now = codeOf(error) === "form.invalid"
         ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
       if (!current()) return;
-      if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
+      if (now && questionsDiffer(trial.questions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
       else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
       return;
     }
     if (!current()) return;
     page.bench.removeAttribute("data-stage-new");
-    if (JSON.stringify(collectAnswers(page.previewEl)) !== fingerprint) {
-      page.answerRev++;
-      showNote(page, uiText.text("form.fill.later-edits"), false);
-      return;
-    }
+    if (edited) return showNote(page, uiText.text("form.fill.edits-unsubmitted"), false);
     setTab(page, "results");
     showNote(page, uiText.text("form.result.submitted"), false);
     await loadResults(page);
@@ -371,7 +369,7 @@ export const importAnswers = (page: FormPage) => {
     } catch (error) {
       if (!current()) return;
       // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
-      const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
+      const tooLarge = codeOf(error) === "actions.input_too_large";
       if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
       else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
       return;

@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：创作台已归纯平台 `horizontal/plugin-studio` 不再作为插件声明呈现（第 `68-4` 批仅覆盖生成插件）；呈现声明去 `shelf` 等插件专有槽名，跨分区总览统一读 `108` 的 `overview_projection` 索引。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：创作台已归纯平台 `horizontal/plugin-studio` 不再作为插件声明呈现（第 `68-4` 批仅覆盖生成插件）；呈现声明去 `shelf` 等插件专有槽名，跨分区总览统一读 `108` 的 `overview_projection` 索引。
 
 ## 1. 要解决的问题
 
@@ -293,7 +293,7 @@ flowchart LR
 3. **AI 走同一入口。** 个人助理、其他 Agent 通过所属插件或平台已登记的能力提交有来源、理由、对象和有效条件的结构化建议。区分用户设的提醒、确实卡住的请求和可选建议。只有真实请求进「等你」。建议按 [117-7](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-7) 和 [117-8](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-8) 处理，开始前重查依据。模型无权用一句话提高打扰级别、替人批准或凭空造动作。
 4. **同一件事办一次。** [125-3a](../post-anticorruption-roadmap/reference/batches/125.md#batch-125-item-3) 提供通知渠道、用户档位和原处定位，待确认的事调低通知后仍能找到。[122-2](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2) 用同一份 `AttentionStore` 合并主线和通知。按空间、来源和原请求标识关联，区分同名的独立请求。读过、稍后、忽略、业务完成分别更新，原处办完同步撤下。执行时重查版本和权限，撤权、停用或删除后不露旧内容、不执行旧操作。断线标明状态待核实，重连补齐，失败可重试。
 
-**交付边界。** 复用现有 [Manifest](../../packages/contracts/src/platform/plugin.ts)、SDK 与宿主动作网关。通知渠道和声明式动作卡按各自合同实际交付接入。新增或调整的公开声明、校验、插件手册、创作台指引和最小样例随能力一起交付。IM 以[讨论协作](../project-discussion/spec.md#choices)正式提供的成员提及事件为准，普通文字 `@名字` 不触发。第 132 批按已有事件联验，成员提及随团队协作补真链路，平台接入无需等它。
+**交付边界。** 复用现有 [Manifest](../../packages/contracts/src/platform/plugin.ts)、SDK 与宿主动作网关。通知渠道和声明式动作卡按各自合同实际交付接入。新增或调整的公开声明、校验、插件手册、创作台指引和最小样例随能力一起交付。IM 以[讨论协作](../archive/project-discussion/spec.md#choices)正式提供的成员提及事件为准，普通文字 `@名字` 不触发。第 132 批按已有事件联验，成员提及随团队协作补真链路，平台接入无需等它。
 
 <a id="shared-intelligent-ui"></a>
 

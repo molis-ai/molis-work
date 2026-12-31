@@ -18,6 +18,7 @@ interface Node {
   classList: { toggle(): void; add(): void; remove(): void; contains(): boolean };
   setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name: string): boolean; removeAttribute(name?: string): void;
   isConnected: boolean; remove(): void;
+  toggleAttribute(name: string, force?: boolean): boolean;
   append(...nodes: Node[]): void; replaceChildren(...nodes: Node[]): void;
   querySelector(selector?: string): Node | null; querySelectorAll(selector?: string): Node[];
   closest(selector?: string): Node | null; matches(selector?: string): boolean; contains(): boolean; focus(): void; click(): void; scrollIntoView(): void;
@@ -33,7 +34,7 @@ function element(parts = new Map<string, Node>()): Node {
     type: "button", checked: false, placeholder: "", title: "", id: "", htmlFor: "", maxLength: 0,
     dataset: {}, style: {}, children: [] as Node[], listeners: {} as Record<string, (event: unknown) => void>,
     classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
-    setAttribute(name = "", value = "") { attrs.set(name, value); },
+    setAttribute(name = "", value = "") { attrs.set(name, String(value)); },
     getAttribute(name = "") { return attrs.get(name) ?? null; },
     removeAttribute(name = "") { attrs.delete(name); },
     hasAttribute(name: string) { return attrs.has(name); },
@@ -624,6 +625,7 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
   let listForms = [baseForm("f1", "已有表单")];
   let fresh: ReturnType<typeof baseForm>;
   const writes: string[] = [];
+  const submitted: unknown[] = [];
   const submit = Promise.withResolvers<unknown>(), imported = Promise.withResolvers<unknown>();
   let opening: ReturnType<typeof holdPageRequest> | undefined;
   const lifetime = new AbortController();
@@ -675,6 +677,7 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
           return { items: [], next_cursor: null, analysis: { submission_count: 0, statistics: { sources: [], answers: [] } } };
         }
         if (pathname.endsWith("/submit")) {
+          submitted.push((init?.body?.answers as { q1?: unknown } | undefined)?.q1);
           return submit.promise;
         }
         if (pathname.endsWith("/answers")) return imported.promise;
@@ -743,14 +746,23 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
 
     // Selecting a form queues behind the write. Its receipt belongs to the previous form only.
     const note = parts.get("[data-form-note]")!;
+    const trial = () => parts.get("[data-form-pane=preview]")!.listeners.submit!({ preventDefault() {} });
+    const current = () => JSON.parse(bench.getAttribute("data-assistant-context")!).object.id;
     await open("f1", "preview");
-    parts.get("[data-form-pane=preview]")!.listeners.submit!({ preventDefault() {} });
+    const preview = parts.get("[data-form-preview]")!;
+    preview.querySelectorAll = selector => selector === "[data-answer-id]"
+      ? preview.children.flatMap(field => field.children).filter(input => input.dataset.answerId) : [];
+    preview.querySelectorAll("[data-answer-id]")[0]!.value = "上午";
+    trial();
     await settle();
     assert.deepEqual(writes, ["/forms/f-409/delete", "/forms/f-del/delete", "/forms/f-tbl/table", "/forms/f1/submit"]);
     await open("f-tbl", "results");
     assert.equal(title.value, "已有表单");
+    assert.equal(current(), "f1");
+    assert.deepEqual(submitted, ["上午"]);
     submit.resolve({ ok: true });
     await settle();
+    assert.equal(current(), "f-tbl");
     assert.equal(title.value, "");
     assert.equal(note.textContent, "");
 
@@ -792,6 +804,13 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     assert.deepEqual(writes.filter(path => path.endsWith("/answers")), ["/forms/f-tbl/answers"]);
     assert.equal(picks, 3);
     assert.equal(reads, 1, "stale file selections are not read");
+
+    await open("f1", "preview");
+    const switching = open("f-tbl", "editor");
+    trial();
+    await switching;
+    assert.equal(current(), "f-tbl");
+    assert.deepEqual(submitted, ["上午"], "the old trial cannot submit to the newly opened form");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

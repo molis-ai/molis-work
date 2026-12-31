@@ -1,6 +1,5 @@
 import type { AgentReasoningEffort } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+import { withStudioDatabase } from "./drafts.js";
 
 // Pillar two (spec §5.5): the development standards the Studio's Coding Agent works by. Every standard can be turned off, set to another
 // level or rewritten, and the person can add rules of their own. They are guidance for the model and nothing more: the Host never refuses
@@ -45,7 +44,7 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   { id: "accessibility", group: "interface", enabled: true,
     text: "Use real buttons, links and labels, keep keyboard focus visible, and give icons without text an accessible name." },
   { id: "own-visual-style", group: "interface", enabled: true,
-    text: "The plugin may keep a visual style of its own (illustrations, canvas, its own type scale): fitting the workbench is a default, not a rule." },
+    text: "Use the workbench component board by default. When the person asks for a distinct look, preserve their specific visual choices and use the board elsewhere." },
   { id: "shown-moves", group: "interface", enabled: true,
     text: "The workbench shows things flying to where they went. Moves through the platform (placing, opening beside, the Shelf, the Assistant) need no code: mark each card with `data-mw-transfer-source`. For a move the plugin makes itself to another plugin or place, call `host.transfer.send` once the write succeeded. Do not draw flights inside the frame." },
   // ③ Language and wording.
@@ -63,11 +62,11 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
     text: "What the person or a source wrote enters a sentence only as an argument, exactly as written: never translated, cut or used as a key." },
   // ④ How deeply the sandbox tests. The actions are the ones `team.ts` gives the creation assistant.
   { id: "sandbox-smoke", group: "sandbox", enabled: true,
-    text: "After each change, run `plugin_builder.build` and then `plugin_builder.sandbox.test`: the plugin must load and start in the sandbox's ExtensionHost. Read the full output and fix what it reports." },
+    text: "After changing code, build and start the plugin with `plugin_builder.build` and `plugin_builder.sandbox.test`. A successful start establishes only that it loads." },
   { id: "core-path-tests", group: "sandbox", enabled: true,
-    text: "Write `tests/*.test.ts` for the plugin's core actions, and use `plugin_builder.sandbox.invoke` to call them against the sandbox's own database; `plugin_builder.sandbox.reset` starts from an empty one." },
+    text: "When implementing actions, write core tests and exercise them with `plugin_builder.sandbox.invoke`. Report what actually ran. QA independently verifies saved requirements. `plugin_builder.sandbox.reset` clears sandbox data." },
   { id: "preview-self-check", group: "sandbox", enabled: true,
-    text: "Open the draft with `plugin_builder.sandbox.preview` to check the client against sandbox data. The preview provides a root, sandbox actions and refresh events. Check page data, placement and visibility on an installed copy in an isolated Home. Report any checks you could not run." },
+    text: "Start `plugin_builder.sandbox.preview` against sandbox data when implementing a page. QA uses its dedicated browser to check interactions. Report what remains for a person to try on an installed copy." },
   // ⑥ Platform collaboration through the Manifest (`platformIntegration`, spec §5.7).
   { id: "manifest-capabilities", group: "platform", enabled: true,
     text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
@@ -196,7 +195,7 @@ export function studioStandardsText(effective: EffectiveStudioSettings): string 
  * what was saved is read back as it was, unknown standard ids and levels included, so a setting a later Studio adds is not lost.
  */
 export function readStudioSettings(home: string): { settings: PluginStudioAdvancedSettings; updated_at: string | null } {
-  const found = withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
+  const found = withStudioDatabase(home, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
     { value: string; updated_at: string } | undefined;
   if (!found) return { settings: {}, updated_at: null };
   try {
@@ -207,7 +206,7 @@ export function readStudioSettings(home: string): { settings: PluginStudioAdvanc
 
 export function saveStudioSettings(home: string, settings: PluginStudioAdvancedSettings, now: () => Date = () => new Date()): { settings: PluginStudioAdvancedSettings; updated_at: string } {
   const updated_at = now().toISOString();
-  withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+  withStudioDatabase(home, db => db.writer.prepare(
     "INSERT INTO plugin_studio_settings (id, value, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
   ).run(JSON.stringify(settings), updated_at));
   return { settings, updated_at };
@@ -215,5 +214,5 @@ export function saveStudioSettings(home: string, settings: PluginStudioAdvancedS
 
 /** Back to the built-in standards. */
 export function resetStudioSettings(home: string): void {
-  withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
+  withStudioDatabase(home, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
 }

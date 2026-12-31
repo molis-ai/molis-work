@@ -11,7 +11,7 @@ import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from
 import type { BoardSnapshot, CreateGoalIntentResult, GoalEventDecisionResult, GoalEventDirectoryItem, GoalsCommandApi, GoalEventDirectoryPage, GoalContractView, GoalEventStateView, GoalEventProgressResult } from "./goals.js";
 import type { GoalTreeProposalCheckResult, GoalTreeProposalDecisionResult, GoalTreeProposalListResult, GoalTreeProposalRecord } from "./governance-collaboration.js";
 import { activeInput, createInput, decideInput, goalIdField, initializeInput, splitInput, goalInput, listInput, progressInput, receiptInput } from "../action-schema.js";
-import { text, identifier, count, boolean, object, decision, goalDirectoryItemSchema, goalStateSchema } from "./goal-action-schemas.js";
+import { text, identifier, count, boolean, object, decision, goalDirectoryItemSchema, goalRestoreSchema, goalStateSchema } from "./goal-action-schemas.js";
 import { boardSnapshotSchema, goalContractSchema } from "./goal-action-schemas.js";
 import { goalProgressResultSchema } from "./goal-action-schemas.js";
 
@@ -35,7 +35,7 @@ export function affectsGoalSlices<I, O>(definition: ActionDefinition<I, O>, ...t
 /** Its answer names the goal it made; an id in its input is one to give the new goal, not a goal it acts on. No version: a goal goes on by its own events from then on. */
 const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => {
   const { input_subject: _given, ...action } = definition.action;
-  return { ...definition, action: { ...action, result_subject: { id: "goal.goal_id" } } };
+  return { ...definition, action: { ...action, result_subject: { id: "goal.goal_id" }, undo: { capability_id: "goals.discard", input: { goal_id: "goal.goal_id", relation_ids: "relation_ids" } } } };
 };
 
 /**
@@ -43,6 +43,8 @@ const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
  * naming the one it went out from would refresh that goal's page alone and leave the other's as it was.
  */
 export const answersNoGoal = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: false } });
+
+const nothingToUndo = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, nothing_to_undo: true } });
 
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
 export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";
@@ -78,6 +80,10 @@ export const GOALS_TREE_SUBMIT_RESULT: ActionResultView = {
   link: { label: "Confirm in Goals", href_template: objectLinkTemplate({ surface: GOALS_PLUGIN_ID, fragment: "{/proposal/proposal_id}" }) },
 };
 
+/** Its answer says how the change is taken back (`restore`), whenever it changed anything. */
+export const restorable = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
+  ({ ...definition, action: { ...definition.action, undo: { capability_id: "goals.restore", input: { restore: "restore" } } } });
+
 /** An action only the person can call, through a protected entry: the other audiences never see it. */
 function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>, permissions?: string[]): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, audiences: ["user"], ...(permissions ? { permissions } : {}) } };
@@ -89,7 +95,8 @@ const initialize = answersNoGoal(goalAction<InitializeBoardOutput>()("goals.boar
 const submit = answersNoGoal(goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
   "Propose new goals and directed parent or dependency links for human approval in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema));
 const treeSubmit: typeof submit = {
-  ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
+  // A proposal waits for the person, whose own approval or refusal is what settles it; no goal of theirs is touched. It can replace only its writer's own.
+  ...submit, action: { ...submit.action, nothing_to_undo: true, result_view: GOALS_TREE_SUBMIT_RESULT } };
 export type GoalSplitInvalidReply = { json_invalid: true; text: string; truncated?: true };
 const split = answersNoGoal(goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
   | GoalSplitInvalidReply>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
@@ -149,7 +156,7 @@ export const goalEntryActions = {
   treeSubmit,
   // R8 product preset (A4 #27): page cards run through the Assistant. Its gateway must ask the person even under automatic approval.
   fragmentSplit: { ...split, action: { ...split.action, audiences: ["user", "agent"] as const, scheduling: "concurrent" as const,
-    plugin: false as const, delegation: "confirmation-only" as const,
+    plugin: false as const,
     agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Submit the selection through the Host review flow before using the metered model. The proposal requires separate approval in Goals.",
       review: { kind: "goal-steps", title: "Propose steps with AI? Goals are created only after you approve the proposal.",
         title_text: { key: "goals.split.review-title" }, fields: [{ field: "summary", label: "Request", label_text: { key: "goals.split.review-request" } }] } },
@@ -157,13 +164,13 @@ export const goalEntryActions = {
     intake: GOALS_TREE_INTAKE, result_view: { summary: "Goal step breakdown", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
     "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", treeReadInputSchema, treeReadResultSchema),
-  treeCheck: answersNoGoal(goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",
-    "Validates a structure proposal’s baseline and relationship constraints and saves the check result without changing live goals.", "local_write", treeCheckInputSchema, treeCheckResultSchema)),
+  treeCheck: nothingToUndo(answersNoGoal(goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",
+    "Validates a structure proposal’s baseline and relationship constraints and saves the check result without changing live goals.", "local_write", treeCheckInputSchema, treeCheckResultSchema))),
   treeDecide: affectsGoalSlices(protectedDecision(treeDecideProposal, treeReview), "home", "search", "mainline"),
   treeReview,
-  active: goalAction<ReturnType<GoalsCommandApi["setActiveGoal"]>>()("goals.active.set", "设为当前目标",
+  active: restorable(goalAction<ReturnType<GoalsCommandApi["setActiveGoal"]>>()("goals.active.set", "设为当前目标",
     "Marks an open goal outside archive and trash as the active goal without starting work or changing completion status.", "local_write",
-    activeInput, object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean })),
+    activeInput, object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean, restore: goalRestoreSchema }, ["active_goal_id", "observed_event_cursor", "replayed"]))),
   /** The board in the snapshot no longer carries a name. */
   snapshot: goalAction<BoardSnapshot>()("goals.snapshot.read", "读取项目目标完整快照",
     "Read all goals, relationships and structure proposals in this project. Use goals.events.list or goals.history.list for full records.", "query", object({}), boardSnapshotSchema),
@@ -172,7 +179,7 @@ export const goalEntryActions = {
   create: creating(affectsGoalSlices(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
     createInput,
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
-      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "home", "search", "mainline")),
+      recorded: { const: true }, completion_effect: { const: false }, relation_ids: { type: "array", items: text } }), false, GOALS_START_INTAKE), "home", "search", "mainline")),
   directoryItem: goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "Read a goal directory summary by ID. Return null for missing, archived or trashed goals.", "query",
     object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)),
   inputsReviewSource: { ...inputSourceReview, action: { ...inputSourceReview.action, scheduling: "concurrent" as const,

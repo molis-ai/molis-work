@@ -27,6 +27,7 @@ const ALLOWED_ACTIONS = new Set([
   "work-brief.rhythms.enabled",
   "work-brief.reads.save",
   "work-brief.rhythms.delete",
+  "work-brief.rhythms.restore",
 ]);
 
 const initialState = (): BriefPageState => ({
@@ -118,39 +119,53 @@ async function loadVersions(page: BriefPage, more = false, signal = page.scope.s
   }
 }
 
-/** Only an unchanged edit of the same proposal can keep a choice. A deletion is an edit too. */
-function reviewChoices(state: BriefPageState, head: BriefView): BriefPageState["picks"] {
+/** A proposal survives further edits. Only keep a choice on the particular edit the person saw. */
+function reviewPicks(state: BriefPageState, head: BriefView): BriefPageState["picks"] {
   const picks: BriefPageState["picks"] = new Map();
   if (!head.proposal) return picks;
   const same = state.head?.brief?.brief_id === head.brief?.brief_id && state.head?.proposal?.proposal_id === head.proposal.proposal_id;
   const edits = new Map(head.edits.map(edit => [edit.claim_id, edit.edit_id]));
-  for (const { claim_id } of head.proposal.conflicts) {
-    const editId = edits.get(claim_id);
-    if (!editId) continue;
-    const previous = same ? state.picks.get(claim_id) : undefined;
-    picks.set(claim_id, previous?.editId === editId ? previous : { editId, changed: same });
+  for (const conflict of head.proposal.conflicts) {
+    const editId = edits.get(conflict.claim_id), prior = same && state.picks.get(conflict.claim_id);
+    picks.set(conflict.claim_id, prior && prior.editId === editId ? { ...prior, conflict } : { conflict, editId, changed: same });
   }
   return picks;
 }
 
 /** Read the saved brief first. The comparison and any open historical version follow under the same read lifetime. */
-async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
+async function loadHead(page: BriefPage, options: { open?: string | null; quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
   const { state } = page, signal = options.signal ?? page.scope.signal;
   if (signal.aborted || page.scope.signal.aborted) return false;
-  const request = ++state.headRead;
+  const request = ++state.headRead, briefId = options.open === undefined ? state.briefId : options.open;
   const current = () => !signal.aborted && !page.scope.signal.aborted && request === state.headRead;
   const read = async (input: Record<string, unknown>) => {
     try { return await page.call<BriefView>("work-brief.briefs.get", input); }
-    finally { if (options.signal && current() && (state.editing || state.busy)) await page.whenIdle(signal); }
+    finally { if (options.open === undefined && options.signal && current() && (state.editing || state.busy)) await page.whenIdle(signal); }
   };
-  if (!options.quiet) { state.error = null; state.loading = true; page.render(); }
+  const opening = options.open !== undefined;
+  if (!opening && !options.quiet) { state.error = null; state.loading = true; page.render(); }
   try {
-    const head = await read(state.briefId ? { brief_id: state.briefId } : {});
+    let head = await read(briefId ? { brief_id: briefId } : {});
     if (!current()) return false;
+    const comparison = head.brief && head.version?.base_version
+      ? { brief_id: head.brief.brief_id, version: head.version.version, compare_with: head.version.base_version } : null;
+    // A switch changes the controls and their target together, only once the new brief and comparison are readable.
+    if (opening) {
+      if (briefId && head.brief?.brief_id !== briefId) return false;
+      if (comparison) {
+        head = { ...head, changes: (await read(comparison)).changes ?? [] };
+        if (!current()) return false;
+      }
+      state.mode = "brief";
+      if (state.briefId !== briefId) {
+        state.historyRead++;
+        Object.assign(state, { briefId, old: null, pop: "", editing: null, delta: null, history: null });
+      }
+    }
     if (options.finishWrite) state.busy = "";
     if (state.old && (!head.version || state.old.brief?.brief_id !== head.brief?.brief_id)) state.old = null;
     if (state.delta && state.delta.version !== head.brief?.current_version) state.delta = null;
-    state.picks = reviewChoices(state, head);
+    state.picks = reviewPicks(state, head);
     // The same version read again keeps its comparison on show until the new one arrives, so an unchanged brief is not repainted.
     const shown = state.head;
     state.head = shown?.changes && shown.brief?.brief_id === head.brief?.brief_id && shown.version?.version === head.version?.version ? { ...head, changes: shown.changes } : head;
@@ -158,9 +173,9 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     state.loading = false;
     page.render();
     if (!head.brief || !head.version) return Boolean(head.brief || !state.briefId);
-    const brief_id = head.brief.brief_id, base = head.version.base_version;
-    if (base) {
-      const compared = await read({ brief_id, version: head.version.version, compare_with: base });
+    const brief_id = head.brief.brief_id;
+    if (comparison && !opening) {
+      const compared = await read(comparison);
       if (!current()) return false;
       state.head = { ...head, changes: compared.changes ?? [] };
       if (!state.editing && !state.busy) page.render();
@@ -177,6 +192,10 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     return true;
   } catch (error) {
     if (!current()) return false;
+    if (opening) {
+      if (!isAbort(error) && codeOf(error) !== "work_brief.not_found") page.failure(error);
+      return false;
+    }
     state.loading = false;
     if (isAbort(error)) { page.render(); return false; }
     // A failed reread after a write must offer a retry before enabling the old controls.
@@ -190,12 +209,13 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
 
 async function refreshView(page: BriefPage, issues: IssuesPart, { signal, target }: RefreshEvent): Promise<void> {
   if (target?.topics && !target.topics.some(topic => topic === "self" || topic === `view:${WORK_BRIEF_VIEW_ID}`)) return;
-  // While a sentence is being changed nothing is drawn over it: leaving it reads everything again.
+  // A switch can change which brief the refresh belongs to. Check the target once the page is settled.
+  await page.whenIdle(signal);
+  if (signal.aborted) return;
   if (page.state.mode === "issues") { if (!issues.editing()) await issues.load({ signal }); return; }
   const briefId = page.state.briefId ?? page.state.head?.brief?.brief_id;
   if (target?.subjects && !target.subjects.some(subject => subject.kind === BRIEF_KIND && (!briefId || subject.id === briefId))) return;
-  await page.whenIdle(signal);
-  if (!signal.aborted && page.state.mode === "brief") await loadHead(page, { quiet: Boolean(page.state.head), signal });
+  await loadHead(page, { quiet: Boolean(page.state.head), signal });
 }
 
 /** What is on the page: the markup last drawn, and the shell's place for each object of another plugin. */
@@ -245,6 +265,7 @@ function watchRows(page: BriefPage, panel: HTMLElement, popup: HTMLElement) {
 function draw(page: BriefPage, drawn: Drawn, issues: IssuesPart): void {
   if (page.scope.signal.aborted || page.state.mode === "issues" && issues.editing()) return;
   const { state, body } = page, { placed } = drawn;
+  body.inert = state.busy === "open";
   // The two have nothing in common to keep, and the reading index belongs to the brief alone.
   if (drawn.mode !== state.mode) { drawn.outline?.destroy(); body.innerHTML = ""; Object.assign(drawn, { mode: state.mode, markup: "", outline: undefined, rows: undefined }); }
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
@@ -332,9 +353,10 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
     const code = codeOf(error), proposal = capability === "work-brief.proposals.resolve";
     // This page checked every choice before sending. A missing choice now means the set changed, or the draft itself was replaced.
     if (code !== "work_brief.conflict" && !(proposal && (code === "work_brief.invalid" || code === "work_brief.not_found"))) throw error;
-    if (selection === page.state.selection && await loadHead(page, { quiet: true, finishWrite: true })) {
+    if (selection === page.state.selection && await rereadQuiet(page)) {
       const changed = proposal && [...page.state.picks.values()].some(pick => pick.changed);
       page.toast(uiText.text(changed ? "work-brief.proposal.reread" : "work-brief.conflict.reread"), true);
+      if (document.activeElement === document.body) page.body.querySelector<HTMLElement>("[data-wb-review]")?.focus();
     }
     return null;
   }
@@ -398,15 +420,11 @@ async function saveClaim(page: BriefPage, claimId: string, value: string | null)
 
 async function resolve(page: BriefPage, discard: boolean): Promise<void> {
   const brief = briefOf(page), proposal = page.state.head?.proposal;
-  if (!brief || !proposal) return;
-  const choices = proposal.conflicts.map(({ claim_id }) => {
-    const choice = page.state.picks.get(claim_id);
-    return { claim_id, take: choice?.take, expected_edit_id: choice?.editId };
-  });
+  if (!brief || !proposal || page.state.busy) return;
+  const choices = [...page.state.picks].map(([claim_id, pick]) => ({ claim_id, expected_edit_id: pick.editId, take: pick.take }));
   if (!discard && choices.some(choice => !choice.take)) { page.toast(uiText.text("work-brief.proposal.pick-all"), true); return; }
   const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, ...(discard ? { discard: true } : { choices }) });
   if (!answer) return;
-  page.state.picks.clear();
   page.toast(uiText.text(discard ? "work-brief.proposal.dropped" : "work-brief.proposal.done"));
   await rereadQuiet(page);
 }
@@ -478,7 +496,6 @@ function ask(page: BriefPage): void {
 
 async function onAct(page: BriefPage, action: string, value: string): Promise<void> {
   const { state } = page;
-  if (state.busy && (action === "pick" || action === "resolve" || action === "discard")) return;
   switch (action) {
     case "pop":
       state.pop = state.pop === value ? "" : value;
@@ -496,10 +513,10 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "cancel-edit": state.pop = ""; closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
     case "pick": {
-      const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1);
-      const pick = state.picks.get(claimId);
-      if (!pick || (take !== "mine" && take !== "theirs")) return;
-      state.picks.set(claimId, { editId: pick.editId, changed: false, take });
+      const at = value.indexOf(":"), take = value.slice(0, at), pick = state.picks.get(value.slice(at + 1));
+      if (state.busy || !pick?.editId || (take !== "mine" && take !== "theirs")) return;
+      pick.take = take;
+      pick.changed = false;
       page.render();
       return;
     }
@@ -517,8 +534,46 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   let issues: IssuesPart | undefined;
   const page = briefPage(host, view => { if (issues) draw(view, drawn, issues); });
   if (!page) return;
-  const scheduled: IssuesPart = issues = issuesPart(page, () => open(null, false, undefined, "brief"));
+  const scheduled: IssuesPart = issues = issuesPart(page, () => openAny());
   const { scope, body, state } = page;
+  /** With no id, open the project brief. The directory's explicit null opens scheduled briefs. */
+  const openAny = async (id?: string | null, quiet = false, signal = scope.signal): Promise<boolean> => {
+    if (signal.aborted || scope.signal.aborted || state.busy || (state.mode === "issues" && scheduled.editing())) return false;
+    const current = state.mode === "issues" ? scheduled.state.shown : state.briefId ?? state.head?.brief?.brief_id;
+    const same = id === null ? state.mode === "issues" : current === id;
+    const editing = state.editing || drawn.drafts.size || [...state.picks.values()].some(pick => pick.take);
+    if ((quiet || same) && (editing || state.pop)) return same;
+    state.busy = "open";
+    try {
+      if (editing && !await host.confirm?.({
+        title: uiText.text("work-brief.leave.confirm-title"),
+        body: uiText.text("work-brief.leave.confirm-body"),
+        confirmLabel: uiText.text("work-brief.leave.confirm-action"),
+        cancelLabel: uiText.text("work-brief.claim.cancel"),
+        tone: "danger",
+      })) return false;
+      if (signal.aborted || scope.signal.aborted) return false;
+      page.render();
+      const scheduledItem = id === null || (id !== undefined && /^(?:issue|rhythm)-/u.test(id));
+      const shown = scheduledItem ? await scheduled.load({ signal, ...(id ? { show: id } : {}) }) : await loadHead(page, { open: id ?? null, signal });
+      if (signal.aborted || scope.signal.aborted) return false;
+      if (shown && !same) {
+        state.selection++;
+        state.attempts.clear();
+        drawn.drafts.clear();
+      }
+      if (shown && scheduledItem) {
+        state.headRead++;
+        Object.assign(state, { mode: "issues", head: null, old: null, pop: "", editing: null });
+        state.picks.clear();
+      }
+      if (id && !shown) notifyUnreadable(id);
+      return shown;
+    } finally {
+      state.busy = "";
+      page.render();
+    }
+  };
   // Not quiet: a check that cannot read says so, with its own retry, rather than leaving the old view as if checked.
   page.recheck = () => state.mode === "issues" ? scheduled.load() : loadHead(page, { finishWrite: true });
   scope.listen(body, "click", event => {
@@ -527,11 +582,11 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     if (button && body.contains(button)) {
       if (button.matches("button[type=submit]")) return;
       event.preventDefault();
-      if (button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled) return;
+      if (state.busy === "open" || button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled) return;
       page.run(async () => {
         if (!body.contains(button)) return;
         const action = button.dataset.wbAct ?? "", value = button.dataset.wbValue ?? "";
-        if (action === "issues") await open(null, false);
+        if (action === "issues") await openAny(null);
         else if (state.mode === "issues") await scheduled.act(action, value);
         else await onAct(page, action, value);
       });
@@ -547,7 +602,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   ime.bind(document, scope.signal);
   scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Escape" || ime.isActive(key) || (!state.pop && (state.old || !state.editing))) return;
+    if (state.busy === "open" || key.key !== "Escape" || ime.isActive(key) || (!state.pop && (state.old || !state.editing))) return;
     key.preventDefault();
     closeLayer(page);
   });
@@ -561,45 +616,14 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   });
   scope.own(() => { for (const slot of drawn.placed.values()) slot.dispose(); drawn.placed.clear(); });
   scope.own(host.onRefresh(event => refreshView(page, scheduled, event)));
-  let requested = 0;
-  // The page and its scheduled issues share one guarded switch, including links from another page.
-  const open = async (id: string | null, quiet: boolean, signal?: AbortSignal,
-    mode: BriefPageState["mode"] = id !== null && !/^(?:issue|rhythm)-/u.test(id) ? "brief" : "issues") => {
-    if (signal?.aborted || scope.signal.aborted) return false;
-    const shown = state.mode === "issues" ? scheduled.state.shown : state.head?.brief?.brief_id;
-    const same = state.mode === mode && (mode === "issues" ? !id || id === shown : id === null ? state.briefId === null : (state.briefId ?? shown) === id);
-    const editing = state.editing || drawn.drafts.size || [...state.picks.values()].some(pick => pick.take);
-    if (state.busy || (quiet || same) && (editing || state.pop)) return same && Boolean(shown);
-    const request = ++requested;
-    if (editing) {
-      const leave = await host.confirm?.({
-        title: uiText.text("work-brief.leave.confirm-title"),
-        body: uiText.text("work-brief.leave.confirm-body"),
-        confirmLabel: uiText.text("work-brief.leave.confirm-action"),
-        cancelLabel: uiText.text("work-brief.claim.cancel"),
-        tone: "danger",
-      });
-      if (!leave || request !== requested || signal?.aborted || scope.signal.aborted || state.busy) return false;
-      // Discard also covers text set aside while reading history. Do not cache the outgoing editor again.
-      drawn.drafts.clear();
-      drawn.briefId = undefined;
+  const notifyUnreadable = (itemId: string) => {
+    if (typeof page.root.dispatchEvent === "function") {
+      page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
     }
-    if (!same || state.mode !== mode) {
-      Object.assign(state, initialState(), { mode, briefId: mode === "brief" ? id : null, selection: state.selection + 1,
-        headRead: state.headRead + 1, historyRead: state.historyRead + 1 });
-    }
-    const loaded = mode === "issues" ? await scheduled.load({ ...(signal ? { signal } : {}), ...(id ? { show: id } : {}) })
-      : await loadHead(page, { signal });
-    if (request !== requested || signal?.aborted || scope.signal.aborted) return false;
-    if (loaded && (mode === "issues" || !id || state.head?.brief?.brief_id === id)) return true;
-    if (id && typeof page.root.dispatchEvent === "function") {
-      page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-    }
-    return false;
   };
   const unbindRecord = host.onOpenRecord?.((request, signal) => {
     const id = request.id?.trim();
-    return id ? open(id, request.reason === "restore", signal) : false;
+    return id ? openAny(id, request.reason === "restore", signal) : false;
   });
   if (unbindRecord) scope.own(unbindRecord);
   if (typeof page.root.addEventListener === "function") {
@@ -608,7 +632,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       if (!detail || (detail.itemId !== null && typeof detail.itemId !== "string")) return;
       event.preventDefault();
       const id = detail.itemId?.trim() || null;
-      page.run(() => open(id, detail.quiet === true));
+      page.run(() => openAny(id, detail.quiet === true));
     });
   }
   // Opening the page reads what is saved and nothing else: no model, no refresh of the sources, no task (WBR-24).

@@ -7,7 +7,8 @@ import { createPageWork, type PageWork, type SaveWatcher } from "@molis-ai/molis
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiPluginClientHost, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
-import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
+import type { FormRecord, FormSubmissionRecord } from "../contract.js";
+import type { answerSheet } from "./results.js";
 import type { formDraft } from "./draft.js";
 import type { createTableLink } from "./table.js";
 
@@ -100,10 +101,8 @@ export interface FormPage {
   readonly work: PageWork;
   aiAvailable: boolean;
   aiUnavailableReason: string;
-  previewQuestions: readonly FormQuestion[];
-  /** Edits in this trial response since opening the preview. They never trigger an editor save. */
+  trial?: ReturnType<typeof answerSheet>;
   answerRev: number;
-  readonly pendingPreview: Map<string, string>;
   noteScope: string;
   resultsSeq: number;
   resultRead: Promise<void>;
@@ -140,14 +139,14 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     statsEl: one("[data-form-result-stats]")!,
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     directory: createDirectory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null, editorSeq: 0,
-    autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], answerRev: 0,
-    pendingPreview: new Map(), noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
+    autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", answerRev: 0,
+    noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
   };
   return Object.assign(page, { rows: rows(page as FormPage) });
 }
 
 /** Unsaved edits, a failed save or a half-filled preview: leaving now would lose something. */
-export const hasUnsaved = (page: FormPage) => Boolean(page.saveError || page.editRev > page.savedRevision || page.answerRev || page.pendingPreview.size);
+export const hasUnsaved = (page: FormPage) => Boolean(page.saveError || page.editRev > page.savedRevision || page.answerRev);
 
 /** The editor's one note line; `scope` says which later success may clear it (save, publication, required, draft). */
 export const showNote = (page: FormPage, text: string, isError: boolean, scope = "") => {
@@ -237,15 +236,18 @@ export const ask = (page: FormPage, message: string, okLabel: string, run?: () =
   return page.host.confirmBox(dialog, ok, run);
 };
 
+export const markTrial = (page: FormPage) => {
+  if (++page.answerRev === 1) publishContext(page);
+};
+
 export const clearTrial = (page: FormPage) => {
+  page.trial = undefined;
   page.answerRev = 0;
-  page.pendingPreview.clear();
-  page.previewQuestions = [];
   page.previewEl.replaceChildren();
 };
 
 export const setTab = (page: FormPage, next: string) => {
-  if (page.tab === "preview") {
+  if (page.trial && next !== "preview") {
     clearTrial(page);
     publishContext(page);
   }

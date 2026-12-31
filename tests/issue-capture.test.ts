@@ -100,7 +100,7 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }), { id: fresh.id, discarded: true });
   await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }), { code: "actions.missing" });
   const edited = await store.create({ title: "后来改过", type: "bug", description: "原文" }, caller);
-  const changed = await store.update({ id: edited.id, title: "改过的标题" });
+  const { restore_token: _restore, ...changed } = await store.update({ id: edited.id, title: "改过的标题" });
   await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }), { code: "actions.conflict", text_key: "issues.error.undo-edited" });
   assert.deepEqual(store.read(edited.id), changed);
   // Inside an action whose caller was revoked, the database itself refuses the discard: the store hands it no check.

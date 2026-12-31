@@ -2,7 +2,7 @@ import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillSceneBinding } from "@molis-ai/molis-work-contracts/services/skills";
 import { actionLink, type actionLibrary, type LibraryAction } from "./library.js";
-import { pager, pageSize } from "./reading.js";
+import { overviewButton, pager, pageSize } from "./reading.js";
 import { cardFace, pickable, pickFooter, selectedChips, skillFace, skillKey } from "../skill-cards.js";
 import { act, button, entryMark, esc, kindName, note, readText, sceneWord, sourceTitle, type Kit, type PackGroup } from "./common.js";
 import type { Asking, Workshop } from "./editor.js";
@@ -150,7 +150,12 @@ export function directoryMarkup(kit: Kit, view: View, library: boolean, detail =
   const index = rows.findIndex(row => row.key === (view.item ?? view.from));
   const total = Math.ceil(rows.length / pageSize);
   const page = view.page = index >= 0 ? Math.floor(index / pageSize) : Math.max(0, Math.min(total - 1, view.page ?? 0));
-  if (view.item && detail) return `${issues}<div class="kit-reader">${rail(rows, view)}${detail}</div>`;
+  if (view.item && detail) {
+    const label = library ? readText("workbench.kit.overview-library")
+      : view.kind === "tool" ? readText("workbench.kit.overview-tools")
+      : view.kind === "mcp" ? readText("workbench.kit.overview-mcp") : readText("workbench.kit.overview-skills");
+    return `${issues}<div class="kit-reader"><div class="kit-index">${overviewButton(label)}${rail(rows, view)}</div>${detail}</div>`;
+  }
   const shown = rows.slice(page * pageSize, page * pageSize + pageSize);
   const clear = view.query && !library ? button(readText("workbench.chooser.clear-search"), { icon: "x", attrs: act("clear-q") })
     : view.group !== "all" ? button(readText("workbench.kit.show-all-states"), { attrs: act("clear-g") }) : "";

@@ -210,6 +210,12 @@ test("the opening lays out cleanly at every width, in light and dark", { timeout
   }
 });
 
+async function untick({ click, waitFor }: JourneyPage, kind: "table" | "document") {
+  const selector = `[data-group="kind:${kind}"]`;
+  await click(selector + "[aria-pressed=true]");
+  await waitFor(`${on("materials")} && !!document.querySelector('${selector}[aria-pressed=false]')`);
+}
+
 test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the other folder intact", { timeout: 90_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -232,7 +238,9 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
       if (command === 'context_directory_preview') {
         window.scans.push([args.id, args.days]);
         if (window.dialog === 'unreadable') throw 'private read diagnostic';
-        return { files: window.dialog === 'empty' ? [] : [{ path: args.id + '.md', size: 42, modified_ms: Date.now(), identity: args.id }], skipped: 0, truncated: false };
+        const paths = window.dialog === 'empty' ? [] : [args.id + '.md'];
+        if (args.id === 'documents' && args.days !== 7) paths.push('名单.csv');
+        return { files: paths.map(path => ({ path, size: 42, modified_ms: Date.now(), identity: path })), skipped: 0, truncated: false };
       }
       throw new Error('Unexpected native operation ' + command);
     } } };
@@ -259,8 +267,11 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
     await click("[data-folder-days]");
     await waitFor(`${on("materials")} && ${label} !== ${JSON.stringify(before)}`);
   };
+  const table = `document.querySelector('[data-group="kind:table"]')?.getAttribute('aria-pressed') ?? null`;
+  await untick(page, "table");
   await nextRange();
   assert.deepEqual(await evaluate("window.scans.at(-1)"), ["documents", 90]);
+  assert.equal(await evaluate(table), "false");
   await click("[data-action=back]"); await waitFor(on("ask"));
   await choose("downloads");
   assert.deepEqual(await evaluate("window.picks"), ["downloads", "documents"], "removing a selection kept its grant");
@@ -283,6 +294,12 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   assert.deepEqual(await evaluate("window.scans.slice(-3).sort()"), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
   const saved = page.round(await page.id()).sources.filter(source => source.selected);
   assert.deepEqual(saved.map(source => [source.kind, source.days]).sort(), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
+  await nextRange();
+  assert.equal(await evaluate(table), null, "the table is outside the seven-day range");
+  await untick(page, "document");
+  await nextRange();
+  assert.equal(await evaluate(table), "false");
+  assert.deepEqual(page.round(await page.id()).sources.find(s => s.kind === "documents")!.excluded?.sort(), ["documents.md", "名单.csv"]);
 });
 
 test("118-2 what the person brings is told apart by kind, a password-like file is asked about, and it all survives a reload", { timeout: 180_000 }, async t => {
@@ -294,8 +311,13 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await writeFile(join(dir, "笔记.md"), note); await writeFile(join(dir, "报名.csv"), "姓名,人数\n甲,2"); await writeFile(join(dir, ".env"), "SECRET_KEY=not-a-real-value\n");
   for (const part of ["甲", "乙"]) { await mkdir(join(folder, part), { recursive: true }); await writeFile(join(folder, part, "笔记.md"), note + part); }
   await go(NEW); await waitFor(on("ask"));
-  await setFiles("#ob-pick-files", ["笔记.md", "报名.csv", ".env"].map(name => join(dir, name)));
+  await setFiles("#ob-pick-files", ["笔记.md", "报名.csv"].map(name => join(dir, name)));
   await waitFor("document.querySelectorAll('.ob-chip').length === 1");
+  await click("[data-action=begin]"); await waitFor(on("materials"));
+  await untick(page, "table");
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await setFiles("#ob-pick-files", [join(dir, ".env")]);
+  await waitFor(`${on("ask")} && ${text(".ob-chip")} === ${JSON.stringify(zh("workbench.arrange.files-n", { n: 3 }))}`);
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor("document.querySelectorAll('.ob-chip').length === 2");
   await write("#ob-wish", WISH);
@@ -305,10 +327,8 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "false"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
   assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
-  await click("[data-group='kind:table']");
-  await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
   await click("#ob-files summary");
   await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 5");
   await everyWidth("materials");

@@ -4,7 +4,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`44B`（M8/M10/M11）将 `feed_source`/`sources:pull_feed`/`rss`/`youtube_channel` 等插件或厂商专名泛化为中性声明（`source_pull`/`source_available`），来源种类与词表由声明式连接器驱动提供，`youtube` 收编进 `rss` 驱动。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`44B`（M8/M10/M11）将 `feed_source`/`sources:pull_feed`/`rss`/`youtube_channel` 等插件或厂商专名泛化为中性声明（`source_pull`/`source_available`），来源种类与词表由声明式连接器驱动提供，`youtube` 收编进 `rss` 驱动。
 
 ## 0. 这份稿子做什么
 

@@ -381,8 +381,8 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
     rt.open(entry.kind === "action" ? undefined : entry.pack, entry.key, from);
     return changeReading(rt.body, () => rt.draw("detail"), true, entry.key);
   }
-  if (name === "up") {
-    if (view.from && view.from !== view.item) {
+  if (name === "up" || name === "overview") {
+    if (name === "up" && view.from && view.from !== view.item) {
       const previous = rt.kit?.byKey.get(view.from);
       if (previous) {
         rt.open(previous.pack, previous.key, previous.key);
@@ -445,6 +445,8 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
   }
   if (kindSelect?.value) view.kind = kindSelect.value as View["kind"];
   let followLink = !search.value && (!kindSelect || view.kind === "skill") && Boolean(link.has("skill") || link.get("owner") && link.get("role"));
+  // Only a one-time reference crosses the address, never the words a skill is to start from.
+  let draft = link.get("draft_ref");
   let turn = 0;
   setSkillScenes([]);
 
@@ -490,6 +492,14 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
             say(readText("workbench.kit.skill-not-found"), "danger");
           }
           else say(readText("workbench.automation.item-changed"), "danger");
+        }
+        if (draft && project) {
+          const reference = draft, address = new URL(location.href);
+          draft = null;
+          if (address.searchParams.has("draft_ref")) { address.searchParams.delete("draft_ref"); history.replaceState(null, "", address); }
+          else delete root.closest<HTMLElement>("[data-settings-search]")?.dataset.settingsSearch;
+          const { text } = await molisWorkRequest<{ text: string }>(`/projects/${encodeURIComponent(project)}/api/contextual/draft-reference/take`, { body: { purpose: "skill", reference } });
+          if (!rt.disposed) { rt.draw(); await rt.writing.run("skill-new", text, root); return; }
         }
       } catch (cause) {
         if (mine !== turn || rt.disposed || (prompt && !root.contains(prompt))) return;

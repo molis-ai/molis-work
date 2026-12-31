@@ -106,11 +106,12 @@ test("Todo status history and notifications keep the reader's language and Undo 
     assert.equal(summary.textContent, word("todo.history.summary", { count: 2, when: "now", text }));
     const note = word("todo.note.status-now", { title, status }), undo = el.bench.querySelector("[data-todo-toast] [data-todo-undo]");
     assert.deepEqual([el.noteText.textContent, el.bench.querySelector("[data-todo-toast-text]").textContent, el.undoButton.hidden, undo.hidden], [note, note, false, false]);
-    const error = el.bench.querySelector("[data-todo-works-error]"), section = el.bench.querySelector("[data-todo-works-section]");
+    const error = el.bench.querySelector("[data-todo-works-alert]"), section = el.bench.querySelector("[data-todo-works-section]");
     assert.deepEqual([section.hidden, error.hidden], [false, false]);
-    assert.ok(error.retry);
-    error.retry();
-    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(el.bench.querySelector("[data-todo-works-alert-text]").textContent, word("todo.work.refresh-failed"));
+    const retry = el.bench.querySelector("[data-todo-works-retry]");
+    retry.dataset.todoWorksRetry = "";
+    await todoBrowser.runCommand(page, retry);
     assert.deepEqual([reads, section.hidden, error.hidden], [2, true, true]);
     undo.dataset.todoUndo = "";
     await todoBrowser.runCommand(page, undo);
@@ -511,7 +512,7 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
 
   class NodeStub extends MiniElement {
     constructor(tag?: string) { super(tag ?? "div"); this.hidden = !tag; }
-    retry?: () => void;
+    prepend(text: string) { this.textContent = text + this.textContent; }
     readonly validity = { valid: true };
     readonly ownerDocument = { createElement: (tag: string): NodeStub => new NodeStub(tag) };
     setSelectionRange() {}
@@ -546,7 +547,7 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
       },
     },
     molisWorkRequest: {
-      show(el: NodeStub, error: unknown, _text: string, steps?: { retry?: () => void }) { shownFailures.push(error); if (steps?.retry) el.retry = steps.retry; },
+      show(_el: NodeStub, error: unknown) { shownFailures.push(error); },
       toast(_el: unknown, error: unknown) { shownFailures.push(error); },
     },
   }) as {

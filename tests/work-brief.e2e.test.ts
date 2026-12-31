@@ -475,5 +475,39 @@ test("a refresh that lands during a press or under open Help keeps the Work Brie
     await page.wait("performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/api/host/plugin-page-actions')).length >= 2");
     await frame.evaluate("new Promise(resolve => setTimeout(resolve, 100))");
     assert.equal(await frame.evaluate("window.changes"), 0);
+
+    // WBR-05: a second window saved a sentence while the person was choosing between it and the draft.
+    const { edits, version } = await action.invoke(workBriefActions.get, { brief_id: briefId });
+    const [a, b] = edits;
+    assert.ok(a && b && version);
+    await action.invoke(workBriefActions.save, { request_id: "proposal", draft: {
+      claims: version.claims.map(({ claim_id, text }) => ({ claim_id, text: claim_id === a.claim_id || claim_id === b.claim_id ? "Arrives on Friday before noon" : text })),
+    } });
+    const take = `[data-wb-value="theirs:${a.claim_id}"]`, keep = `[data-wb-value="mine:${b.claim_id}"]`;
+    await frame.click(take);
+    await frame.click(keep);
+    await frame.evaluate(`document.querySelector('${keep}').focus()`);
+    const text = "Arrives on Friday\nbefore noon";
+    const change = () => action.invoke(workBriefActions.edit, { brief_id: briefId, claim_id: a.claim_id, text });
+    await change();
+    const pair = `[...document.querySelector('${take}').closest('.wb-conflict').querySelectorAll('.wb-conflict__pair p')].map(p => p.innerText)`;
+    await frame.waitFor(`(${pair})[0] === ${JSON.stringify(text)}`);
+    assert.deepEqual(await frame.evaluate(pair), [text, "Arrives on Friday before noon"]);
+    assert.ok(await frame.evaluate(`document.activeElement?.matches('${keep}[aria-pressed=true]')`));
+
+    // Even saving the same words again invalidates the previous choice and a press begun on that edit.
+    await frame.click(take);
+    await frame.waitFor("document.querySelector('[data-wb-act=resolve]')?.disabled === false");
+    await pressAcross(take, async () => {
+      await change();
+      await frame.waitFor("document.querySelector('[data-wb-act=resolve]').disabled");
+    });
+    assert.ok(await frame.evaluate(`document.querySelector('${take}[aria-pressed=false]') && !!document.querySelector('${keep}[aria-pressed=true]')`));
+    await frame.click(`[data-wb-value="mine:${a.claim_id}"]`);
+    await frame.click("[data-wb-act=resolve]");
+    await frame.waitFor("!document.querySelector('[data-wb-act=resolve]')");
+    const after = await action.invoke(workBriefActions.get, { brief_id: briefId });
+    assert.equal(after.proposal, null);
+    assert.deepEqual([a, b].map(edit => after.version!.claims.find(claim => claim.claim_id === edit.claim_id)?.text), [text, b.text]);
   } finally { await browser.close(); }
 });

@@ -144,7 +144,7 @@ export async function exportMemoryPackage(deps: ScopeManagementDeps, caller: Mem
   };
   const entries: MemoryExportPackage["entries"] = [];
   const selected = (await deps.located(caller)).filter(one => usedIn(one.meta.spaces, deps.viewedSpaces(caller, spaces)));
-  const filed = ports.cards.of(caller);
+  const filed = ports.cards.of(caller), stands = ports.patternBasis.stands(caller.actor_id);
   for (const one of selected) {
     const { applies: when, character_id: character } = one.meta, task = when.task === undefined ? {} : { task: await clean(when.task) };
     const constraints = {
@@ -157,7 +157,8 @@ export async function exportMemoryPackage(deps: ScopeManagementDeps, caller: Mem
     if (await clean(encoded) !== encoded) throw memoryErrors.unavailable("Memory classification or session constraints cannot be exported", { key: "workbench.memory.error.export-restricted" });
     const state = one.entry.disabled
       ? { state: { disabled: { reason: one.meta.state_reason ?? "person", at: one.entry.disabled.at_ms > 0 ? new Date(one.entry.disabled.at_ms).toISOString() : null } } }
-      : {};
+      // Out of use with what it rests on, it does not come into use by being imported.
+      : stands(one.entry) ? {} : { state: { disabled: { reason: "basis-gone" as const, at: null } } };
     entries.push({
       text: await clean(one.entry.text), kind: one.meta.kind, source: one.meta.source, basis: one.meta.basis,
       applies: { ...when, ...task }, origin: await clean(one.entry.origin), expires_at: one.meta.expires_at,

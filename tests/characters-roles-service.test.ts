@@ -7,7 +7,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { forgetHomeProject } from "@molis-ai/molis-work-storage";
 import { CHARACTERS_HOME_TABLES, openCharacters } from "./fixtures/characters-store.js";
-import { createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
+import { bindOriginalUsages, createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
 
 // The role service (specs/onboarding-coverage/role-service-design.md §2–§4, §9): members whose two sections each follow the original
 // or are the project's own, the prompt when the original changes, how a new task's role is chosen, template adoption and the reads
@@ -459,12 +459,14 @@ test("ROLE-15: the kit catalog reads originals Home-wide and this project's memb
   assert.deepEqual([original.scope, original.description, personalSource.role], ["home", "", mineRef]);
   assert.deepEqual([inProject.scope, inProject.description, memberSource.role], ["project", "", { kind: "project", member_id: member.current.member_id }]);
   assert.equal(report.entries.length, 4);
-  // `usages` reports by what each role can call: the original and its member, not the other role.
-  const usages = handlers.usages({ action } as never).usages.map(usage => usage.usage_id);
-  assert.deepEqual(usages, [`original:${mine.character_id}`, `member:${member.current.member_id}`]);
+  // Usages go by what each role can call: the original, kept once for the Home, and its member here, not the other role.
+  const { handle } = bindOriginalUsages("actor-a", () => ({ service, close: () => {} }));
+  const originals = async (actor_id = "actor-a") => (await handle({ actor_id, project_id: null, beforeEffect: async () => {} } as never, { action }) as { usages: { usage_id: string }[] }).usages.map(usage => usage.usage_id);
+  assert.deepEqual([await originals(), handlers.usages({ action }).usages.map(usage => usage.usage_id)], [[`original:${mine.character_id}`], [`member:${member.current.member_id}`]]);
+  await assert.rejects(originals("actor-b"), { code: "actions.owner_mismatch" });
   // A member that overrides what it may use drops the action; the original still lists.
   service.roles.saveMember(PROJECT, member.current.member_id, { capabilities: { host_tools: ["read-file"], action_tools: [] } });
-  assert.deepEqual(handlers.usages({ action } as never).usages.map(usage => usage.usage_id), [`original:${mine.character_id}`]);
+  assert.deepEqual([await originals(), handlers.usages({ action }).usages], [[`original:${mine.character_id}`], []]);
   handlers.dispose();
 });
 

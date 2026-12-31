@@ -140,9 +140,6 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     & :is(.guidance-history, .guidance-inactive) > :not(summary) p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
     & .mw-btn { min-height: var(--compact-h); }
   }
-  @media (max-width: 760px), (pointer: coarse) {
-    :is(.project-preferences-page, .settings-stage) .mw-settings-help-btn { min-width: 44px; min-height: 44px; }
-  }
   :is(.project-preferences-page, .settings-stage) [data-planning-search] { width: 100%; }
   @media (max-width: 760px) {
     :is(body.project-preferences-page, .settings-stage) { --control-h: var(--compact-h); }
@@ -178,8 +175,10 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-preferences-chrome:has(+ .settings-shell .kit-reading-bar) { display: none; }
     body.project-preferences-page .settings-content:has(.kit-reading-bar) { padding-top: 0; }
     body.project-preferences-page .kit-reader:has(.kit-reading-bar) { grid-template-columns: minmax(0,1fr); }
-    .kit-reader:has(.kit-reading-bar) .kit-rail, .kit-detail .kit-reading-bar .mw-list-detail__path { display: none; }
-    .kit-detail .mw-list-detail__trail.kit-reading-bar {
+    body.project-preferences-page .kit-reader:has(.kit-reading-bar) .kit-index, .kit-detail .kit-reading-bar .mw-list-detail__path { display: none; }
+    body.project-preferences-page .kit-reader .kit-detail:has(.kit-reading-bar) { padding-block-start: 0; }
+    body.project-preferences-page .kit-detail .mw-list-detail__trail.kit-reading-bar {
+      display: flex;
       padding: 0; min-height: 48px; gap: 4px; flex-wrap: nowrap; border-bottom: 1px solid var(--line);
     }
     html[data-native-desktop="true"] .kit-detail .kit-reading-bar { padding-left: calc(var(--desktop-window-safe-inline-start, 88px) - 24px); }

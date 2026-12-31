@@ -1,3 +1,4 @@
+import { takeOverFromOpening } from "./opening.js";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -44,6 +45,7 @@ import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
 import { restoreShellSession } from "./system-tabs.js";
 import { createTabWorkspace } from "./tab-workspace.js";
+import { createSuggestions } from "../suggestions/loader.js";
 import { bindSetupSave } from "./setup-save.js";
 
 export interface Shell {
@@ -137,6 +139,13 @@ function mountWorkLineAndSearch(
   };
   const workLine = globalThis.molisWorkHomeView?.installWorkBar({
     route,
+    suggestions: createSuggestions({
+      route,
+      surface: () => { const at = front(); return at && "surface" in at ? at.surface ?? null : null; },
+      openObject,
+      openWork: (id) => ai()?.openWork(id),
+      toast: showToast,
+    }),
     openObject,
     openEvent: (event, quiet) => ai()?.openEvent(event, quiet),
     toNow: (quiet) => ai()?.toNow(quiet),
@@ -631,6 +640,7 @@ function createShellPage(refs: ShellRefs) {
 }
 
 export function mountShell(ui: ShellUi) {
+  takeOverFromOpening();
   const refs: ShellRefs = {
     workRecords: null,
     navigation: null,

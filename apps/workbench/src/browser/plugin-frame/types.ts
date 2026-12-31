@@ -78,11 +78,12 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   /** Projected view header toolbar buttons declared in `manifest.ui.views[].toolbar_actions` (S11). */
   toolbarActions?: readonly DirectoryViewToolbarAction[];
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
+  authorization?: { page_id: string; storage_scope: string; read_actions?: readonly string[]; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
   settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
+  readActions?: readonly string[];
   teamDrafts?: boolean;
   realtime?: boolean;
   task?: Readonly<Record<string, string>>;
@@ -155,24 +156,28 @@ export type ConnectionNeedDown = { type: "connection-need-size"; id: number; hei
   | { type: "connection-need-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiConnectionNeedOutcome; error?: string };
 /**
  * The letter card on a place the page keeps for it (letter.ts, S-plugin-letter-card). Up: the words of a letter, a place and closing; nothing
- * that names a mailbox or presses a button. Down: the element's height, what the person has written, and the outcome once it was sent.
+ * that names a mailbox or presses a button. Down: the element's height, the place's name for a screen reader, what the person has written, and the outcome once it was sent.
  */
 export type LetterUp = { type: "letter-open"; id: number; draft: unknown } | { type: "letter-update"; id: number; draft: unknown }
   | { type: "letter-layout"; id: number; box: FrameBox | null } | { type: "letter-close"; id: number };
-export type LetterDown = { type: "letter-size"; id: number; height: number } | { type: "letter-shown"; id: number } | { type: "letter-reveal"; id: number } | { type: "letter-sending"; id: number; on: boolean }
+export type LetterDown = { type: "letter-size"; id: number; height: number } | { type: "letter-shown"; id: number; label: string } | { type: "letter-reveal"; id: number } | { type: "letter-sending"; id: number; on: boolean }
   | { type: "letter-edit"; id: number; draft: import("@molis-ai/molis-work-contracts/platform/ui").UiLetterDraft; written: boolean }
   | { type: "letter-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiLetterOutcome; error?: string };
 /**
  * The send card on a place the page keeps for it (send-card.ts, S-plugin-send-card). Up: which pending send, a place and closing; no word of what is
- * sent. Down: the element's height, a request to scroll it into view, and whether the person decided; nothing of what they read or typed.
+ * sent. Down: the element's height, the place's name for a screen reader, a request to scroll it into view, and whether the person decided; nothing of what they read or typed.
  */
 export type SendCardUp = { type: "send-card-open"; id: number; target: unknown; grants?: true; drops?: true } | { type: "send-card-layout"; id: number; box: FrameBox | null } | { type: "send-card-close"; id: number };
-export type SendCardDown = { type: "send-card-size"; id: number; height: number } | { type: "send-card-shown"; id: number; grants?: true } | { type: "send-card-reveal"; id: number }
+export type SendCardDown = { type: "send-card-size"; id: number; height: number } | { type: "send-card-shown"; id: number; label: string } | { type: "send-card-reveal"; id: number }
   | { type: "send-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSendCardOutcome; error?: string };
-/** The checks card on a place the page keeps for it (checks-card.ts, S-42). Up: which round it is about, a place and closing. Down: its height and what the person decided; never a command, a check or a result. */
+/** The checks card on a place the page keeps for it (checks-card.ts, S-42). Up: which round it is about, a place and closing. Down: its height, the place's name for a screen reader and what the person decided; never a command, a check or a result. */
 export type ChecksCardUp = { type: "checks-card-open"; id: number; target: unknown } | { type: "checks-card-layout"; id: number; box: FrameBox | null } | { type: "checks-card-close"; id: number };
-export type ChecksCardDown = { type: "checks-card-size"; id: number; height: number } | { type: "checks-card-shown"; id: number } | { type: "checks-card-reveal"; id: number }
+export type ChecksCardDown = { type: "checks-card-size"; id: number; height: number } | { type: "checks-card-shown"; id: number; label: string } | { type: "checks-card-reveal"; id: number }
   | { type: "checks-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiChecksCardOutcome; error?: string };
+/** The card about the page or the computer of a round, on a place the page keeps for it (surface-card.ts, 115-4). Up: which round, a place and closing. Down: its height, the place's name for a screen reader and what came of it; not what the person had to turn on. */
+export type SurfaceCardUp = { type: "surface-card-open"; id: number; target: unknown } | { type: "surface-card-layout"; id: number; box: FrameBox | null } | { type: "surface-card-close"; id: number };
+export type SurfaceCardDown = { type: "surface-card-size"; id: number; height: number } | { type: "surface-card-shown"; id: number; label: string } | { type: "surface-card-reveal"; id: number }
+  | { type: "surface-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSurfaceCardOutcome; error?: string };
 /**
  * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
@@ -245,7 +250,7 @@ export type FrameUp =
   | { type: "embed-mark-end"; id: number; mark: number }
   | { type: "open-record-result"; id: number; shown: boolean }
   | { type: "locate-text-result"; id: number; found: boolean }
-  | ConnectionNeedUp | LetterUp | SendCardUp | ChecksCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
+  | ConnectionNeedUp | LetterUp | SendCardUp | ChecksCardUp | SurfaceCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction"; at?: number } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
@@ -314,7 +319,7 @@ export type FrameDown =
   | { type: "embed-marked"; mark: number; shown?: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedMark | null; error?: string }
   /** What became of a `download` or `print`: `done` is false when the person closed the card that asked for one more press. */
   | { type: "output-done"; id: number; done: boolean; error?: string }
-  | ConnectionNeedDown | LetterDown | SendCardDown | ChecksCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
+  | ConnectionNeedDown | LetterDown | SendCardDown | ChecksCardDown | SurfaceCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
   | { type: "page-column-edge"; id: number; end: number }
   | { type: "page-column"; center: number | null; width: number; gap: number; frame: number; side?: boolean }
@@ -322,7 +327,7 @@ export type FrameDown =
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }
   | { type: "draft-result"; id: number; value?: string | null; swapped?: boolean; error?: string }
-  | { type: "draft-flush"; id: number }
+  | { type: "draft-flush"; id: number; quitting?: boolean }
   | { type: "draft-resume" }
   | { type: "native-files-done"; id: number; error?: string }
   | { type: "material-pasted"; id: number; text: string | null }

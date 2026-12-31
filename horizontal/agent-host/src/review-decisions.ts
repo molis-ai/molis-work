@@ -4,7 +4,7 @@ import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256Canonica
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
-import { capability, type EffectClass, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, handsToKey, subjectKeyOf, type EffectClass, type HandsTo, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -63,12 +63,10 @@ const revision = (value: unknown): boolean => typeof value === "number" && Numbe
 
 const date = (value: unknown): boolean => text(value) && isIsoTimestamp(value);
 
-const delegation = (value: unknown): boolean => isRecord(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
 
 function source(value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (value.kind === "person") return text(value.actor_id) && (value.handoff === undefined || value.handoff === true);
-  if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
   return false;
 }
@@ -217,6 +215,8 @@ export interface ReviewPermission {
   readonly capability: string;
   readonly effect: EffectClass;
   readonly mcp?: { project: string; trust?: { serverId: string; identity: string } };
+  /** An action of the business directory: whose it is, the one account it goes out from, and that it is an AI's, asked because nothing takes it back. */
+  readonly action?: Required<Pick<PermissionCheckRequest, "provider_id" | "by_agent">> & Pick<PermissionCheckRequest, "object">;
   /**
    * Present when the person may keep this as a lasting allow, and the only case a standing rule or the workspace tier can answer it:
    * an eligible MCP tool or a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
@@ -301,13 +301,32 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
   const { server, tool, scope, connection_identity: identity, annotations } = facts;
   const target = mcpToolTarget(facts);
   const effect = mcpToolEffect(annotations, trustedRead);
-  // C-08. An explicit destructive operation or outbound send still needs the person's confirmation.
-  const remember = rulesAllowed && target.resolved && effect !== "read" && effect !== "external_send"
-    && annotations?.destructiveHint !== true && annotations?.openWorldHint !== true;
+  // Sending out and deleting are asked every time until the person says "always" of this very tool (decision 143).
+  const remember = rulesAllowed && target.resolved && effect !== "read";
   return { scope, subject: reviewSubject(owner.plugin_id), capability: target.key, effect,
     mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
+
+/**
+ * One action of the business directory (decision 143): "always allow" covers that action of that provider and, where it goes out from a connected
+ * account, that account alone. One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
+ * asked every time.
+ */
+export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean): ReviewPermission {
+  const { action, capability_id, provider } = view, of = { provider_id: provider.provider_id, capability_id, ...(account === undefined ? {} : { object: account }) };
+  return { scope: action.scope === "home" ? { kind: "home" } : projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.action(capability_id), effect: action.effect,
+    action: { provider_id: of.provider_id, ...(account === undefined ? {} : { object: account }), by_agent: { undoable: false } },
+    ...(rulesAllowed && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
+}
+
+/** The key a lasting allow of this is kept under: an action's names its provider, and the account it was given for. */
+export const keptUnder = ({ action, capability: name }: ReviewPermission): string =>
+  action ? capability.actionOf(action.provider_id, name.slice(capability.action("").length), action.object) : name;
+
+/** One name for what may be answered with others of its kind; none for a proposal that has a review of its own, or whose owner decides it one by one. */
+export const askedAlike = (permission: ReviewPermission | undefined): string | undefined =>
+  permission?.lasting && (permission.action || permission.mcp) ? reviewProposalVersion([subjectKeyOf(permission.subject), keptUnder(permission)]) : undefined;
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
 interface CommandFacts extends CommandPlanFacts {
@@ -365,16 +384,16 @@ export function localPagePermission(owner: { project_id: string; plugin_id: stri
 }
 
 /**
- * Handing a part of the work to another plugin (S-agent-handover): asked at every hand-out until the person lets this plugin's AI, in this
- * project, do it for good. Asked as something sent out, so nothing but that lasting allow ever answers it.
+ * Handing a part of the work to another plugin, or to another AI tool on this computer (S-agent-handover): asked at every hand-out until the person
+ * lets this plugin's AI, in this project, do it for good. Asked as something sent out, so nothing but that lasting allow ever answers it.
  */
-export function handWorkPermission(owner: { project_id: string; plugin_id: string }, to: { plugin_id: string; title: string }): ReviewPermission {
-  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.handWork(to.plugin_id), effect: "external_send",
-    lasting: { label: to.title, coverage: { kind: "hand-work", to: to.plugin_id } } };
+export function handWorkPermission(owner: { project_id: string; plugin_id: string }, to: HandsTo): ReviewPermission {
+  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.handWork(handsToKey(to)), effect: "external_send",
+    lasting: { label: to.title, coverage: { kind: "hand-work", to: handsToKey(to) } } };
 }
 
 /** Whether the person lets it for good now. In the tick it is asked in: a withdrawn one lets nothing more out (C-09). */
-export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">, owner: { project_id: string; plugin_id: string }, to: { plugin_id: string; title: string }): boolean {
+export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">, owner: { project_id: string; plugin_id: string }, to: HandsTo): boolean {
   const { scope, subject, capability: name, effect } = handWorkPermission(owner, to);
   const decision = permissions.check({ scope, subject, capability: name, effect, caller: { principal: subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "assistant" }, project_id: owner.project_id } });
   return decision.verdict === "allow" && decision.via === "persistent_grant";
@@ -418,6 +437,7 @@ const FIELD_KEYS = {
   "hand-look": "workbench.assistant-review.field.hand-look",
   "hand-given": "workbench.assistant-review.field.hand-given",
   "hand-material": "workbench.assistant-review.field.hand-material",
+  "hand-tool": "workbench.assistant-review.field.warning",
 } as const;
 
 type FieldBody = Pick<AgentToolReviewField, "format" | "subject" | "opens" | "reads">

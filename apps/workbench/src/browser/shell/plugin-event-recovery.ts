@@ -543,7 +543,7 @@ function createFactQueue(route: (path: string) => string) {
     for (const [path, batch] of batches) {
       while (batch.length) {
         const facts = batch.splice(0, 100);
-        void molisWorkRequest(path, { body: { facts }, keepalive: leaving === true }).catch(() => missed(path, facts));
+        void molisWorkRequest(path, { body: { facts }, keepalive: leaving === true, waitOnQuit: false }).catch(() => missed(path, facts));
       }
     }
     if (queue.length) schedule();

@@ -1,6 +1,7 @@
 // 115-2A: what the Assistant's page says of a step's doer and of a part that failed, and what 「接着做」 on its board sends.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRound, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -43,6 +44,77 @@ test("once the person has said what became of a write, 「接着做」 is offere
   const { request_id: _id, ...bare } = text([]);
   assert.deepEqual(bare, { work_id: "w1", written_by: "page", board_go_on: true, goes_on_run: "run-1", text: "已反馈执行结果，请继续。" });
   assert.equal(text([{ id: "1", generation: 1, title: "回信", title_from: "ai", state: "queued" }]).text, pageText("zh")("common.board.go-on-words"), "the board's own words while it has a step for the AI");
+});
+
+// Save on the Host before holding the reply. A live stream can still show the previous revision when the reply comes in.
+function criteria(step = "done") {
+  const field = Object.assign(new EventTarget(), { value: "" }), box = { querySelector: () => field, ownerDocument: { createElement: () => ({ setAttribute() {} }) }, append() {} };
+  const first = Promise.withResolvers<void>(), saves: string[][] = [], checks: object[] = [];
+  const original = assistantViewFixtures.failed;
+  let saved = { ...original, done_when: "" };
+  const session = { curId: "current", view: saved, board: { kind: "board", view: { tasks: [{ state: step }] } } };
+  const ui = assistantModule("done-when", Object.assign(page(), { window: {} })).createDoneWhen({
+    island: { querySelector: () => box }, session, signal: new AbortController().signal, host: {}, readText: pageText("zh"),
+    adoptView: (id: string) => session.curId === id,
+    async api(path: string, method: string, { request_id, ...body }: Record<string, unknown>) {
+      if (path === "/send") { checks.push({ method, request: !!request_id, ...body }); return; }
+      assert.ok(typeof body.done_when === "string");
+      saves.push([method, path, body.done_when]);
+      const reply = saved = { ...saved, work: { ...saved.work, revision: saved.work.revision + 1 }, done_when: body.done_when };
+      if (saves.length === 1) await first.promise;
+      return reply;
+    },
+  });
+  ui.paint();
+  return { field, first, saves, checks, saved: () => saved.done_when, handoff: (words: string) => ui.write("current", words),
+    async edit(words: string, leave = true) {
+      field.value = words; field.dispatchEvent(new Event("input"));
+      if (leave) field.dispatchEvent(new Event("change"));
+      await setImmediate();
+    },
+    nextRound() { session.view = { ...session.view, rounds: session.view.rounds.map(turn => ({ ...turn, run_id: "later" })) }; ui.paint(); },
+    open(id: string) {
+      session.curId = id;
+      session.view = id === "current" ? saved : { ...original, work: { ...original.work, work_id: id }, done_when: "" };
+      ui.paint();
+    },
+  };
+}
+
+const newer = "核对  两页\n只看标题";
+test("完成条件: losing an earlier reply cannot restore or resave it over a later edit on return", async () => {
+  const c = criteria("running");
+  await c.edit("初稿"); await c.edit("中稿"); await c.edit(newer); c.open("other");
+  c.first.reject(new Error("offline")); await setImmediate();
+  c.open("current"); await setImmediate();
+  assert.deepEqual([c.field.value, c.saved(), c.checks], [newer, newer, []]);
+  assert.deepEqual(c.saves, [["POST", "/works/current/done-when", "初稿"], ["POST", "/works/current/done-when", newer]]);
+});
+
+for (const words of [newer, ""]) test("完成条件: only the last edit may start a check after " + (words ? "rewriting" : "clearing"), async () => {
+  const c = criteria();
+  await c.edit("初稿"); await c.edit(words, false);
+  c.first.resolve(); await setImmediate();
+  assert.deepEqual([c.field.value, c.checks], [words, []]);
+  c.field.dispatchEvent(new Event("change")); await setImmediate();
+  assert.deepEqual([c.field.value, c.saved()], [words, words]);
+  assert.deepEqual(c.checks, words ? [{ method: "POST", request: true, work_id: "current", written_by: "page",
+    goes_on_run: "run-current", only_if_last: true, text: pageText("zh")("workbench.assistant-done-when.look") }] : []);
+});
+
+for (const move of ["return", "next round"]) test("完成条件: a save cannot start a check after " + move, async () => {
+  const c = criteria();
+  await c.edit(newer);
+  if (move === "return") { c.open("other"); c.open("current"); } else c.nextRound();
+  c.first.resolve(); await setImmediate();
+  assert.deepEqual([c.saves.length, c.saved(), c.field.value, c.checks], [1, newer, newer, []]);
+});
+
+test("完成条件: a delayed first-message handoff cannot replace words already kept in that conversation", async () => {
+  const c = criteria("running");
+  await c.edit(newer); c.first.resolve(); await setImmediate();
+  c.open("current"); await c.handoff("首条消息发出后补写的条件");
+  assert.deepEqual([c.saves.length, c.saved(), c.field.value], [1, newer, newer]);
 });
 
 test("whoever does a step is named by role or plugin, never by the step's own words again", () => {
@@ -88,7 +160,7 @@ test("a helper a round sent off reads as a part does: named by what it is to do,
   assert.deepEqual([failed.conversation.child.role_name, failed.conversation.messages.map(({ kind, text }) => [kind, text]), failed.parent], ["核对三个报价", [["notice", "核对三个报价\n只看华东"], ["assistant", "读不到"]], { title: "比价" }]);
   assert.match(failed.note!, /^本轮未完成：/u);
   assert.equal(failed.process.length, 1);
-  assert.deepEqual(failed.reviews.map(({ review_id, permission_available }) => [review_id, permission_available]), [["mine", undefined]], "what this round of it asks, under the permissions of the conversation");
+  assert.deepEqual(failed.reviews.map(({ review_id }) => review_id), ["mine"], "what this round of it asks, under the permissions of the conversation");
   assert.equal((await read({ state: "running", queued: true }, { phase: "starting" })).note, "排队中，轮到它就开始");
   assert.equal((await read({ task: "" })).conversation.child.role_name, "核查员", "what it was told cannot be vouched for: it is named by its role");
 });

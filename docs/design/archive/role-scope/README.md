@@ -63,7 +63,7 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 | --- | --- | --- | --- |
 | 来源阶梯 | `.cand-scope`（进产品叫 `mw-source-ladder`，D 轨补标本） | 项目设置 › 角色 | 一个设置的值从哪一层来：从近到远排开，正在用的一层抬起，被它盖住的一层变淡，空着的是虚线槽，停用的划掉。别的「沿用上一层」的设置（记忆、运行时、模型）以后也能用 |
 
-样式在 [`../_catalog/prototype.css`](../_catalog/prototype.css)。本目录的 `proto.css` 只做 `[编排]`，另有一条 `[原型]`：组件板的说明行（`.ob-note`）只在 `arrival.css` 里，设置页上的抽屉照同一个样子补上；实现时由 D 轨在组件板加成 `mw-note`，不抄进 `settings.css`。
+样式原在 `../_catalog/prototype.css`（已随归档原型移入 Git 历史 `a45ddf09fc`）。本目录的 `proto.css` 只做 `[编排]`，另有一条 `[原型]`：组件板的说明行（`.ob-note`）只在 `arrival.css` 里，设置页上的抽屉照同一个样子补上；实现时由 D 轨在组件板加成 `mw-note`，不抄进 `settings.css`。
 
 <!-- 从设计索引保留的说明与决策；后续只在本目录维护。 -->
 

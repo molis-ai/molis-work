@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DEV_BOARD_PLUGINS, PLUGIN_ROWS_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-board";
+import { DEV_BOARD_PLUGINS, PLUGIN_ROWS_CLIENT_SCRIPT, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { t as uiText, escapeHtml, renderChoice, renderDirectoryRow, type MwStatusTone as DirectoryStatusTone } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
@@ -94,13 +94,12 @@ export function conditionStream(reply: string, steps = 16): string[] {
  * so the comparison is the same content under one change, never every state cycling at once. Theme and density are the
  * page's own preference controls (`data-theme-option`, `data-density-option`), which the frame follows as every page does.
  */
-type Say = (text: string, values?: Record<string, string | number>) => string;
 type Option = readonly [value: string, label: string];
 /** One parameter of a board frame: its name in the frame's address (or `width`, the frame's own width), its label and its values. */
 export type BoardFrameParam = readonly [name: string, label: string, options: readonly Option[]];
 
 // The language names are written in their own language, as the product's language switch writes them.
-const conditionParams = (say: Say): readonly BoardFrameParam[] => [
+const conditionParams = (say: CatalogSay): readonly BoardFrameParam[] => [
   ["lang", say("workbench.context-onboarding.language-2"), WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
   ["text", say("workbench.condition-specimens.body-language"), [["zh", "中文"], ["en", "English"], ["mixed", say("workbench.condition-specimens.mixed")]]],
   ["kind", say("workbench.settings-sync-comparison.content"), [["code", say("workbench.condition-specimens.programming")], ["prose", say("workbench.condition-specimens.non-programming")]]],
@@ -121,7 +120,7 @@ function preference(label: string, attribute: string, options: readonly Option[]
 }
 
 /** `lang` is the board's own language: the frame starts in it. */
-export function renderConditionsSection(say: Say, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
+export function renderConditionsSection(say: CatalogSay, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   const preferences = preference(say("workbench.condition-specimens.light-and-dark"), "data-theme-option", [["light", say("workbench.context-onboarding.light")], ["dark", say("workbench.context-onboarding.dark")]])
     + preference(say("workbench.context-onboarding.interface-density"), "data-density-option", [["standard", say("workbench.context-onboarding.standard")], ["compact", say("workbench.context-onboarding.compact")]]);
   return `<section class="mw-catalog__section" id="conditions" data-primitive="conditions"><h2>${escapeHtml(say("workbench.primitive-catalog.conditions-states"))}</h2>
@@ -163,14 +162,14 @@ export const BOARD_PLUGIN_ROW_STYLES = `.mw-cond-plugins{display:grid;grid-templ
   + `.mw-cond-tag{margin-inline-start:auto}`
   + `.mw-cond-plugin__body{min-width:0;overflow:hidden;padding:6px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-1)}.mw-cond-plugin[data-place=page] .mw-cond-plugin__body{padding:12px}`;
 
-const pluginRowParams = (say: Say): readonly BoardFrameParam[] => [
+const pluginRowParams = (say: CatalogSay): readonly BoardFrameParam[] => [
   ["lang", say("workbench.board-plugin-rows.language"), WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
   ["text", say("workbench.board-plugin-rows.sample-words"), [["zh", "中文"], ["en", "English"], ["mixed", say("workbench.board-plugin-rows.mixed")]]],
   ["width", say("workbench.board-plugin-rows.container"), [["760", say("workbench.board-plugin-rows.wide-window")], ["420", say("workbench.board-plugin-rows.one-split-pane")], ["360", say("workbench.board-plugin-rows.phone")]]],
 ];
 
 /** The board's section: one strip (read by the catalog's shared parameter handler) and the conditions frame's rows part. */
-export function renderPluginRowsSection(say: Say, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
+export function renderPluginRowsSection(say: CatalogSay, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   return `<section class="mw-catalog__section" id="plugin-rows" data-primitive="plugin-rows"><h2>${escapeHtml(say("workbench.board-plugin-rows.plugin-rows"))}</h2>
     <div class="mw-cond-params" data-rows-params>${pluginRowParams(say).map((one) => boardFrameParam(one, one[0] === "lang" ? lang : undefined)).join("")}</div>
     <iframe class="mw-cond-frame mw-rows-frame" data-rows-frame src="/__ui/catalog/conditions?part=rows&amp;lang=${lang}&amp;text=zh" title="${escapeHtml(say("workbench.board-plugin-rows.plugin-rows-specimen"))}" style="width:760px" loading="lazy"></iframe>

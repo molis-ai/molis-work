@@ -119,7 +119,7 @@ const sendPlace = (ui: Ui, run: WorkflowRun, step: RunStep): string => `${step.p
 function reviewCard(page: WorkflowsPage, run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
   const key = reviewKey(run.run_id, step.step_id, run.outer?.item.id, step.again), edit = page.reviews.get(key);
   const text = edit?.text ?? asText(written(step.output).text);
-  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" data-wf-review="${esc(key)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""}${edit?.pending ? " readonly" : ""} aria-label="${t("workflows.value.text")}">
+  return `<div class="wf-review" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" data-wf-review="${esc(key)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""}${edit?.pending ? " readonly" : ""} aria-label="${t("workflows.value.text")}">
 ${esc(text)}</textarea>
     <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : stopButton(page.ui, run, t("workflows.review.end"))}</div></div>`;
 }

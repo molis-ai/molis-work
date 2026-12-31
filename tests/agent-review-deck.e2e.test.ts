@@ -243,3 +243,39 @@ test("a confirmed answer on a card of its own is sent though the list came to ho
   assert.deepEqual(await page.evaluate("posts.map(({review_id,version,decision}) => ({review_id,version,decision}))"),
     [{ review_id: operation.request.review_id, version: operation.request.reference.version, decision: "approve" }]);
 });
+
+test("decision 143: a card that lists later steps is answered once for them all, each as the person ticked it; without a page's own answer they go with their review", async t => {
+  const page = await openSite(t), note = (title: string) => ({ kind: "tool-operation" as const, tool: "change-capability", summary_text: ["笔记 · 删除笔记"], action_text: ["笔记 · 删除笔记"],
+    fields: [{ key: "effect", label_text: ["影响"], value: "找不回" }, { key: "title", label_text: ["标题"], value: title }] });
+  const asking = proposal("first", "run-a", note("甲"), "2026-12-15T01:00:00Z", KEPT);
+  asking.request = { ...asking.request, later: [{ step_id: "call-2", version: "v2", document: note("乙") }, { step_id: "call-3", version: "v3", document: note("丙") }] };
+  await page.evaluate(`(async () => {
+    const posts = []; let html = ${JSON.stringify(htmlFor([asking]))};
+    globalThis.t = {text:(key,args) => args?.text ?? key};
+    globalThis.molisWorkRequest = async (path, options) => {
+      if (!options.body) return {html,reviews:[1]};
+      posts.push(options.body); return {receipt:{review_id:options.body.review_id,status:"approved"}};
+    };
+    const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:words=>{posts.push(words);return true},onDecision(){}});
+    const root = document.body.appendChild(document.createElement("div"));
+    Object.assign(window,{posts,again:()=>{ sessionStorage.clear(); return show(root,[{run_id:"run-a"}],null,null,{},{lifetime,signal:lifetime.signal}); }});
+    await again();
+  })()`);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-deck-card]')].map(card => [...card.querySelectorAll('.agent-review-group__name')].map(name => name.textContent))"), [["标题 甲", "标题 乙", "标题 丙"]], "one card, each by what tells it from the others");
+  const sent = () => page.evaluate<unknown>("posts.splice(0).filter(one => typeof one === 'object')[0]");
+  await page.click("[data-deck-member=call-2]");
+  await page.click("[data-deck-choice=approve]");
+  await page.wait("posts.some(one => typeof one === 'object')");
+  assert.equal(await page.evaluate("posts[0].split('\\n').length"), 4, "the person is asked about all three");
+  const version = asking.request.reference.version;
+  assert.deepEqual(await sent(), { review_id: "first", version, decision: "approve", later: [{ step_id: "call-2", version: "v2", decision: "reject" }, { step_id: "call-3", version: "v3", decision: "approve" }] });
+  // Its own thing taken out, the others kept for good.
+  await page.evaluate("again()");
+  await page.wait("document.querySelector('[data-deck-choice=always]:not([disabled])')");
+  await page.click("[data-deck-member=call-2]");
+  await page.click("[data-deck-member=first]");
+  await page.click("[data-deck-choice=always]");
+  await page.wait("posts.some(one => typeof one === 'object')");
+  assert.deepEqual(await sent(), { review_id: "first", version, decision: "reject", later: [{ step_id: "call-2", version: "v2", decision: "approve", remember: "permanent" }, { step_id: "call-3", version: "v3", decision: "approve" }] });
+});

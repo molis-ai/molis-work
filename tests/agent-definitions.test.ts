@@ -81,7 +81,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "定时请求", "委派的子任务"], "a conversation, a background task's report, a time's conversation and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "定时请求", "主动看一遍", "委派的子任务"], "a conversation, a background task's report, a time's conversation, a look over a project and a delegated work run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -409,7 +409,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
+    authority: async work => assistantRoundActions(local, work) }, "web-user");
   try {
     const sent = await service.send({ text: "你好", request_id: "req-00000201" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));

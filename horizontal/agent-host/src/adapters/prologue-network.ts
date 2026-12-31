@@ -4,7 +4,6 @@ import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
 import { DEVELOPMENT_PACKAGE_HOSTS, type CommandDispatchContext } from "@prologue/sdk/node";
 import { actionReachesNetwork, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import type { NodeHost, RoundState, RunToolAttempt } from "./prologue-node-kit.js";
@@ -26,6 +25,8 @@ export interface RoundNetwork {
   assertOpen(sessionId: string): void;
   /** The conversation's own switch. Turning it off stops the commands that are using the network before it answers. */
   setConversation(sessionId: string, open: boolean): Promise<void>;
+  /** Hear when a switch was turned off, with the commands that are stopped for it: whoever else is online for a conversation stops too. */
+  onClosed(heard: () => Promise<void>): () => void;
   /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. One another plugin took has both, and either one off is off. */
   switchedOff(sessionId: string): Promise<boolean>;
   /**
@@ -112,7 +113,7 @@ export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, 
  * Whether calling this action reaches the network. One that must call another reaches what that one reaches; one that cannot be read is
  * taken to reach out.
  */
-export async function actionReaches(client: AgentActionClient, view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> {
+export async function actionReaches(client: Parameters<typeof exactBoundActionView>[0], view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> {
   if (!view || actionReachesNetwork(view)) return true;
   for (const required of view.action.required_actions ?? []) {
     const key = `${required.provider_id}:${required.capability_id}`;
@@ -196,8 +197,9 @@ export function createRoundNetwork(deps: {
     return check !== undefined && (check.session ? open(check.session) : permissions.agentNetworkOpen(check.project));
   };
   /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
+  const listeners = new Set<() => Promise<void>>();
   const stopClosed = async () => {
-    await Promise.all(deps.commands.running().filter(command => !(command.session === undefined ? openAt(command.root) : open(command.session))).map(command => command.stop()));
+    await Promise.all([...deps.commands.running().filter(command => !(command.session === undefined ? openAt(command.root) : open(command.session))).map(command => command.stop()), ...[...listeners].map(heard => heard())]);
   };
   const offRevoked = permissions.onRevoked((event, waitUntil) => {
     if (event.capability !== "trust:agent-network") return;
@@ -228,6 +230,7 @@ export function createRoundNetwork(deps: {
       await index.update(sessionId, saved => { if (isOpen) delete saved.network_off; else saved.network_off = true; });
       if (!isOpen) await stopClosed();
     },
+    onClosed(heard) { listeners.add(heard); return () => { listeners.delete(heard); }; },
     switchedOff,
     async handDown(sessionId, board) {
       if (!await switchedOff(sessionId)) return;

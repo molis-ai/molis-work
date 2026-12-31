@@ -43,6 +43,10 @@ export class GoalInputBindings implements GoalInputBindingsApi {
     return Number(result.changes) > 0;
   }
 
+  reactivate(bindingId: string, state: "proposed" | "confirmed"): boolean {
+    return Number(this.db.prepare("UPDATE input_bindings SET state = ? WHERE binding_id = ? AND state = 'inactive'").run(state, bindingId).changes) > 0;
+  }
+
   /** `by` answers for it from now on, as if they had linked it; `read` is the version they had read, when they linked it themselves. */
   accept(bindingId: string, by: string, read: string | null = null): boolean {
     const result = this.db.prepare("UPDATE input_bindings SET state = 'confirmed', created_by = ?, snapshot_digest = coalesce(?, snapshot_digest) WHERE binding_id = ? AND state = 'proposed'").run(by, read, bindingId);

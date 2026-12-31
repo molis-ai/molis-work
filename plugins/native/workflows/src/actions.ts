@@ -6,7 +6,7 @@ import {
   type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertResult, type ContentOfferOutput,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { objectSchema as object, createActionDefinition, definePublishedKind, defineSelfRunningAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, onlyTakesBack, definePublishedKind, defineSelfRunningAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
@@ -53,13 +53,17 @@ const sendInput = object({ id, step: id, item, version: { type: "integer", minim
 export const undoInput = object({ id, step: id, item, again: { type: "boolean", description: "Retry an unconfirmed undo only after checking in the original plugin that the change still stands." } }, ["id", "step"]);
 
 type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject" | "background_job" | "job_report" | "subject_kinds"
-  | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send" | "trusted_grant">>;
+  | "undo" | "nothing_to_undo" | "removes_subject" | "deletes" | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send" | "trusted_grant">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}) => createActionDefinition<InferActionInput<S>, O>(`workflows.${name}`, operation, { title, description, ...declared,
   // A step waits on other plugins and on a model; the store's own comparison keeps concurrent calls safe.
   scheduling: "concurrent", audiences: declared.audiences ?? ["user", "agent", "mcp"], permissions, subject_kinds: declared.subject_kinds ?? ["workflow"], input_schema: input, output_schema: output });
 
-const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
+/** What takes a change to a workflow back: what stood before an edit, that it was deleted, or neither for one that was just made. `revision` is as the change left it. */
+export interface WorkflowUndo { readonly workflow_id: string; readonly revision: number; readonly before?: Pick<Workflow, "title" | "steps" | "start">; readonly deleted?: true }
+const workflowUndo = object({ workflow_id: id, revision: { type: "integer", minimum: 1 }, before: object({ title: text, steps, start: { type: "object" } }, ["title", "steps"]), deleted: { const: true } }, ["workflow_id", "revision"]);
+const undo = { capability_id: "workflows.restore", input: { undo: "undo" } } as const;
+const workflowWrite: Declared = { undo, invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
 /** A command that carries a run on answers at once; whoever started it follows the run by `workflows.runs.get`, on a task board too. */
 const carries: Declared = { invalidates: ["self"], result_subject: { id: "run.workflow_id" }, execution: { cost: "metered" }, background_job: {
   status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [] } };
@@ -86,13 +90,15 @@ export const workflowsActions = {
     "List the objects of one source from `workflows.abilities.list`, a page at a time.", "query", objectsInput, object({ items: { type: "array" }, next_cursor: { type: ["string", "null"] } }), read),
   judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "List judgment rules and the possible answers for each rule.", "query",
     object(pageFields, []), object(pageOutput({ type: "object" })), read),
-  create: define<{ workflow: Workflow }>()("create", "新建工作流",
+  create: define<{ workflow: Workflow; undo: WorkflowUndo }>()("create", "新建工作流",
     "Create an ordered draft without starting it. Give each step a unique `step_id` (8–64 letters A–Z or a–z, digits, or hyphens). Step types: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }), `review` ({ uses }), `judge` ({ uses, rule and pass, or test }), and top-level `each` ({ uses: [list], steps }). For AI, `work` runs a conversation with tools. Supply each input as { value }, { step, path } for an earlier result, or { text: [...] } mixing strings and references. To branch, use `paths: [{ when: [answers], steps }]` instead of `pass`. Assign each answer to one path. Comparisons answer yes or no. Continue after the selected path. An unmatched answer ends the run, after review if `otherwise: \"show\"`. Results inside a branch stay within it. Inside `each`, use `{ step: <each step_id>, path: \"item.<field>\" }`. Later steps can read `done` and `skipped` counts. Set `all: true` to include previously processed items.",
-    "local_write", createInput, object({ workflow }), write, workflowWrite),
-  update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
+    "local_write", createInput, object({ workflow, undo: workflowUndo }), write, workflowWrite),
+  update: define<{ workflow: Workflow; previous?: Workflow; undo: WorkflowUndo }>()("update", "修改工作流",
     "Update the title, steps, or triggers. Supplied fields replace the saved values. Include `revision` to receive the previous definition if another edit intervened.", "local_write", updateInput,
-    object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
-  delete: define<{ ok: true }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs.", "destructive", object({ id }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"] }),
+    object({ workflow, previous: workflow, undo: workflowUndo }, ["workflow", "undo"]), write, workflowWrite),
+  delete: define<{ ok: true; undo: WorkflowUndo; title: string }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs. It stops starting by itself. workflows.restore brings it back, but only the person can turn that on again.", "local_write", object({ id }), object({ ok: { const: true }, undo: workflowUndo, title: text }), write, { invalidates: ["self", "search"], removes_subject: true, deletes: true, undo }),
+  restore: onlyTakesBack(define<{ ok: true }>()("restore", "撤销对工作流的改动", "Take back one creation, edit or deletion of a workflow, given its undo unchanged. Refused when the workflow changed, or a new one ran, since. Starting by itself, once off, stays off.", "local_write",
+    object({ undo: workflowUndo }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"], result_subject: false })),
   runs: define<Page<RunSummary> & { total: number }>()("runs.list", "运行记录", "List a workflow's runs, newest first, with each step's state.", "query", runsInput, object({ ...pageOutput(run), total: { type: "integer" } }), read),
   run: define<RunView>()("runs.get", "读取运行详情", "Read the current run state, step results, and item summaries indexed by the corresponding `each` step ID.", "query",
     object({ id, have: { type: "array", items: text, description: "Results the caller has from an earlier read, each as `<step_id>@<ended_at>`. They are left out and their steps named in `same`." } }, ["id"]),
@@ -110,7 +116,7 @@ export const workflowsActions = {
     runView, carry, { ...carries, audiences: ["user"], subject_kinds: ["workflow_run"], result_subject: { id: "run.run_id" },
       requires_trusted_decision: true, trusted_decision_request: { capability_id: sendReview.capability_id }, trusted_send: { action: "action", input: "input" } }),
   stop: define<RunView>()("runs.stop", "停止运行", "Stop the run. Completed operations remain in effect. Unconfirmed messages stay unsent. Previously approved sends may still complete.", "local_write", object({ id }),
-    runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),
+    runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" }, nothing_to_undo: true }),
   item: define<{ item: RunItem }>()("runs.item", "读取单条处理进度", "Read the steps and results for one item processed in a loop.", "query", itemInput, object({ item: { type: "object" } }), read),
   undoStep: define<RunView>()("runs.undo-step", "撤销步骤", "Undo one step through its original plugin without undoing subsequent steps.", "local_write", undoInput,
     runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),

@@ -151,14 +151,17 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     await waitFor("document.querySelector('[data-price-amount=input]').checkVisibility()");
     assert.deepEqual(await overflow(), [], `expanded prices fit at ${width} (${lang})`);
     // The first line stays aligned above the six parameters and their separate price editor.
-    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
+    const measureRow = () => evaluate<{ first: number[]; tops: number[]; heights: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();
       const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch'), row.querySelector('[data-model-options-toggle]')].map(box);
       const flags = [...row.querySelectorAll('.model-parameters > .model-row-flag')].map(box);
       return { flags: flags.length, first: first.map((b) => Math.round(b.top + b.height / 2)), tops: first.slice(0, 3).map((b) => Math.round(b.top)),
+        heights: first.slice(0, 3).map((b) => b.height),
         firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...flags.map((b) => b.top)),
         flagsBottom: Math.max(...flags.map((b) => b.bottom)), priceTop: box(row.querySelector('[data-model-price] summary')).top };
     })()`);
+    const row = await measureRow();
+    assert.deepEqual(row.heights, [28, 28, 28], `ID, test and delete stay compact with a mouse at ${width} (${lang})`);
     assert.ok(Math.max(...row.first) - Math.min(...row.first) <= 2, `the model row's first line stays one line at ${width} (${lang}): ${row.first}`);
     assert.ok(Math.max(...row.tops) - Math.min(...row.tops) <= 2, `ID, test and delete share their top edge at ${width} (${lang}): ${row.tops}`);
     assert.equal(row.flags, 6, "the model controls remain together above the price editor");
@@ -166,6 +169,15 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     assert.ok(row.priceTop >= row.flagsBottom - 1, `the price editor sits below the model controls at ${width} (${lang})`);
     await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");
     await shot(`4-saved-models-${width}-${mode}-${lang}`);
+    if (width === 390) {
+      await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, sessionId);
+      await waitFor("matchMedia('(pointer: coarse)').matches");
+      const touch = await measureRow();
+      assert.ok(Math.min(...touch.heights) >= 44, `ID, test and delete keep their touch targets (${lang}): ${touch.heights}`);
+      assert.ok(Math.max(...touch.tops) - Math.min(...touch.tops) <= 2, `the touch targets stay aligned (${lang}): ${touch.tops}`);
+      await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+      await waitFor("!matchMedia('(pointer: coarse)').matches");
+    }
   }
   await size(1440); await scheme("light"); await open(`?provider=${encodeURIComponent(id)}`);
   await click(".model-advanced > summary");
@@ -226,8 +238,13 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     display_name: "Stand-in", base_url: service.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
     models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }, { model_id: "other", enabled: true }], api_key: good, check_connection: true,
   });
+  const studio = (enabled: boolean) => web.post("/api/settings/models/studio", {
+    display_name: "Studio", base_url: service.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled,
+    models: [{ model_id: "one", enabled: true }],
+  });
+  await studio(true);
   const saved = async () => {
-    const reply = await web.get<{ values: { key: string; value: unknown }[] }>("/api/settings/model-preferences");
+    const reply = await web.get<{ values: { key: string; value: { model_id?: string } }[] }>("/api/settings/model-preferences");
     return reply.values.find(item => item.key === "model.fallback_selection")?.value;
   };
   await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
@@ -242,16 +259,17 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await evaluate(`(() => {
     const request = window.fetch;
     window.fallbackWrites = 0;
-    window.fetch = (url, init) => {
-      if (init?.method === 'POST' && new URL(url, location.href).pathname === '/api/settings/model-preferences'
+    window.fetch = async (url, init) => {
+      const path = new URL(url, location.href).pathname;
+      if (init?.method === 'POST' && path === '/api/settings/model-preferences'
         && JSON.parse(init.body).key === 'model.fallback_selection') fallbackWrites++;
       return request(url, init);
     };
   })()`);
   await refresh();
   await refresh();
-  const choose = (index: number) => evaluate(`(() => {
-    const pick = ${select};
+  const choose = (index: number, field = select) => evaluate(`(() => {
+    const pick = ${field};
     pick.selectedIndex = ${index};
     for (const type of ['input', 'change']) pick.dispatchEvent(new Event(type, { bubbles: true }));
   })()`);
@@ -286,6 +304,81 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await choose(0);
   await waitFor(enabled);
   assert.deepEqual(await saved(), {});
+
+  // The first lost receipt is settled by a read. The second also loses that read.
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${browser.projectId}/?settings=models` }, sessionId));
+  await waitFor(enabled);
+  const section = (name: string) => evaluate(`document.querySelector('[data-directory-panel=settings] [data-settings-section=${name}]').click()`);
+  await evaluate(`(() => {
+    const request = window.fetch;
+    window.fetch = async (url, init) => {
+      const lost = window.lostChoice;
+      if (new URL(url, location.href).pathname === lost?.path) {
+        if (init?.method === 'POST') {
+          lost.writes++;
+          if (lost.send) await lost.send.promise;
+          const result = await request(url, init);
+          if (!result.ok) {
+            lost.refusal = await result.clone().json();
+            return result;
+          }
+          lost.committed = true;
+          throw new TypeError('receipt lost');
+        }
+        if (lost.committed && ++lost.reads === 2) throw new TypeError('read offline');
+      }
+      return request(url, init);
+    };
+  })()`);
+  for (const use of ["fallback", "voice"]) {
+    const backup = use === "fallback";
+    const path = backup ? "/api/settings/model-preferences" : "/api/voice/settings";
+    const field = `document.querySelector('[data-model-${use}-choice]')`;
+    const check = `[data-model-${use}-error] [data-molis-failure-step="check_result"]`;
+    const stored = async () => backup ? await saved() : (await web.get<{ chosen: { model_id: string } | null }>(path)).chosen;
+    await waitFor("!" + field + ".disabled");
+    await evaluate(`window.lostChoice = { path: '${path}', reads: 0, writes: 0, send: ${backup} && Promise.withResolvers() }; void 0`);
+    const confirm = `[data-model-${use}-confirm] [value="confirm"]`;
+    await choose(1, field);
+    await click(confirm);
+    if (backup) {
+      // A replacement read the old value, then went into the cache before the first panel's POST arrived.
+      await waitFor("lostChoice.writes === 1");
+      await evaluate(`molisWorkRereadSettings(${field})`);
+      await waitFor(enabled + " && " + field + ".selectedIndex === 0");
+      await evaluate(`lostChoice.cached = ${field}; void 0`);
+      await section("appearance");
+      await waitFor("!lostChoice.cached.isConnected && document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+      await evaluate("lostChoice.send.resolve()");
+      await waitFor("lostChoice.committed");
+      assert.equal(await evaluate("lostChoice.reads"), 0);
+      await section("models");
+      await waitFor("lostChoice.cached.isConnected");
+    }
+    await waitFor(`lostChoice.reads === 1 && !${field}.disabled`);
+    assert.equal(await evaluate(field + ".selectedIndex"), 1);
+    assert.equal((await stored())?.model_id, backup ? "backup" : "one");
+
+    await choose(0, field);
+    await waitFor(`document.querySelector('${check}')?.checkVisibility()`);
+    assert.deepEqual(await evaluate(`[${field}.disabled, ${field}.selectedIndex]`), [true, -1]);
+    await click(check);
+    await waitFor("!" + field + ".disabled");
+    assert.deepEqual(await evaluate(`[lostChoice.writes, lostChoice.reads, ${field}.selectedIndex,
+      document.querySelector('[data-model-${use}-error]').hidden]`), [2, 3, 0, true]);
+    assert.deepEqual(await stored(), backup ? {} : null);
+
+    if (!backup) {
+      await choose(1, field);
+      await studio(false);
+      await click(confirm);
+      const error = "document.querySelector('[data-model-voice-error]')";
+      await waitFor(`${error}.checkVisibility() && !${field}.disabled`);
+      assert.deepEqual(await evaluate(`[lostChoice.refusal.code, ${error}.textContent.includes(lostChoice.refusal.error),
+        lostChoice.writes, lostChoice.reads, ${field}.selectedIndex]`), ["voice.service_unavailable", true, 3, 3, 0]);
+      assert.equal(await stored(), null);
+    }
+  }
 });
 
 test("听写设置只保存确认时显示的服务，原服务不可用时明确标示", { timeout: 90_000 }, async t => {

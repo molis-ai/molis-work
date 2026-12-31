@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { dueClock } from "./fixtures/due-clock.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
 import { roundEvent } from "./fixtures/round-parts.js";
@@ -144,17 +145,6 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
 }
-function reply(tool?: { name: string; input: unknown }, text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name: tool.name, input: {} } : { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
 
 test("what the person asks to keep is remembered in Prologue Memory, recalled only where it applies, and switched off or forgotten exactly as asked", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-"));
@@ -178,7 +168,7 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ work: input.work.work_id, said: input.said, sources: input.sources }) }, LOCAL_PERSON_ACTOR_ID);
@@ -321,7 +311,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const tools = (body: any) => (body.tools as Array<{ name: string }>).map(tool => tool.name);
@@ -397,7 +387,7 @@ test("memory switches hold the same when a Character carries the round; turning 
   const catalog = { in_project: true, originals: [], plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" },
     members: [{ title: editor.title, availability: { available: true }, role: { current: editor.ref } }] };
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work), resolveCharacter: () => structuredClone(editor) as never, readCharacter: () => structuredClone(editor) as never }),
     characters: async () => structuredClone(catalog) as never,
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
@@ -473,7 +463,7 @@ test("a round with no configured model never prepares memory or sends a model re
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
@@ -746,7 +736,7 @@ test("91-2: the helper of a round is given what its conversation opened, within 
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => {
-      const own = await assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work));
+      const own = await assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work));
       // The Assistant declares no child role of its own; an Agent that does names it.
       return { ...own, manifest: { ...own.manifest, subagents: { parent_role_ids: ["assistant"], roles: [{ role_id: "assistant-delegated", name: "Checker", execution: "operate" as const, host_tools: ["ask-user", "board-read", "board-open", "board-plan", "board-revise", "board-report"] }] } },
         memory: () => service.memory.memoryForRound(work), openedMemories: ({ session_id }, ids) => memory.noteOpened(LOCAL_PERSON_ACTOR_ID, session_id, ids) };
@@ -824,7 +814,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and in a
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     // As the Host composes it (assistant-http): a round the Host started itself is given no erase, only the tool that refuses.
     authority: async (work, origin) => { origins.push(origin);
-      return { ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, service.memory.memoryTools(work, origin?.source === "host")),
+      return { ...assistantRoundActions(local, work, undefined, undefined, service.delegation(work), undefined, service.memory.memoryTools(work, origin?.source === "host")),
         memory: () => service.memory.memoryForRound(work) }; },
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const origins: unknown[] = [];
@@ -867,7 +857,7 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
   const clock = dueClock({ live: true });
   t.after(() => clock.close());
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", due: clock.port, memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ work: input.work.work_id, said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);
@@ -925,7 +915,7 @@ test("G13: a supplement the person types while a round runs is theirs: remember 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);
@@ -966,7 +956,7 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ said: input.said, run: input.run_id, sources: input.sources }) }, LOCAL_PERSON_ACTOR_ID);
@@ -1066,7 +1056,7 @@ test("a full round: the model asks to remember a text with a superscript where t
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
@@ -1117,7 +1107,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);

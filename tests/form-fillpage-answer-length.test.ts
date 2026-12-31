@@ -101,6 +101,7 @@ const mountWorkbench = async (record: FormRecord, lifetime: AbortController, por
   submit?(body: Record<string, unknown>): Promise<unknown>;
   read?(): Promise<FormRecord>;
   create?(): Promise<FormRecord>;
+  close?(): Promise<FormRecord>;
   results?(): Promise<unknown>;
   confirm?(title: string): boolean;
   timers?: Array<() => void>;
@@ -129,6 +130,7 @@ const mountWorkbench = async (record: FormRecord, lifetime: AbortController, por
     if (method === "POST" && init?.body) {
       const parsed = typeof init.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : init.body;
       if (ports.create && path === "/forms") return { form: await ports.create() };
+      if (ports.close && path.endsWith("/close")) { record = await ports.close(); return { form: record }; }
       if (ports.submit && path.endsWith("/submit")) return ports.submit(parsed);
       sentBodies.push(parsed);
       record = {
@@ -155,7 +157,12 @@ const mountWorkbench = async (record: FormRecord, lifetime: AbortController, por
     confirmBox: async (dialog: FakeElement) => ports.confirm?.(dialog.querySelector("[data-confirm-text]")!.textContent) ?? false,
     confirm: async ({ title }: { title: string }) => ports.confirm?.(title) ?? false });
   await settle();
-  const click = async (selector: string) => { bench.fire("click", bench.querySelector(selector)!); await settle(); };
+  const click = async (selector: string) => {
+    const target = bench.querySelector(selector);
+    assert.ok(target, selector);
+    bench.fire("click", target);
+    await settle();
+  };
   const open = async (panel?: "preview" | "fill") => {
     const rows = bench.querySelector("[data-form-rows]")!;
     const row = rows.querySelectorAll("button").find(candidate => candidate.dataset.formId === record.id);
@@ -338,17 +345,21 @@ for (const source of ["preview", "fill"] as const) test(`A late ${source} receip
     const record = store.publish(store.receive(locale, "Feedback", [textQuestion()]).id);
     const first = "第一份\n  A", later = "后来输入\n  B";
     const replies = Promise.withResolvers<void>(), finalReply = Promise.withResolvers<void>(), totals = Promise.withResolvers<void>();
-    const keys: unknown[] = [], confirmations: string[] = [];
-    const { bench, body, open } = await mountWorkbench(record, lifetime, {
+    const keys: unknown[] = [], sent: unknown[] = [], confirmations: string[] = [];
+    const { bench, body, open, click } = await mountWorkbench(record, lifetime, {
       locale,
+      async close() { await replies.promise; return store.closeCollection(record.id); },
       async submit({ project_id, ...payload }) {
         assert.equal(project_id, "p");
         const attempt = keys.push(payload.request_id);
+        sent.push((payload.answers as Record<string, unknown>).words);
         if (attempt === 2) throw Object.assign(new Error("Refused before save"), { status: 413 });
         const saved = await actions.invoke(caller, { capability_id: action.capability_id }, { ...payload, id: record.id });
-        if (attempt === 1) throw Object.assign(new Error("Reply lost after commit"), { recovery: "check_result" });
+        if (attempt === 1) throw new Error("Reply lost after commit");
         if (attempt === 3) await replies.promise;
-        if (attempt === 4) await finalReply.promise;
+        if (attempt === 4) throw new DOMException("interrupted", "AbortError");
+        if (attempt === 5) await finalReply.promise;
+        if (attempt === 6) { enter("还在改"); enter(later + "\n"); }
         return saved;
       },
       async results() {
@@ -364,6 +375,8 @@ for (const source of ["preview", "fill"] as const) test(`A late ${source} receip
     const answer = () => area.querySelector("textarea")!;
     const enter = (value: string) => { answer().value = value; bench.fire("input", answer()); };
     const submit = async (value: string) => {
+      const button = source === "preview" ? area.querySelector("[data-form-submit]") : area.querySelectorAll("button").find(candidate => candidate.type === "submit");
+      assert.equal(button?.disabled, false);
       enter(value);
       area.fire("submit");
       await settle();
@@ -377,34 +390,43 @@ for (const source of ["preview", "fill"] as const) test(`A late ${source} receip
       assert.equal(answer().value, value);
       assert.equal(area.hidden, false);
     };
+    const reload = source === "preview" ? click("[data-form-reload]") : undefined;
     await submit(first);
+    await reload;
     assert.deepEqual(stored(), [[source, first]]);
     await stay(first);
     await submit(later);
     assert.ok(keys[1] && keys[1] !== keys[0]);
     await stay(later);
-    await submit(first);
-    assert.deepEqual(stored(), [[source, first]], "the first answer cannot be counted again after a different one was refused");
-    assert.equal(keys.length, 3);
-    assert.ok(keys[0] && keys[0] === keys[2], "retry uses the same request id");
-    if (source === "fill") await stay(first);
+    // The trial waits for the collection change in the queue. The fill page waits for its own POST.
+    if (source === "preview") await click("[data-form-close]");
+    const spaced = " " + first + " ";
+    await submit(spaced);
+    assert.equal(keys.length, source === "preview" ? 2 : 3);
+    if (source === "fill") await stay(spaced);
     enter(later);
     replies.resolve();
     await settle();
+    assert.deepEqual(sent, [first, later, spaced]);
+    assert.ok(keys[0] && keys[0] === keys[2], "a retry matches the answer as stored");
     assert.equal(area.hidden, false);
     assert.equal(area.querySelector("textarea")?.value, later);
-    assert.deepEqual(stored(), [[source, first]]);
+    assert.deepEqual(stored(), [[source, first]], "a refusal between retries never duplicates the first answer");
     const note = source === "preview" ? bench.querySelector("[data-form-note]") : area.querySelector("[role=status]");
-    assert.equal(note?.textContent, words("form.fill.later-edits"));
-    area.fire("submit");
-    await settle();
+    assert.equal(note?.hidden, false);
+    assert.equal(note?.textContent, words("form.fill.edits-unsubmitted"));
+    if (source === "preview") assert.equal(edits()[0], true);
+    await submit(later);
     assert.ok(keys[3] && keys[3] !== keys[0]);
+    await submit(later);
+    assert.equal(keys[4], keys[3], "an active page can retry an interrupted request");
     enter("还在改");
-    enter(later);
     finalReply.resolve();
     await settle();
+    assert.equal(area.querySelector("textarea")?.value, "还在改");
+    await submit(first);
     assert.deepEqual(stored().sort(), [[source, first], [source, later]].sort());
-    assert.equal(keys.length, 4, "reading results never resubmits");
+    assert.equal(keys.length, 5, "an acknowledged answer ends this round without another write");
     if (source === "preview") {
       assert.equal(area.hidden, true);
       assert.deepEqual(edits(), [false, false], "a submitted answer cannot block a reload");
@@ -425,9 +447,19 @@ for (const source of ["preview", "fill"] as const) test(`A late ${source} receip
       assert.equal(area.querySelector("textarea")?.value, "下一位");
     }
     await submit(later);
-    assert.equal(keys.length, 5);
-    assert.ok(keys[4] && keys[4] !== keys[3], "a new respondent can submit identical words");
+    assert.equal(keys.length, 6);
+    assert.equal(area.querySelector("textarea"), null, "outer whitespace leaves no unsubmitted change");
+    assert.ok(keys[5] && keys[5] !== keys[4], "a new respondent can submit identical words");
     assert.deepEqual(stored().sort(), [[source, first], [source, later], [source, later]].sort());
+    if (source === "preview") {
+      await click("[data-form-tab=preview]");
+      const loading = click("[data-form-reload]");
+      area.fire("submit");
+      await loading;
+      await settle();
+      assert.equal(sent[6], "", "an optional blank answer pressed during reload is submitted too");
+      assert.equal(store.analyze(record.id).submission_count, 4);
+    }
     lifetime.abort();
   }
 });

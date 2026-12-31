@@ -5,12 +5,14 @@ import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-wor
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem, ScheduleTaker } from "../manifest.js";
-import { createScheduleEditor, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
-import { renderDetail } from "./detail.js";
+import { createScheduleEditor, handOf, reviewOf, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
+import { renderDetail, reviewFolder } from "./detail.js";
 import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 const PAGE = 100;
+const stillChosen = (current: ScheduleItem | null, item: ScheduleItem) => current?.id === item.id &&
+  current.revision === item.revision && handOf(current.hand_to) === handOf(item.hand_to);
 
 type ListPage = Page<ScheduleItem> & { readonly model_ready: boolean };
 
@@ -22,9 +24,9 @@ function createScheduleCaller(host: ScheduleHost) {
     catch (error) {
       if (isAbort(error)) throw error;
       const failure = (error && typeof error === "object" ? error : new Error(uiText.text("schedule.error.action"))) as Failure;
-      failure.message = capability === "schedule.tasks.delete" && failure.code === "actions.conflict"
-        ? uiText.text("schedule.error.delete-changed")
-        : host.readRefusal(failure.status ?? 0, failure.code) || failure.message || uiText.text("schedule.error.action");
+      if (capability === "schedule.tasks.delete" && failure.code === "actions.conflict") failure.message = uiText.text("schedule.error.delete-changed");
+      else if (capability === "schedule.tasks.revert" && failure.code === "schedule.conflict") failure.message = uiText.text("schedule.error.changed-since");
+      else failure.message = host.readRefusal(failure.status ?? 0, failure.code) || failure.message || uiText.text("schedule.error.action");
       throw failure;
     }
   };
@@ -76,18 +78,24 @@ function createScheduleLoader(
   async function load(more = false, signal: AbortSignal = host.scope.signal): Promise<void> {
     const turn = ++reads, asked = ++asks, want = state.items.length + (more ? PAGE : 0), open = otherOf(state.open) ? null : state.open;
     try {
-      const items: ScheduleItem[] = [];
+      const items = new Map<string, ScheduleItem>();
       let next: string | null = null, ready = state.modelReady;
       do {
         const answer = pageOf(await host.view.readData({ ...(next ? { input: { cursor: next } } : {}), signal }));
         if (!answer) throw new Error(uiText.text("schedule.error.load"));
-        items.push(...answer.items); next = answer.next_cursor; ready = answer.model_ready;
+        for (const item of answer.items) items.set(item.id, item);
+        next = answer.next_cursor; ready = answer.model_ready;
         if (turn !== reads || signal.aborted) return;
-      } while (next && items.length < want);
+      } while (next && items.size < want);
       const detail = open ? await read(open) : null;
       if (turn !== reads || signal.aborted) return;
-      for (const [id, held] of said) if (held.asked < asked) said.delete(id);
-      Object.assign(state, { load: "ready", error: null, items: items.flatMap(item => (said.has(item.id) ? said.get(item.id)!.item : item) ?? []), next, modelReady: ready });
+      // A save may have added a row after this list was requested. Keep it, but do not pull in a detail from another page.
+      for (const [id, held] of said) {
+        if (held.asked < asked) said.delete(id);
+        else if (!held.item) items.delete(id);
+        else if (items.has(id) || state.items.some(row => row.id === id)) items.set(id, held.item);
+      }
+      Object.assign(state, { load: "ready", error: null, items: [...items.values()], next, modelReady: ready });
       if (open && state.open === open) { state.readError = null; state.detail = detail; if (!detail) state.open = null; }
     } catch (error) {
       if (turn !== reads || signal.aborted || isAbort(error)) return;
@@ -148,6 +156,17 @@ function bindScheduleEvents(
   };
   const ask = (title: string, body: string, confirmLabel: string) =>
     host.confirm({ title, body, confirmLabel, cancelLabel: uiText.text("schedule.action.cancel") });
+  // A different window may have changed the task or the chosen plugin since the person saw it.
+  async function confirmed(item: ScheduleItem) {
+    const shown = state.shownFolder;
+    const current = await read(item.id);
+    if (state.open !== item.id || state.draft) return false;
+    if (current && stillChosen(current, item) && shown !== undefined && reviewFolder(state, current) === shown) return true;
+    host.showToast(uiText.text(item.needs_review ? "schedule.setup.changed" : "schedule.run.changed"));
+    if (!current || !item.needs_review) await load();
+    else { state.detail = current; paint(); }
+    return false;
+  }
   const ACTS: Record<string, (button: HTMLButtonElement) => Promise<unknown> | void> = {
     new: () => begin(),
     manual: () => write(null),
@@ -184,19 +203,18 @@ function bindScheduleEvents(
         if (!await ask(uiText.text("schedule.run.confirm", { title: item.title }), uiText.text(item.hand_to ? "schedule.detail.after-handed" : "schedule.run.once"), uiText.text("schedule.action.run-now")) || state.open !== item.id) return;
         starting.add(item.id);
         try {
-          // The task or its designated plugin can change in another window during confirmation.
-          const current = await read(item.id);
-          if (state.open !== item.id) return;
-          if (current?.revision !== item.revision || JSON.stringify(current.hand_to) !== JSON.stringify(item.hand_to)) {
-            host.showToast(uiText.text("schedule.run.changed"));
-            return load();
-          }
+          if (!await confirmed(item)) return;
           switchRuns(false);
           await change("schedule.tasks.run", { id: item.id });
         } finally { starting.delete(item.id); }
       });
     },
-    on: button => work.press(button, () => change("schedule.tasks.enabled", { id: state.detail!.id, enabled: true })),
+    reread: button => work.press(button, async () => { await open(state.open); }),
+    on: button => work.press(button, async () => {
+      const item = state.detail;
+      if (!item || item.needs_review && !await confirmed(item)) return;
+      await change("schedule.tasks.enabled", { id: item.id, enabled: true, ...(item.needs_review ? reviewOf(item) : {}) });
+    }),
     off: async () => {
       const item = state.detail!;
       if (await ask(uiText.text("schedule.stop.title", { title: item.title }), uiText.text("schedule.stop.own"), uiText.text("schedule.action.turn-off")) && state.open === item.id)
@@ -269,7 +287,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const dialog = page.querySelector("dialog")!, panel = dialog.querySelector<HTMLElement>(".sch-panel")!;
   const state: ScheduleState = {
     load: "loading", error: null, items: [], next: null, modelReady: true, others: [], othersRead: false, unread: null, heldUntil: null,
-    takers: null, takersUnread: false, asking: null,
+    takers: null, takersUnread: false, asking: null, shownFolder: undefined,
     filter: "all", query: "", history: false, expanded: null, selected: null, open: null, detail: null, draft: null, sentence: null,
   };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);
@@ -314,7 +332,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if ((draft ?? sentence) !== shown) { drawn.delete(panel); shown = draft ?? sentence; panel.inert = false; }
     if (!draft) clearEditor();
     if (draft || sentence) {
-      dialog.querySelector("h2")!.textContent = uiText.text(draft?.item ? "schedule.form.edit" : "schedule.action.new");
+      dialog.querySelector("h2")!.textContent = uiText.text(draft?.source ? "schedule.form.edit" : "schedule.action.new");
       draw(dialog.querySelector<HTMLElement>(".sch-model")!, draft ? renderNoModel(state) : "");
       if (draft) paintDraft(draft);
       else if (sentence) {
@@ -325,6 +343,7 @@ export function scheduleClient(host: ScheduleHost): void {
       return;
     }
     if (dialog.open) { dialog.close(); draw(panel, ""); draw(dialog.querySelector<HTMLElement>(".sch-model")!, ""); }
+    state.shownFolder = state.detail ? reviewFolder(state, state.detail) : undefined;
     draw(article, state.open ? renderDetail(state, otherOf(state.open)) : "");
     if (state.open) showError(article.querySelector("[data-schedule-error]"), state.readError, uiText.text("schedule.error.load"), () => run(() => open(state.open)));
   }
@@ -352,9 +371,11 @@ export function scheduleClient(host: ScheduleHost): void {
     try { Object.assign(state, { takers: (await call<{ takers: ScheduleTaker[] }>("schedule.takers.list", {})).takers, takersUnread: false }); }
     catch (error) { if (!isAbort(error)) Object.assign(state, { takers: null, takersUnread: true }); }
   }
+  let approvalsAsked = 0;
   /** The card stands at the head of the page, where the shell draws it, and the call waits for the answer. What it comes to is read anew, whatever that was. */
   async function letGo({ id }: ScheduleItem): Promise<void> {
     if (state.asking) return;
+    approvalsAsked++;
     state.asking = id;
     paintPanel();
     inView();
@@ -366,9 +387,12 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const askToLet = (item: ScheduleItem) => run(async () => {
-    if (!item.hand_to) return;
+    if (!item.hand_to || item.needs_review || state.asking) return;
+    const before = approvalsAsked;
     await readTakers();
     paintPanel();
+    // The person may have asked by hand, edited the task or switched it while the choices were being read.
+    if (before !== approvalsAsked || state.draft || state.sentence || !stillChosen(state.detail, item)) return;
     const to = takerOf(state, item.hand_to.plugin_id);
     if (item.id === state.open && to && !to.lets && !to.problem) await letGo(item);
   });
@@ -382,7 +406,7 @@ export function scheduleClient(host: ScheduleHost): void {
     const other = otherOf(id), latest = id && !other ? latestOf(id) : null;
     const found = latest === undefined ? state.items.find(item => item.id === id) ?? null : latest;
     if (id !== previous) { state.history = false; state.expanded = null; }
-    Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found, selected: id ?? state.selected });
+    Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found?.needs_review ? null : found, selected: id ?? state.selected });
     paint();
     if (!id) {
       if (previous) main.scrollTop = listTop;
@@ -419,12 +443,13 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const change = (capability: ScheduleAction, input: unknown, done?: string) => onOpen(async () => {
-    const id = state.open, { item } = await call<{ item?: ScheduleItem }>(capability, input).catch(async error => {
+    const id = state.open, { item, reviewed } = await call<{ item?: ScheduleItem; reviewed?: true }>(capability, input).catch(async error => {
       if (capability === "schedule.tasks.delete" && (error as Failure).code === "actions.conflict") await load();
       throw error;
     });
     if (item) recordLatest(item.id, item);
     else if (id && capability === "schedule.tasks.delete") recordLatest(id, null);
+    if (reviewed && item?.state === "on" && state.open === id) askToLet(item);
     if (capability === "schedule.tasks.run") {
       const last = item?.runs[0];
       if (last?.state === "failed") host.showToast(uiText.text("schedule.run.failed"));

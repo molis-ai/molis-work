@@ -1,3 +1,4 @@
+import { undoInput } from "./fixtures/declared-undo.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
@@ -333,6 +334,15 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const visible = await (await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
   assert.deepEqual(visible, internal, "MCP writes must be visible through the actual HTTP entry");
 
+  const statusOf = async () => (await inbox.invoke(inboxActions.list, {})).items.find(entry => entry.entry_key === entryKey)?.status;
+  const working = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "in_progress" });
+  const finished = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "done" });
+  await assert.rejects(inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, working)), { code: "inbox.conflict" });
+  assert.equal(await statusOf(), "done", "a later handling is kept");
+  await inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, finished));
+  assert.equal(await statusOf(), "in_progress");
+  const kept = await inbox.invoke(inboxActions.list, {});
+
   await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
   // Decision 92 ②: removing Inbox withdraws its offer while callers holding the reference get the disabled answer.
   assert.equal((await actions.discover(caller)).some(action => action.capability_id === inboxActions.list.capability_id), false);
@@ -352,9 +362,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   await host.closeProject(reference);
   // Feed owns its item's entry, and the Inbox lists an owned entry only while its owner runs in the project (PG-094 S12): with
   // Inbox back but Feed still out, the entry is kept but not listed; putting Feed back lists it again.
-  assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), { ...internal, items: [] });
+  assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), { ...kept, items: [] });
   await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" }));
-  assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), internal, "reopening registers actions and retains the real business state");
+  assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), kept, "reopening registers actions and retains the real business state");
 
   const feedDb = feedDatabaseOf(library.db, project.project_id);
   const attention = ownedFeedPartitionAttention(feedDb);

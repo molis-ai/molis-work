@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createCreationTokenStore, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
-import { decodeTiming, scheduleErrors, type Row, type ScheduleReader, type ScheduleTiming, type ScheduleWriter } from "./shared.js";
+import { sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { decodeTiming, scheduleErrors, type Row, type ScheduleHand, type ScheduleReader, type ScheduleTiming, type ScheduleWriter } from "./shared.js";
 
 /** The object a task is about (a risk it reviews): named to find the task again, never a grant to read it. */
 export interface ScheduleSubject { readonly kind: string; readonly id: string }
@@ -11,7 +11,7 @@ export interface ScheduleTask extends ScheduleTiming {
   readonly task_id: string; readonly title: string; readonly instructions: string; readonly subject: ScheduleSubject | null;
   /** The plugin that set it for the person (a risk's review); null when the person or an AI did. */
   readonly set_by: string | null;
-  readonly enabled: boolean; readonly created_at: string; readonly updated_at: string;
+  readonly enabled: boolean; readonly needs_review: boolean; readonly created_at: string; readonly updated_at: string;
 }
 /** Why a time did not work out: Schedule's own words, or a refusal every plugin may name. Another owner's reason is not kept: its words are not Schedule's to say. */
 export interface ScheduleProblem { readonly text_key: string; readonly text_args?: Readonly<Record<string, string | number>> }
@@ -23,7 +23,7 @@ export interface ScheduleRun {
 
 const text = (value: unknown): string | null => value === null || value === undefined ? null : String(value);
 const taskOf = (row: Row): ScheduleTask => ({ task_id: String(row.task_id), title: String(row.title), instructions: String(row.instructions), ...decodeTiming(row),
-  subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, set_by: text(row.set_by), enabled: row.enabled === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
+  subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, set_by: text(row.set_by), enabled: row.enabled === 1, needs_review: row.needs_review === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
 const runOf = (row: Row): ScheduleRun => ({ timer_id: String(row.timer_id), due_at: String(row.due_at), state: row.state as ScheduleRun["state"], work_id: text(row.work_id),
   problem: row.problem === null ? null : JSON.parse(String(row.problem)) as ScheduleProblem, started_at: String(row.started_at), finished_at: text(row.finished_at) });
 const timingColumns = (timing: ScheduleTiming): PluginSqlValue[] => [timing.run_at, timing.repeat ? JSON.stringify(timing.repeat) : null];
@@ -39,41 +39,20 @@ export function mustTask(db: ScheduleReader, id: string): ScheduleTask {
   if (!task) throw scheduleErrors.not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
   return task;
 }
-export function insertTask(db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by">, now: string): ScheduleTask {
-  const id = `sct_${randomUUID()}`;
-  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
-    [id, input.title.trim(), input.instructions.trim(), ...timingColumns(input), input.subject?.kind ?? null, input.subject?.id ?? null, input.set_by, now, now]);
-  return mustTask(db, id);
-}
-export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): ScheduleTask {
-  db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, updated_at = ?, local_revision = local_revision + 1 WHERE task_id = ?",
-    [task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.enabled ? 1 : 0, now, task.task_id]);
+export const insertTask = (db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by" | "needs_review">, now: string): ScheduleTask =>
+  writeTask(db, { ...input, task_id: `sct_${randomUUID()}`, enabled: !input.needs_review, created_at: now, updated_at: now });
+function writeTask(db: ScheduleWriter, task: ScheduleTask): ScheduleTask {
+  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, needs_review, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [task.task_id, task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.set_by, task.enabled ? 1 : 0, task.needs_review ? 1 : 0, task.created_at, task.updated_at]);
   return mustTask(db, task.task_id);
 }
-
-const changedSinceCreation = () => new ActionError("actions.conflict", "Scheduled task changed or has run history", { text_key: "schedule.error.discard-changed" });
-const creations = createCreationTokenStore({
-  table: "schedule_creations", idColumn: "task_id", scopeColumn: "actor_id", versionColumn: "created_revision",
-  errors: {
-    invalidToken: () => new ActionError("actions.missing", "Schedule creation receipt is invalid or spent", { text_key: "schedule.error.discard-invalid" }),
-    edited: changedSinceCreation,
-  },
-});
-
-export const keepCreation = (db: ScheduleWriter, task: ScheduleTask, actor: string) =>
-  creations.keep(db, task.task_id, 1, { scope: actor, createdAt: task.created_at });
-
-/** Consume the receipt and remove just this creation in one transaction. Starting a run already counts, even before it opens a conversation. */
-export function discardCreation(db: ScheduleWriter, id: string, token: string, actor: string, unmissed: () => boolean): void {
-  const revision = creations.consume(db, id, token, {
-    scope: actor,
-    readCurrentVersion: () => {
-      const row = db.get("SELECT local_revision FROM schedule_tasks WHERE task_id = ?", [id]);
-      if (!row || db.get("SELECT 1 FROM schedule_runs WHERE timer_id = ? LIMIT 1", [id]) || !unmissed()) throw changedSinceCreation();
-      return Number(row.local_revision);
-    },
-  });
-  if (Number(db.run("DELETE FROM schedule_tasks WHERE task_id = ? AND local_revision = ?", [id, revision]).changes) !== 1) throw changedSinceCreation();
+// The time the person reviewed names one revision, even when two changes share a clock tick.
+const nextRevision = (task: ScheduleTask, now: string) => now > task.updated_at ? now : new Date(Date.parse(task.updated_at) + 1).toISOString();
+export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): ScheduleTask {
+  const revision = nextRevision(task, now);
+  db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, needs_review = ?, updated_at = ? WHERE task_id = ?",
+    [task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.enabled ? 1 : 0, task.needs_review ? 1 : 0, revision, task.task_id]);
+  return mustTask(db, task.task_id);
 }
 
 /** A sync or two saves in the same millisecond can produce different settings with the same updated_at. */
@@ -83,10 +62,50 @@ export function deleteTask(db: ScheduleWriter, id: string, expected?: string): v
   const task = mustTask(db, id);
   if (expected !== undefined && taskRevision(task) !== expected)
     throw new ActionError("actions.conflict", "Scheduled task changed since confirmation", { text_key: "schedule.error.delete-changed" });
-  db.run("DELETE FROM schedule_creations WHERE task_id = ?", [id]);
+  db.run("DELETE FROM schedule_changes WHERE task_id = ? AND before_json IS NULL", [id]);
   db.run("DELETE FROM schedule_pending_notifications WHERE json_extract(payload_json, '$.open.id') = ?", [id]);
   db.run("DELETE FROM schedule_runs WHERE timer_id = ?", [id]);
   db.run("DELETE FROM schedule_tasks WHERE task_id = ?", [id]);
+}
+
+/** One change of a task, kept to be taken back: the task and whom the person had chosen for its changes, before it, and the task as it left it. */
+export interface ScheduleChange { readonly task_id: string; readonly before: ScheduleTask | null; readonly after: ScheduleTask | null; readonly hand_to: ScheduleHand | null }
+const CHANGE_RETENTION_DAYS = 30;
+export function keepChange(db: ScheduleWriter, { task_id, before, after, hand_to }: ScheduleChange, now: string, createdBy: string | null = null): string {
+  const change_id = randomUUID();
+  // Creation can be undone until the task changes, runs or misses a time. Keep its revision only, not another copy of the instructions.
+  db.run("DELETE FROM schedule_changes WHERE before_json IS NOT NULL AND created_at < ?", [new Date(Date.parse(now) - CHANGE_RETENTION_DAYS * 86_400_000).toISOString()]);
+  db.run("INSERT INTO schedule_changes (change_id, task_id, before_json, after_json, hand_json, runs_json, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [change_id, task_id, before && JSON.stringify(before), after && JSON.stringify(before ? after : taskRevision(after)), hand_to && JSON.stringify(hand_to),
+      JSON.stringify(after ? [] : db.all("SELECT * FROM schedule_runs WHERE timer_id = ?", [task_id])), now, createdBy]);
+  return change_id;
+}
+/** Taking an edit back can make the previous edit undoable again. Creation always requires its original revision. */
+const contentOf = (task: ScheduleTask | null): string => JSON.stringify(task && { ...task, updated_at: null });
+/** The change, while the task is still as it left it. */
+export function changeToRevert(db: ScheduleReader, changeId: string, person: string | null): ScheduleChange {
+  const row = db.get("SELECT * FROM schedule_changes WHERE change_id = ?", [changeId]);
+  if (row?.created_by && !person) throw new ActionError("actions.forbidden", "Only the person can undo a page creation", { text_key: "common.error.forbidden" });
+  if (!row || (row.created_by && row.created_by !== person)) throw scheduleErrors.not_found("Change to take back is gone", { key: "schedule.error.change-gone" });
+  const task_id = String(row.task_id), read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
+  const before = read<ScheduleTask>(row.before_json), current = getTask(db, task_id);
+  if (before ? contentOf(current) !== contentOf(read<ScheduleTask>(row.after_json))
+    : !current || taskRevision(current) !== read<string>(row.after_json) || db.get("SELECT 1 FROM schedule_runs WHERE timer_id = ? LIMIT 1", [task_id])) {
+    throw scheduleErrors.conflict("Scheduled task changed since", { key: "schedule.error.changed-since" });
+  }
+  return { task_id, before, after: current, hand_to: read<ScheduleHand>(row.hand_json) };
+}
+export function revertChange(db: ScheduleWriter, changeId: string, now: string, person: string | null): void {
+  const { task_id, before, after } = changeToRevert(db, changeId, person);
+  if (!before) deleteTask(db, task_id);
+  else if (after) saveTask(db, { ...before, updated_at: after.updated_at }, now);
+  else {
+    writeTask(db, { ...before, updated_at: nextRevision(before, now) });
+    for (const run of JSON.parse(String(db.get("SELECT runs_json FROM schedule_changes WHERE change_id = ?", [changeId])!.runs_json)) as Row[])
+      db.run("INSERT INTO schedule_runs (timer_id, due_at, state, work_id, problem, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [run.timer_id, run.due_at, run.state, run.work_id, run.problem, run.started_at, run.finished_at] as PluginSqlValue[]);
+  }
+  db.run("DELETE FROM schedule_changes WHERE change_id = ?", [changeId]);
 }
 
 export function getRun(db: ScheduleReader, timerId: string, dueAt: string): ScheduleRun | null {

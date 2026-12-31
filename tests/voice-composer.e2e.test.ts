@@ -20,12 +20,12 @@ after(async () => { const run = await shared?.catch(() => undefined); if (run) {
 const DEVICE = { kind: "device" }, SERVICE = { provider_id: "p", model_id: "whisper", title: "Studio · whisper", origin: "https://voice.example.org" };
 const READY = { availability: { available: true, route: DEVICE }, device: true, services: [SERVICE], chosen: null };
 
-async function open(t: TestContext, options: { locale?: "zh" | "en" | "ja"; settings?: unknown; introduced?: boolean } = {}) {
+async function open(t: TestContext, options: { locale?: "zh" | "en" | "ja"; settings?: unknown; introduced?: boolean; place?: "project" | "personal" } = {}) {
   const browser = await chrome();
   if (!browser) { t.skip("Chrome is required for the unified input"); return null; }
   const context = await browser.context();
   t.after(() => context.close());
-  const f = await serveHomeRuntime(t, {}), project = await f.project("放映会"), page = await context.page();
+  const f = await serveHomeRuntime(t, {}), project = options.place === "personal" ? await f.personal() : await f.project("放映会"), page = await context.page();
   await page.command("Page.enable");
   await page.viewport(1280, 800);
   await Promise.all([
@@ -243,13 +243,27 @@ test("VOICE-09: the words go where the caret was when the recording began, not w
 });
 
 test("VOICE-10: while the person speaks the bar is one row with what they can do next", { timeout: 120_000 }, async t => {
-  const c = await open(t); if (!c) return;
-  const height = () => c.page.evaluate<number>("document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect().height"), rest = await height();
-  await c.record();
-  const shown = await c.page.evaluate<string[]>("[...document.querySelectorAll('.work-line-slot button')].filter(one => one.checkVisibility({ visibilityProperty: true })).map(one => one.dataset.voiceAct ?? (one.dataset.workState === undefined ? one.className : 'state'))");
-  assert.deepEqual(shown, ["cancel", "finish", "state"]);
-  assert.equal(await height(), rest, "the bar keeps its one row");
-  await c.shot("bar-recording");
+  const shownOf = (page: NonNullable<Awaited<ReturnType<typeof open>>>["page"]) =>
+    page.evaluate<string[]>("[...document.querySelectorAll('.work-line-slot button')].filter(one => one.checkVisibility({ visibilityProperty: true })).map(one => one.dataset.voiceAct ?? (one.dataset.workState === undefined ? one.className : 'state'))");
+  const boxHeight = (page: NonNullable<Awaited<ReturnType<typeof open>>>["page"]) =>
+    page.evaluate<number>("document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect().height");
+  // In the bottom bar (personal space never enters empty-project centered home-start): one row at rest and while dictating.
+  const bar = await open(t, { place: "personal" }); if (!bar) return;
+  const rest = await boxHeight(bar.page);
+  await bar.record();
+  assert.deepEqual(await shownOf(bar.page), ["cancel", "finish", "state"]);
+  assert.equal(await boxHeight(bar.page), rest, "the bar keeps its one row");
+  await bar.shot("bar-recording");
+
+  // On an empty project's centered home-start input (decision 147), start offers hide during dictation and return on cancel.
+  const empty = await open(t); if (!empty) return;
+  await empty.page.wait("document.body.hasAttribute('data-home-start') && [...document.querySelectorAll('.work-line-slot .home-offer')].some(one => one.checkVisibility({ visibilityProperty: true }))");
+  const tall = await boxHeight(empty.page);
+  await empty.record();
+  assert.deepEqual(await shownOf(empty.page), ["cancel", "finish", "state"]);
+  assert.ok(await boxHeight(empty.page) < tall, "dictation collapses the two-row opening box to a single row");
+  await empty.act("cancel");
+  await empty.page.wait("!document.querySelector('.mw-voice') && [...document.querySelectorAll('.work-line-slot .home-offer')].some(one => one.checkVisibility({ visibilityProperty: true }))");
 });
 
 test("Voice settings can be cancelled with Escape before they arrive", { timeout: 120_000 }, async t => {

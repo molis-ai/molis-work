@@ -143,10 +143,19 @@ export const goalRecordSchema: ActionSchema = object({ goal_id: text, project_id
   fulfillment_state: enumeration(["unmet", "satisfied"]), trashed_at: maybeText, trashed_by: maybeText,
   archived_at: maybeText, archived_by: maybeText, priority: { type: "number" }, accepted_by: maybeText, accepted_at: maybeText,
   created_at: text, updated_at: text, acceptance_criteria: array(goalAcceptanceCriterionSchema) });
-export const goalArchiveResultSchema: ActionSchema = object({ goal: goalRecordSchema, active_goal_cleared: boolean, observed_event_cursor: count, replayed: boolean });
-export const goalTrashResultSchema: ActionSchema = object({ goal: goalRecordSchema, active_goal_cleared: boolean, observed_event_cursor: count, replayed: boolean,
-  status: enumeration(["trashed", "restored", "already_trashed", "already_active"]), deactivated_relation_ids: strings,
-  restored_relation_ids: strings, pending_relation_ids: strings });
+/**
+ * What `goals.restore` needs to take back one change of where a goal is kept, or of which goal is the active one: how the change left it (the
+ * goal's own stamps, or being the active one), and what was so before.
+ */
+export const goalRestoreSchema = { oneOf: [
+  object({ kind: { const: "place" }, goal_id: identifier, archived_at: maybeText, trashed_at: maybeText, archived: boolean, trashed: boolean, active: boolean }),
+  object({ kind: { const: "active" }, goal_id: identifier, previous_goal_id: maybeText }),
+] } as const;
+const placed = { goal: goalRecordSchema, active_goal_cleared: boolean, observed_event_cursor: count, replayed: boolean };
+export const goalArchiveResultSchema: ActionSchema = object({ ...placed, restore: goalRestoreSchema }, Object.keys(placed));
+const trashResult = { ...placed, status: enumeration(["trashed", "restored", "already_trashed", "already_active"]), deactivated_relation_ids: strings,
+  restored_relation_ids: strings, pending_relation_ids: strings };
+export const goalTrashResultSchema: ActionSchema = object({ ...trashResult, restore: goalRestoreSchema }, Object.keys(trashResult));
 
 const policyFields = { human_approval: boolean };
 export const goalPolicySchema: ActionSchema = object(policyFields);

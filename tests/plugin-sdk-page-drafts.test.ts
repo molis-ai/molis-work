@@ -550,9 +550,9 @@ test("saveOnDraftFlush saves at once when the platform flushes, hands that save 
     saves += 1;
     return outcome === "none" ? null : outcome === "ok" ? Promise.resolve("saved") : Promise.reject(new Error("refused"));
   }, stop.signal);
-  const flush = () => {
+  const flush = (quitting = false) => {
     const handed: Promise<unknown>[] = [];
-    page.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (promise: Promise<unknown>) => { handed.push(promise); } } }));
+    page.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { quitting, waitUntil: (promise: Promise<unknown>) => { handed.push(promise); } } }));
     return handed;
   };
   const saved = flush();
@@ -563,14 +563,15 @@ test("saveOnDraftFlush saves at once when the platform flushes, hands that save 
   const failed = flush();
   assert.equal(failed.length, 1);
   assert.equal(await failed[0], undefined, "a failed save is not an error of the flush: its fields' mark shows it");
+  await assert.rejects(flush(true)[0]!, /refused/);
   outcome = "none";
   assert.equal(flush().length, 0, "nothing to save hands nothing");
   outcome = "fail";
   page.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: null }));
-  assert.equal(saves, 4, "a flush with no waitUntil still saves");
+  assert.equal(saves, 5, "a flush with no waitUntil still saves");
   stop.abort();
   assert.equal(flush().length, 0);
-  assert.equal(saves, 4, "the page's lifetime ended: no more saves");
+  assert.equal(saves, 5, "the page's lifetime ended: no more saves");
 });
 
 test("DraftStore.#put ABA race: a late failure of write #1 ('A') after write #2 ('B') and write #3 ('A') does not corrupt write #3's base", async () => {

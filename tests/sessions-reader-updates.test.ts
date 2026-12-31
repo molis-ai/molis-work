@@ -324,11 +324,12 @@ for (const outcome of ["existing", "closed", "left"]) {
 for (const locale of ["zh", "en", "ja"]) {
   for (const ready of [false, true]) {
     test("SRB-18: retrying the read only reads, " + locale + ", ready = " + ready, async () => {
-      const { existing, calls, press, next, actions, items, words, sent } = await openHandoff({ locale });
+      const { existing, calls, press, next, panel, actions, items, words, sent } = await openHandoff({ locale });
       existing.reject(new Error("offline"));
       await setImmediate();
-      assert.ok(actions().textContent.includes(words("workbench.sessions.handoff.read-again")));
-      press("read-again", true);
+      assert.ok(panel.textContent.includes(words("workbench.sessions.handoff.unread")));
+      assert.equal(panel.querySelector('[data-handoff="load"]')?.textContent, words("workbench.sessions.handoff.read-again"));
+      press("load", true);
       await reply(await next("handoff"), { tools: [], handoff: ready ? { ...saved, stage: "ready" } : null });
       assert.deepEqual(calls, []);
       if (ready) {

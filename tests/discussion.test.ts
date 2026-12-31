@@ -27,7 +27,7 @@ test("the discussion stands in one place, on the right, in every language, and a
   }
 });
 
-/** DOM members used by the discussion and authorization pages. */
+/** DOM members used by the discussion page. */
 class FakeNode {
   hidden = false; disabled = false; checked = false; open = false; isConnected = true;
   value = ""; textContent = ""; innerHTML = ""; className = "";

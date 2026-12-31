@@ -30,7 +30,7 @@ import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import { carriedBy, conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { UsageStats } from "./assistant-usage-ledger.js";
-import { assistantSessionLifecycleProblem, assistantWorkEnding } from "./assistant-work-permissions.js";
+import { assistantSessionLifecycleProblem } from "./assistant-work-lifetimes.js";
 
 export { readRoundChanges, roundModel, roundSkillPicks, workView } from "./assistant-round-projection.js";
 
@@ -119,7 +119,14 @@ export class AssistantWorkReads {
    */
   async partReviews(part: StoredWork, session_id: string): Promise<AssistantPendingReview[]> {
     const reviews = await this.sessionReviews(part, session_id);
-    for (const review of reviews) { delete review.permission_available; review.delegated_from = { work_id: part.work_id }; }
+    for (const review of reviews) { review.delegated_from = { work_id: part.work_id }; }
+    return reviews;
+  }
+
+  /** What a tool asks the person in the session it has for a part of this work (S-sessions-control-person): the same card as on that session's page, decided once. */
+  async toolReviews(work: StoredWork, part_id: string, session_key: string): Promise<AssistantPendingReview[]> {
+    const reviews = await readPendingReviews(this.store, this.actorId, await this.ports.host(), work, ({ operation }) => operation?.kind === "external-session" && operation.session_id === session_key);
+    for (const review of reviews) Object.assign(review, { delegated_from: { work_id: part_id }, by_tool: true });
     return reviews;
   }
 
@@ -224,7 +231,7 @@ export class AssistantWorkReads {
     const actions = await this.ports.scopeActions?.({ project_ref }, undefined, signal);
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
-    for (const view of await actions.discover()) {
+    for (const view of await actions.discover(({ action }) => Boolean(action.search_source?.kinds.length))) {
       for (const item of view.action.search_source?.kinds ?? []) {
         if (item.surface) seen.set(item.surface, (seen.get(item.surface) ?? new Set<string>()).add(item.kind));
         if (item.glyph && !Object.hasOwn(glyphs, item.kind)) glyphs[item.kind] = item.glyph;
@@ -358,7 +365,7 @@ export class AssistantWorkReads {
 }
 
 type WorkViewLinks = {
-  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
+  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "toolReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "settleUnsent" | "chosen">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting" | "notHanded">;
@@ -402,7 +409,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const state = plugin?.unreadable && work.executor.kind === "plugin" ? "unreadable"
     : await link.continuations.state(work, stateOf(phase, Boolean(assistant?.recovery || plugin?.recovery)));
   // Its task board: the sub-tasks it handed out, each as its own work.
-  const delegated = (await link.delegations.parts(work)).map(part => {
+  const delegated = (await link.delegations.parts(work)).map((part): NonNullable<AssistantWorkView["delegated"]>[number] => {
+    if (part.by?.tool) return part;
     const { executor, character } = store.get(actorId, part.work_id), by = executor.kind === "plugin" ? { title: ports.pluginTitle?.(executor.plugin_id) ?? executor.title, plugin: true as const } : character && { title: character.title };
     return by ? { ...part, by } : part;
   });
@@ -413,8 +421,9 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     ? await link.delegations.dispatches.returns.questions(conversationOf(work)) : [];
   // What a sub-task waits for the person on is answered here as well, whatever this conversation is at meanwhile. One that cannot be read now
   // hides nothing else: it stands in the list with the way to open it.
-  const waits = await Promise.all(delegated.filter(child => child.state === "waiting-review" || child.state === "waiting-input").map(async ({ work_id }): Promise<{ reviews?: AssistantPendingReview[]; questions?: AssistantDelegatedQuestion[] }> => {
+  const waits = await Promise.all(delegated.filter(child => child.state === "waiting-review" || child.state === "waiting-input").map(async ({ work_id, by }): Promise<{ reviews?: AssistantPendingReview[]; questions?: AssistantDelegatedQuestion[] }> => {
     try {
+      if (by?.tool) return { reviews: by.tool.session_key ? await link.reads.toolReviews(work, work_id, by.tool.session_key) : [] };
       const waiting = await link.delegations.waiting(work_id);
       if (!waiting) return {};
       if ("approval_in" in waiting) return { reviews: await link.reads.partReviews(store.get(actorId, work_id), waiting.approval_in) };
@@ -442,16 +451,9 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   if (sweepFailed) throw sweepFailed.error;
   const page = stream?.objects ? { items: stream.objects.objects, next_cursor: stream.objects.objects_next_cursor } : await link.reads.workObjectPage(work, {});
   const objects = { items: [...page.items, ...await link.reads.roundObjects(work, rounds, page.items)], next_cursor: page.next_cursor };
-  // Use the same lifetime receipt as archive, including after a reload or a grant in another window.
-  // An unreadable receipt cannot prove the ending, so keep the work view readable (needs-check).
-  const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
-    ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
-  const ending = owner && assistantWorkEnding(owner, work), grant = await ending?.read().catch(() => null);
-  // Archived after a stop, it still says that the person stopped it, and no longer goes on by a word of theirs.
-  const closed = grant?.lifecycle === "ended" && (grant.ended_reason === "archived" || grant.ended_reason === "stopped" && !work.delegated_by && !await ending!.mayResume().catch(() => true));
   const work_cards = store.workCards(work.work_id);
   const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work);
-  return { ...(terminal ? { terminal } : {}), ...await link.dispatcher.chosen(work), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
+  return { ...(terminal ? { terminal } : {}), ...await link.dispatcher.chosen(work), ...(remembering ? { remembering } : {}), 
     ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
     ...(assistant?.unsettled_writes || plugin?.unsettled_writes ? { unsettled_writes: [...assistant?.unsettled_writes ?? [], ...plugin?.unsettled_writes ?? []] } : {}),
     ...(work.handoff ? { handoff: work.handoff.facts,

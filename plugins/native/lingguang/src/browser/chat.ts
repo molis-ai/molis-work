@@ -2,7 +2,7 @@ import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/pla
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { askDialog, required, textCard, type ConversationPayload, type Failure, type LingguangPage, type Message, type Reading, type Spark } from "./page.js";
+import { askDialog, required, textCard, type ConversationPayload, type Failure, type LingguangPage, type Message, type Reading, type Spark, type SparkDetail } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -35,24 +35,29 @@ function createDraftCard(): { draft: HTMLElement; draftBody: HTMLParagraphElemen
 
 /*
  * Handing this spark to the Assistant: the spark itself and recent brainstorm messages.
- * Submitting the form sends the request. Attaching just the materials leaves the request in the editor.
+ * The person confirms what the dialog describes. Attaching alone leaves Send to them.
  */
-async function handOverSpark(page: LingguangPage, purpose: string, text: string): Promise<void> {
-  const { host, el, s } = page;
-  const base = s.editorBase, turn = s.askTurn, place = host.placeKey;
-  if (!base) return;
-  const current = () => page.life.alive && host.placeKey === place && s.askTurn === turn && s.editorBase === base && !s.wantedId && s.saveState === "saved" && !s.composing;
-  await page.save();
-  if (!current()) return;
-  const discussion = s.discussion;
-  if (discussion?.count && !s.recent) {
-    const result = await page.request<ConversationPayload>("GET", `${page.api}/conversations/${encodeURIComponent(discussion.id)}`);
-    if (!current() || s.discussion !== discussion) return;
-    const { spark_ids } = result.conversation;
-    if (spark_ids.length !== 1 || spark_ids[0] !== base.record.id) return;
-    s.recent = result.messages?.slice(-HANDOVER_MESSAGE_LIMIT);
+type Attachment = Pick<Spark, "title" | "body"> & { discussion: SparkDetail["discussion"] };
+const discussionOf = ({ conversation, messages }: ConversationPayload) =>
+  ({ id: conversation.id, updated_at: conversation.updated_at, count: messages?.length ?? 0 });
+const sameDiscussion = (a: Attachment["discussion"], b: Attachment["discussion"]) =>
+  (a?.count ?? 0) === (b?.count ?? 0) && (!a?.count || a.id === b?.id && a.updated_at === b.updated_at);
+
+// Sync can replace a turn without changing the count. The version lets us check a cached discussion without reading its history again.
+async function readAttachment({ request, api, s }: LingguangPage, id: string) {
+  const { discussion, recent } = s;
+  if (!discussion?.count || recent) {
+    const detail = await request<SparkDetail>("GET", api + "/" + encodeURIComponent(id));
+    return { ...detail, recent: sameDiscussion(discussion, detail.discussion) ? recent : undefined };
   }
-  const open = base.record, recent = s.recent ?? [];
+  const payload = await request<ConversationPayload>("GET", api + "/conversations/" + encodeURIComponent(discussion.id));
+  const { conversation, sparks, messages } = payload;
+  if (conversation.id !== discussion.id || conversation.spark_ids.length !== 1 || conversation.spark_ids[0] !== id || !messages) return;
+  return { spark: sparks?.[0], discussion: discussionOf(payload), recent: messages.slice(-HANDOVER_MESSAGE_LIMIT) };
+}
+
+function handOverSpark(page: LingguangPage, purpose: string, text: string, open: Spark): void {
+  const { host, el, s } = page, recent = s.recent ?? [];
   const name = open.title || uiText.text("lingguang.untitled");
   const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
   if (recent.length) {
@@ -61,6 +66,7 @@ async function handOverSpark(page: LingguangPage, purpose: string, text: string)
       text: recent.map(message => uiText.text("lingguang.handover.line", { who: roleName(message.role), text: message.body })).join("\n"),
     });
   }
+  const base = s.editorBase;
   page.showAsk(false);
   window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
     message_id: crypto.randomUUID(), purpose, source: { surface: host.pluginId, title: uiText.text("lingguang.page.title") },
@@ -106,13 +112,12 @@ export function installChat(page: LingguangPage): void {
     window.molisFit?.(el.chatInput);
   };
   el.chatInput.addEventListener("input", () => { if (s.conversation) unsent.set(s.conversation.id, el.chatInput.value); sendState(); });
-  const renderMessages = (messages: readonly Message[] | undefined) => {
-    const sparkIds = s.conversation?.spark_ids;
-    if (s.selected && s.conversation && sparkIds?.length === 1 && sparkIds[0] === s.selected.id) {
-      page.showDiscussion({ id: s.conversation.id, count: messages?.length ?? 0 });
+  const renderMessages = (payload: ConversationPayload) => {
+    const { conversation: { spark_ids }, messages } = payload;
+    if (s.selected && spark_ids.length === 1 && spark_ids[0] === s.selected.id) {
+      page.showDiscussion(discussionOf(payload));
       s.recent = messages?.slice(-HANDOVER_MESSAGE_LIMIT);
     }
-    if (el.askDialog.open) showAttachment();
     el.messagesEl.replaceChildren(...(messages ?? []).map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
     talk()?.pin();
   };
@@ -127,31 +132,54 @@ export function installChat(page: LingguangPage): void {
     bring.disabled = pending === s.askTurn;
     sendAsk.disabled = bring.disabled || !el.askInput.value.trim();
   };
-  const showAttachment = () => {
+  let shown: Attachment | undefined;
+  const showAttachment = (changed: boolean, spark?: Spark) => {
     const count = Math.min(s.discussion?.count ?? 0, HANDOVER_MESSAGE_LIMIT);
-    required(el.askForm, "[data-lingguang-ask-title]").textContent = el.titleInput.value || s.selected?.title || uiText.text("lingguang.untitled");
-    required(el.askForm, "[data-lingguang-ask-note]").textContent = count
-      ? uiText.text("lingguang.assistant.recent", { count }) : uiText.text("lingguang.assistant.note");
+    const title = spark?.title ?? el.titleInput.value.trim(), body = spark?.body ?? el.bodyInput.value;
+    shown = { title, body, discussion: s.discussion };
+    required(el.askForm, "[data-lingguang-ask-title]").textContent = title || uiText.text("lingguang.untitled");
+    const scope = count ? uiText.text("lingguang.assistant.recent", { count }) : uiText.text("lingguang.assistant.note");
+    required(el.askForm, "[data-lingguang-ask-note]").textContent = changed ? uiText.text("lingguang.assistant.changed", { scope }) : scope;
   };
   page.showAsk = open => {
     ++s.askTurn;
     el.askForm.hidden = !open;
     el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
     if (open) {
-      showAttachment();
+      showAttachment(false, s.saveState === "saved" ? s.editorBase?.record : undefined);
       showActions();
       el.askDialog.showModal();
-    } else if (el.askDialog.open) el.askDialog.close();
+    } else { shown = undefined; if (el.askDialog.open) el.askDialog.close(); }
   };
   el.askInput.addEventListener("input", showActions);
   el.askDialog.addEventListener("cancel", () => page.showAsk(false));
   page.handOver = async (purpose, text) => {
-    const turn = s.askTurn;
-    if (pending === turn) return;
+    const turn = s.askTurn, place = host.placeKey, id = s.editorBase?.record.id;
+    if (pending === turn || !shown || !id) return;
+    const current = () => page.life.alive && host.placeKey === place && s.askTurn === turn && s.editorBase?.record.id === id && !s.wantedId && s.saveState === "saved" && !s.composing;
     pending = turn;
     showActions();
-    try { await handOverSpark(page, purpose, text); }
-    catch (error) {
+    try {
+      await page.save();
+      if (!current()) return;
+      const { discussion, editorBase } = s;
+      const read = await readAttachment(page, id);
+      if (!current()) return;
+      if (s.editorBase !== editorBase || !sameDiscussion(s.discussion, discussion)) {
+        showAttachment(true, s.editorBase?.record);
+        return;
+      }
+      const spark = read?.spark;
+      if (!spark || spark.id !== id || spark.status !== "inbox") throw new Error(uiText.text("lingguang.error.gone"));
+      if (!sameDiscussion(discussion, read.discussion)) page.showDiscussion(read.discussion);
+      s.recent = read.recent;
+      if (shown.title !== spark.title || shown.body !== spark.body || !sameDiscussion(shown.discussion, read.discussion)
+        || (read.discussion?.count && !read.recent)) {
+        showAttachment(true, spark);
+        return;
+      }
+      handOverSpark(page, purpose, text, spark);
+    } catch (error) {
       if (s.askTurn !== turn) return;
       page.showAsk(false);
       page.showFailure(error, s.saveState === "failed" ? uiText.text("lingguang.save.failed") : undefined);
@@ -178,15 +206,32 @@ export function installChat(page: LingguangPage): void {
     }
   });
 
-  page.refreshConversation = async signal => {
-    const conversation = s.conversation, id = conversation?.id;
-    if (!id || s.sending) return false;
-    const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(id)}`, undefined, signal);
-    if (signal.aborted || s.conversation !== conversation || s.sending) return false;
+  // Only a newer result on screen supersedes a check. Starting a refresh that fails does not.
+  let started = 0, shownRead = 0;
+  const refreshConversation = async (signal: AbortSignal, checkReply?: () => void) => {
+    const conversation = s.conversation;
+    if (!conversation || s.sending) return false;
+    const read = ++started, notice = el.note.firstChild;
+    const current = () => !signal.aborted && read > shownRead && s.conversation === conversation;
+    let payload: ConversationPayload;
+    try {
+      payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
+    } catch (error) {
+      if (!checkReply) throw error;
+      if (current() && el.note.firstChild === notice) page.showFailure(error, undefined, { retry: checkReply });
+      return false;
+    }
+    if (!current()) return false;
     renderContext(el.views.hidden ? payload.sparks : []);
-    renderMessages(payload.messages);
+    renderMessages(payload);
+    shownRead = read;
+    if (checkReply) {
+      attempts.delete(conversation.id);
+      if (el.note.firstChild === notice) page.showNote("");
+    }
     return true;
   };
+  page.refreshConversation = refreshConversation;
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
     const own = ids.length === 1 && ids[0] === s.selected?.id;
@@ -228,7 +273,7 @@ export function installChat(page: LingguangPage): void {
     el.titleEl.textContent = own ? s.selected?.title || uiText.text("lingguang.untitled") : uiText.text("lingguang.action.brainstorm");
     renderContext(own ? [] : payload.sparks);
     talk()?.resume();
-    renderMessages(payload.messages);
+    renderMessages(payload);
     showWords();
     el.chatInput.focus({ preventScroll: true });
   };
@@ -257,6 +302,7 @@ export function installChat(page: LingguangPage): void {
     if (!s.conversation || s.sending) return;
     const conversationId = s.conversation.id, body = el.chatInput.value;
     if (!body.trim()) { el.chatInput.focus(); return; }
+    shownRead = started; // No read from before this send owns its cards or its failure notice.
     s.sending = true;
     page.showNote("", false);
     const { draft, draftBody } = createDraftCard();
@@ -290,12 +336,12 @@ export function installChat(page: LingguangPage): void {
       attempts.delete(conversationId);
       waiting = null;
       if (s.conversation?.id !== conversationId) {
-        if (s.discussion?.id === conversationId) page.showDiscussion({ id: conversationId, count: payload.messages?.length ?? 0 });
+        if (s.discussion?.id === conversationId) page.showDiscussion(discussionOf(payload));
         return;
       }
       s.conversation = payload.conversation;
       renderContext(el.views.hidden ? payload.sparks : []);
-      renderMessages(payload.messages);
+      renderMessages(payload);
     } catch (error) {
       settleDraft();
       waiting = null;
@@ -305,18 +351,12 @@ export function installChat(page: LingguangPage): void {
       if (s.conversation?.id !== conversationId) return;
       showWords();
       const current = () => s.conversation?.id === conversationId && attempts.get(conversationId) === attempt && !s.sending;
+      const checkReply = () => { if (current()) void refreshConversation(page.life.signal, checkReply); };
       if (isAbort(error)) page.showNote(uiText.text("lingguang.chat.stopped"));
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words are in the box either way.
       // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
       else page.showFailure(error, undefined, {
-        check_result: () => {
-          if (!current()) return;
-          void page.refreshConversation(page.life.signal).then(checked => {
-            if (!checked || !current()) return;
-            attempts.delete(conversationId);
-            page.showNote("");
-          }, (next: unknown) => { if (current()) page.showFailure(next); });
-        },
+        check_result: checkReply,
         retry: () => { if (current() && el.chatInput.value === body) el.chatForm.requestSubmit(); },
       });
     } finally {

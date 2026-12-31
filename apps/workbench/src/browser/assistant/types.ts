@@ -140,7 +140,7 @@ export interface Display {
   drawerOpen: boolean;
   presentation?: PresentationHandle; stepRow?: StepRowHandle | null;
 }
-export type SelectedText = { text: string; surface: HTMLElement | null; externalSession: boolean };
+export type SelectedText = { readonly text: string; readonly externalSession: boolean; readonly included: boolean };
 export interface Tray {
   files: AssistantMaterial[]; sel: SelectedText | null; materialRevision: number; background: PageMessage | null;
   removed: Set<string>; joined: Set<string>; delegatedMaterials: WeakSet<AssistantMaterial>;

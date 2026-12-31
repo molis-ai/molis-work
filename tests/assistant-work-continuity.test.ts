@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { toldNow } from "./fixtures/told-now.js";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -36,18 +37,6 @@ const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
-}
-
-function reply(tool?: { name: string; input: unknown }, text = "Done."): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name: tool.name, input: {} } : { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
 const NOTES_PLUGIN_ID = "51356ef3-5972-4da7-acd6-9636384c01ff";
@@ -96,7 +85,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     if (title !== undefined) return reply(undefined, title);
     const body = JSON.parse(raw);
     requests.push(body);
-    return (script[turn++] ?? (() => reply()))(body);
+    return (script[turn++] ?? (() => reply(undefined, "Done.")))(body);
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -106,7 +95,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, true, step)),
+    authority: async work => assistantRoundActions(local, work, (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, true, step)),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
     projectTitle: async () => "Fixture project",
     // H3's owner read, as the notes plugin would answer it: the note's label while it exists.

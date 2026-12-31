@@ -81,10 +81,11 @@ export async function briefsOf(ports: InboxContentPorts, caller: ActionCallConte
   const source_ids = [...new Set(entries.filter(isInboxSourceFault).map(entry => entry.subject_id))];
   return ports.briefs(caller, { item_ids, source_ids });
 }
-const openEntries = (ports: InboxContentPorts) => ports.entries().filter(entry => isActiveInboxStatus(entry.status));
+const openEntries = (ports: InboxContentPorts) => ports.entries({ active: true }).filter(entry => isActiveInboxStatus(entry.status));
 
 export interface InboxContentPorts {
-  entries(): readonly ContentEntry[];
+  /** Every entry of the Inbox; with `active`, those already handled may be left out. */
+  entries(only?: { active: boolean }): readonly ContentEntry[];
   entry(id: string): ContentEntry;
   /** Feed's names for the items and sources asked about; one that Feed no longer has is left out. */
   briefs(caller: ActionCallContext, ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<InboxBriefs>;

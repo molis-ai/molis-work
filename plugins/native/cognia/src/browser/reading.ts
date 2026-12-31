@@ -45,7 +45,7 @@ function openSheet(page: CogniaPage, bar: Bar): void {
 
 /** Closes the sheet and gives the list back its place; focus goes to the row the person came from. */
 export function fold(page: CogniaPage): void {
-  page.opening?.abort();
+  page.opening?.controller.abort();
   hideProof(page);
   const id = page.cur?.material.id ?? page.draft?.id ?? null;
   if (page.root.dataset.expanded !== "true" && !page.cur && !page.draft && !page.editing) return;
@@ -116,11 +116,11 @@ export function readMaterial(page: Pick<CogniaPage, "api">, id: string, revision
 /** Runs one reader fetch so a newer selection or fold cancels it cleanly. */
 async function withOpening<T>(page: CogniaPage, run: (signal: AbortSignal) => Promise<T>,
   { refresh, quiet }: { refresh?: AbortSignal; quiet?: boolean } = {}): Promise<{ value: T } | null> {
-  page.opening?.abort();
-  const opening = page.opening = new AbortController();
-  const signal = AbortSignal.any([opening.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
+  page.opening?.controller.abort();
+  const opening = page.opening = { controller: new AbortController(), refreshing: Boolean(refresh) };
+  const signal = AbortSignal.any([opening.controller.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
   // A quiet restore yields to interaction in this frame, even after its read has started.
-  const stop = (event: Event) => { if (event.isTrusted) opening.abort(); };
+  const stop = (event: Event) => { if (event.isTrusted) opening.controller.abort(); };
   if (quiet) { document.addEventListener("pointerdown", stop, true); document.addEventListener("keydown", stop, true); }
   try {
     const value = await run(signal);
@@ -266,10 +266,10 @@ const editorForm = (page: CogniaPage) => q<HTMLFormElement>(page, "[data-cognia-
 /** What is on the sheet now. An attachment has no text to write, so its body is never sent back changed. */
 function written(page: CogniaPage): Words {
   const data = new FormData(editorForm(page)), base = page.editing!.base;
-  // Textareas expose every line break as LF. Keep the original when this field was not edited.
+  // Textareas use LF even when the material came from a file with different line endings.
   const value = (name: "title" | "body") => {
     const field = data.get(name);
-    return field === null || field === base[name].replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? base[name] : String(field);
+    return field === null || field === base[name].replace(/\r\n?/gu, "\n") ? base[name] : String(field);
   };
   return { title: value("title"), body: value("body"), domain: String(data.get("domain_id") ?? base.domain) };
 }
@@ -387,7 +387,7 @@ const keepWords = (page: CogniaPage, id: string | null, sheet: HTMLElement): For
  */
 export async function openEditor(page: CogniaPage, material: Material | null): Promise<void> {
   // A read still under way would take the sheet from under the words.
-  page.opening?.abort();
+  page.opening?.controller.abort();
   closeEditor(page);
   const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
   const id = material?.id ?? null, pending = page.savingEdits?.get(id);
@@ -448,7 +448,7 @@ function putAway(page: CogniaPage): void {
 export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<void> {
   const editing = page.editing;
   if (!editing || (editing.saving && !discard)) return;
-  page.opening?.abort();
+  page.opening?.controller.abort();
   const top = editorForm(page).scrollTop;
   let cleared: Promise<void> | undefined;
   // During a save the original words can themselves be a new edit relative to the submitted text.
@@ -499,7 +499,7 @@ function sheetOf(words: Words): HTMLElement {
 
 /** A receipt may arrive after leaving the editor. Follow the current reader, never a historical version. */
 async function refreshWritten(page: CogniaPage, id: string): Promise<void> {
-  if (!page.editing && !page.opening && page.fixedRevision === undefined && page.cur?.material.id === id) {
+  if (!page.editing && (!page.opening || page.opening.refreshing) && page.fixedRevision === undefined && page.cur?.material.id === id) {
     try { await openMaterial(page, id, undefined, { refresh: page.host.scope.signal }); }
     catch (error) { noticeFailure(page, error, { retry: () => void refreshWritten(page, id) }); }
   }
@@ -527,7 +527,6 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   const { base } = editing;
   const { material, previous } = await page.api<{ material: Material; previous?: Material }>(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null,
     ...(editing.id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) });
-  if (previous) sayMerged(page, sent, base, previous, material);
   const here = () => page.editing === editing;
   // The version just written is read before the sheet turns back: editing it again must never start from the old text.
   const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
@@ -554,6 +553,7 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
     }
     await cleared;
   }
+  if (previous) sayMerged(page, sent, base, previous, material);
   await reload(page);
   if (read?.error && !here()) noticeFailure(page, read.error, { retry: () => void openMaterial(page, material.id).catch((next: unknown) => noticeFailure(page, next)) });
 }

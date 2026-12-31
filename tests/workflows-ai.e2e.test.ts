@@ -58,10 +58,23 @@ test("a workflow started on its page writes with what an earlier step read, wait
     await waitFor("document.querySelector('[data-wf-ask]')");
     assert.equal(await evaluate("document.querySelector('[data-wf-ask]').textContent"), instructions, "what the person wrote is shown as they wrote it");
     assert.equal(await evaluate("document.querySelector('[data-wf=start]').textContent.trim()"), text(index ? "workflows.page.again" : "workflows.page.start"));
+    assert.ok(await evaluate(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const back = box('[data-wf=list]'), node = box('[data-wf-step] > .wf-node'), title = box('[data-wf-title]');
+      return Math.abs((back.left + back.width / 2) - (node.left + node.width / 2)) <= 1 &&
+        Math.abs(title.left - box('[data-wf-ask]').left) <= 1 && title.right <= box('[data-wf=start]').left;
+    })()`), `${locale} ${width}: the back arrow follows the step numbers and the title follows the instructions`);
     await click("[data-wf=start]");
     await waitFor("document.querySelector('[data-wf-read]')", 30_000);
     assert.equal(await evaluate("document.querySelector('[data-wf-read]').value"), result.text);
-    assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), `${locale} ${width}: nothing slides sideways`);
+    assert.ok(await evaluate(`(() => {
+      const editor = document.querySelector('[data-wf-read]'), pane = editor.closest('[data-wf-workspace]');
+      const sentence = editor.closest('[data-wf-step]').querySelector('.wf-say').getBoundingClientRect();
+      const body = editor.getBoundingClientRect(), next = document.querySelector('[data-wf=read]').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= document.documentElement.clientWidth && pane.scrollWidth <= pane.clientWidth &&
+        Math.abs(body.left - sentence.left) <= 1 && Math.abs(body.right - sentence.right) <= 1 &&
+        Math.abs(next.left - body.left) <= 1 && next.top >= body.bottom;
+    })()`), `${locale} ${width}: review uses the whole step, with its action directly below and no sideways scroll`);
     // The person's own words are what goes on.
     await click("[data-wf-read]");
     await evaluate("document.querySelector('[data-wf-read]').setSelectionRange(0, 0)");

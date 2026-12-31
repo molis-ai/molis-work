@@ -170,7 +170,7 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
   assert.equal((await f.request("?project_id=other")).status, 403);
   assert.equal((await f.request("", { project_id: "other", title: "Denied" })).status, 403);
   assert.equal((await f.http<{ items: LingguangSpark[] }>("")).items.length, 3, "identity comes from the Runtime instance");
-  assert.deepEqual(await f.http("/discard", { ids: [third.id, second.id] }), { ok: true });
+  assert.equal((await f.http("/discard", { ids: [third.id, second.id] }) as { ok: boolean }).ok, true);
   await f.host.closeProject(f.project.reference);
   const kept = await f.http<{ items: LingguangSparkSummary[] }>("");
   assert.equal(kept.items.length, 1);
@@ -216,14 +216,15 @@ test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存�
   assert.equal((await read()).discussion, undefined, "opening the idea neither starts a conversation nor brings in a group discussion");
   assert.equal((await read()).discussion, undefined, "a second read still has no conversation");
   const opened = await f.http<LingguangConversationState>("/conversations", { spark_ids: [spark.id] });
-  assert.deepEqual((await read()).discussion, { id: opened.conversation.id, count: 0 });
+  assert.deepEqual((await read()).discussion, { id: opened.conversation.id, updated_at: opened.conversation.updated_at, count: 0 });
   assert.equal(opened.sparks[0]?.body, "改过的正文");
   const replied = await f.http<LingguangConversationState>(`/conversations/${opened.conversation.id}/messages`, { body: "明天试试" });
+  assert.ok(replied.conversation.updated_at > opened.conversation.updated_at);
   assert.deepEqual(replied.messages.map(row => [row.role, row.body]), [["user", "明天试试"], ["assistant", "可以先记录明天窗边光线的变化。"]]);
   const reopened = openLingguangStore(f.home, f.project.project_id);
   try {
     assert.deepEqual(reopened.openConversation([spark.id]).messages, replied.messages);
-    assert.deepEqual((await read()).discussion, { id: opened.conversation.id, count: 2 });
+    assert.deepEqual((await read()).discussion, { id: opened.conversation.id, updated_at: replied.conversation.updated_at, count: 2 });
   } finally { reopened.close(); }
 });
 

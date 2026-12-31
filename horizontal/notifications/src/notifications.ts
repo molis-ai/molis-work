@@ -249,9 +249,9 @@ export class Notifications<Content extends object> {
   }
   removeQuietRule(ruleId: string): void { this.#set("quiet", ruleId, null); }
 
-  /** Where the person's quiet times hold back this kind's banner now: on every page (`true`), or with one of these in front. */
-  quiet(kind: NotificationKindRef): true | readonly string[] {
-    const places = this.quietRules().filter(rule => !rule.except.some(one => kindId(one) === kindId(kind))).map(rule => quietNow(rule, this.#now()));
+  /** Where the person's quiet times hold back this kind's banner now: on every page (`true`), or with one of these in front. None: something that is no notification, which no rule lets through. */
+  quiet(kind: NotificationKindRef | null): true | readonly string[] {
+    const places = this.quietRules().filter(rule => !(kind && rule.except.some(one => kindId(one) === kindId(kind)))).map(rule => quietNow(rule, this.#now()));
     return places.includes(true) || [...new Set(places.flatMap(one => one === true ? [] : one))];
   }
 

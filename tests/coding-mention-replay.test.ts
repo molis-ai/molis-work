@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { ended, command, wrote } from "./fixtures/coding-round.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentPickedMaterialKey, type AgentPickedMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,22 +10,27 @@ import { requestData } from "./coding-request-data.js";
 import { saveRound } from "../plugins/native/coding/src/rounds.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
-// 62-4B-1a: what the person named with @ for a round is kept with the round (`replay.mentions`), so redoing it, or going on from where it
-// stopped, takes the same picks again with the session's own, each read as it is then. A read-only check carries only the original receipt and takes none of those picks.
-
-test("62-4B-1a a repeat and a continuation from where it stopped take the round's @ picks again; a rerun check takes none", async t => {
+function rounds(t: TestContext) {
   t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
   const values = new Map<string, string>();
   const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
   const context = { services: { storage } } as never;
   const record = { session_id: "s1", runtime_id: "prologue", runtime_session_id: "rs1" } as never;
   const ref = { session_id: "rs1", run_id: "r1" };
+  const next = { ...ref, run_id: "r2" }, run = ended([], { ref, frozen: { text_materials: [] } });
+  const replay = ended([], { ref: next, frozen: { text_materials: [] } });
+  const session = { latest_run: run };
+  const actions = { invoke: async (_action: unknown, [, asked]: [unknown, (typeof ref)?]) => !asked ? session : asked.run_id === ref.run_id ? run : replay } as never;
+  const open = (body: Record<string, unknown>) => roundOpening(context, actions, record, body, null, {});
+  return { open, storage, ref, next, run, replay, session, values };
+}
+
+test("62-4B-1a a repeat and a continuation from where it stopped take the round's @ picks again; a read-only check takes none", async t => {
+  const { open, storage, ref, run } = rounds(t);
   const named: AgentPickedMaterial = { ref: { subject: { kind: "workspace_file", id: "ws:src/a.ts" }, pin: { mode: "current", read_revision: "a".repeat(64) },
     range: { anchor: "currentStreak", line: 3, length: 4 } }, title: "currentStreak", changed: "read-latest" };
   const picked: AgentPickedMaterial = { ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "current", read_revision: "r1" } }, title: "Notes" };
-  const activity = [{ name: "run-command", activity_kind: "command", call_id: "call-1", target: "node --check a.ts", state: "completed", command_end: 0 }];
-  const actions = { invoke: async () => ({ ref, frozen: { text_materials: [] }, activity }) } as never;
-  const open = (body: Record<string, unknown>) => roundOpening(context, actions, record, body, null, {});
+  Object.assign(run, ended([wrote("a"), command("call-1", "node --check a.ts", 0), wrote("b")], { ref }));
 
   // The round the person sent: the @ pick is kept to go again; the ＋ pick is one a repeat must be sent again.
   const first = await open({ task: "修好它", materials: [named, picked] });
@@ -40,11 +46,48 @@ test("62-4B-1a a repeat and a continuation from where it stopped take the round'
   // Sent again with the round, it goes once.
   const again = await open({ repeat_run_id: "r1", materials: [picked, named] });
   assert.deepEqual([again.selectedMaterials, again.carriedMentions], [[picked, named], []], "sent with this request, it is the person's own again");
-  // A rerun of the round's check takes none.
-  const check = await open({ continued_from: ref, rerun_check: "call-1" });
+  // Reading the previous check takes none.
+  const check = await open({ continued_from: ref, read_check: { call_id: "call-1" } });
   assert.deepEqual([check.selectedMaterials, check.receipt.replay?.mentions], [[], undefined]);
   // A repeat without the ＋ pick it needs is refused, as before.
   await assert.rejects(open({ repeat_run_id: "r1" }), { text_key: "coding.turn.redo-unavailable" });
+});
+
+test("checking and resuming read only the source shown, even if another turn or check has arrived", async t => {
+  const { open, storage, ref, next, run, replay, session, values } = rounds(t);
+  const project = { continued_from: ref, read_check: "project" };
+  const one = { continued_from: ref, read_check: { call_id: "c" } };
+  const repeat = { repeat_run_id: next.run_id }, resume = { continued_from: next, resume: "from-stop" };
+  const changed = { text_key: "coding.round.card.check-changed" };
+  const write = wrote("a"), checked = command("c", "pnpm test", 0);
+  const replaying = async (body: object, material: string, expected: object) => {
+    const read = await open({ ...body });
+    assert.deepEqual(requestData(read.opening.text, material), { operation: "read_only_check", run: ref, ...expected });
+    assert.equal(read.receipt.request, "只读检查");
+    saveRound(storage, next, read.receipt);
+    session.latest_run = replay;
+    for (const again of [repeat, resume]) assert.deepEqual((await open(again)).opening, read.opening);
+  };
+  Object.assign(run, ended([write], { ref }));
+  await replaying(project, "project_check", {});
+  await assert.rejects(open(project), changed, "the previous window no longer shows the newest turn");
+  session.latest_run = run;
+  Object.assign(run, { checks: { runs: [], unseen: 1 } });
+  await assert.rejects(open(project), changed);
+  await assert.rejects(open(repeat), changed);
+  Object.assign(run, ended([write, checked, wrote("b")], { ref, checks: undefined }));
+  await assert.rejects(open(resume), changed);
+  await replaying(one, "previous_check", { call_id: "c", tool: "run-command", target_summary: "pnpm test" });
+  for (const extra of [checked, command("different", "pnpm lint", 0)]) {
+    Object.assign(run, { activity: [write, checked, extra, wrote("b")] });
+    for (const again of [one, repeat, resume]) await assert.rejects(open(again), changed);
+  }
+  Object.assign(run, { activity: [write, { ...checked, target: "pnpm lint" }, wrote("b")] });
+  for (const again of [repeat, resume]) await assert.rejects(open(again), changed);
+  Object.assign(replay, { frozen: { role_id: "reader", text_materials: [{ material_id: "rerun-check" }] },
+    original_input: { written_by: "person", text: "Fix the code" } });
+  values.clear();
+  await assert.rejects(open(resume), changed, "a lost receipt cannot turn a check into the previous development task");
 });
 
 test("62-4B-1a a carried @ pick that cannot be read now is left out and named to the round; any other refusal stands", async () => {
@@ -76,49 +119,4 @@ test("62-4B-1a a round in a worktree reads its @ picks of the workspace there it
   assert.deepEqual(split, { read: [plus, note], own: [file, folder, definition] });
   assert.deepEqual(requestData(worktreeReads(split.own).text, "mentions_read_in_worktree"), { items: [{ path: "src/a.ts" }, { path: "src/lib/" }, { path: "src/a.ts", line: 3, name: "currentStreak" }] },
     "listed as data, in no person's words");
-});
-
-test("a read-only check revalidates its source on the first click, a retry, a skill change and a continuation", async t => {
-  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
-  const values = new Map<string, string>();
-  const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
-  const context = { services: { storage } } as never;
-  const record = { session_id: "s", runtime_id: "prologue", runtime_session_id: "rs" } as never;
-  const ref = { session_id: "rs", run_id: "source" }, next = { session_id: "rs", run_id: "check" };
-  const write = { name: "write", call_id: "w", activity_kind: "file-change", target: "a.ts", state: "completed" };
-  const command = { name: "run-command", call_id: "c", activity_kind: "command", target: "pnpm test", state: "completed", command_end: 0 };
-  const source = { ref, activity: [write], command_outputs: [] as { run_id: string; call_id: string }[] };
-  const actions = { invoke: async (_action: unknown, [, asked]: [unknown, typeof ref]) => ({
-    frozen: { text_materials: [], directory: { canonical_path: "/repo", realpath_verified: true } },
-    ...(asked.run_id === ref.run_id ? source : { ref: next, activity: [] }),
-  }) } as never;
-  const open = (body: Record<string, unknown>) => roundOpening(context, actions, record, body, null, {});
-  saveRound(storage, ref, { request: "Original edit", origin_task: "Original edit" });
-  const project = { continued_from: ref, project_check: true };
-  const one = { continued_from: ref, rerun_check: "c" };
-  const repeat = { repeat_run_id: next.run_id }, resume = { continued_from: next, resume: "from-stop" };
-  const changed = { text_key: "coding.round.card.check-changed" };
-  const whole = await open(project);
-  assert.deepEqual(requestData(whole.opening.text, "project_check"), { operation: "read_only_check", run: ref });
-  assert.equal(whole.receipt.request, "只读检查");
-  saveRound(storage, next, whole.receipt);
-  for (const request of [repeat, resume]) assert.deepEqual((await open(request)).opening, whole.opening);
-  source.command_outputs.push({ run_id: "source", call_id: "w:diagnostics" });
-  await assert.rejects(open(project), changed);
-  source.command_outputs.length = 0;
-  source.activity.push(command, { ...write, call_id: "w2" });
-  for (const request of [project, repeat, resume]) await assert.rejects(open(request), changed);
-  const previous = await open(one);
-  assert.deepEqual(requestData(previous.opening.text, "previous_check"), {
-    operation: "read_only_check", run: ref, call_id: "c", tool: "run-command", target_summary: "pnpm test",
-  });
-  saveRound(storage, next, previous.receipt);
-  for (const request of [repeat, resume]) assert.deepEqual((await open(request)).opening, previous.opening);
-  source.activity.push({ ...command, call_id: "different" });
-  for (const request of [one, repeat, resume]) await assert.rejects(open(request), changed);
-  source.activity.pop();
-  command.target = "another check";
-  for (const request of [repeat, resume]) await assert.rejects(open(request), changed);
-  source.activity.push({ ...command });
-  await assert.rejects(open(one), changed);
 });

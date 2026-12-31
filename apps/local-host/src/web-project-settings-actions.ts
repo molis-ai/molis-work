@@ -1,8 +1,9 @@
 import { visibleProjects } from "./team-project-scope.js";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, assertCallerCurrent, bindActionHandler, defineActionUsagesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -45,6 +46,8 @@ export function projectDeletionLabels(home: string, projectId?: string) {
 }
 
 export const PROJECTS_PROVIDER_ID = "system.projects";
+
+const navigationPins = (home: string | undefined) => readNavigationPins(home, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, home)));
 
 export type ProjectSettingsHost = Pick<HostProjects, "lifecycle"> & Partial<Pick<HostActionClients, "actionClient" | "homeActionClient">>;
 
@@ -355,8 +358,7 @@ export const projectSettingsActions = {
   }, (entry, _input, caller) => {
     assertCallerCurrent(caller);
     entry.assertCurrent?.();
-    const pinned = readNavigationPins(entry.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, entry.homeDirectory)));
-    return { pinned };
+    return { pinned: navigationPins(entry.homeDirectory) };
   }),
   navigationPinsWrite: projectSettingsDoor.define({
     capability_id: "navigation.pins.write",
@@ -380,13 +382,20 @@ export const projectSettingsActions = {
   }),
 };
 
-export function projectSettingsProvider(): ActionProviderRegistration {
-  return webEntryProvider(
+const navigationUsages = defineActionUsagesAction("navigation.usages", "Navigation usages", [], "home");
+/** The person's own sidebar, as its pins are: nobody else asks about it. A pin opens the plugin, so it is no use of one action. */
+const navigationReporter: typeof navigationUsages = { ...navigationUsages, action: { ...navigationUsages.action, audiences: ["user"] } };
+
+export function projectSettingsProvider(home?: string): ActionProviderRegistration {
+  const provider = webEntryProvider(
     PROJECTS_PROVIDER_ID,
     "项目",
     Object.values(projectSettingsActions),
     { owner: "workbench", key: "workbench.provider.projects" },
   );
+  return !home ? provider : { ...provider, definitions: [...provider.definitions, navigationReporter], handlers: [...provider.handlers,
+    bindActionHandler(navigationReporter, ({ plugin_id }, caller) => ({ usages: plugin_id && navigationPins(home).includes(plugin_id)
+      ? [{ usage_id: plugin_id, title: readWorkbenchText("workbench.action-usages.navigation.pinned", caller.locale), enabled: true }] : [] }))] };
 }
 
 /** Records a completed MCP project deletion in ActionCallLog without touching disk on refused or conflicting calls (S-03/S-07). */

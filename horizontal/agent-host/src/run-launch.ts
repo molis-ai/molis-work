@@ -185,7 +185,7 @@ async function bindStartSession(
 ) {
   const { state, queued, lead, led, leadWith, resolvedTextMaterials } = prep;
   const adapter = ctx.host.adapter(runtimeId);
-  if (authority.delegation && !ctx.host.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("Runtime has no work delegation service", { key: "common.error.invalid" });
+  if (authority.work && !ctx.host.workLifetimes(runtimeId)) throw agentErrors.capability_unavailable("Runtime keeps no work lifetimes", { key: "common.error.invalid" });
   const worktrees = await worktreesFor(authority, state.request.directory);
   const { role, place } = checkStartRole(adapter, runtimeId, state.request, authority, worktrees);
   const session = await adapter.readSession(state.request.session);
@@ -194,7 +194,7 @@ async function bindStartSession(
   const { continues } = session;
   if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,
     title: "Earlier in this conversation", text: await conversationText(adapter, continues) }));
-  const { delegation, childSlot } = sessionBinding(ctx.host, authority, session, role.role_id);
+  const { work, childSlot } = sessionBinding(ctx.host, authority, session, role.role_id);
   const { character, execution, hostTools: heldTools } = selectStartCharacter(role, state.request, authority);
   // One of a single call of the plugin's ends with its answer: it leaves nothing waiting, and nobody opens it to answer a question there.
   const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait" && tool !== "ask-user") : heldTools;
@@ -239,7 +239,7 @@ async function bindStartSession(
     const record = await stoppedRoundMaterial({ adapter, reviews: ctx.reviews }, state.request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
     resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
   }
-  return { adapter, role, place, session, handouts, delegation, childSlot, character, execution, characterTools, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
+  return { adapter, role, place, session, handouts, work, childSlot, character, execution, characterTools, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
 }
 
 type BoundSession = Awaited<ReturnType<typeof bindStartSession>>;
@@ -402,7 +402,7 @@ export async function launchAgentRun(
     const bound = await bindStartSession(ctx, runtimeId, prep, authority, questionsRef);
     const caps = await freezeStartCapabilities(ctx, runtimeId, prep, bound, authority);
     const { state: { request }, dispatch, resolvedTextMaterials, saw_pick } = prep;
-    const { adapter, role, place, session, handouts, delegation, childSlot, character, execution, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
+    const { adapter, role, place, session, handouts, work, childSlot, character, execution, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
     const { skills, actionRefs, memory, context, source, actions, gateway, memoryLookup, lookups, mcp, sources, compaction, subagents, hostTools } = caps;
     const { session_id } = session.session, { conversation: rules } = authority.manifest;
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(item => [item.child_run.run_id, item]));
@@ -449,7 +449,8 @@ export async function launchAgentRun(
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
         // A round for what another plugin handed over, its AI or a call of its own, has no side panel, like a role's (S-surface-round).
-        ...(authority.sidePanel && !part && !(ctx.parts?.sentFor?.(session_id) && !(handouts && byPerson(handouts, session_id, opens))) ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
+        ...(part || ctx.parts?.sentFor?.(session_id) && !(handouts && byPerson(handouts, session_id, opens)) ? {}
+          : authority.sidePanel ? { side_panel: authority.sidePanel } : authority.sidePanelOff ? { side_panel_off: true as const } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
         ...(caller_tells ? { caller_tells: [...caller_tells] } : {}),
         prompts: prompts.map(prompt => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
@@ -472,7 +473,7 @@ export async function launchAgentRun(
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work, session_id: session.session.session_id }, request, context, memory, lookups).subagentGateway } : {}),
-      ...(delegation ? { delegation: structuredClone(delegation) } : {}),
+      ...(work ? { work: structuredClone(work) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
     if (widensFrozen(handle, { request, role, execution, actionRefs, gateway, character, characterSkillIds, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {

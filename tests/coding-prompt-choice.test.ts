@@ -310,7 +310,7 @@ test("the result button starts one read-only round, without steering, rewriting 
     const request = starts[0]!;
     assert.equal(request.intent, "discuss");
     assert.deepEqual(request.continued_from, ref);
-    assert.deepEqual([request.project_check, request.rerun_check], stale ? [undefined, "c"] : [true, undefined]);
+    assert.deepEqual(request.read_check, stale ? { call_id: "c" } : "project");
     assert.deepEqual([request.task, request.original_input, request.command_prompt], [undefined, undefined, undefined]);
     assert.ok(!JSON.stringify(request).includes("pnpm test"));
     assert.deepEqual([s.intent, structuredClone(s.configurations), page.input.value], [intent, old, words]);
@@ -329,6 +329,8 @@ test("a read-only check, continuation and redo stay in the source folder or work
   const sent: AgentStartRequest[] = [], ref = { session_id: "runtime", run_id: "edit" };
   let tree = false, stale = false;
   const read = "git.writers.list";
+  const source = () => ({ role_id: "builder", text_materials: [], directory: { canonical_path: tree ? "/copy" : "/a", realpath_verified: true },
+    directories: { default: "a", execution: tree ? { kind: "worktree", worktree_id: "copy" } : { kind: "folder", workspace_id: "a" } } });
   const actions = {
     availability: ({ capability_id }: { capability_id: string }) => ({ available: capability_id === read }),
     async invoke({ capability_id: id }: { capability_id: string }, args: unknown[]) {
@@ -337,9 +339,9 @@ test("a read-only check, continuation and redo stay in the source folder or work
       if (id === agent.listActions.capability_id) return [];
       if (id === projectDirectoryActions.get.capability_id) return { directories: ["a", "b"].map(workspace_id => ({ workspace_id, canonical_path: "/" + workspace_id, realpath_verified: true })) };
       if (id === read) return ["copy", "other"].map(worktree_id => ({ worktree_id, canonical_path: "/copy" }));
+      if (id === agent.readSession.capability_id) return { runs: [ref], latest_run: ended([wrote("w")], { ref, frozen: source() }) };
       if (id === agent.readRun.capability_id) return ended(stale ? [wrote("w"), command("c", "pnpm test", 0), wrote("w2")] : [wrote("w")], {
-        ref: args[1], frozen: { role_id: "builder", text_materials: [], directory: { canonical_path: tree ? "/copy" : "/a", realpath_verified: true },
-          directories: { default: "a", execution: tree ? { kind: "worktree", worktree_id: "copy" } : { kind: "folder", workspace_id: "a" } } },
+        ref: args[1], frozen: source(),
       });
       if (id === agent.startRun.capability_id) {
         sent.push(args[1] as AgentStartRequest);
@@ -358,7 +360,7 @@ test("a read-only check, continuation and redo stay in the source folder or work
   });
   for (tree of [false, true]) for (stale of [false, true]) {
     const original = tree ? { worktree_id: "copy" } : {}, other = tree ? { worktree_id: "other" } : { workspace_id: "b" };
-    const check = { continued_from: ref, ...(stale ? { rerun_check: "c" } : { project_check: true }) };
+    const check = { continued_from: ref, read_check: stale ? { call_id: "c" } : "project" };
     const id = "check-" + (sent.length + 1);
     for (const operation of [check, { repeat_run_id: id }, { continued_from: { ...ref, run_id: id }, resume: "from-stop" }]) {
       const before = sent.length;

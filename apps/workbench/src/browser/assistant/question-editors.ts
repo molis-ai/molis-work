@@ -51,7 +51,7 @@ export function folderPicker(api: Api, say: ReadText, context: () => string | nu
  */
 export function namePicker(store: Store, say: ReadText, slot: () => string, list: () => Promise<AssistantNameable[]> | null) {
   const kept = (): AssistantNamed[] => { try { return JSON.parse(store.get(slot()) ?? "[]"); } catch { return []; } };
-  const hintOf = ({ plugin, problem }: AssistantNameable) => problem ?? say(plugin ? "workbench.assistant-name.plugin" : "workbench.assistant-name.role");
+  const hintOf = ({ plugin, tool, problem }: AssistantNameable) => problem ?? say(plugin ? "workbench.assistant-name.plugin" : tool ? "workbench.assistant-name.tool" : "workbench.assistant-name.role");
   let listed: { slot: string; rows: Promise<AssistantNameable[]> } | undefined;
   /** Whose name that is, from now on, where it stands in their words. */
   const keep = ({ id, title }: AssistantNamed, at = slot()) => { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { id, title }].slice(-30))); };
@@ -83,8 +83,8 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
       if (signal.aborted || at !== slot()) return [];
       // The folders and what the search finds are still there to pick.
       if (!rows) return [{ title: say("workbench.assistant-name.unread"), hint: "", group: say("workbench.assistant-name.group"), icon: "circle-alert", disabled: true, pick() {} }];
-      return rows.filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row => ({ ...row, hint: hintOf(row) })).map(({ id, title, hint, plugin }) => ({
-        title, hint, label: "@" + title, group: say("workbench.assistant-name.group"), icon: plugin ? "package" : "user",
+      return rows.filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row => ({ ...row, hint: hintOf(row) })).map(({ id, title, hint, plugin, tool }) => ({
+        title, hint, label: "@" + title, group: say(tool ? "workbench.assistant-name.group-tools" : "workbench.assistant-name.group"), icon: plugin ? "package" : tool ? "terminal" : "user",
         pick() { keep({ id, title }, at); },
       }));
     },

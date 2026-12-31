@@ -1,5 +1,5 @@
 import { EFFECT_CLASSES, type ActionDefinition, type EffectClass, type ExactActionReference } from "../platform/actions.js";
-import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
+import { ACTION_SUBJECT_SCHEMA, defineActionUsagesAction, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
 import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, presentationLedeLatestSchema, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeLatest, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
@@ -426,7 +426,9 @@ export interface HomeRowOverride {
 }
 export interface HomeLayout { blocks: HomeBlock[]; row_overrides?: HomeRowOverride[] }
 /** The person's home as it is arranged now: `layout` null is the default arrangement. `can_undo` while there is a step to go back. */
-export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean }
+export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean;
+  /** On a write that changed it: names that change, for `surfaces.home-layout.undo` to take back that one and no other. */
+  change_id?: string }
 
 const blockCount = { type: "integer", minimum: 1 } as const;
 const homeBlock = <const Required extends readonly string[], const Properties extends Record<string, unknown>>(required: Required, properties: Properties) => ({ type: "object", required: ["id", "kind", ...required], properties: {
@@ -485,7 +487,8 @@ export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
 ] } as const;
 
 const HOME_LAYOUT_STATE_SCHEMA = { type: "object", required: ["layout", "can_undo"],
-  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" } } };
+  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" }, change_id: text } };
+const UNDO_LAYOUT = { undo: { capability_id: "surfaces.home-layout.undo", input: { change_id: "change_id" } } } as const;
 const homeLayoutAction = (title: string, description: string) => ({ title, description, kind: "operation" as const, scope: "project" as const,
   effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], output_schema: HOME_LAYOUT_STATE_SCHEMA });
 
@@ -498,6 +501,8 @@ export interface HomeLayoutSave {
   /** For a merge or a kept card, the layout the change was based on, including an empty home. */
   reviewed_layout?: HomeLayout | null;
 }
+
+const homeUsages = defineActionUsagesAction("surfaces.home-layout.usages", "Home page usages", []);
 
 /**
  * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant
@@ -515,7 +520,7 @@ export const homeLayoutActions = {
   save: {
     capability_id: "surfaces.home-layout.save",
     operation: "command",
-    action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected. This only arranges that page; it shows nothing in the conversation."),
+    action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected. This only arranges that page; it shows nothing in the conversation."), ...UNDO_LAYOUT,
       input_schema: inputSchemaFor<HomeLayoutSave>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA,
         replacing: { type: "object", required: ["block_id", "piece_id"], properties: { block_id: text, piece_id: text, suggest_name: { const: true } } },
         reviewed_layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] },
@@ -524,13 +529,15 @@ export const homeLayoutActions = {
   undo: {
     capability_id: "surfaces.home-layout.undo",
     operation: "command",
-    action: { ...homeLayoutAction("Undo a layout change", "Restore the previous project home layout. Undoing again returns to the layout just replaced."),
-      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
-  } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+    action: { ...homeLayoutAction("Undo a layout change", "Restore the previous project home layout. Undoing again returns to the layout just replaced. Give change_id to take back only that change: refused once the layout changed again."),
+      input_schema: inputSchemaFor<{ change_id?: string }>()({ type: "object", properties: { change_id: text } }) },
+  } as ActionDefinition<{ change_id?: string }, HomeLayoutState>,
   reset: {
     capability_id: "surfaces.home-layout.reset",
     operation: "command",
-    action: { ...homeLayoutAction("Reset home layout", "Reset the project home layout to its default and keep the previous one for undo."),
+    action: { ...homeLayoutAction("Reset home layout", "Reset the project home layout to its default and keep the previous one for undo."), ...UNDO_LAYOUT,
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+  /** What stands on it of a plugin, or keeps an action of one: for whoever asks where that is used. */
+  usages: { ...homeUsages, action: { ...homeUsages.action, audiences: ["user", "agent"] } } as typeof homeUsages,
 };

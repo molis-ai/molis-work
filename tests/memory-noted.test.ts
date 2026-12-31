@@ -8,7 +8,7 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // Under the latest answer: what was kept since the person last spoke, in one folded line, and what can be done about it there (116-4).
 type Noted = typeof import("../apps/workbench/src/browser/memory/noted.js");
-const { keptSince, notedLine, notedUnder } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL }) as Noted;
+const { keptSince, notedLine, notedLines, notedUnder } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL }) as Noted;
 const place = { project_id: "river", title: "河岸 <放映会>" };
 const change = (memory_id: string, now: string[] | null | undefined, more: Partial<MemoryKept> = {}) => ({ change_id: "change-" + memory_id, kind: "auto_kept", memory_id, spaces: ["river"], text: "通知里别用感叹号", at: "2026-12-29T08:00:05.000Z", state: "active", undoable: true, ...(now === undefined ? {} : { now }), ...more }) as MemoryKept;
 const words = (html: string) => html.replace(/<[^>]+>/gu, "|").replace(/\|+/gu, "|"), acts = (html: string) => [...html.matchAll(/data-memory-noted="(\w+)"/gu)].map(match => match[1]);
@@ -66,15 +66,39 @@ test("only what was kept since the person last spoke, one for each memory in the
   assert.deepEqual(ids(again, since), ["change-b"], "changed again and only that taken back: the first is what is kept");
 });
 
+test("what the night added has a line of its own under the answer, with the same ways to widen it and take it back", () => {
+  const since = "2026-12-30T08:00:00.000Z", said = change("a", ["river"], { at: "2026-12-30T08:00:02.000Z" }), night = (id: string, more: Partial<MemoryKept> = {}) => change(id, ["river"], { at: "2026-12-30T04:00:00.000Z", night: true, text: "通知先写要做什么", ...more });
+  const lines = (...all: MemoryKept[]) => [...notedLines(all, since, place).matchAll(/<summary[^>]*>(.*?)<\/summary>/gu)].map(match => match[1]!.replace(/<[^>]+>/gu, ""));
+  assert.deepEqual(lines(said), ["已记录「通知里别用感叹号」"]);
+  assert.deepEqual(lines(night("p")), ["夜里整理时记录了「通知先写要做什么」"]);
+  assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜里整理时记录了 2 条记忆"]);
+  assert.deepEqual(acts(notedLines([night("p")], since, place)), ["everywhere", "undo"]);
+  assert.deepEqual(lines(night("p", { now: null })), [], "forgotten elsewhere since");
+  assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜里整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
+});
+
+test("the Assistant's page asks for the night's once for each latest answer, and again only when memories change", async () => {
+  const asked: string[] = []; let drawn = 0, answer: MemoryKept[] = [change("n", ["river"], { night: true }), change("a", ["river"])];
+  const { nightLine } = browserModule("memory/night-line", { t: { text: pageText("zh") }, URLSearchParams, encodeURIComponent, molisWorkRequest: async (path: string) => { asked.push(path); return { kept: answer, place: {} }; } }) as typeof import("../apps/workbench/src/browser/memory/night-line.js");
+  const line = nightLine({ drawn: () => { drawn++; }, signal: new AbortController().signal }), work = { kind: "assistant", id: "w1", project_id: "river" }, since = "2026-12-30T08:00:00.000Z", settle = () => new Promise(done => setImmediate(done));
+  assert.equal(line.under(work, since).length, 0);
+  line.under(work, since); await settle();
+  assert.deepEqual([[...line.under(work, since)].map(one => one.memory_id), drawn, asked], [["n"], 1, [`/projects/river/api/memory/sessions/assistant/w1/kept?since=${encodeURIComponent(since)}`]]);
+  answer = []; await line.reload();
+  assert.deepEqual([line.kept().length, asked.length], [0, 2]);
+  line.under(work, "2026-12-30T09:00:00.000Z"); await settle();
+  assert.equal(asked.length, 3, "their next message begins anew");
+});
+
 test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {
   const sent: string[] = [], timers: (() => void)[] = [], told: string[] = []; let fail = false, over = false, reloads = 0;
   const { keptSince: visible, notedLine: draw, notedAnswers } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { dispatchEvent: (event: { type: string }) => { told.push(event.type); } }, CustomEvent,
     window: { setTimeout: (run: () => void) => { timers.push(run); } } }) as Noted;
   // Forgotten, the service gives none of its words any more.
   const one = change("a", ["river"]), gone = change("a", null, { text: "" }), shown = (now: MemoryKept) => acts(draw(visible([now], ""), place));
-  const lastRead = [one];
+  const lastRead = [one], overnight = [change("a", ["river"], { night: true }), change("b", ["river"], { night: true })];
   let painted = "";
-  const { takeBack, keepAfterAll } = notedAnswers({ conversation: () => "river", kept: () => lastRead, reload: async () => {
+  const { takeBack, keepAfterAll } = notedAnswers({ conversation: () => "river", kept: () => lastRead, nightly: () => overnight, reload: async () => {
     reloads++;
     painted = draw(visible(lastRead, ""), place);
     if (over) throw new Error("read offline");
@@ -90,6 +114,7 @@ test("taken back, the same line brings it back until its minute is over; an answ
   timers.at(-1)!();
   assert.equal(painted, "", "neither the words nor the old actions reappear if both reads failed");
   assert.deepEqual(shown(gone), [], "its minute is over");
+  assert.deepEqual(overnight.map(one => one.memory_id), ["b"], "the night must also drop those words, without losing its other memories");
   over = false;
   assert.equal(draw(visible([gone], ""), place), "", "the forgotten words are no longer shown either");
   await takeBack(change("b", ["river"], { kind: "auto_replaced" })); assert.equal(sent.at(-1), "/changes/change-b/undo", "what replaced an older one goes back to it");
@@ -164,7 +189,7 @@ test("a work a plugin carries is told what was kept in the plugin's conversation
   const asked: object[] = [], own = change("a", undefined, { at: "2026-12-29T08:00:01.000Z" }), there = change("b", undefined, { at: "2026-12-29T08:00:03.000Z" });
   const memory = { changes: async (_caller: unknown, filter: { work_id?: string; session_id?: string }) => { asked.push(filter); return filter.session_id ? [there, own] : [own]; }, list: async () => ({ items: [{ memory_id: "a", spaces: ["river"] }] }) };
   const bridge = new AssistantMemoryBridge({} as never, { memory: () => memory } as never, "person", new Map(), new Set(), {} as never);
-  const work = { work_id: "w1", created_at: "2026-12-29T07:00:00.000Z", scope: "river", session_id: "s1", executor: { kind: "plugin", runtime_session_id: "theirs" } };
+  const work = { work_id: "w1", created_at: "2026-12-29T07:00:00.000Z", scope: { kind: "project", project_id: "river" }, session_id: "s1", executor: { kind: "plugin", runtime_session_id: "theirs" } };
   const { changes } = await bridge.memoryTrail(work as never, [], new Map());
   assert.deepEqual(changes.map(one => [one.memory_id, one.now]), [["b", null], ["a", ["river"]]]);
   assert.deepEqual(asked, [{ work_id: "w1", limit: 20 }, { session_id: "theirs", since: work.created_at, limit: 20 }]);
@@ -235,6 +260,12 @@ test("User Decision 5 memory card renders naming empty guidance and always-refer
   const atThreshold = cardHtml("c1", "写通知", [row(1)], emptyState, undefined, true, ALWAYS_USAGE_NOTICE_AT);
   assert.match(atThreshold, /data-memory-always-notice/u);
   assert.match(atThreshold, new RegExp(`已设置 ${ALWAYS_USAGE_NOTICE_AT} 条「每次都参考」`, "u"));
+
+  // What goes along with its card is in use every day, though no AI ever has to look it up.
+  const noted = (n: number, looked_at: string) => ({ ...row(n), always: undefined, source: "auto" as const, looked_at }), rows = [noted(1, "2000-01-01T00:00:00.000Z"), noted(2, new Date().toISOString())];
+  assert.match(cardHtml("c1", "工作方式", rows, emptyState, undefined, true), /近期未使用/u);
+  const given = cardHtml("c1", "工作方式", rows, emptyState, undefined, true, 0, true);
+  assert.doesNotMatch(given, /近期未使用/u); assert.match(given, /data-memory-card-always/u);
 });
 
 test("P2-6(1) kit selection applyBatch stops posting setState once disposed or kit changes", async () => {

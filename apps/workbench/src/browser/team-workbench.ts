@@ -24,6 +24,12 @@ const node = <K extends keyof HTMLElementTagNameMap>(tag: K, label = "", cls = "
 const muted = (s: string) => node("p", s, "mw-muted");
 const when = (unix: number) => globalThis.format.date(new Date(unix * 1000).toISOString(), "datetime");
 
+export function askTeam(body: { requestId: string; prompt: string; track: string; teamId?: string; projectId?: string; source?: string }, signal: AbortSignal) {
+  return molisWorkRequest<{ label: string; text: string; truncated?: boolean }>("/api/team-ai", {
+    method: "POST", body, key: body.requestId, signal, waitOnQuit: false,
+  });
+}
+
 export async function teamDestination(signal: AbortSignal) {
   const view=await molisWorkRequest<{current:{teamId?:string};status?:TeamSpaceStatus;teams:{name:string;space:{teamId?:string}}[]}>("/api/spaces?view=teams",{signal});
   const id=view.current.teamId;

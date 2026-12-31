@@ -63,18 +63,18 @@ export type { OwnCall, OwnControl, OwnTold, PluginDispatchPorts };
 function buildDispatchScene(state: PluginSceneState): DispatchScene {
   const { host, ports, adapter, boards } = state, { owner } = ports, { handouts } = boards;
   return {
-    plugin_id: owner.plugin_id, ...(ports.takers ? { takers: ports.takers } : {}),
+    plugin_id: owner.plugin_id, ...(ports.takers ? { takers: ports.takers } : {}), ...(ports.outside ? { outside: ports.outside } : {}), outsideMoved: () => { if (!state.closed) ports.changed(); },
     slots: ports.slots, failures: ports.failures, limits: ports.limits, host: async () => host,
     conversation: id => conversationOf(state, id),
     parentOf: part => { const id = part.handed_on && handouts.conversationOf(part.handed_on); return id ? conversationOf(state, id) : undefined; },
     permission: async (of, accepting) => {
-      const grants = host.workDelegations(RUNTIME), generation = (await ports.authorize()).sessionInstallation?.generation, role_id = await roleOfConversation(state, of);
-      if (!grants || !generation || !role_id) throw handoutChanged();
-      const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: of.id },
+      const lifetimes = host.workLifetimes(RUNTIME), generation = (await ports.authorize()).sessionInstallation?.generation, role_id = await roleOfConversation(state, of);
+      if (!lifetimes || !generation || !role_id) throw handoutChanged();
+      const subject = { actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: of.id },
         executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: generation, role_id } };
-      if (accepting) await grants.ensureWork(subject, { assertCurrent: accepting, beforeEffect: accepting });
-      const grant = await grants.permission(subject);
-      return { version: grant.version, assertCurrent: () => { ports.assertActive(); grant.assertCurrent(); }, stoppedByPerson: () => grant.stoppedByPerson() };
+      if (accepting) await lifetimes.ensure(subject, { assertCurrent: accepting, beforeEffect: accepting });
+      const held = await lifetimes.capture(subject);
+      return { version: held.version, assertCurrent: () => { ports.assertActive(); held.assertCurrent(); }, stoppedByPerson: () => held.stoppedByPerson() };
     },
     holdParent: async (parent, round) => {
       const issuer = await state.dispatches.scene.permission(parent);
@@ -273,6 +273,9 @@ export class PluginDispatches {
 
   /** What a round of this session handed out, each as it stands now. */
   parts(session: string) { return partsOfSession(this.#state, session); }
+
+  /** Those another tool on this computer does, which are no conversations here (`OutsideParts`). */
+  get outside(): PluginDispatchPorts["outside"] { return this.#state.ports.outside; }
 
   /** What a part's round waits for the person's word on: their yes, or what became of a write that nobody else can say. */
   approvals(run: AgentRunRef | undefined): Promise<Array<{ pending_id: string }>> { return approvalsOfRun(this.#state, run); }

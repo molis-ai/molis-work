@@ -1,55 +1,8 @@
-import type { TextRef } from "./ui-surface-types.js";
 import { MAX_TIMER_MS } from "./timer.js";
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ExactActionReference, ActionReference, ActionCallContext, ActionView } from "./actions.js";
 import { isPositiveSafeInteger, isRecord, type JsonSchema } from "./json.js";
 import type { SkillRef, SkillSelection } from "../services/agent-definitions.js";
 import type { SurfacePlace } from "../services/contextual.js";
-
-// ── action-delegation.ts ──
-
-/** A finite target in the actual input, owned by the action's declaration. Never an execution grant. */
-export interface ActionDelegationTarget {
-  readonly key: string;
-  readonly title: string;
-  readonly title_text?: TextRef;
-  /** Name of the explicit empty-string target, bound to the action provider's words. Does not authorize/default that value. */
-  readonly empty_title?: TextRef;
-  readonly kind: string;
-  readonly field: string;
-  /** Only a constant owner-defined default; absence otherwise requires an explicit input. */
-  readonly default_value?: string;
-  /** Supported literal targets, when the owner cannot yet verify every value of the input field. */
-  readonly allowed_values?: readonly string[];
-}
-
-/** Every activated operation must be granted as a whole, with all its targets. */
-export interface ActionDelegationOperation {
-  readonly key: string;
-  readonly title: string;
-  readonly title_text?: TextRef;
-  readonly fields: readonly string[];
-  readonly targets: readonly string[];
-  /** A constant operation, or the presence of any of its effect fields. Empty values still count. */
-  readonly when: "always" | readonly string[];
-}
-
-/** Closed top-level input fields, not a policy language or a promise inferred from subject_kinds. */
-export interface ActionDelegationDeclaration {
-  readonly targets: readonly ActionDelegationTarget[];
-  readonly operations: readonly ActionDelegationOperation[];
-  /** Version/idempotency controls only; the owner must not use these to choose a target or add an effect. */
-  readonly control_fields: readonly string[];
-}
-
-/** Targets extracted from one schema-validated input. Identity, grants and currentness are still checked by the caller. */
-export interface ActionDelegationEffect {
-  readonly key: string;
-  readonly targets: Readonly<Record<string, string>>;
-}
-
-export type ActionDelegationExtraction =
-  | { readonly state: "resolved"; readonly operations: readonly ActionDelegationEffect[] }
-  | { readonly state: "confirmation-required"; readonly reason: "undeclared" | "confirmation-only" | "invalid-declaration" | "invalid-input" | "target-missing" | "target-unsupported" | "no-operation" };
 
 // ── action-execution.ts ──
 
@@ -552,12 +505,16 @@ export function declaredChangeView(view: Pick<ActionView, "action" | "operation"
 // ── action-usages.ts ──
 
 /**
- * Where an action is actually used. Each owner of saved references (workflow steps, Character scopes,
- * client grants…) answers for its own records; the Host finds these reporters by type, never by a list.
+ * Where an action, or anything of a plugin, is actually used. Each owner of saved references (workflow steps, Character scopes,
+ * client grants, the home…) answers for its own records; the Host finds these reporters by type, never by a list.
  */
 export const ACTION_USAGES_INPUT_TYPE = "molis.action-usages.input.v1";
 export const ACTION_USAGES_OUTPUT_TYPE = "molis.action-usages.output.v1";
-export interface ActionUsagesInput { action: ActionReference }
+/** Exactly one of the two: one action, or everything of one plugin, by its `plugin_uuid`. */
+export interface ActionUsagesInput { action?: ActionReference; plugin_id?: string }
+/** One thing of a plugin a place uses: an action, a view, a declared block (`presentation.blocks`), objects of a kind, a role, a Skill. `id` is the plugin's own. */
+export interface ActionUsagePart { kind: (typeof ACTION_USAGE_PART_KINDS)[number]; id: string }
+const ACTION_USAGE_PART_KINDS = ["action", "view", "block", "object", "role", "skill"] as const;
 export interface ActionUsage {
   /** Stable within the reporter, e.g. a workflow and step. */
   usage_id: string;
@@ -569,21 +526,24 @@ export interface ActionUsage {
   enabled: boolean;
   /** Same-origin path to the place, when it has one. */
   href?: string;
+  /** What it uses there, so a version that leaves something out finds who minds. Left out, it is about the plugin as a whole. */
+  uses?: ActionUsagePart[];
 }
-const text = { type: "string", minLength: 1 };
+const text = { type: "string", minLength: 1 } as const;
 export const ACTION_USAGE_SCHEMA = { type: "object", properties: { usage_id: text, title: text, detail: { type: "string" }, enabled: { type: "boolean" },
+  uses: { type: "array", minItems: 1, items: { type: "object", properties: { kind: { enum: ACTION_USAGE_PART_KINDS }, id: text }, required: ["kind", "id"] } },
   href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" } }, required: ["usage_id", "title", "enabled"] };
-export const ACTION_USAGES_INPUT_SCHEMA = { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA }, required: ["action"] } as const;
+export const ACTION_USAGES_INPUT_SCHEMA = { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, plugin_id: text }, oneOf: [{ required: ["action"] }, { required: ["plugin_id"] }] } as const;
 export const ACTION_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", items: ACTION_USAGE_SCHEMA } }, required: ["usages"] };
 
 export function defineActionUsagesAction(capabilityId: string, title: string, permissions: string[], scope: "project" | "home" = "project"): ActionDefinition<ActionUsagesInput, { usages: ActionUsage[] }> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "List this provider's saved references to the specified capability without invoking it.", kind: "query", effect: "read", scope, scheduling: "concurrent",
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "List this provider's saved references to the specified capability, or to anything of the specified plugin, without invoking it.", kind: "query", effect: "read", scope, scheduling: "concurrent",
     permissions, audiences: ["user", "agent", "mcp", "plugin"], subject_kinds: [],
     input_type: ACTION_USAGES_INPUT_TYPE, output_type: ACTION_USAGES_OUTPUT_TYPE, input_schema: inputSchemaFor<ActionUsagesInput>()(ACTION_USAGES_INPUT_SCHEMA), output_schema: ACTION_USAGES_OUTPUT_SCHEMA } };
 }
 
-/** A saved reference names this action when capability matches, and the provider too when both sides name one. */
-export function referencesAction(saved: Pick<ActionReference, "capability_id" | "provider_id">, action: ActionReference): boolean {
-  return saved.capability_id === action.capability_id
-    && (!saved.provider_id || !action.provider_id || saved.provider_id === action.provider_id);
+/** A saved reference is what was asked about: any action of the plugin; or this action, by its capability, and its provider too when both sides name one. */
+export function referencesAction(saved: Pick<ActionReference, "capability_id" | "provider_id">, { action, plugin_id }: ActionUsagesInput): boolean {
+  return action ? saved.capability_id === action.capability_id && (!saved.provider_id || !action.provider_id || saved.provider_id === action.provider_id)
+    : saved.provider_id === plugin_id;
 }

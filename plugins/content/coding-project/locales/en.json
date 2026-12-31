@@ -8,7 +8,7 @@
     "coding-project.work": "Read and edit code, review diffs, commit changes, and track follow-up tasks.",
     "coding-project.inputs": "A local code folder",
     "coding-project.outputs": "Reviewed changes ready to commit and a list of follow-up tasks",
-    "coding-project.first-result": "What the project does, where the code lives, and how to run and check it",
+    "coding-project.first-result": "What the project does, where the code is, and how to run and check it",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",

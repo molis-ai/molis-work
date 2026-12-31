@@ -15,7 +15,7 @@ import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
 import { collectAnswers, importAnswers, loadResults, missingRequired, renderPreview, submitPreview } from "./results.js";
 import {
-  ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, placed, publishContext, setTab,
+  ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, markTrial, placed, setTab,
   showFailure, showNote, type FormAnswer, type FormClientHost, type FormFailure, type FormPage,
 } from "./status.js";
 
@@ -57,8 +57,8 @@ const leaveEditing = async (page: FormPage) => {
     }
   }
   if (saveFailed) return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
-  if (!page.answerRev && !page.pendingPreview.size) return true;
-  const warning = page.pendingPreview.size ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
+  if (!page.answerRev) return true;
+  const warning = page.trial?.pending ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
   return ask(page, warning, uiText.text("form.dialog.discard"));
 };
 
@@ -336,6 +336,8 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
 };
 
 function mountFormWorkbench(root: HTMLElement): void {
+  const addType = (type: FormQuestionType, label: string) =>
+    renderButton({ label, variant: "ghost", className: "form-add-type", attrs: { "data-form-add-question": type } });
   const edit = uiText("form.tab.edit"), preview = uiText("form.try.label"), results = uiText("form.tab.result");
   mountPluginStage(root, {
     label: uiText.text("form.directory.name"),
@@ -391,12 +393,12 @@ function mountFormWorkbench(root: HTMLElement): void {
         <div data-form-questions></div>
         <div class="form-add-row" data-form-add-row role="group" aria-label="${uiText("form.question.add-type")}">
           <strong>${uiText("form.question.add")}</strong>
-          <button class="form-add-type" type="button" data-form-add-question="text">${uiText("form.type.text")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="singleChoice">${uiText("form.type.single")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="multiChoice">${uiText("form.type.multi")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="dropdown">${uiText("form.type.dropdown")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="rating">${uiText("form.type.rating")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="date">${uiText("form.type.date")}</button>
+          ${addType("text", uiText.text("form.type.text"))}
+          ${addType("singleChoice", uiText.text("form.type.single"))}
+          ${addType("multiChoice", uiText.text("form.type.multi"))}
+          ${addType("dropdown", uiText.text("form.type.dropdown"))}
+          ${addType("rating", uiText.text("form.type.rating"))}
+          ${addType("date", uiText.text("form.type.date"))}
         </div>
         <section class="form-assist">
           <div class="form-prompt">
@@ -457,8 +459,9 @@ function mountFormWorkbench(root: HTMLElement): void {
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
 const markAnswersChanged = (page: FormPage) => {
-  if (++page.answerRev === 1) publishContext(page);
-  if (page.noteScope === "required" && !missingRequired(page.previewQuestions, collectAnswers(page.previewEl))) showNote(page, "", false);
+  if (!page.trial) return;
+  markTrial(page);
+  if (page.noteScope === "required" && !missingRequired(page.trial.questions, collectAnswers(page.previewEl))) showNote(page, "", false);
 };
 
 const listen = (page: FormPage) => {

@@ -11,7 +11,7 @@ import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } fro
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
-import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
+import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord, sessionBegun } from "./store.js";
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
@@ -254,6 +254,16 @@ const ROUTES: RouteMaker[] = [
       return { session: record };
     });
   },
+  (a) => {
+    const { context, busy, projectId, route } = a;
+    return route("coding.discard-session", async (request, _api, execution, beforeWrite) => {
+      const id = request.params.sessionId ?? "";
+      // What the person chose for it is kept beside the session's row.
+      const chosen = () => ["materials", "skills", "character", "character-skills", "mcp-sources", "budget", "goal-context"].some(key => context.services!.storage!.get(`${key}:${id}`) != null);
+      await execution.sessions.discard(beforeWrite, projectId, id, String(bodyOf(request).updated_at), () => { if (busy.has(id) || chosen()) throw sessionBegun(); });
+      return { discarded: true };
+    });
+  },
   // What the session is and where it stands, for whoever holds a reference to it (the Assistant's work, a reference
   // in another plugin). Its revision moves with every round, so a holder can tell the session went on since.
   (a) => {
@@ -343,15 +353,12 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request), role_then = roleAsKept(context, record.session_id);
-        const projectCheck = body.project_check === true && body.rerun_check === undefined;
-        const previousCheck = typeof body.rerun_check === "string" && body.rerun_check && body.project_check === undefined;
-        if ((body.rerun_check !== undefined || body.project_check !== undefined)
-          && (!(projectCheck || previousCheck) || !body.continued_from || ["reask", "plan_revision", "plan_version_uuid", "continue_plan_of",
-            "task", "material_notice_offsets", "wait_for", "executor_material", "resume_answer", "board_go_on", "images"].some(key => body[key] !== undefined)))
+        if (body.read_check !== undefined && (!body.continued_from || ["reask", "plan_revision", "plan_version_uuid",
+          "continue_plan_of", "task", "material_notice_offsets", "wait_for", "executor_material", "resume_answer", "board_go_on", "images"].some(key => body[key] !== undefined)))
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "reask", "board_go_on", "rerun_check", "project_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "reask", "board_go_on", "read_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
@@ -396,7 +403,7 @@ const ROUTES: RouteMaker[] = [
           const materials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
           await checkPicks(context, materials, codingActionControl(beforeWrite));
           const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
-            : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
+            : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title, session_item: record.session_id }]);
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
           const { wait_for: _dropped, ...sent } = body;
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as

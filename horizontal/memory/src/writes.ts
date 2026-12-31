@@ -319,16 +319,9 @@ async function reportSignal(ports: MemoryWritesPorts, caller: MemoryCaller, repo
   if (counted.state === "counted" && counted.count >= threshold.count && counted.distinct >= threshold.distinct) {
     const place = situation.label?.trim().slice(0, 40) || situation.object_kind || "";
     const label = report.subject.label.trim().slice(0, 80);
-    const text = report.signal === "accepted" || report.signal === "rewritten"
-      ? place
-        ? report.signal === "rewritten"
-          ? tryUiText("workbench.memory.signal.often-rewritten-in", { place, label }) ?? `Usually uses "${label}" in ${place} (typically edited first)`
-          : tryUiText("workbench.memory.signal.often-in", { place, label }) ?? `Usually uses "${label}" in ${place}`
-        : report.signal === "rewritten"
-          ? tryUiText("workbench.memory.signal.often-rewritten", { label }) ?? `Usually uses "${label}" (typically edited first)`
-          : tryUiText("workbench.memory.signal.often", { label }) ?? `Usually uses "${label}"`
-      : place
-        ? tryUiText("workbench.memory.signal.skip-in", { place, label }) ?? `Usually does not need "${label}" in ${place}`
+    const text = report.signal === "accepted"
+      ? place ? tryUiText("workbench.memory.signal.often-in", { place, label }) ?? `Usually uses "${label}" in ${place}` : tryUiText("workbench.memory.signal.often", { label }) ?? `Usually uses "${label}"`
+      : place ? tryUiText("workbench.memory.signal.skip-in", { place, label }) ?? `Usually does not need "${label}" in ${place}`
         : tryUiText("workbench.memory.signal.skip", { label }) ?? `Usually does not need "${label}"`;
     const candidate = await ports.candidates.propose({ ...caller, work: null }, { text, kind: "preference", basis: "inferred", from: "signal",
       why: tryUiText("workbench.memory.signal.why", { count: counted.count, distinct: counted.distinct }) ?? `Interface action: ${counted.count} times across ${counted.distinct} distinct situations`,
@@ -351,7 +344,8 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     const card = ports.cards.chosen(caller, input.card_id);
     const result = await saveMemory(ports, duplicates, caller, { ...input, card_id: card?.card_id ?? null }), memory = result.memory;
     // What was there already stays on its cards; one that was on none takes the one named now.
-    if (!card || !memory || result.outcome === "duplicate" && memory.cards.length) return result;
+    // An Agent whose words nobody checked only suggests, so it puts nothing the person has kept on a card.
+    if (!card || !memory || result.outcome === "duplicate" && (memory.cards.length || input.said !== undefined && !caller.person && !input.originals)) return result;
     ports.cards.file(caller.actor_id, card.card_id, [memory.memory_id]);
     return { ...result, memory: { ...memory, cards: [...new Set([...memory.cards, card.card_id])] } };
   };

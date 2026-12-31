@@ -23,13 +23,15 @@ export { eachRound, givenIn, letChosen, openPart, openThere, permitWork, replyIn
 export { endLeftGoing } from "./dispatch/left-going.js";
 export { askedNow, tellsOf } from "./dispatch/port.js";
 export type { KeepUp, PartKeeper } from "./dispatch/kept.js";
+export { followFolders } from "./dispatch/folders.js";
+export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
-export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow } from "./dispatch/port.js";
+export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
 export { callerTells, helpersAtWork } from "./dispatch/news.js";
-export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
+export { cameAlone, cameOf, followUps, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
-export { catalogueRoles, nameableRoles, namesRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
+export { catalogueRoles, nameableRoles, namesRole, outsideRole, toolOfRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
 export { DispatchSlots } from "./dispatch/slots.js";
 export { pluginReferenceKinds, projectReferenceKinds, type DeclaredReference } from "./plugin-reference-kinds.js";
 export { drawReviewDocument, drawReviewWords } from "./review-plugin-words.js";
@@ -41,6 +43,7 @@ import { conversationAbove, conversationsAbove, loadAbove, type ConversationTree
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 import { takenFor } from "./dispatch/hand-over.js";
 import { nextOf } from "./dispatch/parts.js";
+import type { OutsideParts } from "./dispatch/outside.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { agentErrors } from "./errors.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -116,13 +119,14 @@ export type { AsideMaterial } from "./capability-registration.js";
 export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
-export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
+export { WorkLifetimes, workLifetimeKey, type HeldWork } from "./work-lifetimes.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { describeManagedBillingTask, withManagedBillingTask, withManagedBillingPurpose } from "./adapters/prologue-billing-task.js";
 export { externalSessionChecker, type OwnedConditionChecker } from "./adapters/prologue-checkers.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { programWarden } from "./adapters/program-warden.js";
 export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./adapters/mcp-client.js";
+export { actionReaches } from "./adapters/prologue-network.js";
 export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
 export { screenModelMaterial } from "./adapters/prologue-common.js";
@@ -167,6 +171,8 @@ export interface AgentStartAuthority {
    * request can ask for it. It is asked again before each look and act (`AgentFrozenRole.side_panel`).
    */
   sidePanel?: () => boolean;
+  /** The round would have it, had the person not taken the plugin's permission for it back. */
+  sidePanelOff?: true;
   /** Who starts this round: the person, or a job of the plugin with nobody there, which gets the side panel only as it goes on from a round that had it. */
   startedBy?: "person" | "job" | "telling";
   /** Nobody is there where the plugin has this round start. What the platform has go on from a wait is as the round that waited was, and what it starts for a part as the round that handed that out. */
@@ -217,11 +223,11 @@ export interface AgentStartAuthority {
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delivered_questions"];
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
-  delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];
+  work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["work"];
   /** The original activation, used only after the runtime verified the session and selected role. */
   sessionInstallation?: {
     readonly generation: string;
-    childSlot?(child: string, subject: NonNullable<AgentStartAuthority["delegation"]>["subject"], grant: {
+    childSlot?(child: string, subject: NonNullable<AgentStartAuthority["work"]>["subject"], held: {
       readonly version: string; assertCurrent(): void;
     }): ReturnType<NonNullable<AgentStartAuthority["childSlot"]>>;
   };
@@ -349,7 +355,7 @@ type Installation = Omit<import("@molis-ai/molis-work-contracts/services/agent-h
 const installationKey = ({ project_id, plugin_id, install_id }: Installation) => JSON.stringify([project_id, plugin_id, install_id]);
 
 export class AgentHost implements AgentHostApi {
-  readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
+  readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly workLifetimes?: import("./work-lifetimes.js").WorkLifetimes }>();
   readonly reviews: AgentReviewQueue;
 
   /** The Home's prompt register, read when a run starts. A Host without a register cannot run any prompt. */
@@ -376,7 +382,7 @@ export class AgentHost implements AgentHostApi {
   }
 
   register(adapter: AgentRuntimeAdapter & {
-    readonly delegations?: import("./delegations.js").WorkDelegationStore;
+    readonly workLifetimes?: import("./work-lifetimes.js").WorkLifetimes;
     bindChildPromptDispatch?(dispatch: ChildPromptDispatch): void;
   }): void {
     const runtimeId = adapter.descriptor.runtime_id;
@@ -450,6 +456,11 @@ export class AgentHost implements AgentHostApi {
     return tells && callerTells(told.news, tells) ? told.news : null;
   }
 
+  #outside: OutsideParts | undefined;
+  /** Host composition only: what the other AI tools on this computer do for any conversation of this Home. */
+  bindOutside(parts: OutsideParts): void { this.#outside = parts; }
+  get outside(): OutsideParts | undefined { return this.#outside; }
+
   readonly #hearing = new Set<(run: AgentRunRef) => void>();
   /** Told of each round a runtime took, whoever's conversation it is in. */
   hearBegun(listener: (run: AgentRunRef) => void): () => void { this.#hearing.add(listener); return () => { this.#hearing.delete(listener); }; }
@@ -475,7 +486,7 @@ export class AgentHost implements AgentHostApi {
   }
 
   /** Host composition only. The same runtime owner serves both decisions and management. */
-  workDelegations(runtimeId: string) { return this.#adapters.get(runtimeId)?.delegations; }
+  workLifetimes(runtimeId: string) { return this.#adapters.get(runtimeId)?.workLifetimes; }
 
   matrix(runtimeIds: string[]): Array<{
     runtime_id: string;

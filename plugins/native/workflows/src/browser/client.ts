@@ -643,7 +643,7 @@ export function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "read": {
       const current = place?.steps.find(one => one.step_id === step);
       if (!ui.run || current?.state !== "waiting") return;
-      const field = button.closest(".wf-card")?.querySelector<HTMLTextAreaElement>("[data-wf-read]");
+      const field = button.closest(".wf-review")?.querySelector<HTMLTextAreaElement>("[data-wf-read]");
       if (field && field.dataset.wfReview !== reviewKey(ui.run.run.run_id, step, item, current.again)) return;
       // A judgment with no way on asks only whether it was seen. There is no text to edit.
       if (!field && !current.verdict) return;

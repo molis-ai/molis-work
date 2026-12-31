@@ -1,7 +1,7 @@
 import { workApiPath } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { Api, Host, ReadText, Selection, Session, View } from "./types.js";
-import { atRest, goOnRequest } from "./work-objects.js";
+import { atRest } from "./work-objects.js";
 import { boardOf, verified } from "./work-stream.js";
 
 interface DoneWhenOptions {
@@ -46,79 +46,77 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
   const note = box?.ownerDocument.createElement("p");
   if (box && note) { note.hidden = true; note.setAttribute("role", "status"); box.append(note); }
 
-  interface Edit { of: string; words: string; left?: boolean; failed?: boolean; confirmed?: number }
-  const edits = new Map<string, Edit>(), saves = new Map<string, Promise<void>>();
-  // A first-message receipt can arrive after the new conversation was already opened and edited.
-  const edited = new Set<string>();
+  // A revision means the save succeeded but its snapshot may not have reached the live conversation yet.
+  type Edit = { words: string; state: "typing" | "saving" | "failed" | number; pending?: Promise<void>; forRun?: string };
+  // Null keeps only the fact that the person edited here, ahead of any late first-message handoff.
+  const edits = new Map<string, Edit | null>();
   const here = () => session.curId ?? newDraftKey();
-  let shown = here(), typing: Edit | undefined;
+  let shown: string | undefined = here();
   const allOver = () => { const tasks = verified(session.board) ? boardOf(session.board)?.tasks : undefined; return Boolean(tasks?.length && tasks.every(task => OVER.has(task.state))); };
 
-  const finish = () => {
-    const entry = typing; typing = undefined;
-    if (entry) void keep(entry);
-  };
   const paint = () => {
     if (!box || !field) return;
-    if (shown !== here()) {
-      const previous = edits.get(shown);
-      if (previous) previous.left = true;
-      shown = here();
-      finish(); // Keyboard navigation may switch conversations without blurring the field.
-    }
-    const view = session.view?.work.work_id === session.curId ? session.view : null;
-    let local = edits.get(shown);
-    // The subscription can still be showing a snapshot from before our successful save.
-    if (local?.confirmed !== undefined && view && view.work.revision >= local.confirmed) {
-      edits.delete(shown); local = undefined;
-    }
+    const at = here(), view = session.view?.work.work_id === session.curId ? session.view : null;
     const kept = session.curId === null ? targeting.nextDoneWhen.words() : view?.done_when;
-    box.hidden = kept === undefined && (!local || !!view);
-    const words = local?.words ?? kept ?? "";
-    if (field.value !== words) { field.value = words; window.molisFit?.(field); }
-    if (note) { note.hidden = !local?.failed; note.textContent = local?.failed ? readText("workbench.assistant-done-when.unsaved") : ""; }
-  };
-  const save = async (entry: Edit) => {
-    const { of, words } = entry;
-    const current = () => edits.get(of) === entry && !signal.aborted;
-    if (!current()) return;
-    if (session.curId !== of) entry.left = true;
-    let view: View;
-    try {
-      view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words });
-    } catch (error) {
-      if (current()) { entry.failed = true; if (session.curId === of) { paint(); host.showToast?.(error); } }
-      return;
+    let edit = edits.get(at);
+    if (shown !== at) {
+      // Switching by keyboard need not blur the field. Retry the latest unsaved words on departure and return.
+      if (shown) {
+        const previous = edits.get(shown);
+        if (previous) { previous.forRun = undefined; void keep(shown); }
+      }
+      shown = kept === undefined ? undefined : at;
+      if (shown && edit?.state === "failed") void keep(at);
     }
-    if (!current()) return;
-    entry.confirmed = view.work.revision;
-    if (!adoptView(of, view)) { edits.delete(of); if (session.curId === of) paint(); return; }
-    paint();
-    const now = session.view;
-    if (entry.left || session.curId !== of || now?.work.work_id !== of || now.work.revision > view.work.revision
-      || now.rounds.at(-1)?.run_id !== view.rounds.at(-1)?.run_id || !view.done_when || view.done_when !== words.trim()
-      || !["completed", "failed"].includes(view.work.state) || !atRest(view) || !allOver()) return;
-    // Review is a separate request. Its failure cannot undo or retry an already confirmed save.
-    void api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look"))).catch(() => {
-      if (!signal.aborted) host.showToast?.(readText("workbench.assistant-done-when.review-unconfirmed"), true);
-    });
+    if (typeof edit?.state === "number" && view && view.work.revision >= edit.state) {
+      edits.set(at, null); edit = null;
+    }
+    const words = shown === undefined ? undefined : edit?.words ?? kept;
+    box.hidden = words === undefined;
+    if (note) { note.hidden = edit?.state !== "failed"; note.textContent = note.hidden ? "" : readText("workbench.assistant-done-when.unsaved"); }
+    if (words !== undefined && field.value !== words) { field.value = words; window.molisFit?.(field); }
   };
-  const keep = (entry: Edit) => {
-    const prior = saves.get(entry.of) ?? Promise.resolve();
-    const pending = prior.then(() => save(entry)).finally(() => {
-      if (saves.get(entry.of) === pending) saves.delete(entry.of);
+  const save = async (of: string, edit: Edit) => {
+    const current = () => !signal.aborted && edits.get(of) === edit;
+    if (!current()) return;
+    const view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: edit.words });
+    if (!current()) return;
+    edit.state = view.work.revision;
+    if (!adoptView(of, view)) { edits.set(of, null); if (session.curId === of) paint(); return; }
+    paint();
+    const now = session.view, run = edit.forRun;
+    if (!run || session.curId !== of || now?.work.work_id !== of || now.work.revision > view.work.revision || now.rounds.at(-1)?.run_id !== run
+      || view.rounds.at(-1)?.run_id !== run || !view.done_when || view.done_when !== edit.words.trim()) return;
+    if (["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) {
+      void api("/send", "POST", { work_id: of, request_id: crypto.randomUUID(), written_by: "page", goes_on_run: run,
+        only_if_last: true, text: readText("workbench.assistant-done-when.look") }).catch(() => {
+        if (!signal.aborted) host.showToast?.(readText("workbench.assistant-done-when.review-unconfirmed"), true);
+      });
+    }
+  };
+  const keep = (of: string) => {
+    const edit = edits.get(of);
+    if (!edit || (edit.state !== "typing" && edit.state !== "failed")) return;
+    edit.state = "saving";
+    const write = () => save(of, edit);
+    edit.pending = (edit.pending ? edit.pending.then(write) : write()).catch(error => {
+      if (signal.aborted || edits.get(of) !== edit) return;
+      if (edit.state === "saving") edit.state = "failed";
+      if (session.curId === of) { paint(); host.showToast?.(error); }
     });
-    saves.set(entry.of, pending);
-    return pending;
+    return edit.pending;
+  };
+  const change = (of: string, words: string) => {
+    // Wait only for this conversation. A newer edit supersedes even a queued clear or the same words retyped.
+    const forRun = session.view?.work.work_id === of ? session.view.rounds.at(-1)?.run_id : undefined;
+    edits.set(of, { words, state: "typing", pending: edits.get(of)?.pending, forRun });
   };
   field?.addEventListener("input", () => {
-    if (session.curId === null) { targeting.nextDoneWhen.write(field.value); return; }
-    edited.add(session.curId);
-    typing = { of: session.curId, words: field.value };
-    edits.set(typing.of, typing);
+    if (session.curId === null) targeting.nextDoneWhen.write(field.value);
+    else change(session.curId, field.value);
     if (note) note.hidden = true;
   }, { signal });
-  field?.addEventListener("change", finish, { signal });
+  field?.addEventListener("change", () => { if (session.curId) void keep(session.curId); }, { signal });
   /** From the board's own line: the field, wherever 信息 is. */
   const open = () => {
     if (!layout.sideOpen()) layout.setSide(true);
@@ -126,10 +124,9 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
   };
   /** The conversation the words were typed for has begun meanwhile. The person may still be in the field. */
   const write = (of: string, words: string) => {
-    if (edited.has(of)) return Promise.resolve();
-    const entry = { of, words };
-    edits.set(of, entry);
-    return keep(entry);
+    if (edits.has(of)) return;
+    change(of, words);
+    return keep(of);
   };
   return { paint, open, write };
 }

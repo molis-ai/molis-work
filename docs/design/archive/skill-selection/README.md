@@ -4,7 +4,7 @@
 
 这是参考原型，不是产品界面。
 
-- 需求见 [Skill 策略](../../../../specs/prologue-strategies/skill.md)（SKL-01、02、11、16）和[技能包](../../../../specs/skill-packs/spec.md)（SKP-10）。
+- 需求见 [Skill 策略](../../../../specs/prologue-strategies/skill.md)（SKL-01、02、11、16）和[技能包](../../../../specs/archive/skill-packs/spec.md)（SKP-10）。
 - 排期见[第 41 批](../../../../specs/post-anticorruption-roadmap/reference/batches/41.md)。
 - 设置里的「技能」目录和三档（关／自动／仅手动）沿用[第 08 批的定样](../skill-packs/README.md)，这里不重出。
 

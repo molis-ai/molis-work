@@ -127,10 +127,10 @@ test("WLN-08 N42 event membership asks only the matching registrants as the read
   assert.equal(plugin.state.eventCalls.length, 4, "disappeared and invalid reports are checked anew");
   assert.equal(plugin.state.calls.length, 0, "no membership lookup needs a task provider");
   await assert.rejects(lookup(subject, person(project.project_id, ["homebg:read"])), code("actions.forbidden"));
-  const discover = t.mock.method(client, "discover"), invoke = t.mock.method(client, "invoke");
+  const discover = t.mock.method(client, "discover"), matching = t.mock.method(client as Required<typeof client>, "discoverMatching"), invoke = t.mock.method(client, "invoke");
   plugin.state.events = () => ({ source: SOURCE, events: [event(subject.id, "active", 7)] });
   assert.deepEqual(await workLineContains(me, client, { subject, window: WINDOW }), { on_line: true });
-  assert.equal(discover.mock.callCount(), 1);
+  assert.deepEqual([discover.mock.callCount(), matching.mock.callCount()], [0, 1], "one read, of the registrants alone");
   assert.deepEqual(invoke.mock.calls.map(call => call.arguments[1].capability_id), ["homebg.events"]);
 });
 

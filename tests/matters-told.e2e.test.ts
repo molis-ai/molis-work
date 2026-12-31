@@ -58,23 +58,23 @@ test("122-3 what the Assistant read in two matters stands under its reply and un
     // The list closes when the page goes to another place: the window has to have come to rest.
     await waitFor("!!molisWorkAttention.read()?.line && document.readyState === 'complete'");
     await click("[data-work-state]");
-    await waitFor(`document.querySelector('${POP} [data-work-relation] .work-stack-head')?.textContent.replace(/\\s+/gu, ' ').trim() === '开放时间不一致助理提出'`);
-    assert.equal(await evaluate(`document.querySelector('${POP} [data-work-relation] h3').textContent`), "事项关联");
+    await waitFor(`document.querySelector('${POP} [data-work-suggestions] .work-stack-head')?.textContent.replace(/\\s+/gu, ' ').trim() === '开放时间不一致事项关联'`);
+    assert.equal(await evaluate(`document.querySelector('${POP} [data-work-suggestions] h3').textContent`), "建议");
     assert.equal(await evaluate("document.querySelector('[data-work-state]').dataset.state"), "idle");
-    await click(`${POP} [data-work-relation] .work-stack-head`);
-    await waitFor(`${card(`${POP} [data-work-relation]`)} !== null`);
-    assert.deepEqual(await evaluate(card(`${POP} [data-work-relation]`)), { names: ["更新入场指引", "报名页加场次"], says: ["18:30 开放「周六入场指引」", "18:00「报名页」"], acts: ["在事项页查看", "标为已核对"], over: [] });
-    assert.equal(await evaluate(inside(`${POP} [data-work-relation]`)), true);
+    await click(`${POP} [data-work-suggestions] .work-stack-head`);
+    await waitFor(`${card(`${POP} [data-work-suggestions]`)} !== null`);
+    assert.deepEqual(await evaluate(card(`${POP} [data-work-suggestions]`)), { names: ["更新入场指引", "报名页加场次"], says: ["18:30 开放「周六入场指引」", "18:00「报名页」"], acts: ["在事项页查看", "标为已核对"], over: [] });
+    assert.equal(await evaluate(inside(`${POP} [data-work-suggestions]`)), true);
     await shot("told-1-circle");
-    await click(`${POP} [data-work-relation] [data-mt-scene=pass]`);
-    await waitFor(`${card(`${POP} [data-work-relation]`)}?.over[0] === '已核对。这两处内容不变，就不再提示。撤销'`);
+    await click(`${POP} [data-work-suggestions] [data-mt-scene=pass]`);
+    await waitFor(`${card(`${POP} [data-work-suggestions]`)}?.over[0] === '已核对。这两处内容不变，就不再提示。撤销'`);
     await shot("told-2-circle-checked");
-    await click(`${POP} [data-work-relation] [data-mt-scene=undo]`);
-    await waitFor(`${card(`${POP} [data-work-relation]`)}?.acts.length === 2`);
+    await click(`${POP} [data-work-suggestions] [data-mt-scene=undo]`);
+    await waitFor(`${card(`${POP} [data-work-suggestions]`)}?.acts.length === 2`);
   });
 
   await t.test("from there both come to the front of the page", async () => {
-    await click(`${POP} [data-work-relation] [data-mt-scene=page]`);
+    await click(`${POP} [data-work-suggestions] [data-mt-scene=page]`);
     await waitFor(`!!document.querySelector('.mt-scene') && ${FRONT}?.names[0] === '更新入场指引「周六入场指引」'`);
     await evaluate("document.querySelector('.mt-scene [data-mt-scene=close]').click()");
     await waitFor("document.querySelector('.mt-scene').hidden");
@@ -164,15 +164,15 @@ test("122-3 the question a conversation stopped for is there after a reload and 
     await f.show(other);
     await waitFor(`document.querySelector('[data-assistant-panel]')?.textContent.includes('海报的尺寸')`);
     await click("[data-work-state]");
-    await waitFor(`!!document.querySelector('${POP} [data-work-relation] .work-stack-head')`);
-    await click(`${POP} [data-work-relation] .work-stack-head`);
-    await waitFor(`${card(`${POP} [data-work-relation]`)}?.acts.length === 2`);
+    await waitFor(`!!document.querySelector('${POP} [data-work-suggestions] .work-stack-head')`);
+    await click(`${POP} [data-work-suggestions] .work-stack-head`);
+    await waitFor(`${card(`${POP} [data-work-suggestions]`)}?.acts.length === 2`);
     behavior.script!.push(change(guide), { text: "加好了。" });
-    await click(`${POP} [data-work-relation] [data-mt-scene=pass]`);
+    await click(`${POP} [data-work-suggestions] [data-mt-scene=pass]`);
     const { reviews: [review] } = await waitWork(f, work, view => view.reviews.length > 0);
     assert.match((await readWork(f, work)).rounds.at(-1)!.turns.map(turn => turn.text).join(""), /现在修改，不等另一段对话。/u);
     assert.equal((await readWork(f, other)).rounds.length, 1, "the one on the page was told nothing");
-    await waitFor(`${card(`${POP} [data-work-relation]`)}?.over[0] === '已让这段对话继续修改。'`);
+    await waitFor(`${card(`${POP} [data-work-suggestions]`)}?.over[0] === '已让这段对话继续修改。'`);
     await f.post(`assistant/works/${work}/reviews/${review!.review_id}`, { decision: "approve", version: review!.version });
     await waitWork(f, work, view => view.work.state === "completed");
   });

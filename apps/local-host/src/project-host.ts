@@ -70,9 +70,10 @@ import { buildHostPlatformProviders, callerOwnClient, hostCallReports, registerH
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { projectRuntimeFactory } from "./project-host-runtimes.js";
 import { projectActionInstallationsIn, withPreparedProject, type ProjectPluginHost, homeActionInstallationsIn } from "./project-plugin-ports.js";
-import { currentProjectPluginPlatforms, projectPluginJudge, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
+import { currentProjectPluginState, currentProjectPluginPlatforms, projectPluginJudge, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import { projectSavedFiles } from "./saved-files.js";
 import type { SearchHost } from "./search-actions.js";
+import { noteDeletion } from "./recent-deletions.js";
 import { createHostSessions, type HostSessions } from "./sessions-actions.js";
 import { createHostSessionAsksPort } from "./session-asks.js";
 import { createHostSessionBoardPort } from "./sessions-board-port.js";
@@ -221,6 +222,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         actionSettled: this.callReports.settled,
         actionObserved: (caller, action, observation) => {
           this.callReports.observed(caller, action, observation);
+          if (home) try { noteDeletion(home, () => this.host.capabilities.descriptors(), caller, action, observation); } catch (error) { hostLog.warn("recent-deletions", "not_kept", error, { capability: action.capability_id }); }
           if (!observation.outcome.ok || action.operation !== "command" || !action.plugin?.partition) return;
           const descriptor = this.host.capabilities.descriptors().find(entry => entry.capability_id === action.capability_id
             && entry.action_provider?.provider_id === action.provider_id && entry.action_provider?.project_id === action.plugin!.partition);
@@ -373,6 +375,11 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
     const projectId = (typeof referenceOrStorageKey === "string" ? this.host.projects().find(project => project.storage_key === referenceOrStorageKey)?.project_id : referenceOrStorageKey.project_id)?.trim();
     if (projectId) { this.dueWokenPartitions.delete(projectId); this.search?.projectClosed(projectId); }
     return this.host.closeProject(referenceOrStorageKey);
+  }
+
+  /** Whether the project is open with its plugins started. Answers at once: it starts nothing and does not wait for a start under way. */
+  async projectPluginsUp(reference: LocalHostProjectReference): Promise<boolean> {
+    return await this.host.withExistingRuntime(reference, runtime => currentProjectPluginState(runtime.store, runtime.project_id) !== null) ?? false;
   }
 
   async sleepIfIdle(reference: LocalHostProjectReference, idleMs: number): Promise<boolean> {

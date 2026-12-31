@@ -4,7 +4,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../../specs/plugin-specials-demotion/spec.md) + [统一工作分区](../../specs/unified-partition-plugins/spec.md)）**：按[决定 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `44B` 将官方集成全量收口为平台声明式连接器驱动，清零宿主 20 CLI/`feishu`/`lark`/`figma`/`github`/`gmail`/`Sentry-Bearer`/`typesafe` 分支并合并独立 `integration-registry.ts`，`youtube` 并入 `rss` 驱动；② `G-01` 移除已于 `44B` 彻底删除的旧 Alchemist；③ `G-02`/`G-03`/`G-05` 基于 `106`～`110` 统一分区与 `services.personSettings` 实施，连接名称同步但密钥/令牌永不出本机（`S-person-settings-private`），`plugin-installation:<install>` 本人默认连接槽收紧仅对本机本人与获准助理可用。
+> **2026-11-22 架构校准（[决定 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../../specs/archive/plugin-specials-demotion/spec.md) + [统一工作分区](../../specs/unified-partition-plugins/spec.md)）**：按[决定 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `44B` 将官方集成全量收口为平台声明式连接器驱动，清零宿主 20 CLI/`feishu`/`lark`/`figma`/`github`/`gmail`/`Sentry-Bearer`/`typesafe` 分支并合并独立 `integration-registry.ts`，`youtube` 并入 `rss` 驱动；② `G-01` 移除已于 `44B` 彻底删除的旧 Alchemist；③ `G-02`/`G-03`/`G-05` 基于 `106`～`110` 统一分区与 `services.personSettings` 实施，连接名称同步但密钥/令牌永不出本机（`S-person-settings-private`），`plugin-installation:<install>` 本人默认连接槽收紧仅对本机本人与获准助理可用。
 
 ## 1. 怎么读、从哪来
 
@@ -78,7 +78,7 @@ RSS、YouTube 和手动添加的来源由 Feed 管理，无需为来源新建账
 | ASC-45～49 | 第 13 批已交（§13.2～13.6：默认直接连接、技术配置收起、可用性分开显示、连接后接续与复用、取消与重连在原处恢复），本批没改连接路径，只加按用途对照 | `tests/connectors-settings-behaviors.test.ts`、`tests/connector-method-directory.test.ts`、`tests/connector-setup.test.ts` |
 | ASC-50 | 未交（人工）：逐服务真实账号的完整体验 | [缺口 G-06](#g-06) |
 | ASC-51～53 | 第 13 批与助理权限批已交：三种权限选择跨入口同一份、本次工作许可的范围、断线自动恢复与合并提醒 | `tests/security-invariants-assistant-pages-permissions.test.ts`、`tests/connector-status.test.ts`、`tests/security-invariants-plugin-connections.test.ts` |
-| ASC-54 | 在「设置 › 外部连接」的网页搜索一行选择默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily）。平台动作 `connectors.web_search.query@1` 使用默认来源并记录实际来源。助理可调用该动作，Feed 也使用同一默认来源。Coding 接入原计划见第 65 批 | [现行设置布局](../design/whole-product/README.md#sources-124)、`tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`、[G-01](#g-01)、[G-07](#g-07) |
+| ASC-54 | 在「设置 › 外部连接」的网页搜索一行选择默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily）。平台动作 `connectors.web_search.query@1` 使用默认来源并记录实际来源。助理可调用该动作，Feed 也使用同一默认来源。Coding 已随决定 73/76 改归 [115-2](../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-2) | [现行设置布局](../design/whole-product/README.md#sources-124)、`tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`、[G-01](#g-01)、[G-07](#g-07) |
 | ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../../specs/archive/batch-61-audit-fixes/spec.md) |
 | 服务 ID 冲突诊断 | 已交：撞 ID 起不来的插件写明被哪个插件占用、能怎么办 | `tests/integration-registry.test.ts`、`tests/security-invariants-package-install-sheet.e2e.test.ts` |
 | 沙箱业务限额归属 | 已关（2026-12-09 随沙箱限额退役关闭，见[墓碑](../backlog-removed.md)）：`DEFAULT_SANDBOX_LIMITS` 与 `SandboxCallControl` 已移除，业务限额归插件 Manifest（决定 70 ②） | [G-05](#g-05) |
@@ -101,6 +101,6 @@ RSS、YouTube 和手动添加的来源由 Feed 管理，无需为来源新建账
 | <a id="g-06"></a>G-06 | 逐服务用真实账号验收连接、断线、撤权和恢复（ASC-50） | API OAuth 依赖已注册的产品应用。本机 CLI、贴密钥和 MCP 登录各有前提，见第 1 节 | 按服务和方式分别记录。缺少产品应用时标明受影响的方式，继续验证其他可用方式 |
 | <a id="g-07"></a>G-07 | Brave Search、DeepSeek Search、Tavily 按用户确认使用假服务。DeepSeek 的地址及 128 Unicode 字符上限已对上[官方 API](https://api-docs.deepseek.com/zh-cn/api/search/)，Host 在派出前检查长度 | 外部资格：真实密钥与服务计费 | 在隔离 Home 实查账号资格、响应、出处和费用提示 |
 | <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44）。设置 › 外部连接的框里已写明两级：填它的 MCP 地址（登录头、两个等待时间都能填），或先从它导出文件放进项目材料 | 受管连接与「盯着一个文件夹」平台都还没有落点 | 两者的做法定下后补成四级 |
-| <a id="g-09"></a>G-09 | 项目自动化建议里 Hooks、命令两组只有缺口说明 | SDK：没有可装的 Hook／命令来源声明 | 在 [`65-3`](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-3) 随 Coding 用户 Hooks 落地一并定声明，建议器按声明出建议并进 `automation.adoption.adopt@1` 采用卡 |
+| <a id="g-09"></a>G-09 | Hooks 组已落地推荐（`apps/local-host/src/automation-recommender/scan.ts` 扫描项目命令文件并经 `automation-adoption.ts` 输出 `category: "hooks"` 候选）；目前仅命令组（`commands`）仍只报 `directory-unavailable` 缺口 | 命令组尚无统一的候选目录与安装声明 | 原 `65-3` 已随决定 73/76 改归 [`115-3`](../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-3)；Hooks 候选推荐已上线，余下命令组待目录声明定稿后接入采用卡 |
 | <a id="g-10"></a>G-10 | 已收（`124-2`）：插件带来的角色启用插件后就能选用，可在项目的角色页逐个关掉（`characters.plugin_roles.state`，只有本人能改）。采用卡不加角色这一步：没关的已经能用，关掉的是本人不要的，不再建议 | — | — |
 | <a id="g-11"></a>G-11 | 已收（`124-2`）：动作输入字段可写 `title_text`，按声明它的插件自己的词典读；服务常用的字段名在 `COMMON_ACTION_FIELD_KEYS` 里有三语 | — | — |

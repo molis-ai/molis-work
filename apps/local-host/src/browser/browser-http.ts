@@ -27,6 +27,10 @@ interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allo
 
 interface BrowserSurfaceProvider {
   driverFor(projectId: string, conversation: string): Promise<HostSurfaceDriver | null>;
+  /** The person turned AI's use of the browser off. */
+  off?(): boolean;
+  /** They give the page of a conversation back to the round that waits for it (`BrowserPage.handBack`). */
+  handBack?(projectId: string, conversation: string): void;
   /** The person's own page there, to look at; null while they have been nowhere on it. */
   personPage?(projectId: string): HostSurfaceDriver | null;
   /** That conversation is archived or deleted: its page closes. */
@@ -552,8 +556,8 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
         }
         const input = message.type === "lift" ? message.key : message;
         const looking = input.type === "mouse" && (input.event === "move" || input.event === "wheel");
-        // The person's pointer over a page AI is using is not the page's to hear. A page that is scrolled is looked at anew (`scrollCount`).
-        if (looking && (input as { event: string }).event === "move" && activePage.controlMode === "assistant") return;
+        // The person's pointer over a page AI is working on is not the page's to hear. A page that is scrolled is looked at anew (`scrollCount`).
+        if (looking && (input as { event: string }).event === "move" && activePage.worked) return;
         if (!looking && activePage.personActs(input.type === "mouse" || input.type === "key" ? input.event === "down" || input.event === "up" ? input.event : "rest" : "words")) return;
         await activePage.input(input);
       });

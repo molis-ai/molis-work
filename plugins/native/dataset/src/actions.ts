@@ -2,7 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { listArg, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindTitleDirectoryHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, subjectContextPage, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, subjectContextPage, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, onlyTakesBack, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type ArtifactPinInput, type ArtifactPinResult, actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, searchText, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type DeepReadonly, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -140,11 +140,18 @@ const tableTopics = ["view:directory", "search"] as const;
 function tableChange<I, O>(definition: ActionDefinition<I, O>, resultId?: string): ActionDefinition<I, O> {
   return { ...definition, action: { ...definition.action, invalidates: tableTopics, ...(resultId ? { result_subject: { id: resultId } } : {}) } };
 }
+const takenBack = { capability_id: "dataset.restore", input: { id: "dataset.id", version: "dataset.version" } } as const;
+const whenWritten = { ...takenBack, input: { id: "dataset.id", version: "revision" } } as const;
+const UNDO: Readonly<Record<string, ActionDefinition["action"]["undo"]>> = {
+  create: takenBack, update: takenBack, edit: takenBack, "columns.add": takenBack, import: takenBack, rollback: whenWritten, "rows.append": whenWritten,
+  delete: { capability_id: "dataset.restore", input: { id: "dataset_id", version: "version" } },
+  snapshot: { capability_id: "dataset.snapshot.discard", input: { id: "version.dataset_id", version_id: "version.id" } },
+};
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`dataset.${name}`, operation, { title, description,
-    ...(operation !== "query" ? { invalidates: name === "snapshot" ? ["view:directory"] : tableTopics,
-      // A snapshot names the table but does not change it. A repeated append or a stale Undo reports no revision either.
-      ...(name === "delete" ? { removes_subject: true as const } : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: name === "rows.append" || name === "rollback" ? "revision" : "dataset.version" } }) } : {}),
+    ...(operation !== "query" ? { invalidates: name.startsWith("snapshot") ? ["view:directory"] : tableTopics, ...(UNDO[name] ? { undo: UNDO[name] } : {}),
+      // A snapshot names the table without changing it. Repeated appends and stale Undo also issue no revision.
+      ...(name === "delete" ? { removes_subject: true as const, deletes: true as const } : name === "restore" || name === "snapshot.discard" ? { result_subject: false as const } : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: name === "rows.append" || name === "rollback" ? "revision" : "dataset.version" } }) } : {}),
     ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", "dataset", "数据表", [...write, "artifact:write"]);
 
@@ -173,7 +180,8 @@ export const datasetActions = {
   edit: define<{ dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken }>()("edit", "修改数据表的部分内容", "Change a few cells, add or remove rows, or change the title, description or columns. Send only the rows added or changed and list the changed cells in edited_cells; every other row stays as it is. Returns the table without its rows, and the rows sent as they are now stored. With keep_removed it also returns the columns and rows it took out as removed; pass that back as restore to undo the removal.", "local_write", editInput, object({ dataset: table, rows: array(row), removed: taken }, ["dataset", "rows"])),
   append: define<{ dataset: DatasetTable; row_ids: string[]; skipped: number; revision?: number }>()("rows.append", "追加数据行", "Add rows at the end of a table. Name each cell by column ID, or by column name when it is unique. Give a row a key to add that item only once: a key already in the table is skipped. Existing rows and columns stay as they are.", "local_write", appendInput,
     object({ dataset: table, row_ids: array(id), skipped: count, revision: { ...version, description: "The table's new version. Absent when every row was already there." } }, ["dataset", "row_ids", "skipped"])),
-  delete: define<{ ok: true }>()("delete", "删除数据表", "Permanently delete a table and its local rollback snapshots. Fixed versions remain in Artifacts. To discard a new table, pass dataset.version from dataset.create as discard_version. This prevents deletion if the table changed or has saved snapshots.", "destructive", object({ ...identity, discard_version: { ...version, description: "Use the dataset.version returned by dataset.create. Never substitute a later read." } }, ["id"]), object({ ok: { const: true } })),
+  delete: define<{ ok: true; dataset_id: string; version: number; title: string }>()("delete", "删除数据表", "Delete a table and its local rollback snapshots. dataset.restore brings it back within 30 days, with the dataset_id and version returned here. Fixed versions remain in Artifacts. For a new table, pass discard_version from creation to refuse deletion after changes.", "local_write", object({ ...identity, discard_version: { ...version, description: "Use the dataset.version returned by dataset.create. Never substitute a later read." } }, ["id"]), object({ ok: { const: true }, dataset_id: id, version, title: text })),
+  restore: onlyTakesBack(define<{ dataset?: DatasetTable }>()("restore", "撤销对数据表的改动", "Take back the last change of a table, its creation or its deletion, with the table id and the version that change returned. Refused when the table changed since. Returns the table without its rows, or nothing when taking back its creation deleted it.", "local_write", object({ ...identity, version }), object({ dataset: table }, []))),
   generate: define<{ dataset: DatasetRecord }>()("columns.add", "手动添加列", "Append a text column locally using prompt as its name, with a default for blank input. No model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   generateAi: define<{ dataset: DatasetRecord }>()("columns.ai", "由 AI 命名并添加列", "Send only the naming request to the configured text model. Append the proposed text column to the latest table, preserving changes made while waiting. A failed call adds nothing.", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
   import: define<Replaced>()("import", "导入 CSV", "Replace all columns and rows with CSV data. Keep apostrophes by default. Set restore_export_quotes to true only for an unedited CSV from the current dataset.export. If replaced_version_id is returned, undo via dataset.rollback with that ID as version_id and this result’s dataset.version as undo_of.", "local_write",
@@ -181,6 +189,7 @@ export const datasetActions = {
   export: define<{ dataset: DatasetRecord; csv: string }>()("export", "导出 CSV", "Return the current table and CSV for spreadsheet use. The CSV adds one protective apostrophe before formula-like text, including text already prefixed with apostrophes. For reimport, use dataset.import with restore_export_quotes set to true.", "query", object({ id }), object({ dataset: record, csv: text })),
   versions: withResultItems(define<Page<DatasetVersionRecord>>()("versions", "版本列表", "Page through the local snapshots of a table with their stable version IDs.", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })), { list: "items", id: "id" }),
   snapshot: define<{ version: DatasetVersionRecord }>()("snapshot", "保存历史版本", "Save a local snapshot of the current table for later rollback.", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
+  discardSnapshot: onlyTakesBack(define<{ ok: true }>()("snapshot.discard", "撤销保存历史版本", "Take back a snapshot just saved with dataset.snapshot, by its version ID. The table stays as it is.", "local_write", object({ ...identity, version_id: id }), object({ ok: { const: true } }))),
   rollback: define<Replaced & { revision?: number; undo_skipped?: true }>()("rollback", "恢复历史版本", "Restore a saved snapshot. Keep fixed versions and all other snapshots. To undo a replacement, use replaced_version_id as version_id and dataset.version as undo_of from the same write. If undo_skipped is true, the table was left unchanged. Omit undo_of only for an explicit restore from history.", "local_write",
     object({ ...identity, version_id: { ...id, description: "Use replaced_version_id from the write to undo, or a snapshot ID from dataset.versions for an explicit restore." }, undo_of: { ...version, description: "The dataset.version returned with replaced_version_id by the write being undone, never a later read." } }, ["id", "version_id"]),
     object({ ...replaced.properties, revision: version, undo_skipped: { const: true } }, ["dataset"])),
@@ -204,9 +213,16 @@ export const datasetActions = {
 /** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). It takes nothing else. */
 const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", receive: "table", append: true, summary: true,
   read_permissions: ["dataset:read"], write_permissions: ["dataset:read", "dataset:write"] });
-// An append, and a delivery to a table that already takes that source, change the table and their shared answer has no place for the new version:
+/** A station's shared answer, with the version its write made: what the change is taken back by. Absent when it wrote nothing. */
+function stationChange<I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> {
+  const { output_schema } = definition.action;
+  return { ...definition, action: { ...definition.action, undo: { capability_id: "dataset.restore", input: { id: "subject.id", version: "revision" } },
+    output_schema: { ...output_schema, properties: { ...output_schema?.properties as ActionSchema, revision: version } } } };
+}
+// A delivery can also add to a table that already takes its source, and the platform fixes the shape of its answer: with no version to name, it
+// declares no undo and asks. An append, and a delivery to a table that already takes that source, change the table and their shared answer has no place for the new version:
 // they declare no result of their own.
-export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive), append: tableChange(contentActions.append!) };
+export const datasetContentActions = { ...contentActions, create: stationChange(tableChange(contentActions.create!, "subject.id")), receive: tableChange(contentActions.receive), append: stationChange(tableChange(contentActions.append!)) };
 export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActions).flatMap(d => d.action.permissions))];
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
@@ -264,7 +280,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       const added = store.append(input.id, input);
       return { ...added, ...(added.row_ids.length ? { revision: added.dataset.version } : {}) };
     })),
-    bindActionHandler(datasetActions.delete, (input) => write(store => { store.delete(input.id, input.discard_version); return { ok: true }; })),
+    bindActionHandler(datasetActions.delete, (input) => write(store => { const { title } = store.get(input.id); return { ok: true, dataset_id: input.id, version: store.delete(input.id, input.discard_version), title }; })),
+    bindActionHandler(datasetActions.restore, (input) => write(store => { const dataset = store.restore(input.id, input.version); return dataset ? { dataset } : {}; })),
     bindActionHandler(datasetActions.generate, (input) => write(store => ({ dataset: store.generateColumn(input.id, input.prompt) }))),
     bindActionHandler(datasetActions.generateAi, async (input, caller) => {
       read(store => store.get(input.id));
@@ -287,6 +304,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset, true) }; })),
     bindActionHandler(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),
     bindActionHandler(datasetActions.snapshot, (input) => write(store => ({ version: store.saveVersion(input.id, input.note) }))),
+    bindActionHandler(datasetActions.discardSnapshot, (input) => write(store => { store.discardVersion(input.id, input.version_id); return { ok: true }; })),
     bindActionHandler(datasetActions.rollback, (input) => write(store => store.restoreVersion(input.id, input.version_id, input.undo_of))),
     bindActionHandler(datasetActions.artifactPin, pin, { availability: publishable }),
     bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, _caller, value, requestId) => {
@@ -329,6 +347,7 @@ function isMolisSourceUri(value: string | undefined): value is string {
 /** The table as a workflow content station: hands its rows on as CSV and turns CSV it receives into a table. */
 export function createDatasetContentHandlers(stores: DatasetStores): ActionHandlerBinding[] {
   const { read, write } = stores;
+  const wrote = (store: DatasetStore, id: string) => { const revision = store.wrote.get(id); return revision === undefined ? {} : { revision }; };
   return bindWorkflowContentHandlers(datasetContentActions, {
     list: (request, caller) => read(store => workflowStartPage(store.list().map(dataset => ({ item_id: dataset.id, title: datasetDisplayTitle(dataset), caption: t.text("dataset.list.row-count", { count: dataset.row_count }), at: dataset.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const dataset = store.get(item_id); return { title: dataset.title, body: toCsv(dataset), source: t.text("dataset.create.kind-title") }; }),
@@ -339,7 +358,7 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
     }),
     append: ({ item_id, columns, rows }) => write(store => {
       const { dataset, row_ids } = store.receiveRows(item_id, columns, rows);
-      return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title, added: row_ids.length, skipped: rows.length - row_ids.length };
+      return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title, added: row_ids.length, skipped: rows.length - row_ids.length, ...wrote(store, dataset.id) };
     }),
     summary: ({ item_id, by, ...page }) => read(store => {
       const { columns, row_count, title } = store.table(item_id), { totals, groups } = store.summary(item_id, { group_by: by, ...page });
@@ -347,6 +366,6 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
       return { title: datasetDisplayTitle({ title }), columns: columns.map(({ id, name, type }) => ({ key: id, title: name, numeric: type === "number" })), row_count, sums: sums(totals),
         groups: groups && { ...groups, items: groups.items.map(({ value, row_count, totals }) => ({ value, row_count, sums: sums(totals) })) } };
     }),
-    create: ({ title, request_id }) => write(store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
+    create: ({ title, request_id }) => write(store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title, ...wrote(store, dataset.id) }; }),
   });
 }

@@ -275,10 +275,10 @@ const sameUpload = async (a: File, b: File) => {
 
 interface UploadScanState {
   s: Source;
+  replacing: boolean;
   list: UploadFile[];
   total: number;
   chosen: UploadFile[];
-  excluded: string[];
   reasons: NonNullable<FileMetadata["skipped_reasons"]>;
   ruleSet: Set<string>;
   baseEntries: number;
@@ -313,11 +313,10 @@ function initUploadScan(selection: Selection, sourceKind: string, list: UploadFi
   }
   return {
     s,
+    replacing: !prevMeta && !resumeFrom,
     list,
     total: list.length,
     chosen,
-    // Appending and resuming keep the existing paths. A newly chosen folder replaces the whole collection.
-    excluded: prevMeta || resumeFrom ? s.excluded ?? [] : [],
     reasons,
     ruleSet,
     baseEntries,
@@ -347,7 +346,7 @@ function applyUploadMeta(selection: Selection, st: UploadScanState, partial: boo
     ...(skippedCount ? { skipped_reasons: { ...reasons } } : {}),
     ...(ruleSet.size ? { ignored_rules: [...ruleSet] } : {}),
   };
-  s.excluded = st.excluded;
+  if (st.replacing) s.excluded = [];
   s.selected = chosen.length > 0 || total === 0;
 }
 

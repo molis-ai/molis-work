@@ -4,7 +4,7 @@ import type { PluginMethodDeclaration, SkillResourceRole } from "@molis-ai/molis
 
 import type { packageAuthor } from "./code-package.js";
 
-// A signed content package: the package of a plugin with only declarations (no code entrypoint, specs/skill-packs/contract-design.md
+// A signed content package: the package of a plugin with only declarations (no code entrypoint, specs/archive/skill-packs/contract-design.md
 // §3), with each Skill's body at `skills/<skill_id>/SKILL.md` and its resources beside it. Shared by the install (08-6) and import (08-8) tests.
 
 export const CONTENT_PLUGIN_ID = "39118601-276f-43fe-84ee-2dbb379fd92b";

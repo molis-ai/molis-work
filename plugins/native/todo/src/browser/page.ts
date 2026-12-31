@@ -43,7 +43,7 @@ export interface TodoElements {
 
 export interface TodoState {
   view: string; query: string; items: TodoRow[]; people: Map<string, TodoWaitingPerson>; closed: { items: readonly TodoRow[]; more: boolean } | null; counts: Record<string, number>; today: string; listSeq: number; listCursor: string | null; listTotal: number;
-  selected: TodoItem | null; works: AssistantWork[]; history: Page<TodoChange>; backlinks: Backlink[]; linkPool: TodoRow[]; related: DetailPayload["related"];
+  selected: TodoItem | null; works: AssistantWork[]; worksError: unknown; history: Page<TodoChange>; backlinks: Backlink[]; linkPool: TodoRow[]; related: DetailPayload["related"];
   picked: Set<string>; pendingNote?: symbol; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
   read: { revision: number; title: string; notes: string } | null; busy: boolean;
   dropped: Set<string>; quickRead: { text: string; read: TodoQuickRead } | null; detailTicket: number; reminders: ReminderEntry[];
@@ -74,7 +74,7 @@ export interface TodoPage {
   /** The column at the right (`side.ts`). `back` finds what opened it, to take the focus back. */
   openSide(name: string, options: { readonly title: string; readonly back: string }, draw: SideDraw): void; closeSide(focusBack?: boolean): void;
   openRepeat(item: TodoItem, back: string): Promise<void>; openNudge(person: TodoWaitingPerson): Promise<void>;
-  setBusy(value: boolean): void; renderQuick(): void; paintSave(): void; loadWorks(item: TodoItem, signal?: AbortSignal): Promise<void>;
+  setBusy(value: boolean): void; renderQuick(): void; paintSave(): void; loadWorks(item: TodoItem, signal?: AbortSignal): Promise<boolean>;
   post<T = ItemPayload>(item: TodoItem, tail: string, body?: Record<string, unknown>): Promise<T>;
   candidateOf(control: Element, id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void; paintOtherEdits(): void; material(item: TodoItem): { title: string; text: string };
@@ -192,7 +192,7 @@ function collectElements(bench: HTMLElement): { $: TodoPage["$"]; el: TodoElemen
 export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const { $, el } = collectElements(bench);
   const state: TodoState = {
-    view: "all", query: "", items: [], people: new Map(), closed: null, counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [],
+    view: "all", query: "", items: [], people: new Map(), closed: null, counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [], worksError: null,
     history: { items: [], next_cursor: null }, backlinks: [], related: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
     saving: null, dirtyKeys: new Set(), read: null, busy: false, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
     reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", closingBatches: new Set(), choices: new Map(), linkRelation: "blocked_by",

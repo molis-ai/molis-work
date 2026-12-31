@@ -44,6 +44,14 @@ test("Obsidian metadata, URL encoded relative links, aliases, attachments and am
   const target = store.materials().find(m => m.path === "b/中文 note.md")!; assert.equal(store.detail(target.id).incoming[0]?.id, material.id);
   const attachment = store.materials().find(m => m.role === "attachment")!; assert.deepEqual(store.download(attachment.id).bytes, Buffer.from([0, 1, 2]));
 }));
+test("opening a material reads the materials of its own source only, which are all a link can reach", fixture((store, _home, t) => {
+  store.commit(preview(store, [text("a.md", "[[b]]"), text("b.md", "# B")]).id);
+  store.commit(preview(store, [text("c.md", "[[b]]"), text("b.md", "# Other B")], "local:/other").id);
+  const { id, source_id } = store.materials().find(material => material.path === "b.md" && material.body === "# B")!;
+  const read = t.mock.method(store, "materialPage");
+  assert.deepEqual(store.detail(id).incoming.map(material => material.path), ["a.md"]);
+  assert.deepEqual(read.mock.calls.map(call => call.arguments[0].source_id), [source_id]);
+}));
 test("import validation handles 8MB attachments, UTF-8 failures, unsupported files and traversal", fixture((store) => {
   const binary = Buffer.alloc(8_000_000, 65); const p = preview(store, [{ path: "large.pdf", data: binary.toString("base64") }, { path: "invalid.md", data: Buffer.from([0xff]).toString("base64") }, text("unsafe.html", "<script>1</script>"), text(".obsidian/config.md", "secret")]);
   assert.equal(p.entries[0]?.status, "new"); assert.equal(p.entries.filter(e => e.status === "skipped").length, 3); store.commit(p.id); assert.equal(store.download(store.materials()[0]!.id).bytes.length, 8_000_000);
@@ -483,4 +491,40 @@ test("the conclusions to look at again come a page at a time, the latest first",
   for (let cursor: string | null = null, pages = 0; pages < 4; pages++) { const page = store.rechecks({}, { page_size: 2, cursor }); found.push(...page.items.map(item => item.id)); cursor = page.next_cursor; if (cursor === null) break; }
   assert.deepEqual([...found].sort(), [...made].sort());
   assert.equal(new Set(found).size, 5);
+}));
+
+test("each change of the library is taken back whole, and refused once anything it touched changed", fixture((store) => {
+  const library = () => ({ domains: store.domains(), sources: store.sources().filter(({ id }) => id !== "manual" && id !== "knowledge").map(({ id, name, domain_id }) => ({ id, name, domain_id })).sort((a, b) => a.id.localeCompare(b.id)), drafts: store.drafts(),
+    materials: store.materials().map(({ id, title, body, domain_id, source_id, hash }) => ({ id, title, body, domain_id, source_id, hash })).sort((a, b) => a.id.localeCompare(b.id)) });
+  const undone = (change: () => object) => {
+    const before = library(), { undo_id } = store.undoable(change);
+    assert.notDeepEqual(library(), before);
+    store.restore(undo_id!);
+    assert.deepEqual(library(), before);
+    assert.throws(() => store.restore(undo_id!), { code: "cognia.conflict", text_key: "cognia.error.undo-changed" }, "once");
+  };
+  const domain = store.createDomain("场地"), material = store.createMaterial({ title: "露台", body: "可坐 120 人", domain_id: domain.id });
+  const { source_id } = store.commit(preview(store, [text("a.md", "# A"), text("b.md", "# B")]).id);
+  store.addDraft({ id: "draft-undo", title: "结论", body: "够坐", domain_id: domain.id, mode: "synthesize", saved_id: null, created_at: new Date().toISOString(),
+    references: [{ label: "S1", material_id: material.id, revision: 1, title: "露台", path: material.path, body: "可坐 120 人" }] });
+
+  undone(() => store.createDomain("别处"));
+  undone(() => store.renameDomain(domain.id, "新名"));
+  undone(() => ({ deleted: store.deleteDomain(domain.id) }));
+  undone(() => store.renameSource(source_id, "改名"));
+  undone(() => ({ deleted: store.deleteSource(source_id) }));
+  undone(() => store.createMaterial({ title: "新", body: "新" }));
+  undone(() => store.updateMaterial(material.id, { title: "露台", body: "改了" }));
+  undone(() => ({ deleted: store.deleteMaterial(material.id) }));
+  undone(() => store.saveDraft("draft-undo"));
+  undone(() => ({ archived: store.archiveDraft("draft-undo") }));
+  const next = preview(store, [text("a.md", "# A 改"), text("c.md", "# C")]);
+  undone(() => store.commit(next.id));
+  assert.throws(() => store.commit(next.id), { code: "cognia.not_found" }, "its receipt does not answer for what is no longer there");
+  assert.equal(store.undoable(() => store.createDomain("场地")).undo_id, undefined, "a domain that was there is not taken away");
+
+  const made = store.undoable(() => store.createDomain("后来有用")), edited = store.undoable(() => store.updateMaterial(material.id, { title: "露台", body: "一" }));
+  store.updateMaterial(material.id, { title: "露台", body: "二", domain_id: made.id });
+  for (const { undo_id } of [made, edited]) assert.throws(() => store.restore(undo_id!), { code: "cognia.conflict" });
+  assert.deepEqual([store.read(material.id).body, store.read(material.id).domain_id], ["二", made.id], "the later edit stays");
 }));

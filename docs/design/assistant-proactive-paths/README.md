@@ -1,5 +1,8 @@
 # 助理三条路径定样
 
+> [!NOTE]
+> 本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，仅保留本说明供设计追溯。
+
 状态：方案已定（2026-11-03，用户选路径 1 A 任务条里看准备、路径 2 A 规则页里试用与回看、路径 3 B 要求与成果对照），记入 [`specs/proactive-assistant/spec.md`](../../../specs/proactive-assistant/spec.md) §4.2、§6.1、§7.3.1 末尾的定样决定。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。出稿后，[第 117 批](../../../specs/post-anticorruption-roadmap/reference/batches/117.md) 取消了路径 2 的「观察试用」。这里只保留当时的方案。整页按剧本模拟，不连 Home、不调模型，来源、判断、用量和证据全是写死的示例。
 
 需求出处：[`specs/proactive-assistant/spec.md`](../../../specs/proactive-assistant/spec.md) §4.2（准备与通知分开判断，PWA-141）、§6.1（主动规则的观察试用，PWA-142～143）、§7.3.1（逐项证据与返工复核，PWA-144～147）。路线书第 03 批交付项 3 要求这三条路径各给两到三个方案，带正常和异常状态，标明模拟部分。

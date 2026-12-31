@@ -226,19 +226,64 @@ const task = (id: string, extra: Record<string, unknown> = {}) => ({ subject: { 
   updated_at: "2026-11-15T08:00:00.000Z", executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands: [], decisions: [], open: null, ...extra });
 const N1 = { kind: "note", id: "n1" }, T1 = { kind: "homebg_task", id: "t1" }, T2 = { kind: "homebg_task", id: "t2" };
 
+test("every arranging change is put back exactly by the undo it gives, and refused once what it changed stands otherwise", { timeout: 60_000 }, async t => {
+  const { me, as, notes, projectId } = await rigged(t), A = mainlineItemActions;
+  for (const id of ["n1", "n2"]) notes.state.notes.set(id, { id, title: `笔记 ${id}`, status: "open" });
+  // `was`: how an item was turned back is remembered apart from how the line stands.
+  const shown = async () => { const { revision: _revision, ...mainline } = (await me.invoke(A.read, {})).mainline; return mainline; };
+  const item = async (name: string) => (await me.invoke(A.create, { name })).item.item_id;
+  const one = await item("一"), two = await item("二"), bound = (await me.invoke(A.create, { from: { kind: "note", id: "n2" } })).item.item_id;
+  await me.invoke(A.move, { item_id: two, group_id: "next", index: 0, pinned: true });
+  await me.invoke(A.switch, { item_id: two });
+  await me.invoke(A.complete, { item_id: bound, completed: true });
+  const group = (await me.invoke(A.groups, { op: "add", name: "以后" })).mainline.groups.at(-1)!.group_id, at = { kind: WORK_ITEM_KIND, id: one };
+  const changes: Array<[string, () => Promise<{ undo?: unknown }>, () => Promise<unknown>]> = [
+    ["create", () => me.invoke(A.create, { name: "三" }), async () => { const made = (await shown()).items.find(entry => entry.name === "三")!; await me.invoke(A.rename, { item_id: made.item_id, name: "四" }); }],
+    ["rename", () => me.invoke(A.rename, { item_id: one, name: "改名" }), () => me.invoke(A.rename, { item_id: one, name: "又改" })],
+    ["move", () => me.invoke(A.move, { item_id: two, group_id: "waiting", index: 0, pinned: false }), () => me.invoke(A.move, { item_id: two, group_id: "now", index: 0 })],
+    ["done", () => me.invoke(A.complete, { item_id: two, completed: true }), () => me.invoke(A.complete, { item_id: two, completed: false })],
+    ["reopened", () => me.invoke(A.complete, { item_id: bound, completed: false }), () => me.invoke(A.move, { item_id: bound, group_id: "waiting", index: 0 })],
+    ["first", () => me.invoke(A.first, { subject: at }), () => me.invoke(A.first, { subject: { kind: WORK_ITEM_KIND, id: two } })],
+    ["current", () => me.invoke(A.switch, { item_id: one }), () => me.invoke(A.switch, { item_id: null })],
+    ["group added", () => me.invoke(A.groups, { op: "add", name: "新组" }), async () => me.invoke(A.groups, { op: "rename", group_id: (await shown()).groups.at(-1)!.group_id, name: "旧组" })],
+    ["group renamed", () => me.invoke(A.groups, { op: "rename", group_id: "now", name: "手上" }), () => me.invoke(A.groups, { op: "rename", group_id: "now", name: "眼前" })],
+    ["group moved", () => me.invoke(A.groups, { op: "move", group_id: group, index: 0 }), () => me.invoke(A.groups, { op: "move", group_id: group, index: 1 })],
+    ["group deleted", () => me.invoke(A.groups, { op: "delete", group_id: "now" }), () => me.invoke(A.move, { item_id: two, group_id: "waiting", index: 0 })],
+    ["put in", () => me.invoke(A.holdsBind, { subject: N1, target: at }), () => me.invoke(A.holdsRelease, { subject: N1, target: at })],
+    ["detached", () => me.invoke(A.detach, { item_id: bound }), () => me.invoke(A.rename, { item_id: bound, name: "别的" })],
+  ];
+  for (const [what, change, later] of changes) {
+    const before = await shown(), heldBefore = (await me.invoke(A.holdsList, { subject: N1 })).targets;
+    const { undo } = await change();
+    assert.ok(undo, `${what} says how it is put back`);
+    assert.notDeepEqual([await shown(), (await me.invoke(A.holdsList, { subject: N1 })).targets], [before, heldBefore], what);
+    await me.invoke(A.revert, { changes: undo as never });
+    assert.deepEqual([await shown(), (await me.invoke(A.holdsList, { subject: N1 })).targets], [before, heldBefore], `${what} is put back`);
+    const again = (await change()).undo;
+    await later();
+    const stands = await shown();
+    await assert.rejects(me.invoke(A.revert, { changes: again as never }), code("mainline.conflict"), `${what} changed since`);
+    assert.deepEqual(await shown(), stands, `${what}: a refused undo leaves the later change`);
+  }
+  assert.equal((await me.invoke(A.rename, { item_id: one, name: (await shown()).items.find(entry => entry.item_id === one)!.name! })).undo, undefined, "nothing changed, nothing to put back");
+  // What a source would make with the item is not the mainline's to take back: an Agent asks for that by itself.
+  const agent = as(person(projectId, { audience: "agent", principal: { kind: "assistant" } }));
+  await assert.rejects(agent.invoke(A.create, { create_as: { kind: "note", name: "新笔记" } }), code("actions.input_invalid"));
+});
+
 test("MLC-06 putting in and taking out change only the relation; removing an item deletes neither what it held nor its source", { timeout: 60_000 }, async t => {
   const { me, notes } = await rigged(t);
   for (const id of ["n1", "n2"]) notes.state.notes.set(id, { id, title: `笔记 ${id}`, status: "open" });
   const light = (await me.invoke(mainlineItemActions.create, { name: "收拾" })).item, from = (await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n2" } })).item;
   const at = { kind: WORK_ITEM_KIND, id: light.item_id };
   const before = (await me.invoke(mainlineItemActions.read, {})).mainline.revision;
-  assert.deepEqual(await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at }), { targets: [at] });
+  assert.deepEqual((await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at })).targets, [at]);
   const held = (await me.invoke(mainlineItemActions.read, {})).mainline.revision;
   assert.notEqual(held, before, "a page that shows what it holds learns that it changed");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at }), { targets: [at] }, "twice is once");
   assert.equal((await me.invoke(mainlineItemActions.read, {})).mainline.revision, held, "and the second time nothing changed");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: N1 }), { targets: [at] });
-  assert.deepEqual(await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at }), { targets: [] });
+  assert.deepEqual((await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at })).targets, []);
   assert.ok(notes.state.notes.has("n1"), "taken out, not deleted");
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at });
   // A removal is taken back whole: the item, its place, its pin and what it held; its undo is the one it declares.
@@ -362,7 +407,7 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   const { me, notes, client, projectId } = await rigged(t, background);
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
   const one = (await me.invoke(mainlineItemActions.create, { name: "第一件" })).item, two = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;
-  const place = (item: unknown) => me.invoke(mainlineActions.place, { task: T1, item } as never);
+  const place = async (item: unknown) => { const { undo: _undo, ...placed } = await me.invoke(mainlineActions.place, { task: T1, item } as never) as { undo?: unknown }; return placed; };
   assert.deepEqual(await place({ kind: "item", item_id: one.item_id }), { task: T1, serves: [N1], items: [{ kind: WORK_ITEM_KIND, id: one.item_id }] });
   assert.deepEqual(await place({ kind: "item", item_id: two.item_id }), { task: T1, serves: [N1], items: [{ kind: WORK_ITEM_KIND, id: two.item_id }] }, "into another: only that one");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [{ kind: WORK_ITEM_KIND, id: two.item_id }] });
@@ -414,7 +459,7 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   assert.ok(background.state.servesCalls.every(call => call.role === "list"), "the owner never handles a denied write");
   assert.deepEqual(background.state.serves.get(T1.id), [N1], "the original event is kept");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [{ kind: WORK_ITEM_KIND, id: from.item_id }] });
-  assert.deepEqual(await onlyEvent.invoke(mainlineActions.place, { task: T1, to: { kind: "none" } }), { task: T1, serves: [] });
+  assert.deepEqual((await onlyEvent.invoke(mainlineActions.place, { task: T1, to: { kind: "none" } })).serves, []);
 
   // SLIM-20-L1-held: both placement forms accept the 501st distinct object.
   const seeded = Array.from({ length: 500 }, (_, i) => ({ kind: "note", id: `fixture-${String(i).padStart(3, "0")}` }));
@@ -424,10 +469,13 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   for (const subject of seeded) await holdsBind(seededCaller, noteReaderClient, seededPorts, { subject, target: destinationTarget });
   const item = { kind: "item", item_id: destination.item_id } as const;
   const target = { kind: WORK_ITEM_KIND, id: destination.item_id };
-  assert.deepEqual(await me.invoke(mainlineActions.place, { task: T1, item }), { task: T1, serves: [], items: [target] });
+  const { undo: placedBack, ...placed } = await me.invoke(mainlineActions.place, { task: T1, item });
+  assert.deepEqual(placed, { task: T1, serves: [], items: [target] });
+  assert.equal(placedBack?.length, 1);
   await me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: from.item_id } });
   const event = { kind: "homebg_item", id: `from-${T1.id}` };
-  assert.deepEqual(await me.invoke(mainlineActions.place, { task: T1, to: { kind: "new_event" }, item }), { task: T1, serves: [event], items: [target] });
+  const both = await me.invoke(mainlineActions.place, { task: T1, to: { kind: "new_event" }, item });
+  assert.deepEqual([both.serves, both.items], [[event], [target]]);
   assert.deepEqual(background.state.serves.get(T1.id), [event]);
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [target] });
 
@@ -553,6 +601,31 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   assert.deepEqual([finished.counts!.done, finished.mainline.completed.includes(n1.item_id)], [[n1.item_id], false]);
   await me.invoke(mainlineItemActions.complete, { item_id: n1.item_id, completed: true });
   assert.deepEqual((await me.invoke(mainlineItemActions.read, { counts: true })).counts!.done, []);
+});
+
+test("MLN-09 what plugins call done is known of every open item, however many there are, and nobody is asked about those put away", { timeout: 90_000 }, async t => {
+  const { me, notes } = await rigged(t);
+  const count = 60, away = 8, ids: string[] = [];
+  for (let n = 0; n < count; n++) {
+    notes.state.notes.set(`many-${n}`, { id: `many-${n}`, title: `第 ${n} 件`, status: n % 2 ? "done" : "open" });
+    ids.push((await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: `many-${n}` } })).item.item_id);
+  }
+  for (const item_id of ids.slice(0, away)) await me.invoke(mainlineItemActions.complete, { item_id, completed: true });
+  const before = notes.state.valuesAsked.length, { counts, mainline } = await me.invoke(mainlineItemActions.read, { counts: true });
+  assert.deepEqual([mainline.items.length, mainline.completed_total], [count, away]);
+  assert.deepEqual(counts!.done!.toSorted(), ids.filter((_, n) => n >= away && n % 2).toSorted());
+  assert.deepEqual(notes.state.valuesAsked.slice(before).map(asked => asked.length).toSorted((a, b) => a - b), [count - away - 50, 50]);
+});
+
+test("MLC-10 the line of one item has every dated thing put in it, also where there are more than its plugin answers for at once", { timeout: 90_000 }, async t => {
+  const { me, notes } = await rigged(t), { item } = await me.invoke(mainlineItemActions.create, { name: "开放日" }), count = 60;
+  for (let n = 0; n < count; n++) {
+    notes.state.notes.set(`held-${n}`, { id: `held-${n}`, title: `第 ${n} 样`, status: "open", happened_at: WINDOW.now });
+    await me.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: `held-${n}` }, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
+  }
+  const before = notes.state.valuesAsked.length, { events } = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
+  assert.equal(events.filter(event => event.subject.kind === "note").length, count);
+  assert.deepEqual(notes.state.valuesAsked.slice(before).map(asked => asked.length).toSorted((a, b) => a - b), [count - 50, 50]);
 });
 
 test("MLC-13 after a refusal or a lost answer, restart without the note provider and rename or choose another kind", { timeout: 60_000 }, async t => {

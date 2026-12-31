@@ -627,10 +627,11 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } & .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
     & .assistant-round-status[hidden] { display: none; } & .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
     & .assistant-round-status[data-phase="failed"] { color: var(--danger); }
+    & .assistant-round-status > [data-assistant-hand-back] { margin-inline-start: 10px; }
     /* What needs the person: a question to answer, or an exact effect to allow. */
     & .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
     & .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
-    & .assistant-card p { margin: 0; }
+    & .assistant-card p { margin: 0; } & .assistant-card[data-tool-part] { box-shadow: 0 0 0 1px var(--line); }
     & .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     @media (hover: hover) { & .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } & .assistant-card-actions { counter-reset: assistant-answer; } }
     & .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }

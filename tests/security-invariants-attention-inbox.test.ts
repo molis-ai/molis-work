@@ -2,6 +2,7 @@ import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -575,7 +576,7 @@ async function ownLibraryOwner(t: TestContext) {
   await grantPartitionFixture(served.host, space, owner.id, owner.permissions);
   const client = served.host.actionClient(space.reference), caller = person(owner.permissions, space.project_id);
   const run = <Input, Output>(action: ActionDefinition<Input, Output>, input: Input) => client.invoke(caller, action, input) as Promise<Output>;
-  const listed = async (input: { waiting?: boolean; page_size?: number; cursor?: string } = {}) => run(owner.list, input);
+  const listed = async (input: { waiting?: boolean; active?: boolean; page_size?: number; cursor?: string } = {}) => run(owner.list, input);
   return { ...served, space, owner, run, listed };
 }
 
@@ -592,10 +593,12 @@ test("RAC-807 an owner's own library: what it raises is read from there, the per
   const settled = await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: raised.entry.entry_id, status: "done", seen_revision: 1 });
   assert.deepEqual([settled.status, settled.owner_status, settled.revision, settled.handling?.seen_revision], ["done", "open", 1, 1]);
   assert.equal((await f.listed({ waiting: true })).items[0]?.status, "done");
+  assert.deepEqual((await f.listed({ waiting: true, active: true })).items, [], "what the person handled is left out where only what still waits is asked for");
   // The owner raises it again: its next revision is the state in effect over the earlier handling.
   assert.equal((await f.run(f.owner.reraise, { entry_id: raised.entry.entry_id, status: "open" })).revision, 2);
   const again = (await f.listed({ waiting: true })).items[0];
   assert.deepEqual([again?.status, again?.revision, again?.handling?.seen_revision], ["open", 2, 1]);
+  assert.deepEqual((await f.listed({ waiting: true, active: true })).items, [again]);
 });
 
 /** What the platform reads of the partition's Attention, from outside every owner: the overview's and the Inbox's one read. */
@@ -652,7 +655,7 @@ test("RAC-807 (a)(e) an owner's own library: refused attention:write by the pers
   assert.ok(service, "a Host with a Home has its permission service");
   const personCaller = { principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id } as const;
   const { grantId } = await service.recordGrant(personCaller, { scope: { kind: "partition", partitionId: f.space.project_id },
-    subjectKey: pluginSubjectKey(f.owner.id), capability: PLUGIN_ATTENTION_WRITE_PERMISSION, origin: "explicit_grant", effect: "deny" });
+    subjectKey: pluginSubjectKey(f.owner.id), capability: capability.service(PLUGIN_ATTENTION_WRITE_PERMISSION), origin: "explicit_grant", effect: "deny" });
   assert.deepEqual((await partitionAttention(f)).entries, [], "(a) an owner the person refused attention:write is read nowhere");
   await service.revoke(personCaller, grantId);
   assert.deepEqual((await partitionAttention(f)).entries, [[entry.entry_id, "dismissed"]], "the refusal taken back, its entries and the handling read again");

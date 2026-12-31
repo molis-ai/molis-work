@@ -3,15 +3,14 @@ import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-wor
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { QUESTION_REASK, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
-import { codingData } from "./model-data.js";
 import { roundChecks } from "./round-checks.js";
-import { noticeFields, requestWords } from "./words.js";
+import { codingData } from "./model-data.js";
+import { codingErrors, codingText, noticeFields, requestWords } from "./words.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./interaction-data.js";
 import { type CodingRound, lastSuccessfulCheck, readRound, roundTaskText } from "./rounds.js";
 import { filled, roundImages, text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
-import { codingErrors, codingText } from "./words.js";
 
 /** What the model is asked when the page's 「接着做」 starts a round: the page's request, in no words of the person's. */
 const BOARD_GO_ON = JSON.stringify({ source: "task-board", written_by: "page", request: "Go on with this conversation's task board: do the steps on it that are still open and yours, in their order." });
@@ -28,6 +27,14 @@ function continuedOriginal(body: Record<string, unknown>, sessionId: string | nu
   return { session_id: sessionId!, run_id: ref.run_id };
 }
 
+function requestedCheck(value: unknown, from?: { run_id: string }) {
+  if (value === undefined) return;
+  if (from && value === "project") return { run_id: from.run_id };
+  if (from && isRecord(value) && typeof value.call_id === "string" && value.call_id && Object.keys(value).length === 1)
+    return { run_id: from.run_id, call_id: value.call_id };
+  throw codingErrors.invalid("Invalid check reference", { key: "coding.round.card.check-changed" });
+}
+
 /**
  * `resume: "from-stop"`: the round goes on from where `continued_from` stopped. Its task is that round's own; what that round
  * did is the Agent Host's to state, from its own records, when the round starts (agent-host continuation-facts.ts).
@@ -35,7 +42,7 @@ function continuedOriginal(body: Record<string, unknown>, sessionId: string | nu
 function resumesFromStop(body: Record<string, unknown>, continued: boolean): boolean {
   if (body.resume === undefined) return false;
   if (body.resume !== "from-stop" || !continued || body.task !== undefined || body.material_notice_offsets !== undefined
-    || body.rerun_check !== undefined || body.project_check !== undefined || body.reask !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+    || body.read_check !== undefined || body.reask !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
   return true;
 }
 
@@ -47,16 +54,21 @@ function resumesFromStop(body: Record<string, unknown>, continued: boolean): boo
 export async function roundOpening(context: PluginStartContext, actions: PluginActionClient, record: CodingSessionRecord,
   body: Record<string, unknown>, plan: CodingFixedPlan | null, drafts: Readonly<Record<string, unknown>>) {
   const continued_from = continuedOriginal(body, record.runtime_session_id);
-  const check = !!continued_from && (body.rerun_check !== undefined || body.project_check === true);
+  const check = requestedCheck(body.read_check, continued_from);
   const repeat = body.repeat_run_id !== undefined;
   const fromStop = resumesFromStop(body, !!continued_from);
   const prior = continued_from ?? (repeat && record.runtime_session_id
     ? { session_id: record.runtime_session_id, run_id: text(body.repeat_run_id, "coding.field.continued-run") } : undefined);
   const stored = prior && readRound(context.services?.storage, prior);
-  const source = prior && (repeat || check || !stored)
-    ? await actions.invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: prior.session_id }, prior]) : undefined;
-  if ((repeat || check) && (!prior || source?.ref.session_id !== prior.session_id || source.ref.run_id !== prior.run_id))
+  const changed = () => codingErrors.invalid("Check record changed", { key: "coding.round.card.check-changed" });
+  const session = prior && { runtime_id: record.runtime_id, session_id: prior.session_id };
+  // The project offer only belongs to the latest turn. Its Host snapshot already contains the full run.
+  const source = session && prior && (repeat || check || !stored)
+    ? check && !check.call_id ? (await actions.invoke(agent.readSession, [session])).latest_run
+      : await actions.invoke(agent.readRun, [session, prior]) : undefined;
+  if (repeat && (!prior || source?.ref.session_id !== prior.session_id || source.ref.run_id !== prior.run_id))
     throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
+  if (fromStop && !stored && source?.frozen.text_materials.some(item => item.material_id === "rerun-check")) throw changed();
   // The Host original on a continuation belongs to its parent. Without our receipt it cannot recreate the operation.
   if (repeat && (stored?.replay?.unavailable || !stored && (source?.frozen.continued_from || source?.frozen.execution_plan
     || source?.frozen.image_materials?.length || source?.frozen.text_materials.length)))
@@ -69,28 +81,23 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ? { session_id: record.runtime_session_id, run_id: stored.replay.resume_from } : undefined;
 
   const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
-  // A check and its replays use the same source. Neither a missing call nor a changed receipt can switch its scope.
-  const replayedCheck = !planned && (repeat || fromStop) ? stored?.replay?.read_check : undefined;
-  const ref = check ? continued_from : replayedCheck && prior && { session_id: prior.session_id, run_id: replayedCheck.run_id };
-  const checked = check ? source : ref && await actions.invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: ref.session_id }, ref]);
-  let readCheck: NonNullable<CodingRound["replay"]>["read_check"], evidence: MaterialText | undefined;
-  if (ref) {
-    const changed = () => codingErrors.invalid("Check record changed", { key: "coding.round.card.check-changed" });
-    if (!checked || checked.ref.session_id !== ref.session_id || checked.ref.run_id !== ref.run_id) throw changed();
-    const previousCommand = replayedCheck?.command;
-    const call = check ? body.rerun_check : previousCommand?.call_id;
-    if (call === undefined) {
-      if (!roundChecks(checked).none) throw changed();
-      readCheck = { run_id: ref.run_id };
+  const replayed = !planned && (repeat || fromStop) ? stored?.replay?.read_check : undefined;
+  const read = check ?? replayed;
+  const ref = read && session && { session_id: session.session_id, run_id: read.run_id };
+  const original = replayed && ref && session ? await actions.invoke(agent.readRun, [session, ref]) : source;
+  let evidence: MaterialText | undefined;
+  if (read) {
+    if (!original || !ref || original.ref.session_id !== ref.session_id || original.ref.run_id !== ref.run_id) throw changed();
+    if (read.call_id === undefined) {
+      if (!roundChecks(original).none) throw changed();
       evidence = codingData("project_check", { operation: "read_only_check", run: ref });
     } else {
-      const item = lastSuccessfulCheck(checked.activity)?.receipt;
-      if (!item || item.call_id !== call || previousCommand && (previousCommand.name !== item.name || previousCommand.target !== item.target)) throw changed();
-      readCheck = { run_id: ref.run_id, command: { name: item.name, call_id: item.call_id, target: item.target } };
-      evidence = codingData("previous_check", {
-        operation: "read_only_check", run: ref, call_id: item.call_id, tool: item.name, target_summary: item.target,
-      });
+      const item = lastSuccessfulCheck(original.activity)?.receipt;
+      if (!item || item.call_id !== read.call_id) throw changed();
+      evidence = codingData("previous_check", { operation: "read_only_check", run: ref, call_id: item.call_id, tool: item.name, target_summary: item.target });
     }
+    // The saved model input already includes the command as verified. Never substitute new words for the same call.
+    if (replayed && previous?.text !== evidence.text) throw changed();
   }
   const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
 
@@ -99,7 +106,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   // Those carried picks are the earlier round's, never required: the start leaves out one that cannot be read now (`carriedMentions`).
   const saved = savedMaterials(context, record.session_id);
   const sent = body.materials === undefined ? saved : materialSelection(body.materials);
-  const named = (repeat || continued_from) && !readCheck && question === undefined ? stored?.replay?.mentions ?? [] : [];
+  const named = (repeat || continued_from) && !read && question === undefined ? stored?.replay?.mentions ?? [] : [];
   const sentKeys = new Set(sent.map(codingMaterialKey));
   const carriedMentions = materialSelection(named).filter(pick => !sentKeys.has(codingMaterialKey(pick)));
   const selectedMaterials = [...sent, ...carriedMentions];
@@ -108,27 +115,28 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const mentions = selectedMaterials.filter(pick => pick.changed === "read-latest");
   const temporary = selectedMaterials.filter(pick => pick.changed !== "read-latest").map(codingMaterialKey).filter(key => !held.has(key));
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);
-  const opening: MaterialText = evidence ?? (planned && body.continue_plan_of === undefined ? planned
+  const opening: MaterialText = evidence ? evidence
+    : planned && body.continue_plan_of === undefined ? planned
     // One that took up a wait or an answer was told only of that: done again, it is told the task with it.
     : repeat ? stored?.replay?.opening ? stored.resumes ? joinMaterialText(previous!, "\n\n", stored.replay.opening) : stored.replay.opening : previous!
     : fromStop ? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
     : body.board_go_on === true ? { text: BOARD_GO_ON }
     : body.board_go_on === "answered" ? { text: ANSWERED_GO_ON }
-    : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) });
-  const origin = readCheck || body.reask !== undefined ? opening : previous ?? planned ?? opening;
+    : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
+  const origin = read || body.reask !== undefined ? opening : previous ?? planned ?? opening;
   const request = reask ? codingText("coding.turn.ask-again")
     : body.board_go_on === true ? codingText("common.board.go-on-words")
     : body.board_go_on === "answered" ? codingText("common.board.go-on-checked")
-    : readCheck ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
-  const line = check ? undefined : repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from
+    : read ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
+  const line = read ? undefined : repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from
     ? undefined : text(body.continuation_line, "coding.field.task", 500);
   // Only attachment references survive. The Host verifies them under this installation's current authority.
   const image_materials = roundImages(repeat ? stored?.replay?.images : body.images);
   const replay: NonNullable<CodingRound["replay"]> = {
     ...(opening !== origin ? { opening } : {}),
     ...(reask ? { reask: reask.reference } : {}),
-    ...(readCheck ? { read_check: readCheck } : {}),
+    ...(read ? { read_check: read } : {}),
     ...(resumedFrom ? { resume_from: resumedFrom.run_id } : {}),
     ...(image_materials.length ? { images: image_materials } : {}),
     ...(temporary.length ? { required_materials: temporary } : {}),
@@ -140,6 +148,5 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(Object.keys(replay).length ? { replay } : {}),
     ...(line ? { continues: { line } } : {}),
     ...(repeat && stored?.resumes ? { resumes: stored.resumes } : {}) };
-  return { opening, checkSource: checked?.frozen, continued_from: continued_from ?? resumedFrom,
-    resume: resumedFrom ? "from-stop" as const : undefined, receipt, reask, image_materials, selectedMaterials, carriedMentions };
+  return { opening, checkSource: read ? original?.frozen : undefined, continued_from: continued_from ?? resumedFrom, resume: resumedFrom ? "from-stop" as const : undefined, receipt, reask, image_materials, selectedMaterials, carriedMentions };
 }

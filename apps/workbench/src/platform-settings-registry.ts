@@ -31,6 +31,7 @@ const PAGE_TITLE = {
   diagnostics: "workbench.settings-renderer.diagnostics",
   history: "workbench.settings-sections.call-history",
   storage: "workbench.settings-storage.title",
+  deleted: "workbench.recent-deletions.title",
   notifications: "workbench.account-bar.notices",
   sync: "workbench.settings-renderer.sync",
   memory: "workbench.settings-renderer.memory",
@@ -39,6 +40,7 @@ const PAGE_TITLE = {
   subscription: "workbench.subscription.title",
   models: "workbench.settings-renderer.models",
   assistant: "workbench.settings-renderer.assistant",
+  proactive: "workbench.proactive.title",
   prompts: "workbench.settings-renderer.prompts",
   library: "workbench.kit.all-capabilities",
   "judgment-rules": "workbench.ui.judgment-rule",
@@ -55,6 +57,7 @@ const ROW_LABEL = {
   appearance: "workbench.settings-sections.appearance-and-language",
   "work-records": "workbench.settings-sections.work-records",
   assistant: "workbench.settings-sections.assistant",
+  proactive: PAGE_TITLE.proactive,
   characters: "workbench.settings-sections.characters",
   scenes: "workbench.kit.scenes",
   kit: "workbench.kit.title",
@@ -70,6 +73,7 @@ const ROW_LABEL = {
   authorizations: "workbench.settings-sections.permissions-and-allowances",
   update: "workbench.settings-sections.updates-sync-storage",
   history: PAGE_TITLE.history,
+  deleted: PAGE_TITLE.deleted,
   diagnostics: PAGE_TITLE.diagnostics,
 } as const;
 
@@ -80,6 +84,7 @@ const ROW_GROUP = {
   appearance: "workbench.settings-sections.personal",
   "work-records": "workbench.settings-sections.personal",
   assistant: "workbench.settings-sections.ai",
+  proactive: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
   scenes: "workbench.settings-sections.ai",
   kit: "workbench.settings-sections.ai",
@@ -95,6 +100,7 @@ const ROW_GROUP = {
   authorizations: "workbench.settings-sections.access",
   update: "workbench.settings-sections.this-device",
   history: "workbench.settings-sections.this-device",
+  deleted: "workbench.settings-sections.this-device",
   diagnostics: "workbench.settings-sections.this-device",
 } as const;
 export const settingsGroupLabel = (id: keyof typeof ROW_GROUP) => t.text(ROW_GROUP[id]);
@@ -111,6 +117,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   { id: "work-records", title: PAGE_TITLE["work-records"],
     row: { label: ROW_LABEL["work-records"], icon: "database", group: ROW_GROUP["work-records"], order: 13 } },
   { id: "assistant", title: PAGE_TITLE.assistant, hash: "#contributions", row: { label: ROW_LABEL.assistant, icon: "message", group: ROW_GROUP.assistant, order: 30 } },
+  // 主动帮手 (117-5, decision 141): the page reads and changes it itself (browser/settings/proactive/entry.ts).
+  { id: "proactive", title: PAGE_TITLE.proactive, row: { label: ROW_LABEL.proactive, icon: "zap", group: ROW_GROUP.proactive, order: 32 } },
   // 用量 has no row: the Assistant's page says what it used today and leads there.
   { id: "usage", title: PAGE_TITLE.usage, under: "assistant" },
   { id: "characters", row: { label: ROW_LABEL.characters, icon: "user", group: ROW_GROUP.characters, order: 35 } },
@@ -146,6 +154,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "system", group: ROW_GROUP.update, order: 70 } },
   { id: "sync", title: PAGE_TITLE.sync, under: "update" },
   { id: "storage", title: PAGE_TITLE.storage, under: "update" },
+  // 最近删除: what anyone deleted that can still be put back (decision 143).
+  { id: "deleted", title: PAGE_TITLE.deleted, row: { label: ROW_LABEL.deleted, icon: "trash", group: ROW_GROUP.deleted, order: 72 } },
   // 调用记录: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
   { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind",
     row: { label: ROW_LABEL.history, icon: "history", group: ROW_GROUP.history, order: 75 } },
@@ -261,8 +271,8 @@ export const SETTINGS_ADDRESS_DEFAULTS = /* @__PURE__ */ Object.freeze({ global:
 /** Project settings pages that read more than the defaults, by the section the workbench opens. */
 export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = /* @__PURE__ */ Object.freeze({
   guidance: "draft_ref",
-  // kit: install skill owner role name a linked catalog item.
-  kit: "install skill owner role",
+  // kit: install skill owner role name a linked catalog item; draft_ref what a new skill starts from.
+  kit: "install skill owner role draft_ref",
 });
 
 /** The projects page reads the picked project's id from the fragment (`#<project_id>`); it is a field, not one more fragment name. */

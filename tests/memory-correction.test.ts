@@ -4,168 +4,148 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { AssistantMemoryCandidate } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard, MemoryItem, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
-import { openTestHome } from "./fixtures/test-home.js";
-import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
-import { MiniElement } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { pageText } from "./fixtures/page-text.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
-const original = "通知先写时间", suggestion = "通知先写日期，再写  地点。", later = "通知后附地址", newest = "紧急通知请另寄一份";
+const original = "周一开会", suggestion = "周二开会，\n通知  志愿者", later = "周三开会";
 async function fixture(t: TestContext) {
-  const f = await openTestHome(t), { project_id } = await f.createProject("河岸放映会");
-  const first = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: original, kind: "convention", spaces: [project_id] })).memory!;
-  const service = memoryHostFor(f.host)!.service, actor_id = LOCAL_PERSON_ACTOR_ID;
-  const proposed = await service.propose({ actor_id, project_id, consumer: "assistant", current_scene: "assistant", work: { work_id: "one", title: "写通知" } },
-    { text: suggestion, kind: "convention", basis: "inferred", why: "提过两次", from: "work", supersedes: first.memory_id });
-  const other = await service.propose({ actor_id, project_id, consumer: "assistant", current_scene: "assistant", work: { work_id: "one", title: "写通知" } },
-    { text: "入口靠右", kind: "fact", basis: "inferred", why: "提过三次", from: "work" });
-  const board = () => f.web.get<MemoryBoard>("/api/memory/board");
-  const edit = (text: string) => f.web.post("/api/memory/change", { action: "update", memory_id: first.memory_id, expected_version: first.version, text });
-  return { ...f, project_id, board, first, edit, proposed, other };
+  const { host, web, createProject } = await openTestHome(t), { project_id } = await createProject("河岸放映会");
+  const first = (await web.post<MemoryWriteResult>("/api/memory/items", { text: original, kind: "convention", spaces: [project_id] })).memory!;
+  const author = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "assistant" as const, current_scene: "assistant" as const, work: { work_id: "one", title: "写通知" } };
+  const propose = (text: string, supersedes?: string, character_id?: string) => memoryHostFor(host)!.service.propose(author,
+    { text, kind: "convention", basis: "inferred", why: "提过两次", from: "work", supersedes, character_id });
+  const proposed = await propose(suggestion, first.memory_id), other = await propose("入口靠右");
+  const board = () => web.get<MemoryBoard>("/api/memory/board");
+  const edit = (text: string) => web.post("/api/memory/change", { action: "update", memory_id: first.memory_id, expected_version: first.version, text });
+  return { web, project_id, board, first, edit, propose, proposed, other };
 }
 
-test("the memory board asks again for each change of the same original and leaves the next suggestion alone", async t => {
-  const f = await fixture(t), { candidate_id, version } = f.proposed;
-  const accept = "/api/memory/candidates/" + candidate_id + "/accept";
-  await assert.rejects(f.web.post(accept, { expected_version: version }), { code: "memory.conflict" });
-  const notices: string[] = [], sent: Array<{ expected_version: number; expected_target_version: number; operation_id: string }> = [];
-  const request = (path: string, init?: { body: typeof sent[number] }) => {
-    if (!init) return f.web.get(path);
-    assert.equal(path, accept);
+test("the memory page confirms only the original the person saw, including while the board is newer than the button", async t => {
+  const f = await fixture(t), { candidate_id, version } = f.proposed, path = "/api/memory/candidates/" + candidate_id + "/accept";
+  const sent: Array<{ expected_target_version: number; operation_id: string }> = [];
+  const request = (url: string, init?: { body: typeof sent[number] }) => {
+    if (!init) return f.web.get(url);
+    assert.equal(url, path);
     sent.push(init.body);
-    return f.web.post(path, init.body);
+    return f.web.post(url, init.body);
   };
-  const realm = { crypto, Intl, URL, CustomEvent, document: new EventTarget(), t: { text: pageText("zh") },
-    window: { molisToast: (text: string) => notices.push(text) }, molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }) };
+  const realm = { crypto, CustomEvent, document: new EventTarget(), window: {}, t: { text: pageText("zh") }, molisWorkRequest: request };
   const { store, settle } = browserModule("memory/store", realm) as typeof import("../apps/workbench/src/browser/memory/store.js");
   const { askHtml } = browserModule("memory/asks", realm) as typeof import("../apps/workbench/src/browser/memory/asks.js");
-  const displayed = (words: string) => {
-    const board = store.board!, row = board.rows.find(item => item.memory_id === f.first.memory_id)!;
-    assert.deepEqual(board.waiting?.map(item => item.candidate_id), [candidate_id, f.other.candidate_id]);
-    assert.ok(askHtml(board, board.waiting).includes(realm.t.text("workbench.memory-page.ask-replace", { old: words, text: suggestion })));
-    return { memoryVersion: String(version), memoryTargetVersion: String(row.version) };
-  };
   await store.load();
-  let seen = displayed(original);
-  for (const next of [later, newest]) {
-    await f.edit(next); // Each ordinary manual edit still succeeds, even from the first version.
-    if (next === later) await store.load(); // The previous button can still be on screen.
+  for (const words of [later, "周四开会"]) {
+    const row = store.board!.rows[0]!;
+    const seen = { memoryVersion: String(version), memoryTargetVersion: String(row.version) };
+    await f.edit(words);
+    if (words === later) await store.load();
     await settle(candidate_id, true, seen);
-    assert.equal((await f.board()).rows[0]!.text, next);
-    seen = displayed(next);
+    assert.equal((await f.board()).rows[0]!.text, words);
+    const board = store.board!;
+    assert.deepEqual(board.waiting!.map(one => one.candidate_id), [candidate_id, f.other.candidate_id]);
+    assert.ok(askHtml(board, board.waiting!).includes(realm.t.text("workbench.memory-page.ask-replace", { old: words, text: suggestion })));
   }
-  assert.equal(notices.length, 2);
-  await settle(candidate_id, true, seen);
-  assert.deepEqual(sent.map(one => one.expected_target_version), [1, 2, 3]);
-  assert.equal(new Set(sent.map(one => one.operation_id)).size, 3);
-  assert.deepEqual(store.board!.waiting?.map(item => item.candidate_id), [f.other.candidate_id]);
-  await f.web.post(accept, sent[2]);
+  for (const missing of [{ expected_version: version }, { expected_target_version: 3 }])
+    await assert.rejects(f.web.post(path, missing), { code: "memory.conflict", status: 409 });
+  await settle(candidate_id, true, { memoryVersion: String(version), memoryTargetVersion: String(store.board!.rows[0]!.version) });
+  assert.deepEqual(sent.map(item => item.expected_target_version), [1, 2, 3]);
+  assert.equal(new Set(sent.map(item => item.operation_id)).size, 3);
+  await f.web.post(path, sent[2]);
+  await assert.rejects(f.web.post(path, { ...sent[2], expected_target_version: 4 }), { code: "memory.conflict" });
   assert.deepEqual((await f.board()).rows.map(row => [row.memory_id, row.text, row.version]), [[f.first.memory_id, suggestion, 4]]);
+  assert.deepEqual(store.board!.waiting!.map(one => one.candidate_id), [f.other.candidate_id]);
 });
 
-test("the Assistant compares only the selected correction, leaves a disabled memory off and only retries reads after either suggestion is saved", async t => {
-  const f = await fixture(t), text = pageText("zh");
-  const candidates = () => f.web.get<{ candidates: AssistantMemoryCandidate[] }>("/api/assistant/memory-candidates").then(reply => reply.candidates);
-  const project = "/projects/" + f.project_id, session = { curId: "one", signal: new AbortController().signal,
-    project: { id: (await f.createProject("另一个项目")).project_id }, view: { memory_candidates: await candidates() } };
-  const proposal = session.view.memory_candidates.find(one => one.candidate_id === f.proposed.candidate_id)!;
-  assert.equal(proposal.supersedes, f.first.memory_id);
-  assert.equal(JSON.stringify(proposal).includes(original), false);
-  const calls: string[] = [];
-  let offline = true;
-  const ready = Promise.withResolvers<void>();
-  const request = async (path: string) => {
-    calls.push(path);
-    assert.equal(path, project + "/api/memory/items/" + f.first.memory_id);
-    if (offline) throw new Error("offline");
-    return f.web.get<{ item: MemoryItem }>(path);
+test("only the changed suggestion asks again in the Assistant; a saved correction stays disabled and retries only refresh", async t => {
+  const f = await fixture(t), readText = pageText("zh");
+  const alternative = await f.propose("周四开会", f.first.memory_id);
+  const pending = async () => (await f.web.get<{ candidates: AssistantMemoryCandidate[] }>("/api/assistant/memory-candidates")).candidates;
+  const view = { memory_candidates: await pending() }, proposed = view.memory_candidates.find(one => one.candidate_id === f.proposed.candidate_id)!;
+  assert.equal(proposed.supersedes, f.first.memory_id);
+  assert.ok(!JSON.stringify(view).includes(original));
+
+  const base = "/projects/" + f.project_id + "/api/", decisions: number[] = [];
+  let reads = 0;
+  const request = Object.assign(async (url: string) => {
+    reads++;
+    assert.equal(url, base + "memory/items/" + f.first.memory_id);
+    return f.web.get(url);
+  }, { text: (error: Error) => error.message });
+  const { createSidePath } = browserModule("assistant/render", { t: { text: readText }, window: {}, molisWorkRequest: request });
+  type Card = { title: string; actions?: { run(): Promise<void> }[] };
+  let ready = Promise.withResolvers<void>();
+  let missRefresh = false;
+  let cards: Card[] = [];
+  const kit = {
+    sideAct: (_label: string, _name: string, run: () => Promise<void>) => ({ run }),
+    card: (input: Card) => ({
+      ...input, dataset: {}, querySelector: () => null, querySelectorAll: () => input.actions,
+      get isConnected(): boolean { return cards.includes(this); },
+      replaceWith(next: Card) { cards[cards.indexOf(this)] = next; if (cards.every(one => one.actions)) ready.resolve(); },
+    }),
+    keepFocus: (_node: unknown, paint: () => void) => paint(), stack: (items: Card[]) => items,
+    paintBlock: (_node: unknown, _label: string, _icon: string, items: Card[]) => { cards = items; },
   };
-  const notices: unknown[] = [], wait = Promise.withResolvers<void>(), refused = new Error("offline");
-  const attention = new MiniElement("body"), host = { showToast: (notice: unknown) => notices.push(notice) };
-  class Item extends MiniElement {
-    replaceWith(next: MiniElement) { this.parentElement!.insertBefore(next, this); this.remove(); ready.resolve(); }
-  }
-  const realm = { t: { text }, window: {}, document: { createElement: (tag: string) => new Item(tag), createTextNode: String, getElementById: () => null },
-    molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }) };
-  const { createSidePath } = browserModule("assistant/render", realm) as typeof import("../apps/workbench/src/browser/assistant/render.js");
-  const kit = browserModule("assistant/side-kit", realm).createSideKit({ island: attention, host, store: { get: () => null } });
-  let missNextRead = false;
-  const work = { work_id: "one", scope: { project_id: f.project_id } } as Parameters<ReturnType<typeof createSidePath>["renderAttention"]>[0];
-  const normal = "/memory-candidates/" + f.other.candidate_id;
-  const panel = createSidePath({ session, kit, readText: text, blocks: { attention }, host,
-    api: async (path: string, method: string, body: object, route?: string) => {
-      assert.equal(method, "POST");
-      calls.push(path);
-      if (path.startsWith(normal + "/")) {
-        assert.equal(route, undefined);
-        assert.deepEqual(structuredClone(body), { expected_version: f.other.version });
-        if (path.endsWith("/discard")) throw refused;
-        await wait.promise;
-      } else assert.equal(route, project + "/api/assistant" + path);
-      return f.web.post(route ?? "/api/assistant" + path, body);
+  const session = { curId: "one", signal: new AbortController().signal, project: { id: "away" }, view };
+  const work = { work_id: session.curId, scope: { project_id: f.project_id } };
+  const panel = createSidePath({ readText, kit, session, host: {}, blocks: { attention: { dataset: {}, querySelectorAll: () => [] } },
+    api: (_path: string, _method: string, body: { expected_target_version: number }, route: string) => {
+      assert.equal(route, base + "assistant/memory-candidates/" + proposed.candidate_id + "/accept");
+      decisions.push(body.expected_target_version);
+      return f.web.post(route, body);
     },
-    reload: async () => { if (missNextRead) { missNextRead = false; return; } session.view.memory_candidates = await candidates(); panel.renderAttention(work); },
-  } as unknown as Parameters<typeof createSidePath>[0]);
+    reload: async () => {
+      if (missRefresh) { missRefresh = false; return; }
+      view.memory_candidates = await pending();
+      panel.renderAttention(work);
+    },
+  });
   panel.renderAttention(work);
   await ready.promise;
-  const card = (name: string) => {
-    const item = attention.querySelectorAll(".assistant-item").find(node => node.querySelector(".assistant-item-title")!.textContent.includes(name));
-    assert.ok(item, "expected a card for " + name);
-    return item;
+  assert.equal(reads, 1);
+  const at = view.memory_candidates.indexOf(proposed), others = () => cards.filter((_, index) => index !== at);
+  const unchanged = others();
+  assert.ok(unchanged.some(card => card.title === readText("workbench.memory-page.ask-replace", { old: original, text: alternative.text })));
+  const accept = (old: string) => {
+    assert.equal(cards[at]!.title, readText("workbench.memory-page.ask-replace", { old, text: suggestion }));
+    return cards[at]!.actions![0]!.run();
   };
-  const line = (part: "title" | "sub") => card(suggestion).querySelector(".assistant-item-" + part)!.textContent;
-  const action = (node: MiniElement, key: string) => node.querySelectorAll("button").find(button => button.textContent === text(key))!;
-  const press = (node: MiniElement, key: string) => {
-    const button = action(node, key);
-    assert.ok(!button.disabled, key);
-    return Promise.all(button.listeners.get("click")!.map(fn => fn({ stopPropagation() {} })));
-  };
-  const read = "workbench.memory-page.read-again", update = "workbench.memory-page.ask-yes-replace", missed = text("workbench.memory-page.refresh-failed");
-  assert.ok(line("sub").includes("offline"));
-  const other = card(f.other.text);
-  offline = false;
-  await press(card(suggestion), read);
-  assert.equal(calls.length, 2);
-  assert.ok(line("title").includes(original));
   await f.edit(later);
-  await press(card(suggestion), update);
-  assert.equal((notices.pop() as Error & { code: string }).code, "memory.conflict");
-  assert.ok(line("title").includes(later));
   await f.web.post("/api/memory/change", { action: "disable", memory_id: f.first.memory_id });
-  await press(card(suggestion), update);
-  assert.equal((notices.pop() as Error & { code: string }).code, "memory.conflict");
-  assert.ok(line("sub").includes(text("workbench.memory-page.correction-away")));
-  assert.ok(other.isConnected, "a new comparison does not replace the next card");
+  await assert.rejects(accept(original), { code: "memory.conflict" });
+  assert.equal((await f.board()).rows[0]!.text, later);
+  assert.equal(reads, 2);
+  others().forEach((card, index) => assert.equal(card, unchanged[index]));
+  missRefresh = true;
+  await accept(later);
+  const saved = (await f.board()).rows[0]!;
+  assert.deepEqual([saved.text, saved.state], [suggestion, "disabled"]);
+  assert.equal(cards[at]!.actions!.length, 1);
+  ready = Promise.withResolvers<void>();
+  await cards[at]!.actions![0]!.run();
+  await ready.promise;
+  assert.ok(cards.some(card => card.title === readText("workbench.memory-page.ask-replace", { old: suggestion, text: alternative.text })));
+  assert.deepEqual(decisions, [1, 3]);
+  assert.deepEqual(view.memory_candidates.map(one => one.candidate_id), [f.other.candidate_id, alternative.candidate_id]);
+});
 
-  const choices = () => card(f.other.text).querySelectorAll("button").map(button => button.disabled);
-  const discarding = press(other, "workbench.assistant-island.no-thanks");
-  assert.deepEqual(choices(), [true, true]);
-  await discarding;
-  assert.equal(notices.pop(), refused);
-  assert.deepEqual(choices(), [false, false]);
-  const saving = press(other, "workbench.assistant-island.keep");
-  assert.deepEqual(choices(), [true, true]);
-  assert.ok(!action(card(suggestion), update).disabled);
-  missNextRead = true;
-  await press(card(suggestion), update);
-  const retry = async () => {
-    const saved = card(missed);
-    assert.deepEqual(saved.querySelectorAll("button").map(button => button.textContent), [text(read)]);
-    await press(saved, read);
-  };
-  await retry();
-  assert.deepEqual((await f.board()).rows.map(row => [row.text, row.state]), [[suggestion, "disabled"]]);
-  assert.deepEqual(session.view.memory_candidates.map(one => one.candidate_id), [f.other.candidate_id]);
-  assert.equal(calls.filter(path => path.endsWith("/accept") && !path.startsWith(normal)).length, 3);
-  assert.deepEqual(choices(), [true, true]);
-  missNextRead = true;
-  wait.resolve();
-  await saving;
-  assert.ok(notices.includes(text("workbench.memory-page.kept-now")));
-  await retry();
-  assert.deepEqual(calls.filter(path => path.startsWith(normal)), [normal + "/discard", normal + "/accept"]);
-  assert.deepEqual(session.view.memory_candidates, []);
-  assert.equal((await f.board()).rows.filter(row => row.text === f.other.text).length, 1);
+test("accepting just the words keeps the current limits, including a role and expiry the person removed", async t => {
+  const f = await fixture(t), { memory_id, spaces } = f.first, writer = { id: "writer", title: "文案" };
+  const expires = new Date(Date.now() + 7 * 86_400_000).toISOString(), applies = { task: "写通知", plugin_ids: ["pages"] };
+  const saved = [];
+  for (const expires_at of [expires, null]) {
+    const proposal = expires_at ? f.proposed : await f.propose("周五开会", memory_id, writer.id);
+    await f.web.post("/api/memory/change", { action: "spaces", memory_id, spaces, character: expires_at ? writer : null });
+    await f.web.post("/api/memory/change", { action: "update", memory_id, text: later, expires_at, applies });
+    const before = (await f.board()).rows[0]!;
+    assert.deepEqual([before.expires_at, before.character], [expires_at, expires_at ? writer : null]);
+    await f.web.post("/api/memory/candidates/" + proposal.candidate_id + "/accept",
+      { expected_version: proposal.version, expected_target_version: before.version });
+    const { item } = await f.web.get<{ item: MemoryItem }>("/api/memory/items/" + memory_id);
+    saved.push([item.text, item.expires_at, item.character_id, item.applies, item.spaces]);
+  }
+  assert.deepEqual(saved, [[suggestion, expires, writer.id, applies, spaces], ["周五开会", null, null, applies, spaces]]);
 });
 
 test("turning off project memory blocks the confirmation and dismissing it later changes no original", async t => {
@@ -185,14 +165,12 @@ test("turning off project memory blocks the confirmation and dismissing it later
   assert.deepEqual(board.rows.map(row => row.text), [later]);
 });
 
-test("a fixed correction shows both texts but cannot be applied to a later version", () => {
-  const { correctionWords } = browserModule("memory/correction") as typeof import("../apps/workbench/src/browser/memory/correction.js");
-  const old = { text: later, version: 2, state: "active" as const, expires_at: null };
-  for (const lang of ["zh", "en", "ja"] as const) {
-    const text = pageText(lang);
-    const view = correctionWords(text, { text: suggestion, fixed_target_version: 1 }, old);
-    assert.equal(view.canUpdate, false);
-    assert.ok(view.title.includes(later) && view.title.includes(suggestion));
-    assert.equal(view.note, text("workbench.memory.error.correction-expired"));
+test("an automatic correction still shows both texts when its original changed but no longer offers an update", () => {
+  const { correctionWords } = browserModule("memory/words") as typeof import("../apps/workbench/src/browser/memory/words.js");
+  for (const language of ["zh", "en", "ja"] as const) {
+    const text = pageText(language);
+    const review = correctionWords(text, { text: suggestion, fixed_target_version: 1 }, { text: later, version: 2, expires_at: null, state: "active" });
+    assert.ok(review.title.includes(later) && review.title.includes(suggestion));
+    assert.deepEqual([review.canUpdate, review.note], [false, text("workbench.memory.error.correction-expired")]);
   }
 });

@@ -12,8 +12,7 @@ test("P1-40 S3-2-P1-03: automation follows the selected project even during firs
     molisWorkOpenAutomation: undefined as ((id: string) => void) | undefined,
   };
   browserModule("capabilities/open", realm);
-  const { createPermissions }: typeof import("../apps/workbench/src/browser/assistant/permissions.js") = browserModule("assistant/permissions", realm);
-  const { createHead }: typeof import("../apps/workbench/src/browser/assistant/head.js") = browserModule("assistant/head", realm);
+  const { createHead, paintAutomation }: typeof import("../apps/workbench/src/browser/assistant/head.js") = browserModule("assistant/head", realm);
   const island = new MiniElement("div");
   const suggestion = new MiniElement("button");
   suggestion.setAttribute("data-assistant-automation", "");
@@ -21,40 +20,14 @@ test("P1-40 S3-2-P1-03: automation follows the selected project even during firs
   document.append(island);
   island.append(suggestion);
 
-  let partition = "personal";
-  const permissions = createPermissions({
-    readText: (key) => key,
-    reload: async () => {},
-    getWork: () => null,
-    session: { view: null } as never,
-    choices: { selectedPartition: () => partition } as never,
-    island: island as unknown as HTMLElement,
-  });
-
-  permissions.paintPermissionSummary(null);
-  assert.equal(suggestion.hidden, true);
-  assert.equal(suggestion.dataset.automationOpen, "");
-
-  partition = "proj-alpha";
-  permissions.paintPermissionSummary(null);
-  assert.equal(suggestion.hidden, false);
-  assert.equal(suggestion.dataset.automationOpen, "proj-alpha");
-
-  suggestion.click();
-  assert.equal(suggestion.getAttribute("aria-busy"), "true");
-
-  partition = "";
-  permissions.paintPermissionSummary(null);
-  assert.equal(suggestion.hidden, true);
-  assert.equal(suggestion.dataset.automationOpen, "");
-
-  permissions.paintPermissionSummary({ scope: { project_id: "personal" }, executor: { kind: "assistant" }, archived: false } as never);
-  assert.equal(suggestion.hidden, true);
-  assert.equal(suggestion.dataset.automationOpen, "");
-
-  permissions.paintPermissionSummary({ scope: { project_id: "proj-beta" }, executor: { kind: "assistant" }, archived: false } as never);
-  assert.equal(suggestion.hidden, false);
-  assert.equal(suggestion.dataset.automationOpen, "proj-beta");
+  for (const [at, shown] of [["personal", ""], ["proj-alpha", "proj-alpha"], ["", ""], [null, ""], ["proj-beta", "proj-beta"]] as const) {
+    paintAutomation(island as unknown as HTMLElement, at);
+    assert.deepEqual([suggestion.hidden, suggestion.dataset.automationOpen], [!shown, shown], String(at));
+    if (at === "proj-alpha") {
+      suggestion.click();
+      assert.equal(suggestion.getAttribute("aria-busy"), "true");
+    }
+  }
 
   realm.molisWorkOpenAutomation = (project: string) => opened.push(project);
   loaded.resolve();

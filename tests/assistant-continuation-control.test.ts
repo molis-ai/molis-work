@@ -29,6 +29,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { attachWebAssistant } from "../apps/local-host/dist/web-composition.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
+import { assistantLifetime } from "./fixtures/work-lifetimes.js";
 
 async function scheduledAssistant(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "assistant-schedule-close-"));
@@ -331,6 +332,9 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
     service.continuations.close();
     const restarted = new AssistantService(new AssistantStore(db), ports, "user");
     try {
+      await assert.rejects(restarted.send({ work_id: work.work_id, request_id: "setup-after-restart", text: "接着做",
+        written_by: "page", goes_on_run: "earlier", only_if_last: true }, {}), { code: "assistant.stale" });
+      assert.deepEqual(store.get("user", work.work_id), saved, "a late setup leaves the draft and pause untouched");
       assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
       assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
       for (const state of ["failed", "needs-check"] as const) {
@@ -702,10 +706,10 @@ test("P1-11: stopping a work skips recovered reconcile-required SDK helpers with
 
   await service.control(work.work_id, { kind: "stop" });
   assert.deepEqual(stopped.sort(), ["helper-live", "helper-unconfirmed-queue"], "recovered reconcile-required helper is skipped while live and queue-unconfirmed helpers stop");
-  const endedGrant = (await host.workDelegations("prologue")!.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id);
-  assert.ok(endedGrant, "work delegation transition recorded");
-  assert.equal(endedGrant.lifecycle, "ended", "stopping finishes delegation instead of sticking in ending");
-  assert.equal(endedGrant.ended_reason, "stopped");
+  const ended = await assistantLifetime(host, store.get("user", work.work_id));
+  assert.ok(ended, "the end is recorded");
+  assert.equal(ended.lifecycle, "ended", "stopping finishes the work instead of leaving it ending");
+  assert.equal(ended.ended_reason, "stopped");
 
   // 2. Regular user Stop preserves strict stop confirmation when a live helper returns not-applied or throws SUBAGENT_NOT_RUNNING.
   for (const [id, expected] of [

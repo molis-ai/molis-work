@@ -1,5 +1,8 @@
 # 主线：顶部事项切换定样
 
+> [!NOTE]
+> 本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，仅保留本说明供设计追溯。
+
 状态：方案已定（2026-11-03，用户选 C：最近切过加折叠分组），记入 [`specs/work-mainline/spec.md`](../../../specs/work-mainline/spec.md) §9 第 3 条与 MLN-23。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。后续事项页和入口见[第 122 批](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)。页面里全是示例数据，不连 Home、不调模型。
 
 > **2026-11-12**：切换器的位置改到底部事项线的线头，列表向上展开（用户定，[主线 §9 第 4 条](../../../specs/work-mainline/spec.md)）。本原型的列表内容与规则仍是定样；位置部分随[事项线](../archive/work-line/README.md)在路线书第 32 批重出。

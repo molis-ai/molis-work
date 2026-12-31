@@ -72,6 +72,14 @@ test("D6 Cognia merges what was saved since the writer read it, and keeps both s
   const both = await update({ id: material.id, title: "Mine", body: "one again\ntwo\n", domain_id: null, read });
   assert.equal(both.material.title, "Mine");
   assert.equal(both.material.body, "one again\none mine\ntwo\nfrom elsewhere\n");
+  // A later rename survives undo. Restoring only that superseded title must not add an empty revision.
+  const { id, body, title, domain_id } = both.material;
+  const latest = await update({ id, title: "Plan C", body: body.replaceAll("\n", "\r\n"), domain_id });
+  const undo = await update({ id, title: both.previous.title, body, domain_id, read: { title, body, domain_id, undo_merge: true } });
+  assert.deepEqual(undo.material, latest.material);
+  assert.ok("undo_id" in latest && latest.undo_id);
+  assert.ok(!("undo_id" in undo), "no undo for an unchanged record");
+  assert.deepEqual((await f.bound.invoke(actions.read, { id })).material, latest.material);
 });
 
 test("D6 Cognia undo preserves the writer's later rename and does not create an empty revision", async t => {
@@ -222,7 +230,8 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const { preview } = await uploaded.invoke(actions.preview, input);
   assert.equal((await f.read()).items.length, 0);
   const [a, b] = await Promise.all([uploaded.invoke(actions.commit, { preview_id: preview.id }), uploaded.invoke(actions.commit, { preview_id: preview.id })]);
-  assert.deepEqual(a, b); assert.equal(a.receipt.added, 2);
+  assert.deepEqual(a.receipt, b.receipt); assert.equal(a.receipt.added, 2);
+  assert.equal([a, b].filter(one => "undo_id" in one && one.undo_id).length, 1, "the one that imported can be taken back, its retry made nothing");
   const material = (await f.read()).items.find(m => m.path === "source.md")!;
   const svg = (await f.read()).items.find(m => m.path === "active.svg")!;
   assert.equal(Buffer.from((await uploaded.invoke(actions.download, { id: svg.id })).data, "base64").toString(), '<svg onload="alert(1)"></svg>');

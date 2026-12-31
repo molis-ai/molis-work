@@ -1,7 +1,7 @@
 import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentRunView, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentReviewRequest, type AgentRunView, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantActivity, AssistantChanges, AssistantMethod, AssistantPendingReview, AssistantRound, AssistantRoundResult, AssistantUnsettledChange, AssistantWork, AssistantWorkObject, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -233,8 +233,8 @@ async function readUnsettledWrites(host: AgentHost, work: StoredWork, session: A
   });
 }
 
-export async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork): Promise<AssistantPendingReview[]> {
-  const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
+export async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork, own: (review: AgentReviewRequest) => boolean = review => review.run?.session_id === work.session_id): Promise<AssistantPendingReview[]> {
+  const pending = host.reviews.list(ownerOf(work), "pending").filter(own);
   if (!pending.length) return [];
   const titles = new Map<string, { kind: string; title?: string } | null>();
   const remember = (object: { id: string; kind: string }, title?: string | null) => {
@@ -259,10 +259,8 @@ export async function readPendingReviews(store: WorkReadsStore, actorId: string,
   const rows = await host.reviews.readMany(pending.map(review => review.review_id));
   return rows.flatMap(row => {
     if (row.receipt?.status !== "pending") return [];
-    const { keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
-    const review = projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once);
-    if (lasts && !keep && once.approve.available && host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
-    return [review];
+    const { keep: _keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
+    return [projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once)];
   });
 }
 

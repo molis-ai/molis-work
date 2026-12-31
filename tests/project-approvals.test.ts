@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
-import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentAuthorizationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { FUNCTIONS_PROVIDER_ID, functionAuthoringActions, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import {
@@ -910,7 +910,7 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
 
 test("权限服务：外部主体——本人启用的 MCP 客户端与本人加的 MCP 服务继承同域读写，宿主记录没启用就拒；网站、桌面应用只认长期授权", async (t) => {
   const library = permissionLibrary(t), service = library.open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
-  const read = ask(p1, client, capability.mcpAction("notes", "notes.read"), "read"), save = ask(p1, client, capability.mcpAction("notes", "notes.save"), "local_write");
+  const read = ask(p1, client, capability.actionOf("notes", "notes.read"), "read"), save = ask(p1, client, capability.actionOf("notes", "notes.save"), "local_write");
   assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "宿主记录没说本人启用过");
   library.enable(client, true);
   assert.deepEqual(service.check(read), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
@@ -918,7 +918,7 @@ test("权限服务：外部主体——本人启用的 MCP 客户端与本人加
   for (const subject of [{ kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
     assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read")).verdict, "prompt", subject.kind);
   }
-  const send = ask(p1, client, capability.mcpAction("mail", "mail.send"), "external_send");
+  const send = ask(p1, client, capability.actionOf("mail", "mail.send"), "external_send");
   const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: send.capability, origin: "explicit_grant", source: "approval_card" });
   assert.equal(service.check(send).verdict, "allow");
   await service.revoke(me(), grantId);
@@ -1017,8 +1017,8 @@ test("权限服务：check 不碰盘，库只在第一次用与文件被替换�
 });
 
 /** Makes the library refuse one write, as a full disk or a broken file would, so the transaction rolls back part way. */
-const refuseWritesOf = (db: DatabaseSync, refused: string) =>
-  db.exec(`CREATE TRIGGER refuse_${refused.replace(/\W/gu, "_")} BEFORE INSERT ON permission_grants WHEN NEW.capability = '${refused}'
+const refuseWritesOf = (db: DatabaseSync, refused: string, subject?: string) =>
+  db.exec(`CREATE TRIGGER refuse_${`${refused}${subject ?? ""}`.replace(/\W/gu, "_")} BEFORE INSERT ON permission_grants WHEN NEW.capability = '${refused}'${subject ? ` AND NEW.subject_key = '${subject}'` : ""}
     BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
 test("权限服务：写到一半失败整笔回滚，内存里先记上的允许不算数，下次从库重读", async (t) => {
@@ -1340,7 +1340,7 @@ test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself rea
   assert.equal(permits({ ...calling("p1"), principal: { kind: "assistant" } }, read, provider), false, "not a plugin principal");
 });
 
-test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage list or delegation: of the person's connector actions only availability, a connected service's records and web search reach it", (t) => {
+test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage list or stored answer: of the person's connector actions only availability, a connected service's records and web search reach it", (t) => {
   // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to its own space in the handler; one that cannot is refused.
   // Connection settings are the person's (or the personal space's). Availability answers only for a connection bound to the caller
   // (security-invariants-connection-changed), records and MCP tools pass `requireConnectionForCaller` (next test), web search reads the web.
@@ -1352,7 +1352,7 @@ test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage
   assert.deepEqual(reaching, ["connectors.accounts.list", connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
   const homeOrUnoffered = (definition: { capability_id: string; action: Parameters<typeof actionReachesAudience>[0] & { space?: string } }) =>
     assert.ok(definition.action.space === "home" || !actionReachesAudience(definition.action, "plugin"), definition.capability_id);
-  for (const definition of Object.values(agentDelegationActions)) homeOrUnoffered(definition);
+  for (const definition of Object.values(agentAuthorizationActions)) homeOrUnoffered(definition);
   // Where the person put an object, across every space, is not narrowed to one space: a plugin is refused it.
   for (const definition of Object.values(placementActions)) homeOrUnoffered(definition);
   // The person's judgment rules are the personal space's: a plugin of a project is refused before the service is asked, ticked or not.
@@ -1885,11 +1885,9 @@ test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors 
   const heard: PermissionRevokedEvent[] = [];
   t.after(service.onRevoked(event => heard.push(event)));
 
-  const actionKey = JSON.stringify(["todo.items.create", "todo-provider"]);
-  const confirmCap = `assistant:confirm:${actionKey}`;
-  const disabledCap = `assistant:disabled:${actionKey}`;
-  // Force SQLite write failure on `assistant:confirm:*` so a 2-field `change()` fails mid-transaction.
-  refuseWritesOf(library.db, confirmCap);
+  const actionKey = JSON.stringify(["todo.items.create", "todo-provider"]), action = capability.actionOf("todo-provider", "todo.items.create");
+  // The answer for every AI is the second of the two that `change()` writes: refused, it fails mid-transaction.
+  refuseWritesOf(library.db, action, "agents");
 
   const before = store.policies.read("local-person").forAction(actionKey);
   assert.deepEqual([before.enabled, before.confirm_always], [true, false]);
@@ -1907,8 +1905,8 @@ test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors 
   // 2. `setConfirmAlways` throws synchronously on SQLite failure.
   assert.throws(() => store.setConfirmAlways("local-person", actionKey, true), /refused/u);
 
-  // 3. `setActionEnabled` also throws synchronously when `disabled` write is refused.
-  refuseWritesOf(library.db, disabledCap);
+  // 3. `setActionEnabled` also throws synchronously when the Assistant's own answer is refused.
+  refuseWritesOf(library.db, action);
   assert.throws(() => store.setActionEnabled("local-person", actionKey, false), /refused/u);
   assert.equal(heard.length, 0);
 

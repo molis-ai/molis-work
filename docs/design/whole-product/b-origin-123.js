@@ -38,7 +38,7 @@
     .ogq small button{color:inherit;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0;font:inherit;cursor:pointer}
     .ogbar{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;font-size:13px;color:var(--low);flex-wrap:wrap}
     .ogtry{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:26px 0 8px}
-    .ogtry .bt{height:auto;min-height:30px;white-space:normal;text-align:left;line-height:1.4;padding-block:4px}
+    .ogtry .bt{white-space:normal;text-align:left;line-height:1.4}
     .ogpick{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 22px;padding:12px 14px;border-radius:12px;background:var(--mist);font-size:13.5px}
     .ogpick .seg{flex-wrap:wrap;max-width:100%;height:auto}.ogpick .seg button{white-space:normal;height:auto;min-height:30px;max-width:100%;line-height:1.4;padding-block:4px;text-align:left}.ogpick p{flex:1 1 100%;margin:0;color:var(--low);font-size:13px;line-height:1.6}
     .ogside blockquote{margin:0 0 14px;padding:8px 12px;border-radius:9px;background:var(--mist);font-size:13px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -66,7 +66,7 @@
     .ogapp{margin-top:34px;padding-top:18px;border-top:1px solid var(--rule)}.ogapp h3{font-size:15px;margin:18px 0 4px}.ogapp p{font-size:14.5px}
     .ogpaper{background:#fff;color:#1b1c1f;border-radius:4px;box-shadow:0 0 0 1px rgb(0 0 0/.12);padding:26px 28px;font-size:12.5px;line-height:1.8;max-height:46vh;overflow:auto}
     .ogpaper h3{font-size:17px;margin:0 0 8px}.ogpaper h4{font-size:13px;margin:14px 0 2px}.ogpaper .x{color:#666}
-    .phone .og :is(.bt,.seg button,summary){min-height:44px}
+    .phone .og :is(.seg button,summary){min-height:44px}
     .phone .ogp.ai.oglead>.ogt{height:36px}.phone .ogt button{height:36px}
     .phone .ogm{width:19px;left:-19px}.phone .ogm::after{left:9px}.phone .ogp.on>.ogm::after{left:8px}
     @media (prefers-reduced-motion:reduce){.og *,.ogp,.ogm::after{transition:none!important;animation:none!important}}

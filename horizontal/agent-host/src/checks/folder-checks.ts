@@ -201,14 +201,22 @@ const readRepository = (source: string | undefined): RepositoryChecks => {
   return "broken" in read ? { source, hooks: [], broken: read.broken } : { source, hooks: read.hooks };
 };
 
+export const unreadableHooks = () => agentErrors.check_invalid("The hooks file cannot be read", { key: "workbench.checks.refusal.broken" });
 const missing = (error: unknown) => (error as { code?: unknown }).code === "ENOENT";
 /**
  * The file itself and only it: one that is a link, or stands behind one, is not the repository's own and is not read. What is there and cannot be
  * read is said to be so: it is not the same as a repository without checks.
  */
-export async function repositoryChecks(folder: string): Promise<RepositoryChecks> {
+export async function repositoryChecks(folder: string, forSharedSave = false): Promise<RepositoryChecks> {
   const file = join(folder, MOLIS_HOOKS_FILE), linked = async (path: string) => (await lstat(path)).isSymbolicLink();
-  try { return await linked(dirname(file)) || await linked(file) ? { hooks: [], broken: {} } : readRepository(await readFile(file, "utf8")); } catch (error) { return missing(error) ? { hooks: [] } : { hooks: [], broken: {} }; }
+  try {
+    return await linked(dirname(file)) || await linked(file) ? { hooks: [], broken: {} } : readRepository(await readFile(file, "utf8"));
+  } catch (error) {
+    if (missing(error)) return { hooks: [] };
+    // Sharing can create a file. Only absence can be treated as an empty starting point.
+    if (forSharedSave) throw unreadableHooks();
+    return { hooks: [], broken: {} };
+  }
 }
 export function repositoryChecksNow(folder: string): RepositoryChecks {
   let source: string | undefined;

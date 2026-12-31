@@ -3,7 +3,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionReferenceOfGrant } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalHost, LocalProjectDatabase, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
@@ -86,7 +86,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   await Promise.race([entered.promise, pending.then(outcome => { throw new Error("SDK progress settled before the downstream policy barrier", { cause: outcome.error ?? outcome.result }); })]);
   await home.revoke(clientId, project.project_id, [origin]);
   const current = new Map((await clientGrants(home.host, clientId)).flatMap(row => {
-    const action = mcpActionReference(row.capability);
+    const action = actionReferenceOfGrant(row.capability);
     return action ? [[action.capability_id, row.effect] as const] : [];
   }));
   assert.equal(current.get(origin.capability_id), "deny");

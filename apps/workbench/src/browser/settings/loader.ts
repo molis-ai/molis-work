@@ -36,6 +36,10 @@ globalThis.molisWorkBindSubscriptionSettings = Object.assign((container: Setting
   const root = findPage(container, "[data-subscription-settings]");
   if (root) load("subscription", root, (client) => client.mount(root));
 }, { prepare: () => prepare("subscription") });
+function bindDeleted(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-deleted-settings]");
+  if (root) load("deleted", root, (client) => client.mount(root));
+}
 function bindUsage(container: SettingsContainer = document) {
   const root = findPage(container, "[data-usage-settings]");
   if (root) load("usage", root, (client) => client.mount(root));
@@ -47,6 +51,10 @@ function bindNotifications(container: SettingsContainer = document) {
 function bindChecks(container: SettingsContainer = document) {
   const root = findPage(container, "[data-checks]");
   if (root) load("checks", root, (client) => client.mount(root));
+}
+function bindProactive(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-proactive-settings]");
+  if (root) load("proactive", root, (client) => client.mount(root));
 }
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
   const selector = "[data-plugin-trust-settings]";
@@ -89,16 +97,20 @@ document.addEventListener("molis-work:settings-embed", (event) =>
 document.addEventListener("molis-work:settings-embed", event => {
   const root = (event as CustomEvent<{ root?: HTMLElement }>).detail?.root;
   globalThis.molisWorkBindSubscriptionSettings(root);
+  bindDeleted(root);
   bindUsage(root);
   bindNotifications(root);
   bindChecks(root);
+  bindProactive(root);
 });
 const start = () => {
   globalThis.molisWorkBindPluginTrustSettings();
   globalThis.molisWorkBindSubscriptionSettings();
+  bindDeleted();
   bindUsage();
   bindNotifications();
   bindChecks();
+  bindProactive();
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

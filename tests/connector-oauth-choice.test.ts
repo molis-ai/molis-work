@@ -58,11 +58,51 @@ else if (args[0] === "api" && args[1] === "GET") {
     providerRead.scope, connectorControl(), call => providerRead.reader.read({ url: "https://example.feishu.cn/docx/abcdefghij" }, call));
   assert.equal(document.content, "Document body");
   const denied = await feishuCliFetch("https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node?token=abcdefghij");
-  assert.equal(denied.status, 401);
+  assert.deepEqual([denied.status, await denied.json()], [200, { code: 99991672, msg: "permission denied" }], "the service's own code reaches the reader that knows it");
   await assert.rejects(feishuCliFetch("https://open.feishu.cn/open-apis/docx/v1/documents/secretprobe"),
     error => error instanceof Error && !error.message.includes("private-credential"));
   await assert.rejects(() => feishuCliFetch("https://open.feishu.cn/open-apis/im/v1/messages", { method: "POST" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-read-only" });
   assert.equal(createFileSecretStore().get("connector:feishu:token"), null, "the CLI's user token is never copied");
+}));
+
+test("a document the Feishu CLI cannot read is refused for its own reason, and only a sign-in problem asks to sign in", async () => isolated(async (directory) => {
+  const answer = join(directory, "answer.json"), account = (openId: string) => ({ brand: "feishu", appId: "fixture", identities: { user: { available: true, verified: true, openId, userName: "Ada" } } });
+  const say = (value: { openId?: string; exit?: number; error?: object; content?: number }) => writeFile(answer, JSON.stringify({ identity: account(value.openId ?? "user"), ...value }));
+  // Failures as lark-cli's error contract prints them: one JSON object on standard error, the exit code by category.
+  await writeFile(join(directory, "lark-cli"), `#!/usr/bin/env node
+const args = process.argv.slice(2), answer = JSON.parse(require("node:fs").readFileSync(${JSON.stringify(answer)}, "utf8"));
+if (args[0] === "auth") console.log(JSON.stringify(answer.identity));
+else if (args[0] === "calendar") console.log("[]");
+else if (answer.error) { console.error("A new version is available"); console.error(JSON.stringify({ ok: false, identity: "user", error: { message: "private detail", ...answer.error } }, null, 2)); process.exitCode = answer.exit; }
+else console.log(JSON.stringify({ ok: true, data: args[2].endsWith("/raw_content") ? { content: "x".repeat(answer.content) } : { document: { document_id: "abcdefghij", title: "Notes" } } }));
+`);
+  await chmod(join(directory, "lark-cli"), 0o755);
+  process.env.PATH = `${directory}:${process.env.PATH ?? ""}`;
+  await startService(directory, "feishu");
+  await say({ content: 10 });
+  const { connection } = await connectCli(directory, { serviceId: "feishu", displayName: "Ada" });
+  const { homeIntegrationRegistry } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { withAccount, resolveApiConnection } = await import("@molis-ai/molis-work-service-connectors");
+  const documents = (await homeIntegrationRegistry(directory)).accountRead("documents", "feishu-documents");
+  const access = await resolveApiConnection(directory, connection.connection_id, connectorControl(), "feishu");
+  const read = () => withAccount(directory, documents.service.declaration, { kind: "document_import", access },
+    documents.scope, connectorControl(), call => documents.reader.read({ url: "https://example.feishu.cn/docx/abcdefghij" }, call));
+  assert.equal((await read()).content, "x".repeat(10));
+  const refusals: [Parameters<typeof say>[0], { code: string; text_key: string }][] = [
+    [{ exit: 3, error: { type: "authorization", subtype: "missing_scope", code: 99991679 } }, { code: "catalog_integration.permission_denied", text_key: "feishu.import.error.read-permission" }],
+    [{ exit: 3, error: { type: "authorization", subtype: "missing_scope" } }, { code: "catalog_integration.permission_denied", text_key: "feishu.import.error.read-permission" }],
+    [{ exit: 1, error: { type: "api", subtype: "not_found", code: 1770002 } }, { code: "catalog_integration.not_found", text_key: "feishu.import.error.not-found" }],
+    [{ exit: 1, error: { type: "api", subtype: "rate_limit", code: 99991400 } }, { code: "catalog_integration.rate_limited", text_key: "common.service.rate-limited" }],
+    [{ exit: 4, error: { type: "network", subtype: "timeout" } }, { code: "catalog_integration.network", text_key: "feishu.import.error.network" }],
+    [{ exit: 5, error: { type: "internal" } }, { code: "catalog_integration.provider", text_key: "common.error.upstream" }],
+    [{ content: 4 * 1024 * 1024 }, { code: "catalog_integration.too_large", text_key: "feishu.import.error.too-large" }],
+    [{ openId: "someone-else", content: 10 }, { code: "connector.plugin_requests.connection_unavailable", text_key: "workbench.connectors.error.cli-changed" }],
+    [{ exit: 3, error: { type: "authentication", subtype: "token_expired", code: 99991677 } }, { code: "catalog_integration.needs_auth", text_key: "common.service.reauth-required" }],
+  ];
+  for (const [said, refused] of refusals) {
+    await say(said);
+    await assert.rejects(read(), refused, JSON.stringify(said));
+  }
 }));
 
 test("settings show the available method choices for Gmail, Notion, and Feishu", async t => {

@@ -7901,7 +7901,7 @@
     "workbench.connectors.error.result-changed": "The connection changed during the operation. This result can’t be used for the original task.",
     "workbench.connectors.error.check-changed": "The connection changed during the check. Check it again.",
     "workbench.connectors.error.check-in-use": "This connection can only be verified in the feature that uses it. Check the result next time you use that feature.",
-    "workbench.connectors.error.enabled-unverified": "The connection is on but hasn’t passed the check. Check account permissions. For a general key, test it in the service that uses it.",
+    "workbench.connectors.error.enabled-unverified": "The connection is on but hasn’t passed the check. {reason}",
     "workbench.connectors.error.enabled-failed": "The connection is on, but the check failed. Check its status and try again.",
     "workbench.connectors.error.keychain": "Enable the system keychain before authorizing this service.",
     "workbench.connectors.error.key-invalid": "Check that you copied the entire key without line breaks.",

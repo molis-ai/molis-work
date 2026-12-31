@@ -116,7 +116,7 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
     directory, executable: "node", argv: ["notes.mjs"] });
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
   const session = await adapter.createSession({ ...owner, title: "Review external notes" });
-  const subject = { kind: "work" as const, project_id: owner.project_id, actor_id: owner.actor_id, work: { owner_id: owner.plugin_id, id: session.session_id },
+  const subject = { project_id: owner.project_id, actor_id: owner.actor_id, work: { owner_id: owner.plugin_id, id: session.session_id },
     executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: "original", role_id: "worker" } };
   const notes = async () => (await readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }))
     .split("\n").filter(Boolean).map(line => JSON.parse(line).note);
@@ -125,7 +125,7 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
     const tools = (await adapter.mcpLibrary!.list(owner))[0]!.tools;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools, budget: { max_turns: 2 },
       role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [] } },
-      { delegation: { subject, session_owner_id: owner.project_id } });
+      { work: { subject, session_owner_id: owner.project_id } });
   };
   const pending = (runId: string) => until(async () => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === runId
     && row.kind === "mcp"), "original MCP review did not appear");
@@ -135,7 +135,6 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
   }, "MCP run did not settle");
   let run = await start();
   const review = await pending(run.ref.run_id);
-  assert.equal(queue.hasExactPermission(review.review_id), false, "MCP does not duplicate UPS in work delegation");
   assert.equal(review.document.kind, "mcp");
   assert.deepEqual((await queue.decisions(review.review_id)).keep, ["permanent"]);
   assert.deepEqual(JSON.parse(review.document.arguments_json), { note });
@@ -155,7 +154,6 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
   assert.equal(grant.source, "approval_card");
   assert.equal(JSON.stringify(grant).includes(note), false, "a rule stores no argument values");
   assert.deepEqual(await notes(), ["Exact note"]);
-  assert.equal((await adapter.delegations.read(subject))?.selection_id, null);
 
   await adapter.close(); ({ adapter, queue } = await open());
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");

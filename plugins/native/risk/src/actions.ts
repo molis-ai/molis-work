@@ -9,8 +9,8 @@ import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/p
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { RISK_KIND, RISK_PAGE_SIZE, RISK_PLUGIN_ID, riskSeverity, type RiskEvent, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus, type RiskStatusSet } from "./model.js";
-import { riskErrors, type RiskStore } from "./store.js";
+import { RISK_KIND, RISK_PAGE_SIZE, RISK_PLUGIN_ID, riskSeverity, RISK_EDIT_FIELDS, type RiskEvent, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus, type RiskStatusSet } from "./model.js";
+import { changedSince, riskErrors, type RiskStore } from "./store.js";
 
 export const RISK_READ = ["risk:read"], RISK_WRITE = ["risk:read", "risk:write"];
 
@@ -50,6 +50,9 @@ const row = object({ ...riskFields, links: array(ACTION_SUBJECT_SCHEMA) });
 const link = object({ subject: ACTION_SUBJECT_SCHEMA, added_by: id, added_at: timestamp });
 const event = object({ event_id: id, kind: { enum: ["created", "updated", "status", "note", "linked", "unlinked"] }, detail: { type: "object" }, actor_id: id, at: timestamp });
 const changed = object({ risk });
+const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
+const previousFields = object(editable, []);
+const linkChange = { risk_id: id, revision, links: array(link) } as const;
 const candidate = object({ kind: reference, id: reference, label: text, plugin_title: text, snippet: text });
 const reviewSchema = object({ task_id: id, at: nullableSchema(text), state: { enum: ["scheduled", "running", "paused", "done"] }, focus: text,
   last_run_at: nullableSchema(text), result: nullableSchema(object({ text, at: text })), failed: { type: "boolean" }, problem: nullableSchema({ type: "object" }), work_id: nullableSchema(text) });
@@ -59,7 +62,7 @@ const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capab
 
 const statusSet = object({ risk, previous_status: status, review_paused: { type: "boolean" }, review_left: object({ task_id: nullableSchema(id) }) }, ["risk", "previous_status", "review_paused"]);
 
-type DefineOptions = { concurrent?: true; /** `record`: the changed risk itself. `changed`: its id and new revision. `id`: its id alone, when the risk stays as it was. */ result?: "record" | "changed" | "id"; undo?: ActionMetadata["undo"]; audiences?: ["user"]; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
+type DefineOptions = { concurrent?: true; /** `record`: the changed risk itself. `changed`: its id and new revision. `id`: its id alone, when the risk stays as it was. */ result?: "record" | "changed" | "id"; undo?: ActionMetadata["undo"]; audiences?: readonly ["user"] | readonly ["user", "agent"]; removes?: true; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
 const define = <O>() => <const S extends ActionSchema>(capabilityId: string, title: string, description: string, operation: ActionShape,
@@ -68,7 +71,7 @@ const define = <O>() => <const S extends ActionSchema>(capabilityId: string, tit
     title, description, audiences: extra.audiences ?? ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: [RISK_KIND], input_schema: input, output_schema: output,
     ...(operation === "query" ? {} : { invalidates: extra.invalidates ?? ["view:overview", "view:record", "home", "search"] }),
     permissions: operation === "query" ? RISK_READ : RISK_WRITE, ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}),
-    ...(extra.undo ? { undo: extra.undo } : {}),
+    ...(extra.undo ? { undo: extra.undo } : {}), ...(extra.removes ? { removes_subject: true as const } : {}),
     ...(extra.result ? { result_subject: extra.result === "record" ? { id: "risk.risk_id", revision: "risk.revision" }
       : { id: "risk_id", ...(extra.result === "changed" ? { revision: "revision" } : {}) } } : {}),
     ...((input.properties as Readonly<Record<string, unknown>> | undefined)?.risk_id ? { input_subject: { id: "risk_id" } } : {}),
@@ -83,12 +86,18 @@ export const riskActions = {
     "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })), { list: "items", id: "risk_id", title: "title" }),
   get: define<{ risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] }>()("risk.get", "读取风险",
     "Reads a risk’s details, linked items, and progress timeline with newest entries first.", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
-  create: define<{ risk: RiskRecord }>()("risk.create", "记一条风险",
+  create: define<{ risk: RiskRecord; creation_token: string }>()("risk.create", "记一条风险",
     "Create an open risk with title, statement, impact and likelihood (high, medium or low). Optionally include treatment, a free-text owner and linked items. Each owner checks existence and read access for its item.",
-    "local_write", createInput, changed, { concurrent: true, result: "record" }),
-  update: define<{ risk: RiskRecord }>()("risk.update", "修改风险",
+    "local_write", createInput, object({ risk, creation_token: creationToken }), { concurrent: true, result: "record", undo: { capability_id: "risk.discard", input: { risk_id: "risk.risk_id", creation_token: "creation_token" } } }),
+  discard: define<{ risk_id: string; discarded: true }>()("risk.discard", "撤销新建风险",
+    "Undo a new risk using the one-time creation_token returned when it was recorded. Refused once the risk changed or has a review.",
+    "local_write", object({ risk_id: id, creation_token: creationToken }), object({ risk_id: id, discarded: { const: true } }), { concurrent: true, audiences: ["user", "agent"], removes: true }),
+  update: define<{ risk: RiskRecord; previous?: RiskChanges }>()("risk.update", "修改风险",
     "Update only the supplied fields. The latest save wins. A closed risk returns risk.closed and must be reopened before editing.",
-    "local_write", updateInput, changed, { result: "record" }),
+    "local_write", updateInput, object({ risk, previous: previousFields }, ["risk"]), { result: "record", undo: { capability_id: "risk.restore", input: { risk_id: "risk.risk_id", previous: "previous", left: "risk" } } }),
+  restore: define<{ risk: RiskRecord }>()("risk.restore", "撤销对风险的修改",
+    "Put back the fields one risk.update replaced, using its previous and risk (as left) unchanged. Refused when any of those fields changed again since.",
+    "local_write", object({ risk_id: id, previous: previousFields, left: risk }), changed, { audiences: ["user", "agent"], result: "record" }),
   // A close only pauses the Schedule task, so all of it can be taken back.
   setStatus: define<RiskStatusSet>()("risk.status.set", "改风险状态",
     "Set status to open, mitigating, accepted or closed with an optional note. Setting closed, even again, pauses the scheduled review under the caller's permissions; reopening leaves it paused. Report review_left if present: that review may still run. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can stay on even without review_left.",
@@ -97,13 +106,19 @@ export const riskActions = {
   restoreStatus: define<RiskStatusSet>()("risk.status.restore", "撤销风险状态的改动",
     "Take a status change back, using exactly what risk.status.set returned: put the previous status back, and resume the scheduled review when that change paused it. Report review_left if present: that review is still paused, usually because its time has passed, and needs a new time.",
     "local_write", object({ risk_id: id, status, resume_review: { type: "boolean" } }), statusSet, { concurrent: true, result: "record" }),
-  addLink: define<{ risk_id: string; revision: number; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
+  addLink: define<{ risk_id: string; revision: number; links: RiskLink[]; linked?: { subject: ActionSubject; added_at: string } }>()("risk.links.add", "给风险关联内容",
     "Link any item with an owner-provided reader after checking it exists and is accessible. A repeated link is not duplicated.",
-    "local_write", object({ risk_id: id, subject }), object({ risk_id: id, revision, links: array(link) }), { concurrent: true, result: "changed" }),
-  removeLink: define<{ risk_id: string; revision: number; links: RiskLink[] }>()("risk.links.remove", "取消风险的关联",
-    "Removes a linked item from a risk. Succeeds quietly if it wasn’t linked.", "local_write", object({ risk_id: id, subject }), object({ risk_id: id, revision, links: array(link) }), { concurrent: true, result: "changed" }),
-  addNote: define<{ risk_id: string; revision: number; event: RiskEvent }>()("risk.notes.add", "记一笔风险进展",
-    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text }), object({ risk_id: id, revision, event }), { result: "changed" }),
+    "local_write", object({ risk_id: id, subject }), object({ ...linkChange, linked: object({ subject, added_at: timestamp }) }, Object.keys(linkChange)),
+    { concurrent: true, result: "changed", undo: { capability_id: "risk.links.remove", input: { risk_id: "risk_id", subject: "linked.subject", added_at: "linked.added_at" } } }),
+  removeLink: define<{ risk_id: string; revision: number; links: RiskLink[]; unlinked?: { subject: ActionSubject } }>()("risk.links.remove", "取消风险的关联",
+    "Removes a linked item from a risk. Succeeds quietly if it wasn’t linked. added_at removes only the link made then.", "local_write", object({ risk_id: id, subject, added_at: timestamp }, ["risk_id", "subject"]),
+    object({ ...linkChange, unlinked: object({ subject }) }, Object.keys(linkChange)), { concurrent: true, result: "changed", undo: { capability_id: "risk.links.add", input: { risk_id: "risk_id", subject: "unlinked.subject" } } }),
+  addNote: define<{ risk_id: string; revision: number; event: RiskEvent; creation_token: string }>()("risk.notes.add", "记一笔风险进展",
+    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text }), object({ risk_id: id, revision, event, creation_token: creationToken }),
+    { result: "changed", undo: { capability_id: "risk.notes.discard", input: { risk_id: "risk_id", event_id: "event.event_id", creation_token: "creation_token" } } }),
+  discardNote: define<{ risk_id: string; revision: number }>()("risk.notes.discard", "撤销刚记下的进展",
+    "Undo a new timeline note using the one-time creation_token returned when it was added.", "local_write", object({ risk_id: id, event_id: id, creation_token: creationToken }), object({ risk_id: id, revision }),
+    { audiences: ["user", "agent"], result: "changed" }),
   findLinks: define<Page<RiskLinkCandidate>>()("risk.links.find", "查找可关联的内容",
     "Search accessible project items by keyword and optional kinds, with pagination. This is the person's picker for linking or filtering risks. Other callers use project search.",
     "query", object({ query: id, kinds: array(reference), ...pageFields }, ["query"]), object({ items: array(candidate), next_cursor: nullableSchema(text) }),
@@ -137,6 +152,7 @@ const SCHEDULE_TASKS = {
   update: { capability_id: "schedule.tasks.update" },
   enabled: { capability_id: "schedule.tasks.enabled" },
   delete: { capability_id: "schedule.tasks.delete" },
+  revert: { capability_id: "schedule.tasks.revert" },
 } as const satisfies Record<string, ActionReference>;
 
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. Runs come newest first. */
@@ -144,6 +160,9 @@ interface ScheduleTask {
   id: string; set_by: string | null; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
   runs: { due_at: string; state: string; work_id: string | null; reply: string | null; problem?: RiskReview["problem"] }[];
 }
+
+/** What a write to a task answers with: the name of the change, for taking it back; none when nothing changed. */
+interface ScheduleChanged { change_id?: string }
 
 export interface RiskReview {
   task_id: string;
@@ -162,20 +181,26 @@ export interface RiskReview {
 }
 
 // Every review action waits on Schedule, so none holds the action queue while it does.
+// Schedule keeps what each write replaced under `change_id` and takes it back whole, or refuses when the task changed or ran since.
 const REVIEW_WRITE = { concurrent: true, result: "id", invalidates: ["view:record"] } as const;
+const REVIEW_CHANGE = { ...REVIEW_WRITE, undo: { capability_id: "risk.review.revert", input: { risk_id: "risk_id", change_id: "change_id" } } } as const;
+const reviewChanged = object({ risk_id: id, review: reviewSchema, change_id: id }, ["risk_id", "review"]);
 
 export const riskReviewActions = {
   get: define<{ state: "ok" | "unavailable"; review: RiskReview | null }>()("risk.review.get", "读风险的复查",
     "Read the scheduled review time, pause state and last outcome or failure. An unscheduled risk returns review=null. If Schedule is disabled or inaccessible, state is unavailable.",
     "query", object({ risk_id: id }), object({ state: { enum: ["ok", "unavailable"] }, review: nullableSchema(reviewSchema) }), { concurrent: true }),
-  schedule: define<{ risk_id: string; review: RiskReview }>()("risk.review.schedule", "安排或改期风险复查",
+  schedule: define<{ risk_id: string; review: RiskReview; change_id?: string }>()("risk.review.schedule", "安排或改期风险复查",
     "Schedule a one-time review for a risk that is not closed. Use a future timestamp with time zone. Rescheduling to a new time enables the task. The focus defaults to the risk statement or title.",
-    "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: text }, ["risk_id", "at"]), object({ risk_id: id, review: reviewSchema }), REVIEW_WRITE),
-  enabled: define<{ risk_id: string; review: RiskReview }>()("risk.review.enabled", "暂停或恢复风险复查",
-    "Pauses or resumes a scheduled risk review. Past-due reviews need to be scheduled again.", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review: reviewSchema }), REVIEW_WRITE),
-  cancel: define<{ risk_id: string; cancelled: boolean }>()("risk.review.cancel", "取消风险复查",
-    "Permanently delete the scheduled review. Conversations it already opened stay. This cannot be undone. Return cancelled=false if no review exists.", "destructive", object({ risk_id: id }),
-    object({ risk_id: id, cancelled: { type: "boolean" } }), REVIEW_WRITE),
+    "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: text }, ["risk_id", "at"]), reviewChanged, REVIEW_CHANGE),
+  enabled: define<{ risk_id: string; review: RiskReview; change_id?: string }>()("risk.review.enabled", "暂停或恢复风险复查",
+    "Pauses or resumes a scheduled risk review. Past-due reviews need to be scheduled again.", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), reviewChanged, REVIEW_CHANGE),
+  cancel: define<{ risk_id: string; cancelled: boolean; change_id?: string }>()("risk.review.cancel", "取消风险复查",
+    "Delete the scheduled review. Conversations it already opened stay. It can be put back for 30 days. Return cancelled=false if no review exists.", "local_write", object({ risk_id: id }),
+    object({ risk_id: id, cancelled: { type: "boolean" }, change_id: id }, ["risk_id", "cancelled"]), REVIEW_CHANGE),
+  revert: define<{ risk_id: string; review: RiskReview | null }>()("risk.review.revert", "撤销对风险复查的改动",
+    "Take back one scheduling, pause, resume or cancellation of a review by the change_id it returned. Refused when the review changed or ran since.", "local_write", object({ risk_id: id, change_id: id }),
+    object({ risk_id: id, review: nullableSchema(reviewSchema) }), { ...REVIEW_WRITE, audiences: ["user", "agent"] }),
 };
 
 type RiskReviewPorts = Pick<RiskActionPorts, "read" | "schedule">;
@@ -267,26 +292,31 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
       const fields = { title: risk.title, instructions: words, at, subject: { kind: RISK_KIND, id: risk_id } };
       const task = await reviewTask(ports, risk_id);
       await caller.beforeEffect();
-      if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.id, ...fields });
-      else await ask(ports, SCHEDULE_TASKS.create, fields);
+      const { change_id } = await ask<ScheduleChanged>(ports, task ? SCHEDULE_TASKS.update : SCHEDULE_TASKS.create, task ? { task_id: task.id, ...fields } : fields);
       const review = await current(risk_id);
       if (!review) throw riskErrors.review_unavailable("The scheduler no longer has the review", { key: "risk.error.review-missing" });
-      return { risk_id, review };
+      return { risk_id, review, ...(change_id ? { change_id } : {}) };
     })),
     bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {
       const found = await existing(risk_id);
       if (enabled && ports.read(store => store.get(risk_id)).status === "closed") throw riskErrors.closed("The risk is closed; its review resumes once it is reopened", { key: "risk.error.closed-review" });
       await caller.beforeEffect();
-      await ask(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
-      return { risk_id, review: (await current(risk_id)) ?? found };
+      const { change_id } = await ask<ScheduleChanged>(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
+      return { risk_id, review: (await current(risk_id)) ?? found, ...(change_id ? { change_id } : {}) };
     })),
     bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
       ports.read(store => store.get(risk_id));
       const found = await current(risk_id);
       if (!found) return { risk_id, cancelled: false };
       await caller.beforeEffect();
-      await ask(ports, SCHEDULE_TASKS.delete, { id: found.task_id });
-      return { risk_id, cancelled: true };
+      const { change_id } = await ask<ScheduleChanged>(ports, SCHEDULE_TASKS.delete, { id: found.task_id });
+      return { risk_id, cancelled: true, ...(change_id ? { change_id } : {}) };
+    })),
+    bindActionHandler(riskReviewActions.revert, async ({ risk_id, change_id }, caller) => oneAtATime(risk_id, async () => {
+      ports.read(store => store.get(risk_id));
+      await caller.beforeEffect();
+      await ask(ports, SCHEDULE_TASKS.revert, { change_id });
+      return { risk_id, review: await current(risk_id) };
     })),
   ];
 }
@@ -327,26 +357,52 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     bindActionHandler(riskActions.get, ({ risk_id }) => read(store => ({ risk: store.get(risk_id), links: store.links(risk_id), events: store.events(risk_id) }))),
     bindActionHandler(riskActions.create, async ({ links, ...fields }, caller) => {
       for (const linked of links ?? []) await checkSubject(linked, caller);
-      return write((store, tx) => ({ risk: store.create(tx, { ...fields, treatment: fields.treatment ?? "", owner_name: fields.owner_name ?? null,
-        links: links ?? [] }, caller.actor_id, ports.now()) }));
+      return write((store, tx) => {
+        const now = ports.now(), risk = store.create(tx, { ...fields, treatment: fields.treatment ?? "", owner_name: fields.owner_name ?? null, links: links ?? [] }, caller.actor_id, now);
+        return { risk, creation_token: store.keepCreation(tx, risk.risk_id, now) };
+      });
     }),
-    bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write((store, tx) => ({
-      risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
+    // A review leaves the risk's own revision as it was, so it is looked for: a risk someone set a review for is not only what was made.
+    bindActionHandler(riskActions.discard, ({ risk_id, creation_token }, caller) => oneAtATime(risk_id, async () => {
+      const reviews = await reviewTasks(ports, risk_id).catch((error: unknown) => { if (isActionError(error, "risk.review_unavailable")) return []; throw error; });
+      if (reviews.length) throw changedSince();
+      await caller.beforeEffect();
+      await write((store, tx) => store.discard(tx, risk_id, creation_token));
+      return { risk_id, discarded: true as const };
+    })),
+    bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write((store, tx) => {
+      const before = store.get(risk_id, tx), risk = store.update(tx, risk_id, changes, caller.actor_id, ports.now());
+      const changed = RISK_EDIT_FIELDS.filter(key => risk[key] !== before[key]);
+      return { risk, ...(changed.length ? { previous: Object.fromEntries(changed.map(key => [key, before[key]])) as RiskChanges } : {}) };
+    })),
+    bindActionHandler(riskActions.restore, ({ risk_id, previous, left }, caller) => write((store, tx) => ({
+      risk: store.restore(tx, risk_id, previous, left as RiskRecord, caller.actor_id, ports.now()) }))),
     bindActionHandler(riskActions.setStatus, ({ risk_id, status: next, note }, caller) => changeStatus(risk_id, next, note ?? null, next === "closed" ? "pause" : undefined, caller.actor_id)),
     bindActionHandler(riskActions.restoreStatus, ({ risk_id, status: next, resume_review }, caller) => changeStatus(risk_id, next, null, resume_review ? "resume" : undefined, caller.actor_id)),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {
       if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));
       await checkSubject(linked, caller);
-      return write((store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return linksNow(store, tx, risk_id); });
+      return write((store, tx) => {
+        const now = ports.now(), before = store.get(risk_id, tx).revision;
+        store.link(tx, risk_id, linked, caller.actor_id, now);
+        const after = linksNow(store, tx, risk_id);
+        return { ...after, ...(after.revision === before ? {} : { linked: { subject: linked, added_at: now } }) };
+      });
     }),
-    bindActionHandler(riskActions.removeLink, ({ risk_id, subject: linked }, caller) => write((store, tx) => {
-      store.unlink(tx, risk_id, linked, caller.actor_id, ports.now());
-      return linksNow(store, tx, risk_id);
+    bindActionHandler(riskActions.removeLink, ({ risk_id, subject: linked, added_at }, caller) => write((store, tx) => {
+      const before = store.get(risk_id, tx).revision;
+      store.unlink(tx, risk_id, linked, caller.actor_id, ports.now(), added_at);
+      const after = linksNow(store, tx, risk_id);
+      return { ...after, ...(after.revision === before ? {} : { unlinked: { subject: linked } }) };
     })),
     bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write((store, tx) => {
-      const event = store.addNote(tx, risk_id, note, caller.actor_id, ports.now());
-      return { risk_id, revision: store.get(risk_id, tx).revision, event };
+      const now = ports.now(), event = store.addNote(tx, risk_id, note, caller.actor_id, now);
+      return { risk_id, revision: store.get(risk_id, tx).revision, event, creation_token: store.keepCreation(tx, event.event_id, now) };
+    })),
+    bindActionHandler(riskActions.discardNote, ({ risk_id, event_id, creation_token }) => write((store, tx) => {
+      store.discardNote(tx, risk_id, event_id, creation_token, ports.now());
+      return { risk_id, revision: store.get(risk_id, tx).revision };
     })),
     // The pickers search as the person: a page's own call of search only sees the sources this plugin may read, the person sees all.
     bindActionHandler(riskActions.findLinks, async ({ query, kinds, cursor, page_size }) => {

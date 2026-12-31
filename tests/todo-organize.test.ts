@@ -980,6 +980,10 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
   // Another partition's batch is not here.
   const elsewhere = (await f.inB.invoke(organize.extract, { materials: [MAIL] })).batch;
   await assert.rejects(f.agentA.invoke(organize.get, { id: elsewhere.batch_id }), { code: "todo.not_found" });
+  // S-agent-undo: closed by mistake, it is opened again as it was, once.
+  const shut = await f.inA.invoke(organize.close, { id: batch.batch_id });
+  assert.equal((await f.inA.invoke(organize.reopen, shut.closed!)).batch.status, "open");
+  await assert.rejects(f.inA.invoke(organize.reopen, shut.closed!), { code: "todo.conflict" });
   const closed = (await f.inA.invoke(organize.close, { id: batch.batch_id })).batch;
   const store = openTodoStore(f.home, undefined, "project-a");
   try {

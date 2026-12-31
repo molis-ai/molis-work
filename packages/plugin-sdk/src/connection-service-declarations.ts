@@ -108,7 +108,7 @@ function validEscape(escape: unknown, properties: Record<string, unknown>) {
 
 /** Only a service's own plugin can provide its account actions. Writes identify the reviewed request up front. */
 export function validServiceAction(definition: ActionDefinition, services: readonly PluginConnectionServiceDeclaration[] | undefined) {
-  const { account, input_schema: input, permissions, effect, scheduling, delegation } = definition.action;
+  const { account, input_schema: input, permissions, effect, scheduling } = definition.action;
   if (!account || !Array.isArray(services) || !Array.isArray(permissions) || !permissions.includes("connections:use") || scheduling !== "concurrent") return false;
   const service: PluginConnectionServiceDeclaration | undefined = services.find(entry => entry?.service_id === account.service_id);
   if (!service || service.auth_kind === "none" || !service.origins?.length && !service.tenant) return false;
@@ -170,7 +170,7 @@ export function validServiceAction(definition: ActionDefinition, services: reado
         !/^\w+$/u.test(file.metadata_part.filename) || Object.hasOwn(properties, file.metadata_part.filename))) ||
     file.metadata_part === undefined && file.json_header === undefined && Object.keys(properties).some(name =>
       name !== "account" && name !== file.field && !parts.includes("{" + name + "}")))) return false;
-  return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
+  return effect === "external_send" && definition.operation === "command" &&
     (send.definite_failures === undefined || isRecord(send.definite_failures) && Object.values(send.definite_failures).every(reason => SERVICE_SEND_FAILURES.includes(reason))) &&
     ["POST", "PUT", "PATCH"].includes(send.method);
 }

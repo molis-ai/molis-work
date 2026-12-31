@@ -100,7 +100,7 @@ test("headless runtime companions are discovered and called by the official MCP 
         assert.equal(disabledView, undefined, "the resident Host withdraws disabled actions from discovery");
         await assert.rejects(client.invoke(caller, diffActions.compare, tiny), { code: "actions.plugin_disabled" });
         const kept = (await clientGrants(host, caller.actor_id)).filter(row => row.effect === "allow").map(row => row.capability).sort();
-        const actions = [...rows, fileAction].map(row => capability.mcpAction(row.provider.provider_id, row.capability_id));
+        const actions = [...rows, fileAction].map(row => capability.actionOf(row.provider.provider_id, row.capability_id));
         assert.deepEqual(kept, [...actions, "client:use"].sort(), "taking the plugin out keeps what the person allowed");
         catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("diff"), actor_id: "owner" });
         await reader.close();

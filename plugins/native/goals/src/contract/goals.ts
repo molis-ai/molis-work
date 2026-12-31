@@ -1,4 +1,4 @@
-import type { AddGoalRelationInput, ArchiveGoalInput, DeactivateGoalRelationInput, InitializeBoardInput, SetActiveGoalInput, TrashGoalInput } from "../action-schema.js";
+import type { AddGoalRelationInput, ArchiveGoalInput, DeactivateGoalRelationInput, DiscardGoalInput, GoalRestore, InitializeBoardInput, SetActiveGoalInput, TrashGoalInput } from "../action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { GoalEventStateView } from "./goal-events.js";
 
@@ -230,6 +230,8 @@ export interface GoalTrashResult {
   deactivated_relation_ids: string[];
   restored_relation_ids: string[];
   pending_relation_ids: string[];
+  /** Takes this change back (`goals.restore`); absent when nothing changed. */
+  restore?: GoalRestore;
 }
 
 export interface GoalArchiveResult {
@@ -237,6 +239,7 @@ export interface GoalArchiveResult {
   active_goal_cleared: boolean;
   observed_event_cursor: number;
   replayed: boolean;
+  restore?: GoalRestore;
 }
 
 export type { AddGoalRelationInput } from "../action-schema.js";
@@ -372,7 +375,7 @@ export interface GoalsCommandApi {
   validateGoalInput(input: CreateGoalInput): void;
   applyConfirmedRelations(input: ConfirmedRelationBatch): Array<{ relation_id: string }>;
   initializeBoard(input: InitializeBoardInput): { project_id: string; replayed: boolean; observed_event_cursor: number };
-  setActiveGoal(projectId: string, input: SetActiveGoalInput, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
+  setActiveGoal(projectId: string, input: SetActiveGoalInput, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number; restore?: GoalRestore };
   createGoal(projectId: string, input: CreateGoalInput, write: GoalsActorWrite): {
     goal: GoalRecord;
     observed_event_cursor: number;
@@ -401,6 +404,10 @@ export interface GoalsLifecycleApi {
     input: TrashGoalInput,
     write: GoalsActorWrite,
   ): GoalTrashResult & { observed_event_cursor: number; replayed: boolean };
+  /** Takes back one archiving, trashing or choice of the active goal, only while it still stands as that change left it. */
+  restore(projectId: string, change: GoalRestore, write: Pick<GoalsActorWrite, "actor_id" | "actor_kind">): { goal_id: string };
+  /** Moves a goal nobody touched since it was made to the trash. */
+  discard(projectId: string, input: DiscardGoalInput, write: Pick<GoalsActorWrite, "actor_id" | "actor_kind">): { goal_id: string; discarded: true };
   listTrashed(projectId: string): GoalRecord[];
 }
 

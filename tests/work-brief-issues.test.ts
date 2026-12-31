@@ -339,6 +339,27 @@ test("the first issue begins at the time the rule last came up, whatever its sta
   assert.equal(timeBefore({ rule: { unit: "week", every: 2, weekdays: [1] }, start: "2026-12-21", time: "08:30", time_zone: zone }, at(morning(21))), morning(7));
 });
 
+test("S-agent-undo each change to a time briefs are written at is taken back, and refused once it changed since", async t => {
+  const b = await briefIssueBench(t), restore = (undo: unknown) => b.call(issueActions.restore, { undo });
+  const rhythms = async () => (await b.view()).rhythms.map(({ length, focus, enabled, next_at }) => ({ length, focus, enabled, next_at }));
+  const made = await b.call<{ rhythm: { rhythm_id: string }; undo: unknown }>(issueActions.save, { repeat: weekdays(), length: "three", focus: "报名" }), { rhythm_id } = made.rhythm;
+  const first = await rhythms();
+  const changed = await b.call<{ undo: unknown }>(issueActions.save, { rhythm_id, length: "page", focus: "钱" });
+  const off = await b.call<{ undo: unknown }>(issueActions.setEnabled, { rhythm_id, enabled: false });
+  assert.equal((await b.call<{ undo?: unknown }>(issueActions.setEnabled, { rhythm_id, enabled: false })).undo, undefined, "nothing changed");
+  await assert.rejects(restore(changed.undo), code("work_brief.conflict"));
+  await restore(off.undo);
+  await restore(changed.undo);
+  assert.deepEqual(await rhythms(), first);
+  const gone = await b.call<{ undo: unknown }>(issueActions.remove, { rhythm_id });
+  assert.deepEqual(await rhythms(), []);
+  await restore(gone.undo);
+  assert.deepEqual(await rhythms(), first);
+  await assert.rejects(restore(gone.undo), code("work_brief.conflict"));
+  await restore(made.undo);
+  assert.deepEqual(await rhythms(), []);
+});
+
 test("a source missed twice is made up for since the first time, and one the issue never looked up stays behind", async t => {
   const b = await briefIssueBench(t), mail = { name: "订阅", read: (): { subjects: { kind: string; id: string }[] } => ({ subjects: [] }) };
   const down = () => { throw new ActionError("feed.unavailable", "Not signed in", { text_key: "common.error.unavailable" }); }, gaps = async () => (await b.view()).issues.items[0]!.issue.gaps;
@@ -409,6 +430,17 @@ test("U-01 what another plugin sets, changes, turns on or has written is written
   assert.deepEqual(await named(mine), ["x"]);
   await as("y", () => b.call(issueActions.save, { rhythm_id: mine, focus: "All of it" }));
   assert.deepEqual(await named(mine), ["x", "y"]);
+});
+
+test("U-01 taking a change back never has a brief written for fewer than before: one that comes back is still for whom it was, and for whoever brought it back", async t => {
+  const b = await briefIssueBench(t), as = async <T>(plugin: string, run: () => Promise<T>) => { b.world.behind = [plugin]; try { return await run(); } finally { b.world.behind = []; } };
+  const named = async (id: string) => (await b.view()).rhythms.find(one => one.rhythm_id === id)!.for?.map(one => one.plugin_id), restore = (undo: unknown) => b.call(issueActions.restore, { undo });
+  const { rhythm_id } = await b.rhythm(), theirs = await as("x", () => b.call<{ undo: unknown }>(issueActions.save, { rhythm_id, focus: "What the mail says" }));
+  await restore(theirs.undo);
+  assert.deepEqual(await named(rhythm_id), ["x"], "it was read for them once it was theirs too");
+  const gone = await b.call<{ undo: unknown }>(issueActions.remove, { rhythm_id });
+  await as("y", () => restore(gone.undo));
+  assert.deepEqual(await named(rhythm_id), ["x", "y"]);
 });
 
 test("C-09 something taken back while the sources are looked up ends the issue as well: asked again as it is written", async t => {

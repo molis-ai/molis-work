@@ -27,7 +27,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_LATER_SCHEMA, AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { conversationActions, CONVERSATIONS_FOUND_MAX, CONVERSATIONS_PROVIDER_ID, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, subtaskOfSegment, type AssistantControl, type AssistantSubtaskCommand, type AssistantSubtaskRef, type AssistantSubtaskReview, type AssistantPageCardInput, type AssistantSendInput, assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -69,8 +70,6 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
@@ -87,6 +86,8 @@ export interface AssistantHttpPorts {
   agentReady: () => Promise<void>;
   projectTitle(projectId: string): Promise<string | null>;
   projectReference(projectId: string): Promise<LocalHostProjectReference>;
+  /** Names a new conversation where the Home has no model of its own to do it: an evaluation question's. Absent: the Home's. */
+  workTitle?: AssistantServicePorts["workTitle"];
 }
 
 /**
@@ -201,17 +202,10 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
-    lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: hostWorkTitler(ports.homeDirectory),
+    lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: ports.workTitle ?? hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
     host: async () => { await ports.agentReady(); return ports.agentHost; },
-    hostForDraftPermissions: async () => {
-      if (ports.agentHost.workDelegations(RUNTIME)) return ports.agentHost;
-      if (hasStorageBusinessFiles(agentRuntimeDirectory(ports.homeDirectory))) {
-        await ports.agentReady();
-        return ports.agentHost;
-      }
-    },
     // The platform memory, registered with this Home's Agent service (the Assistant is one of its consumers).
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
     memoryProjects: async () => { await memoryHostFor(ports.localHost)?.refreshProjects(); },
@@ -226,9 +220,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
-      return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
+      return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
-      (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
+      (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), store.policies.forRound(workPartition(work)),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
       assistantWorkConnections(accounts, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
       (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted()),
@@ -241,7 +235,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),
-      assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
+      assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: () => service.memory.memoryForRound(work),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
@@ -348,7 +342,18 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
   const putOffs = (projectId: string) => store.notices.all.putOffs().filter(one => one.partition_id === projectId);
   const lineActions = assistantLineRegistration(() => assistantLineSource(store, async (projectId, plugin, reads_without) => readPersonPath(freshPersonClient(await ports.projectReference(projectId), reads_without?.length ? { reads_without } : {}), putOffs(projectId), new Date(), plugin), service, WEB_ACTOR,
-    () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; }));
+    () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; },
+    // Asked as the round that asks, so what it may not be shown, or whether it may be shown anything from before, is decided where a search decides it. The latest of them where there are more than one answer holds.
+    async (projectId, sessions, caller) => {
+      try {
+        const { conversations } = await ports.localHost.actionClient(await ports.projectReference(projectId)).invoke({ ...caller, query_only: true }, { ...conversationActions.search, provider_id: CONVERSATIONS_PROVIDER_ID }, { of: sessions.slice(0, CONVERSATIONS_FOUND_MAX), from: "molis" }) as ConversationSearchResult;
+        return new Map(conversations.map(one => [one.conversation, one.title]));
+      } catch (error) {
+        caller.signal?.throwIfAborted();
+        if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.service_unavailable")) return new Map();
+        throw error;
+      }
+    }));
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
@@ -458,7 +463,7 @@ const ofSubtaskCommand = { ...ofSubtask, properties: { ...ofSubtask.properties, 
 
 const ofSubtaskRequest = { ...ofSubtask, properties: { ...ofSubtask.properties, request_id: pageId }, required: [...ofSubtask.required, "request_id"] } as const;
 
-const reviewDecision = { decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: AGENT_REVIEW_REMEMBER }, folder: { type: "string", minLength: 1, maxLength: 200 } } as const;
+const reviewDecision = { decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: AGENT_REVIEW_REMEMBER }, folder: { type: "string", minLength: 1, maxLength: 200 }, later: AGENT_REVIEW_LATER_SCHEMA } as const;
 
 const ofSubtaskReview = { ...ofSubtask, properties: { ...ofSubtask.properties, item: pageId, body: { type: "object", properties: { ...reviewDecision, ...seenSubtask, child_run: body }, required: ["decision", "version", "child_run"] } }, required: [...ofSubtask.required, "item"] } as const;
 
@@ -609,7 +614,7 @@ export const assistantPanelActions = {
   review: panel("works.review", "local_write", "Approve or reject a pending operation", ofReview, (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
-      ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}) };
+      ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}), ...(input.body.later ? { later: input.body.later } : {}) };
     return of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: () => { control.assertCurrent(); } });
   }),
   answer: panel("works.answer", "local_write", "Answer a pending question", ofWork, (entry, input, caller) => answerQuestion(entry, input.work_id, input.body, assistantPermissionCaller(caller, entry.page)), true),

@@ -83,6 +83,7 @@ export const pluginInstallActions = {
       closed_permissions: closedPermissions,
       // What installing it does to a trial (batch 114-2): starts one, carries it on, or ends the one that stands.
       trial: { type: "object", required: ["state"], properties: { state: { enum: ["starts", "goes_on", "ends"] }, renews: { type: "boolean" } } },
+      own_work: { const: true },
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         dependencies: { type: "array", items: { type: "object", required: ["reason", "optional", "status"], properties: {

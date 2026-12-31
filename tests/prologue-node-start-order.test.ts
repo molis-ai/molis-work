@@ -231,7 +231,7 @@ test("C-09 through the round's own start (`attachStartedRound`), a scope carryin
   const started = { run: { ref: { kind: "run", id: "run-b", revision: 1 }, state: "running" }, control: { stop() {}, steer: async () => {} }, policy: undefined };
   const at = { started, session: { ref: { kind: "session", id: "b", revision: 1 } }, root: undefined, attemptIndex: 0, actionController: new AbortController(),
     surface: { noteRun() {} }, hasActions: false, projectDirectory: "/w", plan: undefined, stepBoard: undefined, stopping: () => false,
-    appliedPolicies: new Map(), exactPermissions: new Map() };
+    appliedPolicies: new Map() };
   const attached = attachStartedRound(deps as never, input as never, at as never);
   await new Promise<void>(resolve => setImmediate(resolve));
   // Still current when it asked to save (so it queued): withdrawn while it waits.

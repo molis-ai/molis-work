@@ -224,9 +224,9 @@ export class ImagesService {
     this.store = new ImagesStore(readOnlyPluginDatabase(options.database, "image job"), options.projectId);
   }
 
-  /** Jobs a stopped process left running are interrupted; this is the plugin's own database and needs no file grant. */
+  /** Jobs a stopped process left running are interrupted, and ones deleted long ago let go; this is the plugin's own database and needs no file grant. */
   async recover(control: ImagesControl): Promise<void> {
-    await writeJobs(this.options, () => this.closed, control, store => store.recoverInterrupted());
+    await writeJobs(this.options, () => this.closed, control, store => { store.recoverInterrupted(); store.purgeDeleted(); });
   }
 
   /** Tidying, not recovery: files no job refers to. A start whose installation cannot read and write the files skips it (the next one that can does it). */
@@ -270,7 +270,8 @@ export class ImagesService {
     return withInterruption(this.interruptions, this.store.getJob(id));
   }
 
-  async deleteJob(projectId: string, id: string, control: ImagesControl): Promise<void> {
+  /** The files stay until the job can no longer be brought back: a later start reclaims them (`reclaimAssets`). */
+  async deleteJob(projectId: string, id: string, control: ImagesControl): Promise<{ job: ImageJob; deleted_at: number }> {
     requirePartition(this.options.projectId, projectId);
     const stored = this.store.getJob(id);
     if (stored.status === "running" && this.interruptions.has(stored.id)) {
@@ -283,22 +284,15 @@ export class ImagesService {
         checkName: false, missingMessage: "Cannot retain original image for deletion", missingOriginal: true,
       })),
     } : undefined;
-    const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot.id, retained));
-    // With its time goes what that time told. The record is deleted, and its files go, also when that does not work.
-    try { this.options.due?.cancel(dueKey(job.id)); } catch { /* What was told stays until it is seen. */ }
-    if (job.images.length) {
-      try {
-        await this.options.files.write(writer => {
-          requireSynchronous(control.assert_authority_current?.());
-          const referenced = this.store.referencedFiles();
-          for (const image of job.images) if (!referenced.has(image.filename)) writer.removeTree(`${IMAGES_ASSETS}/${image.filename}`);
-        });
-      } catch (error) {
-        // The row is already gone. A failed command will not deliver its metadata's invalidation.
-        invalidateJobs(this.options.ui, this.closed, [job.id], control);
-        throw error;
-      }
-    }
+    const deleted = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot.id, retained));
+    // With its time goes what that time told. The record is deleted also when that does not work.
+    try { this.options.due?.cancel(dueKey(deleted.job.id)); } catch { /* What was told stays until it is seen. */ }
+    return deleted;
+  }
+
+  restoreJob(projectId: string, id: string, deletedAt: number, control: ImagesControl): Promise<ImageJob> {
+    requirePartition(this.options.projectId, projectId);
+    return writeJobs(this.options, () => this.closed, control, store => store.restoreJob(id, deletedAt));
   }
 
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
@@ -413,6 +407,10 @@ export class ImagesService {
 
   editCopy(id: string, prompt: string, control: ImagesControl) {
     return writeJobs(this.options, () => this.closed, control, store => store.editCopy(id, textField(prompt, "description")));
+  }
+
+  restoreCopy(id: string, prompt: string, unchanged: (job: ImageJob) => boolean, control: ImagesControl) {
+    return writeJobs(this.options, () => this.closed, control, store => store.restoreCopy(id, prompt, unchanged));
   }
 
   async due(entryKey: string, control: ImagesControl): Promise<PluginDueOutcome> {

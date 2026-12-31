@@ -16,6 +16,10 @@ The contract is defined in `@molis-ai/molis-work-contracts/platform/permissions`
 4. **The two-layer folder model and the project trust tier**: a file write looks only at whether the person set the project folder to read-write (`dir:write:<dir_id>`), and a read-only folder always refuses writes (`C-03`). A command inside a folder follows the project trust tier (`trust:workspace-auto` allows, `cautious` asks): efficient until the person chooses, and `cautious` is stored as a deny. Whether AI work in a project may reach the network is the same kind of switch (`trust:agent-network`, on until the person turns it off).
 5. **Irreversible external side effects (`external_send` / `destructive`, `C-08`)**: without a step 2 grant, this triggers an approval, and the default recommendation is a long-lived allow.
 
+### One row per kind of permission
+
+The order above is the same for every permission (`src/permission-evaluate.ts`). What differs between kinds is one row each in `src/permission-rules.ts`: the answer while the person said nothing, why it is refused, whether the Home's row counts too, whether the person's own act is enough, and what else decides it. A new kind of permission is a new row; neither the order nor a caller branches on a permission's name. A name is decided by the longest row it starts with, and a name no row takes is an ordinary action.
+
 ### Key semantic rules
 
 - **Long-lived by default, and uninstall does not clear grants**: unless the person explicitly picks "Allow this once" (`once`) or revokes manually, every grant is long-lived and persists across sessions, restarts and upgrades. **Disabling and uninstalling only revoke the runtime registration and trigger `onRevoked` (`C-09`), and never clear the long-lived grants of `UnifiedPermissionService`**; reinstalling with the same UUID picks up smoothly. Turning off `local:*`, `service:*` or a single `action:*`, and revoking its allow in "Permissions", are written as an explicit denial on the same key, and only the person turning the switch on again (`ui_toggle`) lifts it.

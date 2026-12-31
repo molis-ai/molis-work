@@ -45,6 +45,15 @@ type MaterialBinding = Extract<InferActionInput<typeof bindInput>, { ref: unknow
 /** What was read of a live object, kept as a digest only when it is the sha256 of its content; a size or nothing is not a check. */
 const digestOf = (revision: string | undefined) => revision && /^[0-9a-f]{64}$/u.test(revision) ? `sha256:${revision}` : null;
 
+/** One link and how it stood: what a command that made or ended it answers with, and what takes that back is given. */
+const inputState = object({ goal_id: identifier, binding_id: identifier, state: { enum: ["proposed", "confirmed"] } });
+type InputState = InferActionInput<typeof inputState>;
+const undoneBy = <Input, Output>(definition: ActionDefinition<Input, Output>, capability_id: string, at: string): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, undo: { capability_id, input: { goal_id: `${at}.goal_id`, binding_id: `${at}.binding_id`, state: `${at}.state` } } } });
+const takesBack = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, audiences: ["user", "agent"], plugin: false } });
+export const undoChanged = () => new ActionError("actions.conflict", "Goal link changed since the change to take back", { text_key: "goals.error.undo-changed" });
+
 /** An action only the person can call: the other audiences never see it. */
 function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, audiences: ["user"] } };
@@ -55,12 +64,14 @@ function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>): A
  * subject; it neither copies nor moves the object, and releasing keeps the receipt as history (specs/archive/work-placement §3.2).
  */
 export const goalsInputActions = {
-  bind: usingServices(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.bind", "把资料关联到目标", "Link a material or pinned snapshot or selection to a goal without copying or moving it. Goals checks pinned references and stores the ID and version. Rebinding returns the same record. Only the person's own call links it at once. Any other call proposes it for them to accept.", "local_write",
-    bindInput, object({ binding: bound, replayed: boolean })), []),
+  bind: usingServices(undoneBy(goalAction<{ binding: GoalBoundObject; replayed: boolean; made?: InputState }>()("goals.inputs.bind", "把资料关联到目标", "Link a material or pinned snapshot or selection to a goal without copying or moving it. Goals checks pinned references and stores the ID and version. Rebinding returns the same record. Only the person's own call links it at once. Any other call proposes it for them to accept.", "local_write",
+    bindInput, object({ binding: bound, replayed: boolean, made: inputState }, ["binding", "replayed"])), "goals.inputs.release", "made"), []),
   accept: userOnly(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "Only the person can accept a proposed input. A confirmed input returns the same record and a removed one cannot be accepted.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ binding: bound, replayed: boolean }))),
-  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove a confirmed input. Other callers may only withdraw a pending proposal.", "local_write",
-    object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
+  release: undoneBy(goalAction<{ released: boolean; ended?: InputState }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove a confirmed input. Other callers may only withdraw a pending proposal. With state, only while the link is still in it.", "local_write",
+    object(inputState.properties, ["goal_id", "binding_id"]), object({ released: boolean, ended: inputState }, ["released"])), "goals.inputs.restore", "ended"),
+  restore: takesBack(goalAction<{ binding: GoalBoundObject }>()("goals.inputs.restore", "撤销移除目标的输入", "Put back an input link that goals.inputs.release ended, using the ended value it returned. Refused when the material was linked again since.", "local_write",
+    inputState, object({ binding: bound }))),
   list: withResultItems(usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "Lists active materials bound to a goal, or goals bound to a material, resolving details within your access.", "query",
     object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []), { list: "items", id: "binding_id", title: "title" }),
 } as const;
@@ -108,7 +119,7 @@ export interface GoalsInputPorts {
   pinned(caller: ActionExecutionContext, versions: readonly ArtifactReference[]): Promise<MaterialsPinnedResult>;
 }
 
-export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<GoalInputBindingsApi, "list" | "register" | "deactivate" | "accept">, goalExists: (goalId: string) => boolean,
+export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<GoalInputBindingsApi, "list" | "register" | "deactivate" | "reactivate" | "accept">, goalExists: (goalId: string) => boolean,
   ports: GoalsInputPorts): ActionHandlerBinding[] {
   const view = (record: GoalInputBindingRecord): GoalBoundObject | null => {
     const subjectRef = record.source_type === GOAL_PLUGIN_OBJECT_SOURCE ? parseGoalPluginObjectRef(record.source_ref) : null;
@@ -119,6 +130,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
     return version ? { binding_id: record.binding_id, goal_id: record.goal_id, subject: { kind: GOAL_MATERIAL_SNAPSHOT_SOURCE, id: record.source_ref }, title: record.input_name,
       state: record.state, created_at: record.created_at, snapshot_digest: record.snapshot_digest, readable: false } : null;
   };
+  const stateOf = ({ goal_id, binding_id, state }: GoalInputBindingRecord): InputState => ({ goal_id, binding_id, state: state as InputState["state"] });
   const active = () => inputs.list().map(view).filter((item): item is GoalBoundObject => !!item && item.state !== "inactive");
   const requireGoal = (goalId: string) => { if (!goalExists(goalId)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" }); };
   /** The fixed versions among `items`, read back as the caller: their exact reference and file, or left as they are when unreadable. */
@@ -159,7 +171,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision,
         ...standing(person, tryUiText("goals.input.reason-fixed-material") ?? "Fixed material linked by user"), created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
-      return { binding: shown(view(record)!), replayed: false };
+      return { binding: shown(view(record)!), replayed: false, made: stateOf(record) };
     });
   };
   return [
@@ -174,7 +186,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
           source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), ...standing(person, tryUiText("goals.input.reason-linked-material") ?? "Material linked by user"), created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
-        return { binding: view(record)!, replayed: false };
+        return { binding: view(record)!, replayed: false, made: stateOf(record) };
       });
     }),
     bindActionHandler(goalsInputActions.accept, (value, caller) => {
@@ -196,11 +208,23 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const found = inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
       if (!found || !bound) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
+      if (value.state && found.state !== "inactive" && found.state !== value.state) throw undoChanged();
       // The person decides what a Goal took as input: others withdraw what was only proposed, never what the person confirmed. Who the row
       // names proves nothing: a plugin's own call, and one handed in for the person, carry the person's name.
       if (found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "Only a direct user action may remove a confirmed input", { text_key: "goals.error.input-confirmed" });
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "Input removal is unavailable", { text_key: "common.error.unavailable" });
-      return { released: inputs.deactivate(value.binding_id) };
+      const ended = stateOf(found);
+      return inputs.deactivate(value.binding_id) ? { released: true, ended } : { released: false };
+    }),
+    bindActionHandler(goalsInputActions.restore, (value, caller) => {
+      requireGoal(value.goal_id);
+      const rows = inputs.list().filter(item => item.goal_id === value.goal_id), found = rows.find(item => item.binding_id === value.binding_id);
+      if (!found) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
+      // Confirming stays the person's: an AI putting a link back by itself cannot confirm it that way.
+      if (value.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("actions.forbidden", "Input acceptance requires a direct user action", { text_key: "goals.error.input-person-only" });
+      if (rows.some(item => item.state !== "inactive" && item.source_type === found.source_type && item.source_ref === found.source_ref)
+        || !inputs.reactivate?.(found.binding_id, value.state)) throw undoChanged();
+      return { binding: view({ ...found, state: value.state })! };
     }),
     bindActionHandler(goalsInputActions.list, (request, caller) => bindingPage(request,
       (after, limit) => ports.read(() => inputs.list({ goal_id: request.goal_id, after, limit })),

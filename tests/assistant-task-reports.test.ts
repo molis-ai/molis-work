@@ -252,7 +252,7 @@ for (const [race, name] of [
   let db = openStore();
   const store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
+    authority: async work => assistantRoundActions(local, work, undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
     const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
     if (race !== "page" && race !== "ordinary turn" && race !== "none") {
@@ -285,7 +285,7 @@ for (const [race, name] of [
       }
       const again = new AssistantStore(db);
       const restarted: AssistantService = new AssistantService(again, { personalSpace, host: async () => host,
-        authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, restarted.delegation(work)) }, "user");
+        authority: async work => assistantRoundActions(local, work, undefined, undefined, restarted.delegation(work)) }, "user");
       try {
         const notices = () => db.prepare("SELECT work_id FROM notifications WHERE key LIKE 'task-report-%'").all().map(item => item.work_id).sort();
         if (race === "archive") await restarted.archive(first.work_id, true);
@@ -1123,7 +1123,6 @@ test("P1-05 action cards on graphless works open a work graph on demand, bind jo
     authority: async (work, origin) => assistantRoundActions(
       local,
       work,
-      () => new Set(),
       undefined,
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"),
       service.delegation(work),

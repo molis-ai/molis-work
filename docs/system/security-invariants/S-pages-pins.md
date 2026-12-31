@@ -1,0 +1,5 @@
+# S-pages-pins
+
+| ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |
+| --- | --- | --- | --- | --- |
+| S-pages-pins | Publishing a Pages document has one action, `pages.artifacts.pin`. It pins the document's content as it is at that moment and writes nothing on the document, so its Goal link stays as it was; the pinned content does not carry this machine's Goal and document ids, and an already pinned version is not replaced. An AI's pin asks the person, as it leaves a version nothing takes back. The batch name read contains only the current project's metadata and refuses calls without permission, cross-project calls and over-limit calls; deleted objects and objects of other projects do not leak a title or body. | `plugins/native/pages/src/action-schema.ts`; `plugins/native/pages/src/store-support.ts`; `plugins/native/pages/src/store.ts` | `tests/security-invariants-pages-pins.test.ts`「APR-08: Pages presentation reads names once」「APR-07/08: a pin never touches the document's Goal and keeps local IDs out of fixed content」「APR-07/08: actual Pages writes still reject wrong targets」 | — |

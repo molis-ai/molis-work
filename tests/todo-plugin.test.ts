@@ -2,6 +2,7 @@ import { releasePage } from "./fixtures/release-pages.js";
 import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
@@ -21,6 +22,7 @@ import {
   localDate,
   todoManifest,
   todoActions as actions,
+  todoNudgeActions,
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
@@ -343,8 +345,8 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
   });
 }
 
-test("publishing a todo leaves its local links, reminder and history behind", async t => {
-  const { personal, project, publish } = await publishingProject(t, todoManifest);
+test("publishing a todo leaves its local links, reminder, history and private follow-up details behind", async t => {
+  const { home, personal, project, publish } = await publishingProject(t, todoManifest);
   const { item } = await personal.invoke(actions.create, { title: "Check proofs", notes: "Keep spacing  here", important: true,
     due_date: "2030-03-06", remind_at: "2030-03-05T09:00:00Z" });
   const { item: peer } = await personal.invoke(actions.create, { title: "Private notes" });
@@ -360,6 +362,25 @@ test("publishing a todo leaves its local links, reminder and history behind", as
   assert.deepEqual(copy.links, []);
   assert.equal(copy.remind_at, null);
   assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
+
+  const title = "Request a quote for team@example.org", notes = "Reply to  team@example.org\n\nKeep the quote.";
+  const today = localDate();
+  const waiting = { who: "Casey", what: "Quote for  team@example.org", since: addDays(today, -3), follow_up_on: addDays(today, 7) };
+  const { item: request } = await personal.invoke(actions.create, { title, notes, waiting });
+  const recordNudge = (address: string) => personal.invoke(todoNudgeActions.record, { ids: [request.id], address, follow_up_on: waiting.follow_up_on });
+  const address = "casey@example.org", { items: [nudged] } = await recordNudge(address);
+  assert.ok(nudged?.waiting?.nudged_at);
+  assert.equal(nudged.waiting.contact?.address, address);
+  const published = await publish("todo_item", request.id);
+  const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(published.version_uuid)));
+  const saved = (await project.invoke(actions.get, { id: await published.save() })).item;
+  assert.deepEqual((await personal.invoke(actions.get, { id: request.id })).item, nudged);
+  assert.deepEqual([snapshot.waiting, saved.waiting], [waiting, { ...waiting, contact: null, nudged_at: null }]);
+  for (const content of [snapshot, saved]) assert.deepEqual([content.title, content.notes, content.status], [title, notes, "waiting"]);
+  for (const text of [title, notes, waiting.who, waiting.what, waiting.follow_up_on]) assert.ok(published.file.data.includes(text), text);
+  assert.ok(!published.file.data.includes(address) && !published.file.data.includes(nudged.waiting.nudged_at));
+  assert.equal((await recordNudge("another@example.org")).items[0]?.waiting?.contact?.address, "another@example.org");
+  assert.equal((await publish("todo_item", request.id)).version_uuid, published.version_uuid);
 });
 
 test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async () => {

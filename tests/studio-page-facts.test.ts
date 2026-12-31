@@ -12,7 +12,7 @@ const session = (latest: object | null, more: object = {}) => ({ session: { runt
 const plan = (options: { id: string }[], chosen: object = {}) => ({ plan: { steps: [], options: options.map(one => ({ title: one.id, why: "", ...one })), pages: [], rules: [], uses: [] }, chosen, choose_again: false });
 const build = (version: string) => ({ kept_id: 1, version, created_at: "2026-12-29T00:00:00Z", words: null, views: [], actions: [] });
 const facts = (more: object = {}): StudioFacts => ({
-  draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null, resting: false,
+  draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null, resting: false, stopped: false,
   plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, look: null, drawn: [], requirements: [] }, builds: [], uses: null, ...more,
 }) as unknown as StudioFacts;
 const requirement = (more: object = {}) => ({ requirement_id: "q1", statement: "a", expected: "b", result: null, ...more });
@@ -42,6 +42,8 @@ test("the screen follows from the records, whatever led to them", () => {
     // Something of it runs, and it was cut off before anybody checked it: that is not made. What was checked is, however the turn ended.
     ["halted", facts({ session: cut, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
     ["halted", facts({ session: session(round("failed")), plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: ["client.css:1 color"], requirements: [requirement({ result: "passed" })] } })],
+    // Stopped between two of its turns, the last of which ended well: that is not made either.
+    ["halted", facts({ session: over, stopped: true, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
     ["ready", facts({ session: cut, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement({ result: "passed" })] } })],
     ["ready", facts({ session: over, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
     ["trial", facts({ session: over, plan: picked, builds: [build("1")], installed: { trial: true, content: "c", current: true, renewal: null } })],

@@ -1,15 +1,13 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { givenWith, workReference, workPartition } from "./assistant-service-shared.js";
-import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem, projectReferenceKinds } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner, AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader, readsWithout, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, isSubjectReader, readsWithout, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionKey, directEligible } from "./change-undos.js";
@@ -22,8 +20,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
-import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { extractActionDelegation, isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
 
@@ -73,26 +70,27 @@ function upsRefusesAssistantAction(
     subject: { kind: "assistant" },
     caller: { principal: { kind: "assistant" }, project_id: caller.project_id, ...(caller.call_id ? { call_id: caller.call_id } : {}) },
     capability: capability.action(view.capability_id),
+    provider_id: view.provider.provider_id,
     effect: view.action.effect,
+    // What the person does not let any AI do is not its to offer either; what an undo changes of the answer is asked where it is made.
+    by_agent: { undoable: true },
   });
   return decision.verdict === "deny" || readsWithout(caller, view.action) || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
-/** Whether the person refused their Assistant this one action where the caller is: in its settings, or by a permission. */
-export const assistantRefused = (disabled: ReadonlySet<string> | undefined, permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, view: Omit<ActionView, "availability">, caller: ActionCallContext): boolean =>
-  disabled?.has(actionKey(actionReferenceOf(view))) === true || !permissions || upsRefusesAssistantAction(permissions, view, caller);
+/** Whether the person refused their Assistant this one action where the caller is. */
+export const assistantRefused = (permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, view: Omit<ActionView, "availability">, caller: ActionCallContext): boolean =>
+  !permissions || upsRefusesAssistantAction(permissions, view, caller);
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(
   catalog: readonly View[],
   caller: ActionCallContext,
-  disabled: ReadonlySet<string>,
   permissions: Pick<UnifiedPermissionService, "check" | "holdsService">,
 ): View[] {
   if (!permissions) throw assistantErrors.authority("Assistant permission service missing", { key: "common.error.invalid" });
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey(actionReferenceOf(view)))
     && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
@@ -102,8 +100,6 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
   ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
   ...givenWith(work),
-  // An arranging conversation sees the arranging actions and no others; any other conversation never sees them.
-  ...(work.arrangement ? { agent_session: ARRANGEMENT_SESSION } : {}),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
   acting_for: (({ provider_id, subject }) => ({ provider_id, kind: subject.kind, id: subject.id }))(acceptanceSubjectOf(work)),
 });
@@ -125,7 +121,6 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assig
 export function assistantRoundActions(
   localHost: RoundActionHost,
   work: StoredWork,
-  disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
   offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
   /** Told after a command succeeded, with the action as offered and the step it was, so the work can keep a relation to what it changed and the round what it made. */
@@ -136,8 +131,8 @@ export function assistantRoundActions(
   unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void,
   /** Remember, list and forget for the person (absent when forming memories is switched off). */
   memory?: AgentMemoryTools,
-  /** Changes the person wants confirmed each time even though they could be undone (action keys). */
-  confirmAlways?: () => ReadonlySet<string>,
+  /** What the person chose for single actions: to be asked each time, or whether a change that can be undone runs without asking. */
+  answers?: RoundAnswers,
   /** Told the moment a change is really handed to its owner (a stopped round's step that never was reads as not run). */
   dispatched?: (view: ActionView) => void,
   /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
@@ -173,7 +168,7 @@ export function assistantRoundActions(
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
       ...(assembled?.length ? { assembled } : {}), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
-  const catalog = createRoundActionCatalog(localHost, work, reference, disabled, base);
+  const catalog = createRoundActionCatalog(localHost, work, reference, base);
   return {
     call_id: callId,
     manifest: ASSISTANT_AGENT,
@@ -201,7 +196,7 @@ export function assistantRoundActions(
         discover: () => catalog.discover(validate, sessionId),
         discoverOne: action => catalog.discoverOne(action, validate, sessionId),
         prepareReview: (view, input, automaticPolicy, call) => prepareRoundActionReview({
-          localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented, mayChange,
+          localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, answers, accountChoice, supplemented, mayChange,
         }, view, input, automaticPolicy, call),
         ...(offer ? { offer: async (proposal: AgentActionOffer, signal?: AbortSignal) => {
           const view = await catalog.discoverOne(proposal.reference, validate, sessionId);
@@ -214,8 +209,8 @@ export function assistantRoundActions(
         ...(memory ? { memory } : {}),
         // A delegated work reports to the work that handed it over, which reads it with the identifiers it needs.
         ...(work.delegated_by ? { reader: "work" as const } : {}),
-        // A change that can be undone runs without a confirmation unless the person asked to confirm it each time.
-        direct: view => directEligible(view, [...catalog.knownViews.values()], confirmAlways?.() ?? new Set()),
+        // A change that can be undone runs without a confirmation unless the person chose otherwise.
+        direct: view => directEligible(view, [...catalog.knownViews.values()], runsUnasked(answers)),
         // Exactly the validation dispatch performs, so a bad input is refused before the person is asked.
         check: async (action, input) => {
           const view = await catalog.discoverOne(action, validate, sessionId);
@@ -230,24 +225,19 @@ export function assistantRoundActions(
   };
 }
 
+/** What the person chose for single actions, as a round asks for it (`AssistantActionPolicies`). */
+export interface RoundAnswers {
+  asksEachTime(view: ActionView): boolean;
+  runsUnasked(view: ActionView): boolean;
+}
+const runsUnasked = (answers: RoundAnswers | undefined) => (view: ActionView): boolean => answers?.runsUnasked(view) ?? true;
+
 /** `beforeEffect`: whether the round still goes on and may act, asked right before anything is kept. */
 type MayChange = (caller: ActionCallContext, view: ActionView, input: unknown, step: AgentActionStep | undefined, beforeEffect: () => Promise<void>) => Promise<void>;
 type ActionMetadata = Omit<ActionView, "availability">;
 
-/** The records of what is installed in one place, observed without starting any of it. */
-interface ActionInstallations {
-  get(installId: string): PluginInstanceRecord | null | undefined;
-  manifest(installId: string): PluginManifest | undefined;
-}
-
-/** Whose installations act in a round: its project's (null when that is not open) and the Home's own. */
-export interface ActionInstallationHost {
-  projectActionInstallations(project: LocalHostProjectReference): Promise<ActionInstallations | null>;
-  readonly homeActionInstallations?: ActionInstallations;
-}
-
 /** What a round's actions take of the Host: its directory, its clients, the holds a proposal takes, and whether the person allows it. */
-export interface RoundActionHost extends Partial<ActionInstallationHost> {
+export interface RoundActionHost {
   inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference): Promise<readonly ActionView[]>;
   inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference): readonly ActionMetadata[];
   inspectOneActionMetadata?(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference): ActionMetadata | undefined;
@@ -263,7 +253,6 @@ function createRoundActionCatalog(
   localHost: RoundActionHost,
   work: StoredWork,
   reference: ReturnType<typeof workReference>,
-  disabled: () => ReadonlySet<string>,
   base: (sessionId?: string, signal?: AbortSignal) => ActionCallContext,
 ) {
   const ups = () => {
@@ -272,7 +261,7 @@ function createRoundActionCatalog(
     return service;
   };
   const accepted = <View extends Omit<ActionView, "availability">>(rows: readonly View[], caller: ActionCallContext) =>
-    assistantActionRows(rows, caller, disabled(), ups());
+    assistantActionRows(rows, caller, ups());
   const inspectCatalog = (caller: ActionCallContext): Promise<readonly Omit<ActionView, "availability">[]> =>
     localHost.inspectPreparedActionMetadata ? localHost.inspectPreparedActionMetadata(caller, reference) : localHost.inspectActions(caller, reference);
   const inspectOneMetadata = async (caller: ActionCallContext, action: ActionReference): Promise<Omit<ActionView, "availability"> | undefined> => {
@@ -397,11 +386,11 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   work: StoredWork;
   validate: (() => void | Promise<void>) | undefined;
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void;
-  confirmAlways?: () => ReadonlySet<string>;
+  answers?: RoundAnswers | undefined;
   mayChange?: MayChange | undefined;
 }, view: ActionView, input: unknown, automaticPolicy?: "reversible" | "delegated", call?: Parameters<NonNullable<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>>["prepareReview"]>>[3]) {
-  const { localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented, mayChange } = deps;
-  const { accepted, knownViews, lookupOne, discover } = catalog;
+  const { localHost, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, answers, accountChoice, supplemented, mayChange } = deps;
+  const { accepted, knownViews, lookupOne } = catalog;
   await validate?.();
   await mayChange?.(await currentContext(), view, input, call?.step, async () => { await validate?.(); call?.assertCurrent(); });
   const caller = base(sessionId), action = actionReferenceOf(view);
@@ -415,7 +404,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
     policy?.(); undoPolicy?.();
     if (accepted([view], caller).length !== 1 || related && accepted([related], caller).length !== 1)
       throw assistantErrors.action_revoked("Action or undo permission revoked", { key: "workbench.assistant.error.undo-revoked" });
-    if (automaticPolicy && (!related || !directEligible(view, [related], confirmAlways?.() ?? new Set()))) throw assistantErrors.action_revoked("Original action now requires confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
+    if (automaticPolicy && (undo && !related || !directEligible(view, related ? [related] : [], runsUnasked(answers)))) throw assistantErrors.action_revoked("Original action now requires confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
   };
   assertEnabled();
   const account_visible = view.action.account ? await accountChoice.visibility(supplemented) : undefined;
@@ -425,21 +414,10 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
     allowed_actions: related ? [action, actionReferenceOf(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReferenceOf(related));
   const mcp = await localHost.holdMcpTool?.(view);
   const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };
-  const confirmationRequired = () => { confirmation?.(); return confirmAlways?.().has(actionKey(action)) === true; };
+  const confirmationRequired = () => { confirmation?.(); return answers?.asksEachTime(view) === true; };
   assertCurrent();
-  const originalCatalog = catalog.discovered();
-  const installations = localHost.projectActionInstallations?.bind(localHost);
   return { ...held, assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
-    ...(mcp ? { resolveDelegation: async () => ({ mcp_tool: { ...mcp.facts, confirmationRequired } }) }
-    : installations ? { resolveDelegation: async () => {
-      const views = originalCatalog.length ? originalCatalog
-        : view.action.delegation && view.action.delegation !== "confirmation-only" && view.action.delegation.targets.length
-          ? await discover(validate, sessionId) : [];
-      return assistantActionDelegation({ projectActionInstallations: installations, homeActionInstallations: localHost.homeActionInstallations },
-        work, view, input, views, confirmationRequired,
-        (reader, kind, id) => localHost.prepareActionReview({ ...caller, permissions: reader.action.permissions }, reader,
-          { subjects: [{ kind, id }], fields: [] }, reference).assertCurrent);
-    } } : {}),
+    ...(mcp ? { mcpTool: async () => ({ ...mcp.facts, confirmationRequired }) } : {}),
   };
 }
 
@@ -503,75 +481,6 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   if (view?.operation === "command" && changed && !signal?.aborted) publishResult(() => changed(view, input, output, step),
     () => requireSynchronous(assertCurrent(action, view.action.permissions), "Final authority check must be synchronous"), view.capability_id);
   return output;
-}
-
-type Owner = { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void };
-
-/** One project installation reader per proposal, independent of the directory discovery that chose the original action. */
-export async function assistantActionOwners(host: ActionInstallationHost, work: StoredWork, catalog: readonly ActionView[]) {
-  const project = work.project_ref;
-  const records = project && await host.projectActionInstallations(project);
-  const capture = (provider: ActionProvider) => {
-    const installId = provider.plugin_install_id;
-    if (provider.kind !== "plugin" || !installId || provider.project_id && provider.project_id !== project?.project_id) return undefined;
-    const installed = provider.project_id ? records : host.homeActionInstallations;
-    const read = () => installed?.get(installId);
-    const original = read();
-    if (!original || original.state !== "running" || original.plugin_id !== provider.plugin_id || original.install_id !== installId) return undefined;
-    const generation = original.installation_generation;
-    return {
-      generation,
-      pluginId: original.plugin_id,
-      installId,
-      manifest: () => installed?.manifest(installId),
-      assertCurrent() {
-        const current = read();
-        if (!current || current.state !== "running" || current.install_id !== installId || current.plugin_id !== original.plugin_id
-          || current.installation_generation !== generation || current.manifest_digest !== original.manifest_digest) {
-          throw new ActionError("actions.provider_changed", "Authorized provider was disabled or replaced", { text_key: "workbench.assistant.error.provider-changed" });
-        }
-      },
-    };
-  };
-  const installations = new Map<string, ReturnType<typeof capture>>();
-  const installation = (provider: ActionProvider) => {
-    const key = JSON.stringify([provider.project_id ?? null, provider.plugin_install_id ?? null, provider.plugin_id ?? null]);
-    if (!installations.has(key)) installations.set(key, capture(provider));
-    return installations.get(key);
-  };
-  const owner = (kind: string) => {
-    const readers = catalog.filter(row => row.operation === "query" && isPresentationValuesAction(row.action)
-      && row.action.subject_kinds.includes(kind) && row.availability.available && row.provider.project_id === project?.project_id);
-    if (readers.length !== 1) return undefined;
-    const reader = readers[0]!, held = installation(reader.provider);
-    if (!held) return undefined;
-    return { reader, identity: { provider_id: reader.provider.provider_id, installation_generation: held.generation, kind },
-      titleField: () => held.manifest()?.presentation?.objects?.find(item => item.kind === kind)?.fields.find(field => field.role === "title")?.key,
-      assertCurrent: held.assertCurrent };
-  };
-  return { installation, owner };
-}
-
-export async function assistantActionDelegation(host: ActionInstallationHost, work: StoredWork, view: ActionView, input: unknown, catalog: readonly ActionView[],
-  confirmationRequired: () => boolean,
-  captureReader: (view: ActionView, kind: string, id: string) => () => void): ReturnType<NonNullable<AgentActionReviewAuthority["resolveDelegation"]>> {
-  const facts = await assistantActionOwners(host, work, catalog), provider = facts.installation(view.provider);
-  const extracted = extractActionDelegation(view.action, input), targetOwners: Record<string, Owner> = Object.create(null);
-  if (extracted.state === "resolved" && view.action.delegation && view.action.delegation !== "confirmation-only") {
-    for (const target of view.action.delegation.targets) {
-      const id = extracted.operations.find(operation => Object.hasOwn(operation.targets, target.key))?.targets[target.key];
-      if (!id) continue;
-      const owner = facts.owner(target.kind);
-      if (!owner) continue;
-      const readerCurrent = captureReader(owner.reader, target.kind, id);
-      targetOwners[target.key] = { identity: owner.identity, assertCurrent: () => { readerCurrent(); owner.assertCurrent(); } };
-    }
-  }
-  return { confirmationRequired,
-    assertProviderCurrent: () => {
-      if (!provider) throw new ActionError("actions.provider_changed", "Cannot verify the authorized installation", { text_key: "workbench.authorization.candidate.provider-unverified" });
-      provider.assertCurrent();
-    }, target_owners: targetOwners };
 }
 
 /**

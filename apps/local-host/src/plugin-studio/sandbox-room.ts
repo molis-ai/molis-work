@@ -74,6 +74,9 @@ export class SandboxRoom {
         return molisWorkHostProjectReference({ projectId: project_id, databasePath: catalog.getProject(project_id).database_path });
       });
       leave = () => { void this.#forget(opened, reference); };
+      // A package is put only into a project that is open, and nothing else of the room's opens this one before the first of them is there.
+      await host.withProject(reference, () => undefined);
+      signal?.throwIfAborted();
       const plugins: RoomPlugin[] = [];
       for (const { manifest, package_digest } of packages) {
         const call: RoomPlugin["call"] = async (capability_id, input, asked) =>

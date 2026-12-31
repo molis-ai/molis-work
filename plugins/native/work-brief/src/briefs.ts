@@ -240,14 +240,15 @@ export async function checkedDraft(draft: Draft, current: BriefVersion | null, v
 }
 
 /** Where a draft and the person's own changes disagree, sentence by sentence; an edit the draft already agrees with is not a conflict. */
-function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[]): { conflicts: ProposalConflict[]; agreed: string[] } {
+function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[]) {
   const drafted = new Map(claims.map(claim => [claim.claim_id, claim.text]));
   const conflicts: ProposalConflict[] = [], agreed: string[] = [];
-  for (const edit of store.edits(briefId)) {
+  const edits = store.edits(briefId);
+  for (const edit of edits) {
     const theirs = drafted.get(edit.claim_id) ?? null;
     if (theirs === edit.text) agreed.push(edit.claim_id); else conflicts.push({ claim_id: edit.claim_id, mine: edit.text, theirs });
   }
-  return { conflicts, agreed };
+  return { conflicts, agreed, edits };
 }
 
 const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.target ? [copyBriefSubject(card.target)] : [];
@@ -433,13 +434,19 @@ function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard, choic
       store.dropProposal(brief_id);
       return { result: savedView(store, brief), change: "proposal" };
     }
-    const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
-    if (taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
+    const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice]));
+    if (taken.size !== (choices?.length ?? 0) || taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
       throw workBriefErrors.invalid("Choices must cover exactly the proposal conflicts", { key: "work-brief.proposal.pick-all" }, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
+    // Rewording a sentence updates the proposal in place. Only a choice made on that edit can replace it.
+    for (const edit of open.edits) {
+      const choice = taken.get(edit.claim_id);
+      if (choice && choice.expected_edit_id !== edit.edit_id)
+        throw workBriefErrors.conflict("A sentence changed after review", { key: "work-brief.error.changed" }, { brief_id });
+    }
     const current = store.version(brief) ?? emptyBriefBody();
     let claims = proposal.body.claims;
     for (const conflict of proposal.conflicts) {
-      if (taken.get(conflict.claim_id) === "theirs") continue;
+      if (taken.get(conflict.claim_id)?.take === "theirs") continue;
       if (conflict.mine === null) { claims = claims.filter(claim => claim.claim_id !== conflict.claim_id); continue; }
       const base = current.claims.find(claim => claim.claim_id === conflict.claim_id) ?? { claim_id: conflict.claim_id, cites: [], supplied_by: "owner" as const };
       const kept = { ...base, text: conflict.mine, edited: true as const };
@@ -448,7 +455,7 @@ function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard, choic
     store.dropProposal(brief_id);
     // The sources are the newest read, not the proposal's: a refresh may have run while it waited.
     const next = store.append(brief, brief.revision, { ...proposal.body, sources: withTurns(current.sources, proposal.body.attention, []), claims }, proposal.produced_by, at);
-    store.clearEdits(brief_id, [...open.agreed, ...proposal.conflicts.filter(conflict => taken.get(conflict.claim_id) === "theirs").map(conflict => conflict.claim_id)]);
+    store.clearEdits(brief_id, [...open.agreed, ...proposal.conflicts.filter(conflict => taken.get(conflict.claim_id)?.take === "theirs").map(conflict => conflict.claim_id)]);
     return { result: savedView(store, next), change: "version" };
   });
 }

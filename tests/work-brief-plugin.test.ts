@@ -87,6 +87,12 @@ async function allVersions(read: (page: PageRequest) => Promise<Page<BriefVersio
   return versions;
 }
 
+function choose(view: BriefView, claim_id: string, take: "mine" | "theirs" = "mine") {
+  const edit = view.edits.find(entry => entry.claim_id === claim_id);
+  assert.ok(edit);
+  return { claim_id, take, expected_edit_id: edit.edit_id };
+}
+
 test("S01/S02/S03/S11/S12 brief changes invalidate the affected slices for that brief, once committed", async t => {
   const { f, here, call, risk } = await fixture(t);
   const invalidations = t.mock.method(pluginPagesFor(f.home).events.slices, "invalidate");
@@ -118,8 +124,9 @@ test("S01/S02/S03/S11/S12 brief changes invalidate the affected slices for that 
   expectChange(id, ["self"]);
   const next = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft });
   expectChange(id, ["self"]);
+  const view = await call<BriefView>(workBriefActions.get, {});
   await call(workBriefActions.resolve, { brief_id: id, proposal_id: next.proposal!.proposal_id,
-    choices: next.proposal!.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: "mine" })) });
+    choices: next.proposal!.conflicts.map(conflict => choose(view, conflict.claim_id)) });
   expectChange(id, versionTopics);
   await call(workBriefActions.fix, { brief_id: id });
   expectChange(id, ["self", "search"]);
@@ -434,7 +441,7 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-b
   ]);
 });
 
-test("WBR-05 a draft that disagrees with the person's own change waits as a proposal; mine, theirs and discard each leave the other side intact", { timeout: 90_000 }, async t => {
+async function pendingDelivery(t: Parameters<typeof fixture>[0]) {
   const { call, caller, risk } = await fixture(t);
   const cite = { kind: "risk", id: (await risk("供应商延期")).risk_id };
   const assistant: ActionCallContext = { ...caller, audience: "agent" };
@@ -449,6 +456,12 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
   const waiting = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
   assert.equal(waiting.brief.current_version, 2);
   assert.deepEqual(waiting.proposal!.conflicts, [{ claim_id: a, mine: "交付会晚两周。", theirs: "交付没有风险。" }]);
+  assert.equal(waiting.brief.revision, edited.brief.revision, "a waiting proposal does not move the brief");
+  return { call, assistant, first, a, b, draft, waiting };
+}
+
+test("WBR-05 a draft that disagrees with the person's own change waits as a proposal; mine, theirs and discard each leave the other side intact", { timeout: 90_000 }, async t => {
+  const { call, assistant, first, a, draft, waiting } = await pendingDelivery(t);
   // B-1: a second draft while the first still waits is not refused: it disagrees too, so it takes the proposal's place (the brief stays put).
   const replaced = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
   assert.equal(replaced.brief.current_version, 2);
@@ -458,13 +471,13 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
     ["work_brief.not_found", "work-brief.error.proposal-not-found"], "the replaced proposal is gone");
   const resolve = (input: Record<string, unknown>) => call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: replaced.proposal!.proposal_id, ...input });
   assert.deepEqual(await refusal(resolve({ choices: [] })), ["work_brief.invalid", "work-brief.proposal.pick-all"], "every conflict needs a choice");
-  const merged = await resolve({ choices: [{ claim_id: a, take: "mine" }] });
+  const merged = await resolve({ choices: [choose(await call<BriefView>(workBriefActions.get, {}), a)] });
   assert.equal(merged.proposal, null);
   assert.deepEqual(merged.version!.claims.map(claim => claim.text), ["交付会晚两周。", "预算还有余量。"], "the person's sentence stays, the rest of the draft is taken");
   assert.equal((await call<BriefView>(workBriefActions.get, {})).edits.length, 1, "the kept change still stands against later drafts");
   // Next round: theirs replaces the person's wording and the change is no longer held against drafts; discard leaves the brief as it was.
   const again = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
-  const taken = await call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: again.proposal!.proposal_id, choices: [{ claim_id: a, take: "theirs" }] });
+  const taken = await call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: again.proposal!.proposal_id, choices: [choose(await call<BriefView>(workBriefActions.get, {}), a, "theirs")] });
   assert.deepEqual(taken.version!.claims.map(claim => claim.text), ["交付没有风险。", "预算还有余量。"]);
   assert.equal((await call<BriefView>(workBriefActions.get, {})).edits.length, 0);
   const mine = await call<BriefSaved>(workBriefActions.edit, { brief_id: first.brief.brief_id, text: "我自己补的一句。" });
@@ -521,25 +534,27 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   assert.deepEqual(Object.keys(marks).sort(), ["1", "2", "3", String(second.version.version)].sort());
 });
 
-test("WBR-05 a change the person makes while a proposal waits is measured against it: it is neither dropped by the merge nor merged in an older wording", { timeout: 90_000 }, async t => {
-  const { call, caller, risk } = await fixture(t);
-  const cite = { kind: "risk", id: (await risk("供应商延期")).risk_id };
-  const assistant: ActionCallContext = { ...caller, audience: "agent" };
-  const first = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }, { text: "预算充足。", cites: [cite] }] } }, assistant);
-  const id = first.brief.brief_id, [a, b] = first.version!.claims.map(claim => claim.claim_id) as [string, string];
-  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: a, text: "交付会晚两周。" });
-  const draft = { claims: [{ claim_id: a, text: "交付没有风险。", cites: [cite] }, { claim_id: b, text: "预算还有余量。", cites: [cite] }] };
-  const waiting = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
-  assert.equal(waiting.brief.revision, edited.brief.revision, "a waiting proposal does not move the brief");
-  // The page still holds the revision from before the proposal: both of these go through, and the proposal follows them.
-  const second = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: b, text: "预算只剩一成。" });
+test("WBR-05 a merge uses only the edits the person reviewed, even if the same words come back", { timeout: 90_000 }, async t => {
+  const { call, first, a, b, waiting } = await pendingDelivery(t);
+  const brief_id = first.brief.brief_id;
+  const read = () => call<BriefView>(workBriefActions.get, { brief_id });
+  const resolve = (choices: unknown) => call<BriefSaved>(workBriefActions.resolve, { brief_id, proposal_id: waiting.proposal!.proposal_id, choices });
+  const delivery = choose(await read(), a, "theirs");
+  const second = await call<BriefSaved>(workBriefActions.edit, { brief_id, claim_id: b, text: "预算只剩一成。" });
   assert.deepEqual(second.proposal!.conflicts, [{ claim_id: a, mine: "交付会晚两周。", theirs: "交付没有风险。" }, { claim_id: b, mine: "预算只剩一成。", theirs: "预算还有余量。" }]);
-  const third = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: a, text: "交付会晚三周。" });
-  assert.equal(third.proposal!.conflicts.find(conflict => conflict.claim_id === a)!.mine, "交付会晚三周。");
-  const resolve = (choices: unknown) => call<BriefSaved>(workBriefActions.resolve, { brief_id: id, proposal_id: waiting.proposal!.proposal_id, choices });
-  assert.equal(await code(resolve([{ claim_id: a, take: "mine" }])), "work_brief.invalid", "choices made on what was read before the changes miss the new conflict");
-  assert.equal((await call<BriefView>(workBriefActions.get, {})).proposal!.proposal_id, waiting.proposal!.proposal_id, "a refused merge leaves the proposal");
-  const merged = await resolve([{ claim_id: a, take: "mine" }, { claim_id: b, take: "mine" }]);
+  assert.equal(await code(resolve([delivery])), "work_brief.invalid", "choices miss the new conflict");
+  const budget = choose(await read(), b);
+  assert.equal(await code(resolve([delivery, budget, delivery])), "work_brief.invalid", "one choice per sentence");
+  for (const text of [null, "交付会晚两周。", "交付会晚三周。"]) {
+    const changed = await call<BriefSaved>(workBriefActions.edit, { brief_id, claim_id: a, text });
+    assert.equal(changed.proposal!.conflicts.find(conflict => conflict.claim_id === a)!.mine, text);
+    assert.equal(await code(resolve([delivery, budget])), "work_brief.conflict");
+    const after = await read();
+    assert.equal(after.proposal?.proposal_id, waiting.proposal!.proposal_id);
+    assert.equal(after.version!.version, changed.version!.version);
+    assert.equal(after.version!.claims.find(claim => claim.claim_id === a)?.text ?? null, text);
+  }
+  const merged = await resolve([choose(await read(), a), budget]);
   assert.deepEqual(merged.version!.claims.map(claim => claim.text), ["交付会晚三周。", "预算只剩一成。"]);
 });
 
@@ -939,10 +954,11 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   await assert.rejects(call(workBriefActions.resolve, {
     brief_id: briefId, proposal_id: proposed.proposal.proposal_id, choices: [],
   }), { code: "work_brief.invalid" });
-  assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).proposal, proposed.proposal, "failed resolve must leave proposal intact");
+  const view = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
+  assert.deepEqual(view.proposal, proposed.proposal, "failed resolve must leave proposal intact");
   const merged = await call<BriefSaved>(workBriefActions.resolve, {
     brief_id: briefId, proposal_id: proposed.proposal.proposal_id,
-    choices: proposed.proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: "mine" })),
+    choices: proposed.proposal.conflicts.map(conflict => choose(view, conflict.claim_id)),
   });
   const texts = merged.version!.claims.map(claim => claim.text);
   assert.ok(texts.length > 41 && texts.includes("本人保留第 1 条") && texts.includes("第 41 条结论") && texts.includes("新提案 41"), JSON.stringify(texts.length));
@@ -1620,28 +1636,29 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "the scheduled issues come first");
   assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
 
-  // Open topic brief via host.onOpenRecord (matching UiPluginClientHost OpenRecordRequest).
-  const openedTopic = await openRecordSlot.fn!({ kind: "brief", id: topic.brief.brief_id, reason: "link" }, new AbortController().signal);
-  assert.equal(openedTopic, true);
+  const open = (id: string) => openRecordSlot.fn!({ kind: "brief", id, reason: "link" }, new AbortController().signal);
+  const select = (itemId: string | null, quiet = false) =>
+    rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
+  const click = (wbAct: string, wbValue: string) => {
+    const target = {
+      dataset: { wbAct, wbValue }, matches: () => false, getAttribute: () => null,
+      closest: (sel: string): unknown => sel === "[data-wb-act]" ? target : null,
+    };
+    const event = new Event("click");
+    Object.defineProperty(event, "target", { value: target });
+    bodyNode.dispatchEvent(event);
+  };
+
+  assert.equal(await open(topic.brief.brief_id), true);
   await waitUntil(() => bodyHtml.includes("Topic Alpha body") && bodyHtml.includes("Topic Alpha"), "topic brief via onOpenRecord");
 
-  // Open 111-2 saved copy via molis-work:select-item event.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
-    detail: { itemId: copy.brief.brief_id },
-  }));
+  select(copy.brief.brief_id);
   await waitUntil(() => bodyHtml.includes("Saved Copy Beta body") && bodyHtml.includes("Saved Copy Beta"), "saved copy via select-item");
-
-  // Selecting a missing brief returns false / dispatches molis-work:item-unreadable.
-  const openedMissing = await openRecordSlot.fn!({ kind: "brief", id: "missing-brief-id", reason: "link" }, new AbortController().signal);
-  assert.equal(openedMissing, false);
+  assert.equal(await open("missing-brief-id"), false);
   await waitUntil(() => unreadableEvents.some(detail => detail.itemId === "missing-brief-id"), "item-unreadable event for missing brief");
-
-  // Passing itemId: null via molis-work:select-item returns to the partition's home brief.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
-    detail: { itemId: null },
-  }));
+  select(null);
   await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "return to the scheduled issues");
-  assert.equal(await openRecordSlot.fn!({ kind: "brief", id: home.brief.brief_id, reason: "link" }, new AbortController().signal), true);
+  assert.equal(await open(home.brief.brief_id), true);
   await waitUntil(() => bodyHtml.includes("Home brief body"), "the main brief by its id");
 
   // P2-9: molis-work:select-item guards active claim editing: cancels switch when confirm returns false, switches when confirmed.
@@ -1651,26 +1668,17 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     confirmCalls.push(opts);
     return confirmAnswer;
   };
-  const claimId = home.version!.claims[0]!.claim_id;
-  const editTrigger = {
-    dataset: { wbAct: "edit-claim", wbValue: claimId },
-    matches: () => false,
-    getAttribute: () => null,
-    closest: (sel: string) => sel === "[data-wb-act]" ? editTrigger : null,
-  };
-  const clickEv = new Event("click");
-  Object.defineProperty(clickEv, "target", { value: editTrigger });
-  bodyNode.dispatchEvent(clickEv);
+  click("edit-claim", home.version!.claims[0]!.claim_id);
   await waitUntil(() => bodyHtml.includes('data-wb-form="claim"'), "claim editor opened");
 
   // Quiet select-item while editing does not prompt or switch away.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id, quiet: true } }));
+  select(topic.brief.brief_id, true);
   await new Promise<void>(resolve => setTimeout(resolve, 30));
   assert.equal(confirmCalls.length, 0, "quiet select-item does not interrupt active editing");
   assert.equal(bodyHtml.includes('data-wb-form="claim"'), true);
 
   // Explicit select-item while editing prompts via host.confirm; cancelling keeps editor open on home brief.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
+  select(topic.brief.brief_id);
   await waitUntil(() => confirmCalls.length === 1, "confirm dialog shown for unsaved claim edit");
   await new Promise<void>(resolve => setTimeout(resolve, 30));
   assert.equal(bodyHtml.includes('data-wb-form="claim"'), true, "cancelling confirm keeps claim editor intact");
@@ -1678,6 +1686,24 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
 
   // Confirming switches to topic brief and clears editor.
   confirmAnswer = true;
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
+  select(topic.brief.brief_id);
   await waitUntil(() => confirmCalls.length === 2 && bodyHtml.includes("Topic Alpha body"), "confirming switches to topic brief");
+
+  // WBR-05: explicitly leaving the draft discards only the choices, not the proposal.
+  const brief_id = topic.brief.brief_id, claim_id = topic.version!.claims[0]!.claim_id;
+  await call(workBriefActions.edit, { brief_id, claim_id, text: "My update" });
+  await call(workBriefActions.save, { brief_id, request_id: once(), draft: { claims: [{ claim_id, text: "New draft" }] } });
+  const selected = (pressed: boolean) => bodyHtml.split("<button ").some(button =>
+    button.includes(`data-wb-value="mine:${claim_id}"`) && button.includes(`aria-pressed="${pressed}"`));
+  assert.ok(await open(brief_id) && selected(false));
+  click("pick", `mine:${claim_id}`);
+  await waitUntil(() => selected(true), "kept my wording");
+  confirmAnswer = false;
+  select(null);
+  await waitUntil(() => confirmCalls.length === 3, "ask before dropping choices");
+  assert.ok(selected(true));
+  confirmAnswer = true;
+  select(null);
+  await waitUntil(() => confirmCalls.length === 4 && bodyHtml.includes('data-wb-act="main"'), "left for scheduled briefs");
+  assert.ok(await open(brief_id) && selected(false));
 });

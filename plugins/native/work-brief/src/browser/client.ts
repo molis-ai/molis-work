@@ -34,7 +34,7 @@ const ALLOWED_ACTIONS = new Set([
 
 const initialState = (): BriefPageState => ({
   mode: "issues", loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
-  old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "",
+  old: null, thenNow: "then", pop: "", editing: "", picks: new Map(), delta: null, busy: "",
 });
 
 /** Keep the host's frame root and build the reading area before the first saved brief arrives. */
@@ -124,6 +124,19 @@ async function loadVersions(page: BriefPage, more = false, signal = page.scope.s
   }
 }
 
+/** A proposal survives further edits. Only keep a choice on the particular edit the person saw. */
+function reviewPicks(state: BriefPageState, head: BriefView): BriefPageState["picks"] {
+  const picks: BriefPageState["picks"] = new Map();
+  if (!head.proposal) return picks;
+  const same = state.head?.brief?.brief_id === head.brief?.brief_id && state.head?.proposal?.proposal_id === head.proposal.proposal_id;
+  const edits = new Map(head.edits.map(edit => [edit.claim_id, edit.edit_id]));
+  for (const conflict of head.proposal.conflicts) {
+    const editId = edits.get(conflict.claim_id), prior = same && state.picks.get(conflict.claim_id);
+    picks.set(conflict.claim_id, prior && prior.editId === editId ? { ...prior, conflict } : { conflict, editId, changed: same });
+  }
+  return picks;
+}
+
 /** Read the saved brief first. The comparison and any open historical version follow under the same read lifetime. */
 async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
   const { state } = page, signal = options.signal ?? page.scope.signal;
@@ -141,11 +154,7 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     if (options.finishWrite) state.busy = "";
     if (state.old && (!head.version || state.old.brief?.brief_id !== head.brief?.brief_id)) state.old = null;
     if (state.delta && state.delta.version !== head.brief?.current_version) state.delta = null;
-    const previous = state.head?.proposal, proposal = head.proposal;
-    state.picks = previous && proposal && previous.proposal_id === proposal.proposal_id ? Object.fromEntries(Object.entries(state.picks).filter(([id]) => {
-      const was = previous.conflicts.find(conflict => conflict.claim_id === id);
-      return was && proposal.conflicts.some(conflict => conflict.claim_id === id && conflict.mine === was.mine && conflict.theirs === was.theirs);
-    })) : {};
+    state.picks = reviewPicks(state, head);
     // The same version read again keeps its comparison on show until the new one arrives, so an unchanged brief is not repainted.
     const shown = state.head;
     state.head = shown?.changes && shown.brief?.brief_id === head.brief?.brief_id && shown.version?.version === head.version?.version ? { ...head, changes: shown.changes } : head;
@@ -312,9 +321,14 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
-    if (codeOf(error) !== "work_brief.conflict") throw error;
-    page.toast(uiText.text("work-brief.conflict.reread"), true);
-    await loadHead(page, { quiet: true, finishWrite: true });
+    const code = codeOf(error);
+    // A change may have added or settled a conflict, or replaced the entire proposal.
+    const moved = capability === "work-brief.proposals.resolve" && (code === "work_brief.invalid" || code === "work_brief.not_found");
+    if (code !== "work_brief.conflict" && !moved) throw error;
+    if (await rereadQuiet(page)) {
+      page.toast(uiText.text("work-brief.conflict.reread"), true);
+      if (document.activeElement === document.body) page.body.querySelector<HTMLElement>("[data-wb-review]")?.focus();
+    }
     return null;
   }
 }
@@ -349,7 +363,7 @@ async function openBrief(page: BriefPage, briefId: string | null, signal?: Abort
   state.mode = "brief";
   if (state.briefId !== nextId) {
     state.historyRead++;
-    Object.assign(state, { briefId: nextId, old: null, pop: "", editing: "", picks: {}, delta: null, history: null, error: null });
+    Object.assign(state, { briefId: nextId, old: null, pop: "", editing: "", delta: null, history: null, error: null });
   }
   const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
   return Boolean(loaded && (!nextId || page.state.head?.brief?.brief_id === nextId));
@@ -382,12 +396,11 @@ async function saveClaim(page: BriefPage, claimId: string, value: string | null)
 
 async function resolve(page: BriefPage, discard: boolean): Promise<void> {
   const brief = briefOf(page), proposal = page.state.head?.proposal;
-  if (!brief || !proposal) return;
-  const choices = proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: page.state.picks[conflict.claim_id] }));
+  if (!brief || !proposal || page.state.busy) return;
+  const choices = [...page.state.picks].map(([claim_id, pick]) => ({ claim_id, expected_edit_id: pick.editId, take: pick.take }));
   if (!discard && choices.some(choice => !choice.take)) { page.toast(uiText.text("work-brief.proposal.pick-all"), true); return; }
   const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, ...(discard ? { discard: true } : { choices }) });
   if (!answer) return;
-  page.state.picks = {};
   page.toast(uiText.text(discard ? "work-brief.proposal.dropped" : "work-brief.proposal.done"));
   await rereadQuiet(page);
 }
@@ -469,7 +482,14 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "edit-claim": state.editing = value; state.pop = ""; page.render(); return;
     case "cancel-edit": state.pop = ""; closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
-    case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks[claimId] = take; page.render(); return; }
+    case "pick": {
+      const at = value.indexOf(":"), take = value.slice(0, at), pick = state.picks.get(value.slice(at + 1));
+      if (state.busy || !pick?.editId || (take !== "mine" && take !== "theirs")) return;
+      pick.take = take;
+      pick.changed = false;
+      page.render();
+      return;
+    }
     case "resolve": await resolve(page, false); return;
     case "discard": await resolve(page, true); return;
     case "run-next": case "hand-next": case "skip-next": case "undo-next": await nextStep(page, action, value); return;
@@ -553,7 +573,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       const quiet = detail.quiet === true;
       const currentId = state.mode === "issues" ? scheduled.state.shown : state.briefId ?? state.head?.brief?.brief_id ?? null;
       const same = nextId === null ? state.mode === "issues" : currentId === nextId;
-      const editing = Boolean(state.editing) || Object.keys(state.picks).length > 0;
+      const editing = Boolean(state.editing) || [...state.picks.values()].some(pick => pick.take);
       const activeLayer = editing || Boolean(state.pop);
       if ((quiet || same) && activeLayer) return;
       page.run(async () => {
@@ -570,6 +590,10 @@ export function mountWorkBrief(host: WorkBriefHost): void {
           if (!leave || scope.signal.aborted || state.busy) return;
         }
         const shown = await openAny(nextId);
+        // The issues page keeps the last brief in memory. Respect the person's explicit choice to leave it behind.
+        if (shown && editing && state.mode === "issues") {
+          for (const pick of state.picks.values()) delete pick.take;
+        }
         if (nextId && !shown && !scope.signal.aborted) notifyUnreadable(nextId);
       });
     });

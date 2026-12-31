@@ -180,7 +180,8 @@
     },
     "work-brief.project-deletion.data": "Briefs, their versions, and edits",
     "work-brief.proposal.apply": "Merge as chosen",
-    "work-brief.proposal.body": "Your edits aren’t overwritten automatically. Choose which version to keep for each conflict to continue.",
+    "work-brief.proposal.body": "Choose whether to keep your wording or use the draft’s.",
+    "work-brief.proposal.changed": "This sentence changed. Choose again.",
     "work-brief.proposal.conflict": "The draft conflicts with your edits here",
     "work-brief.proposal.discard": "Discard this draft",
     "work-brief.proposal.done": "Merged into a new version",
@@ -188,14 +189,15 @@
     "work-brief.proposal.keep": "Keep mine",
     "work-brief.proposal.mine": "Your edit",
     "work-brief.proposal.pick-all": "Choose which version to keep for each conflict.",
+    "work-brief.proposal.ready": "The draft is ready to merge",
     "work-brief.proposal.removed": "(not in this version)",
     "work-brief.proposal.take": "Use draft",
     "work-brief.proposal.theirs": "New draft",
     "work-brief.proposal.title": {
       "plural_arg": "count",
       "forms": {
-        "one": "The new draft conflicts with your edits in {count} place",
-        "other": "The new draft conflicts with your edits in {count} places"
+        "one": "{count} sentence still needs a choice",
+        "other": "{count} sentences still need a choice"
       }
     },
     "work-brief.read.none": "No items to summarize yet",
@@ -247,7 +249,7 @@
     "work-brief.actions.briefs-edit.title": "Edit a brief sentence",
     "work-brief.actions.briefs-edit.description": "Edit, remove, or add a sentence in the current brief. The change is saved as a new, manually edited version. Later drafts won’t overwrite it automatically. Fixed versions are read-only.",
     "work-brief.actions.proposals-resolve.title": "Resolve brief proposal",
-    "work-brief.actions.proposals-resolve.description": "Chooses your wording or the draft’s for each conflicting sentence, or discards the proposal. Resolving every conflict saves a new brief version.",
+    "work-brief.actions.proposals-resolve.description": "Merge your choices into a new version, or discard the draft. If a sentence changes, choose again for that sentence only.",
     "work-brief.actions.versions-fix.title": "Save fixed brief version",
     "work-brief.actions.versions-fix.description": "Saves the content you can currently see in this brief version as a read-only Artifact for keeping, citing, or sharing. Returns the latest active fixed version if its content matches.",
     "work-brief.actions.next-run.title": "Run brief next step",

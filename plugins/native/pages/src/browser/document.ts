@@ -578,9 +578,9 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
   const { document, creation_token } = await page.api<CreatedPagesDocument>("POST", "", body || {});
   placed({ verb: "created", title: document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: document.id } });
   try {
-    // A refresh during the POST may already have removed the document. Only then check this one id.
-    if (records !== page.records && !page.records.some(record => record.id === document.id)) await readDocuments(page, [document.id]);
-    else storeDocument(page, document);
+    // A refresh during creation may already have seen a saved version or a removal.
+    if (records === page.records) storeDocument(page, document);
+    else if (!page.records.some(record => record.id === document.id && record.version >= document.version)) await readDocuments(page, [document.id]);
     if (page.editorEpoch !== epoch || page.selectionSeq !== requested) return;
     const latest = page.records.find(record => record.id === document.id);
     const opening = openDocument(page, latest, current), selection = page.selectionSeq;

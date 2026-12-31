@@ -333,6 +333,27 @@ test("discarding an untouched document requires confirmation and uses the creato
   } finally { page.restore(); }
 });
 
+test("a refresh that saw the new document pinned or removed wins over a late creation receipt", async t => {
+  const page = await mounted(t, []), send = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const reply = await send(url, init);
+      if (init?.method === "POST" && String(url).endsWith("/pages")) {
+        const { document: { id } } = await reply.clone().json() as { document: Doc };
+        if (id === "N1") page.store.get(id)!.fixed_ordinal = 1;
+        else page.store.delete(id);
+        await page.refresh({ subjects: [{ kind: "pages_document", id }] });
+      }
+      return reply;
+    };
+    await page.fire(click("[data-pages-new]"));
+    assert.equal(page.context()?.object?.id, "N1");
+    assert.equal(page.justCreated(), false, "a saved version cannot be discarded as new");
+    await page.fire(click("[data-pages-new]"));
+    assert.equal(page.context()?.object?.id, "N1", "the removed document does not reopen");
+  } finally { page.restore(); }
+});
+
 test("a new document edited elsewhere is kept even while discard is being confirmed", async t => {
   const shown = Promise.withResolvers<void>(), confirm = Promise.withResolvers<boolean>();
   const page = await mounted(t, [], () => { shown.resolve(); return confirm.promise; });

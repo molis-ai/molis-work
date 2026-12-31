@@ -157,6 +157,7 @@ test("changing to automatic cleanup waits for one explicit choice, even when the
   assert.equal(await page.evaluate("document.activeElement.dataset.wrAct"), "cancelPeriod");
   for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await expectSaved("manual", 0);
+  assert.equal(await page.evaluate("document.activeElement.matches('[data-wr-panel] [data-mw-select-trigger]')"), true);
   await select("keep");
   await expectSaved("keep", 0);
   await select("90");

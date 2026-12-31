@@ -147,10 +147,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
   const cancelPeriod = () => {
     S.periodDraft = undefined;
     render();
-    queueMicrotask(() => {
-      const period = root.querySelector<HTMLElement>("[data-wr-period]");
-      (period?.parentElement?.querySelector<HTMLElement>("[data-mw-select-trigger]") ?? period)?.focus();
-    });
+    root.querySelector<HTMLElement>("[data-wr-period]")?.focus();
   };
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && S.periodDraft && !S.busy && e.target instanceof Element && e.target.closest("[data-wr-act=applyPeriod], [data-wr-act=cancelPeriod]")) {

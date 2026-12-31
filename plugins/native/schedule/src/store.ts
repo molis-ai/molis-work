@@ -55,7 +55,7 @@ export function deleteTask(db: ScheduleWriter, id: string): void {
   db.run("DELETE FROM schedule_tasks WHERE task_id = ?", [id]);
 }
 
-/** One change of a task, kept to be taken back: the task and whom the person had chosen for its changes, before it, and the task as it left it. */
+/** The task before and after a change. Keep the previous recipient for restoration, or the initial choice to verify a creation. */
 export interface ScheduleChange { readonly task_id: string; readonly before: ScheduleTask | null; readonly after: ScheduleTask | null; readonly hand_to: ScheduleHand | null }
 const CHANGE_RETENTION_DAYS = 30;
 /** Creation has no time limit. Retire it after a run or when a deletion itself can no longer be undone. */
@@ -80,18 +80,21 @@ export function keepChange(db: ScheduleWriter, { task_id, before, after, hand_to
 /** When it was last written is no part of it: with a later change taken back, the one before it can be too. */
 const contentOf = (task: ScheduleTask | null): string => JSON.stringify(task && { ...task, updated_at: null });
 /** The change, while the task is still as it left it. */
-export function changeToRevert(db: ScheduleReader, changeId: string): ScheduleChange {
+export function changeToRevert(db: ScheduleReader, changeId: string, reviewedAt?: string): ScheduleChange {
   const row = db.get("SELECT * FROM schedule_changes WHERE change_id = ?", [changeId]);
   if (!row) throw scheduleErrors.not_found("Change to take back is gone", { key: "schedule.error.change-gone" });
   const task_id = String(row.task_id), read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
   const before = read<ScheduleTask>(row.before_json), after = read<ScheduleTask>(row.after_json);
-  if (contentOf(getTask(db, task_id)) !== contentOf(after) || !before && latestRuns(db, [task_id], 1).get(task_id)!.length) {
+  const current = getTask(db, task_id);
+  // A hand-off can change without changing the task fields while we wait to write.
+  const changedDuringCheck = reviewedAt !== undefined && current?.updated_at !== reviewedAt;
+  if (contentOf(current) !== contentOf(after) || !before && (changedDuringCheck || latestRuns(db, [task_id], 1).get(task_id)!.length)) {
     throw scheduleErrors.conflict("Scheduled task changed since", { key: "schedule.error.changed-since" });
   }
   return { task_id, before, after, hand_to: read<ScheduleHand>(row.hand_json) };
 }
-export function revertChange(db: ScheduleWriter, changeId: string, now: string): void {
-  const { task_id, before, after } = changeToRevert(db, changeId);
+export function revertChange(db: ScheduleWriter, changeId: string, now: string, reviewedAt: string | undefined): void {
+  const { task_id, before, after } = changeToRevert(db, changeId, reviewedAt);
   if (!before) deleteTask(db, task_id);
   else if (after) saveTask(db, before, now);
   else {

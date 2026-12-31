@@ -74,6 +74,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     if (chosen.lets !== false || caller.audience !== "agent") return chosen;
     return runtime.assistant(assistantScheduledActions.let, { line: id, title: mustTask(runtime.db, id).title }, authorityOf(caller)).catch(() => { caller.signal?.throwIfAborted(); return chosen; });
   }
+  const sameHand = (a?: ScheduleHand | null, b?: ScheduleHand | null) => a?.plugin_id === b?.plugin_id && a?.folder === b?.folder;
   const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });
   // The soonest first, then what is off or over by its last change.
   const order = (a: ScheduleItem, b: ScheduleItem) => Number(!a.next_at) - Number(!b.next_at) || (a.next_at && b.next_at ? a.next_at.localeCompare(b.next_at) : b.updated_at.localeCompare(a.updated_at)) || a.id.localeCompare(b.id);
@@ -111,7 +112,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const task = await runtime.write(caller, (tx, touched) => {
         const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
         touched(made.task_id, "made");
-        return { ...made, change_id: keepChange(tx, { task_id: made.task_id, before: null, after: made, hand_to: null }, nowIso()) };
+        return { ...made, change_id: keepChange(tx, { task_id: made.task_id, before: null, after: made, hand_to: input.hand_to ?? null }, nowIso()) };
       });
       let chosen: { lets?: boolean };
       // One that cannot be handed on as it was asked for is not kept as one that only looks.
@@ -167,11 +168,12 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduleActions.revert, async (input, caller) => {
       const { task_id, before, after, hand_to } = changeToRevert(runtime.db, input.change_id);
       const now = after && (await one(task_id, caller)).item;
+      if (!before && !sameHand(hand_to, now?.hand_to)) throw scheduleErrors.conflict("Scheduled task recipient changed", { key: "schedule.error.changed-since" });
       // As with an edit, whom the person chose goes back first: refused, the task stays as it is.
       if (before) await arrange(before, now, hand_to, caller);
       await runtime.write(caller, (tx, touched) => {
         if (!before && !runtime.confirmUnmissed(task_id)) throw scheduleErrors.conflict("A scheduled time was missed", { key: "schedule.error.missed-since" });
-        revertChange(tx, input.change_id, nowIso());
+        revertChange(tx, input.change_id, nowIso(), now?.updated_at);
         touched(task_id, before ? undefined : "undone");
       });
       if (!before && now?.hand_to) await arrange({ ...now, task_id }, now, null, caller).catch(() => undefined);

@@ -733,7 +733,9 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     throw new ActionError("actions.forbidden", "Due registration requires the owning plugin instance", { text_key: "common.error.forbidden" });
   }
   const owner: DueEntryOwner = { install_id: scope.install_id, plugin_id: scope.plugin_id, partition_id: scope.partition_id };
-  const withRegistry = <T>(run: (registry: ReturnType<typeof openDueRegistry>) => T): T => {
+  const withRegistry = <T>(run: (registry: DueRegistry) => T): T => {
+    const active = runningPartitionPlatformServices(home);
+    if (active) return run(active.due);
     const registry = openDueRegistry(home);
     try { return run(registry); } finally { registry.close(); }
   };

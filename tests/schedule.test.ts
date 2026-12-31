@@ -310,6 +310,12 @@ test("117-2 whom the person chose for a task's changes goes to the Assistant wit
   const task = await add({ hand_to });
   assert.deepEqual([task.item.hand_to, task.lets, asked, world.hands.get(task.item.id)!.text], [hand_to, false, [], "失败的测试修好"], "the page asks by itself");
   assert.deepEqual(await bench.call<ScheduleWritten>(scheduleActions.let, { id: task.item.id }).then(({ lets }) => [lets, asked]), [true, [task.item.id]]);
+  const otherFolder = { ...hand_to, folder: "main" };
+  const changed = await bench.call<ScheduleWritten>(scheduleActions.update, { task_id: task.item.id, hand_to: otherFolder });
+  await assert.rejects(bench.call(scheduleActions.revert, { change_id: task.change_id! }), refused("schedule.conflict", "schedule.error.changed-since"));
+  assert.deepEqual((await bench.item(task.item.id)).hand_to, otherFolder);
+  await bench.call(scheduleActions.revert, { change_id: changed.change_id! });
+  assert.deepEqual((await bench.item(task.item.id)).hand_to, hand_to);
   const set = await add({ hand_to }, AGENT);
   assert.deepEqual([set.lets, asked.at(-1)], [true, set.item.id]);
   assert.deepEqual([(await add({})).item.hand_to, asked.length], [null, 2]);

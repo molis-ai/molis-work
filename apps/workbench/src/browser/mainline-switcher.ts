@@ -5,7 +5,7 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountProjectStrip } from "./project-strip.js";
 import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
-import type { MattersHost } from "./matters/ports.js";
+import { matterRequests, type MattersHost } from "./matters/ports.js";
 import {
   buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount, subjectsBehind, subjectsIn, turnedSince,
   t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
@@ -326,7 +326,8 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   let read: MainlineViewResponse = EMPTY_VIEW, view: MainlineViewResponse = EMPTY_VIEW, hydrated = false, loadState: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null;
   let lastBodyHtml = "", query = "", completedExpanded = false, lastCurrent: string | null | undefined;
   const collapsedGroups = readStoredSet(GROUPS_KEY), visited = readStoredSet(VISITED_KEY);
-  const api = <T = unknown>(path: string, body: Record<string, unknown> = {}): Promise<T> => request<T>(host.route(path), { method: "POST", body });
+  const api = matterRequests(request, host);
+  const readItems = () => api.read<MainlineViewResponse>("/api/mainline/items/view");
   const close = () => host.menus.close();
   const syncHomeCurrent = () => {
     const home = panel.querySelector<HTMLElement>("[data-project-home]");
@@ -374,7 +375,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (!hydrated) { loadState = "loading"; loadError = null; paintLoad(); }
     unknown();
     try {
-      let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
+      let next = await readItems();
       if (generation !== readGeneration) return view;
       if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
       const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current, stood = view;
@@ -407,9 +408,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     }
     try {
       const firstEntry = Boolean(itemId && !visited.has(itemId));
-      await api("/api/mainline/switch", { item_id: itemId });
+      await api.call("/api/mainline/switch", { item_id: itemId });
       if (switchToken !== switchGeneration) return;
-      const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
+      const next = await readItems();
       // Only a later switch puts this one off. Reads of the matters come and go beside it (the switch itself sets one going) and give way to it.
       if (switchToken !== switchGeneration) return;
       ++readGeneration;
@@ -433,7 +434,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const viewListeners = new Set<() => void>();
   const leaveMenu = () => { if (host.menus.isOpen("projects")) close(); };
   const actions = host.matters;
-  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, stream: (path, signal, onProgress) => request.stream(host.route(path), { body: {}, signal, onProgress }), toast: (message, isErr) => host.showToast(message, isErr),
+  const matters = actions && installMatters({ ...actions, projectId: host.projectId, ...api, stream: (path, signal, onProgress) => request.stream(host.route(path), { body: {}, signal, onProgress }), toast: (message, isErr) => host.showToast(message, isErr),
     undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast),
     openObject: host.openObject, openPage: () => { const opened = openMatters(); leaveMenu(); return opened; },
     openPlace: place => { actions.openPlace(place); leaveMenu(); },
@@ -442,7 +443,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     async goOn(work_id, text) {
       // It goes on from the round before it, in the same folder and with the same tools.
       const { rounds } = await request<{ rounds: readonly { readonly run_id: string }[] }>(host.route(`/api/assistant/works/${encodeURIComponent(work_id)}`)), goes_on_run = rounds.at(-1)?.run_id;
-      await api("/api/assistant/send", { work_id, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(goes_on_run ? { goes_on_run } : {}), text });
+      await api.call("/api/assistant/send", { work_id, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(goes_on_run ? { goes_on_run } : {}), text });
       window.dispatchEvent(new CustomEvent(ASSISTANT_WENT_ON_EVENT, { detail: { work_id } }));
     },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
@@ -472,7 +473,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); showIndex(false); }
   });
   const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => {
-    try { await api(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
+    try { await api.call(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
     catch (error) { host.showToast(error, true); }
   };
   const complete = (itemId: string, completed: boolean) => {
@@ -498,7 +499,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     query = input.value; paint();
   });
   const updateSources = mountSwitcherCreate(slot.querySelector<HTMLElement>("[data-ml-create-box]")!, {
-    create: body => api("/api/mainline/items/create", { ...body }),
+    create: body => api.call("/api/mainline/items/create", { ...body }),
     created: async () => { await refresh(true); },
     showToast: (message, error) => host.showToast(message, error),
   });

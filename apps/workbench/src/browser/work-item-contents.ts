@@ -1,6 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { matterRequests } from "./matters/ports.js";
 import { toggleMatterFolder } from "./matter-folders.js";
 import { runBusy } from "./browser-utils.js";
 import {
@@ -10,7 +11,7 @@ import {
 import { showUndoOrToast } from "./mainline-names.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 
-type MainlineApi = <T = unknown>(path: string, body?: Record<string, unknown>) => Promise<T>;
+type MainlineApi = ReturnType<typeof matterRequests>;
 type PlacementToastGlobal = {
   molisWorkRequest?: UiRequest;
   molisPlacement?: {
@@ -89,8 +90,8 @@ function paintWorkItemContents(
 async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, allItems: readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
   try {
     const [cand, list] = await Promise.all([
-      api<{ targets: Array<{ subject: ActionSubject; current?: boolean }> }>("/api/mainline/holds/candidates", { subject }),
-      api<{ targets: ActionSubject[] }>("/api/mainline/holds/list", { subject }),
+      api.read<{ targets: Array<{ subject: ActionSubject; current?: boolean }> }>("/api/mainline/holds/candidates", { subject }),
+      api.read<{ targets: ActionSubject[] }>("/api/mainline/holds/list", { subject }),
     ]);
     const heldSet = new Set(list.targets.map((t) => t.id));
     const nameOf = (id: string) => allItems.find((item) => item.item_id === id)?.name || id;
@@ -111,7 +112,7 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
     dlg.addEventListener("change", (ev) => {
       const box = (ev.target as Element)?.closest<HTMLInputElement>('input[name="item"]');
       if (!box) return;
-      void api(box.checked ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", { subject, target: { kind: "work_item", id: box.value } }).then(async () => {
+      void api.call(box.checked ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", { subject, target: { kind: "work_item", id: box.value } }).then(async () => {
         if (box.checked) bound.add(box.value); else bound.delete(box.value);
         host.showToast(uiText.text("workbench.mainline.hold-saved-toast")); await host.refreshMainline();
       }).catch((err) => { box.checked = !box.checked; host.showToast(err, true); });
@@ -126,7 +127,7 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
       if (!name) return;
       creatingHold = true;
       void runBusy(form.querySelector<HTMLButtonElement>("[data-hold-create-submit]"), async () => {
-        try { await api("/api/mainline/holds/create", { subject, name }); dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline(); }
+        try { await api.call("/api/mainline/holds/create", { subject, name }); dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline(); }
         catch (err) { host.showToast(err, true); } finally { creatingHold = false; }
       });
     });
@@ -153,7 +154,7 @@ async function openWorkItemPickObjectDialog(
     dlg.showModal();
     const [sourcesRes, held] = await Promise.all([
       request<{ sources?: Array<{ id: string; title: string; plugin_id?: string; state?: string; page?: { entries?: Array<{ title: string; subject?: ActionSubject }>; next_cursor?: string | null } }> }>(host.route("/api/side/files/sources?first_pages=1"), { method: "GET", signal: controller.signal }),
-      heldEntries ?? api<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: itemId }).then(result => result.entries),
+      heldEntries ?? api.read<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: itemId }).then(result => result.entries),
     ]);
     if (!dlg.open) return;
     search.disabled = false;
@@ -180,7 +181,7 @@ async function openWorkItemPickObjectDialog(
       more.disabled = true;
       try {
         if (query) {
-          const res = await api<import("@molis-ai/molis-work-contracts/services/search").SearchQueryResponse>("/api/search/query",
+          const res = await api.read<import("@molis-ai/molis-work-contracts/services/search").SearchQueryResponse>("/api/search/query",
             { query, scope: "project", limit: 40, ...(extend && searchCursor ? { cursor: searchCursor } : {}) });
           if (turn !== requestNumber || !dlg.open) return;
           if (!extend) objects.length = 0;
@@ -204,7 +205,7 @@ async function openWorkItemPickObjectDialog(
     search.addEventListener("input", () => { searchCursor = null; if (search.value.trim()) { objects.length = 0; repaint(); } void find(false); });
     const link = (subject: ActionSubject, button: HTMLElement) => {
       void runBusy(button, async () => {
-        await api("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id: itemId } });
+        await api.call("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id: itemId } });
         dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline();
       }).catch((err) => host.showToast(err, true));
     };
@@ -212,7 +213,7 @@ async function openWorkItemPickObjectDialog(
       const el = ev.target instanceof Element ? ev.target : null;
       const folder = el?.closest<HTMLElement>("[data-pick-folder]");
       if (folder) {
-        toggleMatterFolder(folder, folder, undefined, { icon, t: uiText, read: api,
+        toggleMatterFolder(folder, folder, undefined, { icon, t: uiText, read: api.read,
           linked: subject => existingKeys.has(subject.kind + "|" + subject.id), open: (subject, _title, button) => link(subject, button) });
         return;
       }
@@ -242,7 +243,7 @@ function handleContentsClick(
     if (!entry) return;
     if (entry.subject.kind === "workspace_folder") {
       toggleMatterFolder(openBtn, openBtn.closest<HTMLElement>(".side-ic-row")!, entry.subject.id,
-        { icon, t: uiText, read: api, open: (subject, title) => host.openItem("materials", subject.id, title) });
+        { icon, t: uiText, read: api.read, open: (subject, title) => host.openItem("materials", subject.id, title) });
     } else if (entry.open) host.openItem(entry.open.surface, entry.open.id, entry.open.title); else void host.openObject(entry.subject);
     return;
   }
@@ -256,10 +257,10 @@ function handleContentsClick(
   if (relBtn?.dataset.icRelease && currentItemId) {
     const entry = entries.find((one) => `${one.subject.kind}|${one.subject.id}` === relBtn.dataset.icRelease), itemId = currentItemId;
     if (!entry) return;
-    void api("/api/mainline/holds/release", { subject: entry.subject, target: { kind: "work_item", id: itemId } }).then(async () => {
+    void api.call("/api/mainline/holds/release", { subject: entry.subject, target: { kind: "work_item", id: itemId } }).then(async () => {
       await host.refreshMainline();
       showUndoOrToast(uiText.text("workbench.mainline.taken-out-toast"), () => {
-        void api("/api/mainline/holds/bind", { subject: entry.subject, target: { kind: "work_item", id: itemId } })
+        void api.call("/api/mainline/holds/bind", { subject: entry.subject, target: { kind: "work_item", id: itemId } })
           .then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
       }, host.showToast);
     }).catch((err) => host.showToast(err, true));
@@ -276,7 +277,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   let allItems: readonly WorkItemSummary[] = [], entries: readonly MainlineContentEntryView[] = [];
   let phase: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null, readGeneration = 0;
 
-  const api: MainlineApi = (path, body = {}) => request(host.route(path), { method: "POST", body });
+  const api = matterRequests(request, host);
   const block = root.closest<HTMLElement>("[data-side-block]");
   const visible = () => !block || !block.hidden;
   const settled = afterPress((target) => root.contains(target));
@@ -289,7 +290,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     phase = "loading"; loadError = null;
     if (entries.length === 0) paint();
     try {
-      const res = await api<{ entries?: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: readingFor });
+      const res = await api.read<{ entries?: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: readingFor });
       if (generation !== readGeneration || readingFor !== currentItemId) return;
       entriesItemId = readingFor; entries = res.entries ?? []; phase = "ready"; loadError = null; paint();
     } catch (error) {
@@ -314,7 +315,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     const detail = (event as CustomEvent<{ subject?: ActionSubject; title?: string; mode?: "hold" | "as-item" }>).detail;
     if (!detail?.subject) return;
     if (detail.mode === "as-item") {
-      void api<{ item?: { item_id: string } }>("/api/mainline/items/create", { from: detail.subject }).then(async (res) => {
+      void api.call<{ item?: { item_id: string } }>("/api/mainline/items/create", { from: detail.subject }).then(async (res) => {
         requestTransfer({ to: { kind: "work-item" } });
         await host.refreshMainline();
         const card = globals.molisPlacement?.card, msg = uiText.text("workbench.mainline.created-toast", { name: detail.title || detail.subject!.id });

@@ -2,6 +2,7 @@ import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/conte
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
+import { matterRequests } from "../matters/ports.js";
 import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
 import { objectsOf, offShelf, several, whole } from "./carry-held.js";
@@ -57,27 +58,27 @@ interface Mainline { readonly mainline: { readonly items: readonly { readonly it
 
 function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace {
   const text = globalThis.t.text, subjects = objectsOf(focus)!.map(({ kind, id }) => ({ kind, id }));
-  const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), { body });
+  const { read, call } = matterRequests(molisWorkRequest, ports);
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
   /** Every open one, a page after another: one that is left out could not be chosen, and would be said to hold it already. */
   const candidates = async (subject: (typeof subjects)[number]) => {
     const all: { readonly subject: { readonly id: string }; readonly current: boolean }[] = [];
     for (let cursor: string | null | undefined; cursor !== null;) {
-      const page: Page<(typeof all)[number]> = await post("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) });
+      const page: Page<(typeof all)[number]> = await read("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) });
       all.push(...page.items);
       cursor = page.next_cursor;
     }
     return all;
   };
-  const release = async (those: typeof subjects, id: string) => { for (const subject of those) await post("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
+  const release = async (those: typeof subjects, id: string) => { for (const subject of those) await call("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
-    const [found, view] = await Promise.all([Promise.all(subjects.map(candidates)), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
+    const [found, view] = await Promise.all([Promise.all(subjects.map(candidates)), read<Mainline>("/api/mainline/items/view")]), items = found[0]!;
     // One it is already in is not offered, and of several only what is new to one goes in: putting it back out again would undo what the person did before.
     const news = (id: string) => subjects.filter((_, index) => !found[index]!.some(item => item.current && item.subject.id === id));
     const hold = async (id: string) => {
       const held: typeof subjects = [];
       let failure: { readonly reason: unknown } | undefined;
-      try { for (const subject of news(id)) { await post("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id } }); held.push(subject); } } catch (reason) { failure = { reason }; }
+      try { for (const subject of news(id)) { await call("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id } }); held.push(subject); } } catch (reason) { failure = { reason }; }
       // What went in before one failed is there, and can be taken out again.
       if (held.length) {
         fly("work-item");

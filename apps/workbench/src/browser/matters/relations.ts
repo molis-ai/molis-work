@@ -195,7 +195,7 @@ const ACROSS_EVERY_MS = 60_000;
  * `also`: those drawn by their id, wherever they are: they are read whatever else is told between the same two. `others`: the other projects whose matters
  * are on the page as well, so that one of its own is enough; empty without any. `shown`: that page is there: nowhere else is anything told of another project.
  */
-export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => [], others: () => string = () => "", shown: () => boolean = () => false) {
+export function createRelationReader(host: Pick<MattersHost, "read" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => [], others: () => string = () => "", shown: () => boolean = () => false) {
   let found: RelationsFindResult | undefined, failed = false, timer = 0, reading: Promise<void> | undefined, next: Promise<void> | undefined;
   /** Those with a matter of another project as they were last read, of which projects, whether it is time to read them again, and whether the last try failed. */
   let beyond: RelationsFindResult["across"], joined = "", due = true, every = 0, missed = false;
@@ -209,7 +209,7 @@ export function createRelationReader(host: Pick<MattersHost, "call" | "view">, i
     const across = here && due && !document.hidden, what = (one: RelationsFindResult | undefined) => JSON.stringify([one?.relations, one?.missing, one?.also, one?.free]);
     if (across) { due = false; clearTimeout(every); every = window.setTimeout(() => { due = true; later(); }, ACROSS_EVERY_MS); }
     if (ids.length || several()) try {
-      read = await host.call<RelationsFindResult>("/api/mainline/relations/find", { ...(ids.length ? { also: ids } : {}), ...(across ? { across } : {}) });
+      read = await host.read<RelationsFindResult>("/api/mainline/relations/find", { ...(ids.length ? { also: ids } : {}), ...(across ? { across } : {}) });
       if (across) { beyond = read.across; missed = false; }
       // As they were last read, but for a project that was taken out since.
       const still = new Set(theirs.split(" ")), told = beyond?.relations.filter(({ a, b }) => [a, b].every(one => !one.project || still.has(one.project.project_id))) ?? [];

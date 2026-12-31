@@ -1,3 +1,4 @@
+import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { BackgroundTaskRow, WorkLineEvent, WorkPathStep } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -22,11 +23,17 @@ export interface MattersLine {
   takeBack(id: string): void;
 }
 
-export interface MattersHost {
+/** POST also carries queries. A lost reply to a query is safe to read again. */
+export function matterRequests(request: UiRequest, host: { route(path: string): string }) {
+  const post = (readOnly: boolean) => <T = unknown>(path: string, body: Record<string, unknown> = {}) =>
+    request<T>(host.route(path), { method: "POST", body, readOnly });
+  return { read: post(true), call: post(false) };
+}
+
+export interface MattersHost extends ReturnType<typeof matterRequests> {
   readonly projectId: string;
   readonly line: MattersLine;
   readonly view: { read(): MainlineViewResponse; readonly state: () => "idle" | "loading" | "error" | "ready"; refresh(): Promise<MainlineViewResponse | null>; changed(run: () => void): () => void };
-  call<T = unknown>(path: string, body: Record<string, unknown>): Promise<T>;
   /** One that says on its way how far it is. Stopped, it ends there. */
   stream<T = unknown>(path: string, signal: AbortSignal, progress: (event: { stage: string; progress: number }) => void): Promise<T>;
   toast(message: unknown, error?: boolean): void;

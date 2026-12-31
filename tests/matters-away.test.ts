@@ -28,7 +28,7 @@ function page() {
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const call = (_path: string, body: unknown) => new Promise<never>((resolve, reject) => { calls.push({ body: body as { fresh: boolean },
     answer: projects => { resolve({ everything: false, projects } satisfies ElsewhereReadResult as never); return settle(); }, fail: () => { reject(new Error("no")); return settle(); } }); });
-  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); } } as never, () => true, () => false, () => { drawn += 1; });
+  const away = createAway({ read: call, projectId: "personal", toast: (error: unknown) => { said.push(error); } } as never, () => true, () => false, () => { drawn += 1; });
   return { away, calls, said, settle, drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
 }
 
@@ -108,7 +108,7 @@ test("S-mainline-own-line what was found with another project is read again once
   Object.assign(globalThis, { window, document }); t.after(() => { Object.assign(globalThis, { window: before[0], document: before[1] }); });
   const asked: boolean[] = [], at = { shown: true, card: false, joined: "p", fails: false }, one = { relation_id: "r", a: { item_id: "a" }, b: { item_id: "b", project: { project_id: "p" } } };
   const call = async (_path: string, body: { across?: boolean }) => { asked.push(body.across === true); if (at.fails) throw new Error("no"); return { relations: [], since: "", missing: [], ...(body.across ? { across: { relations: [one], missing: [] } } : {}) } as never; };
-  const reader = createRelationReader({ call, view: { read: () => ({ mainline: { groups: [{ items: [1, 2] }], orders: [] } }) } } as never, () => at.shown || at.card, () => {}, () => [], () => at.joined, () => at.shown);
+  const reader = createRelationReader({ read: call, view: { read: () => ({ mainline: { groups: [{ items: [1, 2] }], orders: [] } }) } } as never, () => at.shown || at.card, () => {}, () => [], () => at.joined, () => at.shown);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve)), told = () => reader.read().found!.relations.length, goes = async (what: () => unknown) => { asked.length = 0; what(); await settle(); await settle(); return [...asked]; };
   const changes = () => { reader.later(); t.mock.timers.tick(700); };
   assert.deepEqual([await goes(reader.now), told()], [[true], 1], "opened");

@@ -601,7 +601,7 @@ export function createOpenObject(page: {
   const openObject = (subject: { kind: string; id: string }, beside = false) =>
     molisWorkRequest<{ target?: { kind: string; surface: string; id?: string; title: string } }>(
       page.route("/api/mainline/open"),
-      { body: { subject } },
+      { body: { subject }, readOnly: true },
     )
       .then((found) => {
         const to = found && found.target;

@@ -256,7 +256,7 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
     const entry = matterThings(host.view.read(), things, data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing);
     if (entry?.state === "ok" && entry.subject.kind === "workspace_folder") {
       toggleMatterFolder(target, target.closest<HTMLElement>(".mt-thing")!, entry.subject.id,
-        { icon, t, read: host.call, open: (subject, title) => host.openPlace({ kind: "item", surface: "materials", id: subject.id, title }) });
+        { icon, t, read: host.read, open: (subject, title) => host.openPlace({ kind: "item", surface: "materials", id: subject.id, title }) });
     } else if (entry?.state === "ok") openThing(data.mtOf!, entry);
   }
   else if (data.mtOut) {

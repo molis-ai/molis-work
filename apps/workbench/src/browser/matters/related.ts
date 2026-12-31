@@ -110,7 +110,7 @@ export function createMatterContents(host: MattersHost) {
   };
   // A visible row and its preview refresh from the same response.
   const read = (itemId: string) => {
-    const response = host.call<Contents>("/api/mainline/items/contents/view", { item_id: itemId });
+    const response = host.read<Contents>("/api/mainline/items/contents/view", { item_id: itemId });
     if (itemId === id) void receive(response);
     return response;
   };
@@ -177,7 +177,7 @@ export function createMatterContents(host: MattersHost) {
     else if (entry.state === "ok") {
       if (entry.subject.kind === "workspace_folder") {
         toggleMatterFolder(button, button.closest<HTMLElement>(".mt-resource")!, entry.subject.id,
-          { icon, t, read: host.call, open: (subject, title) => {
+          { icon, t, read: host.read, open: (subject, title) => {
             close();
             host.openPlace({ kind: "item", surface: "materials", id: subject.id, title });
           } });

@@ -502,7 +502,7 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
     workspace.panes.persist();
     void molisWorkRequest<{ target?: { kind: string; surface: string; id?: string; title: string } }>(
       workspace.host.route("/api/mainline/open"),
-      { body: { subject: source } },
+      { body: { subject: source }, readOnly: true },
     )
       .then((found) => {
         if (workspace.currentWorkItemId !== itemId || generation !== itemSwitch) return;

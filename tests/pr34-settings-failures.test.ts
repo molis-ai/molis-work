@@ -1,3 +1,4 @@
+import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -531,7 +532,7 @@ const winListeners = new Map<string, EventListenerFn[]>();
 
 interface ShownCall { target: FakeElement; error: unknown; fallback?: string; steps?: Record<string, unknown> }
 const shownCalls: ShownCall[] = [];
-let requestHandler: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown> = async () => ({});
+let requestHandler: (url: string, init?: UiRequestInit) => Promise<unknown> = async () => ({});
 
 const tFn = Object.assign(
   (key: string, values?: Record<string, unknown>) =>
@@ -543,7 +544,7 @@ const tFn = Object.assign(
 );
 
 const molisWorkRequestMock = Object.assign(
-  (url: string, init?: { method?: string; body?: unknown }) => requestHandler(url, init),
+  (url: string, init?: UiRequestInit) => requestHandler(url, init),
   {
     text: (err: unknown, fallback?: string) => (err instanceof Error && err.message ? err.message : fallback ?? "common.request-client.can-t-do-that-right-now-try-again"),
     show: (target: FakeElement, error: unknown, fallback?: string, steps?: Record<string, unknown>) => {
@@ -1166,8 +1167,12 @@ test("the matters asked for by a page opened with the window are not read a seco
   const panel = doc.createElement("div"), slot = doc.createElement("div");
   panel.dataset.projectPanel = ""; slot.dataset.projectMatters = "";
   panel.append(slot); doc.body.append(panel);
-  let asked = 0, answer!: (value: unknown) => void;
-  requestHandler = () => { asked++; return new Promise(resolve => { answer = resolve; }); };
+  let answer!: (value: unknown) => void;
+  const calls: [string, boolean][] = [];
+  requestHandler = (path, init) => {
+    calls.push([path, !!init?.readOnly]);
+    return new Promise(resolve => { answer = resolve; });
+  };
   const read = (revision: string) => ({
     mainline: { revision, current: null, recent: [], completed: [], completed_total: 0, orders: [], items: [], groups: [{ group_id: "g1", name: "Default", items: [] }] },
     counts: { items: {}, groups: {} }, resolved: {}, sources: [], task_items: {}, subject_items: {}, makes: [],
@@ -1181,19 +1186,29 @@ test("the matters asked for by a page opened with the window are not read a seco
   const first = switcher.refresh(true);
   attention("r1");
   await flush();
-  assert.equal(asked, 1, "the read under way answers for both");
+  assert.equal(calls.length, 1, "the read under way answers for both");
   openMenu();
   await flush();
-  assert.equal(asked, 1, "opening the project menu shares the pending read with the page");
+  assert.equal(calls.length, 1, "opening the project menu shares the pending read with the page");
   answer(read("r1"));
   assert.equal((await first)?.mainline.revision, "r1", "and its answer is the one shown");
   await flush();
-  assert.equal(asked, 1);
+  assert.equal(calls.length, 1);
   attention("r2");
   await flush();
-  assert.equal(asked, 2, "a change after that is read");
+  assert.equal(calls.length, 2, "a change after that is read");
   answer(read("r2"));
   await flush();
+
+  const switching = switcher.switchTo("report");
+  answer({});
+  await flush();
+  answer(read("r3"));
+  await switching;
+  assert.deepEqual(calls, [
+    ["/api/mainline/items/view", true], ["/api/mainline/items/view", true],
+    ["/api/mainline/switch", false], ["/api/mainline/items/view", true],
+  ]);
 });
 
 test("closing a pending matter picker keeps its late results out of the next matter", async () => {
@@ -1298,9 +1313,9 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
       read: () => ({ mainline: { items: [] }, resolved: { a: { title: "Venue", state: "ok" }, b: { title: "Tickets", state: "ok" } } }),
       refresh: async () => null,
     },
-    call: async (path: string, body: { item_id?: string }) => {
+    call: async (path: string, body: unknown) => { requests.push({ path, body }); },
+    read: async (path: string, body: { item_id: string }) => {
       requests.push({ path, body });
-      if (!body.item_id) return {};
       if (body.item_id === "a") return pending;
       if (offline) throw new Error("offline");
       return {

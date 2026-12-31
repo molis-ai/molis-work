@@ -40,7 +40,7 @@ const STANDING_NAMED = { unread: "workbench.matters.away-unread-named", failed: 
 const standingWords = (project: ElsewhereProject): string[] => { const its = standingOf(project); return its === "now" ? [] : [t.text(STANDING[its], { when: project.line ? dayWithin(project.line.read_at) : "" })]; };
 
 /** `choosing`: the person has every project before them, not only those that are joined. */
-export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
+export function createAway(host: Pick<MattersHost, "read" | "projectId" | "toast">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
   const personal = host.projectId === PERSONAL_SPACE_PROJECT_ID;
   let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), besides = new Map<string, Away>(), every = 0, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
   /** What the person went past here, and what it said then: it stands behind the rest until it says something else. Only this window's. */
@@ -56,7 +56,7 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     changed();
   };
   const look = async (): Promise<boolean> => {
-    const mine = ++turn, all = opening || choosing(), ask = async (fresh: boolean) => { const next = await host.call<ElsewhereReadResult>("/api/mainline/elsewhere/read", { fresh, ...(all ? { all } : {}) }); if (mine === turn) take(next, fresh); };
+    const mine = ++turn, all = opening || choosing(), ask = async (fresh: boolean) => { const next = await host.read<ElsewhereReadResult>("/api/mainline/elsewhere/read", { fresh, ...(all ? { all } : {}) }); if (mine === turn) take(next, fresh); };
     try { await ask(false); }
     catch (error) {
       if (mine !== turn) return latest;

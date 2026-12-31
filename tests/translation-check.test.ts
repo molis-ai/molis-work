@@ -242,10 +242,19 @@ test("122-4 an indexed translator type must come from the SDK UI, even through a
   assert.deepEqual(local.calls, []);
   assert.deepEqual(local.problems, []);
   const pick = 'export type Tools = Pick<typeof controls, "t" | "tryUiText">;';
-  assert.deepEqual(scan('import type * as controls from "./local.js"; ' + pick).calls, []);
-  const sdk = scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; ' + pick);
-  assert.deepEqual(sdk.calls.map(call => call.key), ["alpha.page.id", "alpha.page.other"]);
-  assert.equal(sdk.problems.length, 2);
+  for (const shape of [
+    pick,
+    'type Tools = Pick<typeof controls, "t" | "tryUiText">; export type { Tools };',
+    'type Ports = Pick<typeof controls, "t" | "tryUiText">; export type { Ports as Tools };',
+    'export type Tools = Readonly<Pick<typeof controls, "t" | "tryUiText">>;',
+    'export type Tools = Required<Partial<Omit<typeof controls, "icon">>>;',
+  ]) {
+    const sdk = scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; ' + shape);
+    assert.deepEqual(sdk.calls.map(call => call.key), ["alpha.page.id", "alpha.page.other"], shape);
+    assert.equal(sdk.problems.length, 2, shape);
+    assert.deepEqual(scan('import type * as controls from "./local.js"; ' + shape).calls, [], shape);
+  }
+  assert.deepEqual(scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; type Readonly<T> = typeof import("./local.js"); export type Tools = Readonly<typeof controls>;').calls, []);
   assert.deepEqual(scan('export type Tools = typeof import("@molis-ai/molis-work-plugin-sdk/ui");').calls.map(call => call.key),
     ["alpha.page.id", "alpha.page.other"]);
 });

@@ -69,6 +69,12 @@ function declaration(id: ts.Identifier, readModule?: ReadModule): ts.Declaration
     if (readModule && ts.isSourceFile(scope)) {
       const imported = importedName(scope, id.text, readModule);
       if (imported) for (const statement of imported.source.statements) {
+        // A separate export list may give the local declaration another name. Only look inside its own file here.
+        if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+          const item = statement.exportClause.elements.find(entry => entry.name.text === imported.name);
+          const local = item?.propertyName ?? item?.name;
+          if (local && ts.isIdentifier(local)) return declaration(local);
+        }
         if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
         if (isNamedDecl(statement, imported.name)) return statement;
         if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations) if (nameOf(item.name) === imported.name) return item;
@@ -759,7 +765,7 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   return names;
 }
 const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
-/** Follow the indexed type to the UI namespace, including a Pick of that namespace. A property name alone says nothing about its owner. */
+/** Follow the indexed type to the UI namespace. A property name alone says nothing about its owner. */
 function sdkUiType(type: ts.TypeNode, readModule: ReadModule, seen = new Set<ts.TypeNode>()): boolean {
   if (seen.has(type)) return false;
   seen.add(type);
@@ -775,7 +781,9 @@ function sdkUiType(type: ts.TypeNode, readModule: ReadModule, seen = new Set<ts.
   if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
   const alias = declaration(type.typeName, readModule);
   if (alias) return ts.isTypeAliasDeclaration(alias) && sdkUiType(alias.type, readModule, seen);
-  return type.typeName.text === "Pick" && !!type.typeArguments?.[0] && sdkUiType(type.typeArguments[0], readModule, seen);
+  // These TypeScript utilities keep the origin of the properties that can still be indexed.
+  return ["Pick", "Omit", "Readonly", "Partial", "Required"].includes(type.typeName.text)
+    && !!type.typeArguments?.[0] && sdkUiType(type.typeArguments[0], readModule, seen);
 }
 /** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
 const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadModule) => source.statements.some(node => {

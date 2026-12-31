@@ -706,6 +706,9 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   dialog.dispatchEvent(escAfterBusy);
   assert.equal(escAfterBusy.defaultPrevented, false, "dialog Esc restored after settle");
 
+  // The announcer keeps a timer of its own after a failure (4 s, `announce.ts`); only the toast's countdown is counted here.
+  const countdowns = () => [...timers.values()].filter(timer => timer.ms !== 4_000).length;
+
   // 2. molisToast: never changes its role (U-S); its words are said by the page's announcer, a failure urgently. Localized Undo, preserves pause when hovered
   let undone = false;
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已删除", { undo: () => { undone = true; } });
@@ -719,19 +722,19 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "已删除");
   assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.textContent, "保存失败");
   assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.getAttribute("role"), "alert");
-  assert.equal(timers.size, 0, "interactive replacement toast keeps paused state while pointer is inside");
+  assert.equal(countdowns(), 0, "interactive replacement toast keeps paused state while pointer is inside");
   toastNode.dispatchEvent({ type: "pointerleave" });
-  assert.equal(timers.size, 1, "leaving hovered interactive toast resumes countdown");
+  assert.equal(countdowns(), 1, "leaving hovered interactive toast resumes countdown");
   // Replacing a keyboard-focused interactive toast with another interactive toast must clear stale focus pause
   // (replaceChildren() removes the focused button without firing focusout) and auto-dismiss when pointer is outside.
   toastNode.dispatchEvent({ type: "focusin" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("操作失败", { tone: "error", action: { label: "重试", onClick: () => {} } });
-  assert.equal(timers.size, 1, "interactive replacement toast clears torn-down focus pause and schedules auto-dismiss");
+  assert.equal(countdowns(), 1, "interactive replacement toast clears torn-down focus pause and schedules auto-dismiss");
   // Replacing a hovered/focused interactive toast with a passive (pointer-events: none) toast must reset pause flags and schedule auto-dismiss.
   toastNode.dispatchEvent({ type: "pointerenter" });
   toastNode.dispatchEvent({ type: "focusin" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已同步", { tone: "success" });
-  assert.equal(timers.size, 1, "passive replacement toast clears stale hover/focus pause flags and auto-dismisses");
+  assert.equal(countdowns(), 1, "passive replacement toast clears stale hover/focus pause flags and auto-dismisses");
   // Verify undo click triggers callback
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("可撤销", { undo: () => { undone = true; } });
   toastNode.querySelector("[data-toast-action]")!.dispatchEvent({ type: "click" });

@@ -38,7 +38,7 @@ export const asOrdered = ({ relation }: Linked, first: string): Linked => {
 export const asksPerson = ({ kind, state, reason }: Relation): boolean => state === "open" && kind !== "related" && reason.code !== "goes_along";
 export function linkedNow(found: RelationsFindResult | undefined, view: MainlineViewResponse, wanted: string, passed: Passed | undefined): Linked | undefined {
   // One of another project is told only while it is open there.
-  const open = new Set(view.mainline.groups.flatMap(group => group.items.flatMap(({ item_id }) => view.resolved[item_id]?.presentation?.done ? [] : [item_id]))), shows = ({ a, b }: Relation) => [a, b].every(one => one.project || open.has(one.item_id));
+  const open = new Set(view.mainline.groups.flatMap(group => group.items.flatMap(({ item_id }) => view.counts.done?.includes(item_id) ? [] : [item_id]))), shows = ({ a, b }: Relation) => [a, b].every(one => one.project || open.has(one.item_id));
   const all = (found?.relations ?? []).filter(shows);
   const one = all.find(({ relation_id }) => relation_id === wanted);
   if (one) return asLinked(one);
@@ -167,7 +167,8 @@ function kinNote(found: RelationsFindResult | undefined, failed: boolean): Matte
   const codes = new Map((found?.missing ?? []).filter(({ code }) => code !== "asleep").map(one => [one.code, one]));
   if (codes.has("off")) return { words: t.text("workbench.matters.rel-off"), action: act(t.text("workbench.matters.rel-turn-on"), { "data-mt-records": "" }) };
   if (codes.has("unread")) return { words: t.text("workbench.matters.rel-unread"), action: again() };
-  const until = codes.get("expired")?.to ?? codes.get("lost")?.to;
+  // Only what is past its time was cleared. Where the app stopped short, what came before that is still there.
+  const until = codes.get("expired")?.to;
   return until !== undefined ? { words: t.text("workbench.matters.rel-gap-until", { day: format.date(until, "date") }), action: "" } : codes.size ? { words: t.text("workbench.matters.rel-gap"), action: "" } : undefined;
 }
 

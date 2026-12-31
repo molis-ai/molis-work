@@ -523,10 +523,8 @@ export async function calledDone(caller: ActionCallContext, client: ActionClient
 }
 
 /** The orders as they stand now, with what plugins say of the matters in them. */
-async function ordersAsOf(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, { orders, items }: Pick<Mainline, "orders" | "items">, directory: readonly ActionView[]): Promise<Mainline["orders"]> {
-  const within = new Set(orders.flatMap(({ first, then }) => [first, then])), { done, unread } = await calledDone(caller, client, ports, items.filter(item => within.has(item.item_id)), directory);
-  return orders.flatMap(order => done.has(order.then) ? [] : [done.has(order.first) ? { ...order, first_done: true as const } : unread.has(order.first) && !order.first_done ? { ...order, first_unread: true as const } : order]);
-}
+const ordersAsOf = (orders: Mainline["orders"], { done, unread }: Awaited<ReturnType<typeof calledDone>>): Mainline["orders"] =>
+  orders.flatMap(order => done.has(order.then) ? [] : [done.has(order.first) ? { ...order, first_done: true as const } : unread.has(order.first) && !order.first_done ? { ...order, first_unread: true as const } : order]);
 
 export async function readMainline(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineReadRequest,
   taskTable?: (directory: readonly ActionView[]) => Promise<{ tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }> }>): Promise<MainlineReadResult> {
@@ -537,13 +535,15 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
     return [read, holds] as const;
   });
   // Only who puts the line in order needs it: a read for a revision or a name waits for no plugin.
-  const mainline = request.counts ? { ...stored, orders: await ordersAsOf(caller, client, ports, stored, directory) } : stored, sources = await itemSources(caller, client, ports, directory);
+  const said = request.counts ? await calledDone(caller, client, ports, stored.items, directory) : undefined;
+  const mainline = said ? { ...stored, orders: ordersAsOf(stored.orders, said) } : stored, sources = await itemSources(caller, client, ports, directory);
   const listed: MainlineItemSource[] = sources.map(source => ({ kind: source.kind, owner: source.owner, create: !!source.parts.create, next: !!source.parts.next,
     complete: !!source.parts.complete, ...(source.date ? { date: source.date } : {}) }));
-  if (!request.counts || !taskTable) return { mainline, sources: listed };
+  if (!said || !taskTable) return { mainline, sources: listed };
   const [{ tasks }, theirs] = await Promise.all([taskTable(directory), belongingTo(caller, client, mainline.items.map(item => item.item_id), directory)]);
   for (const { item_id, subjects } of theirs.groups) held.set(item_id, [...held.get(item_id) ?? [], ...subjects]);
-  return { mainline, sources: listed, counts: countsOf(mainline, held, tasks) };
+  const open = new Set(mainline.groups.flatMap(group => group.items.map(item => item.item_id)));
+  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done].filter(id => open.has(id)) } };
 }
 
 function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>, tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }>): MainlineCounts {
@@ -606,7 +606,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 }
 
 /** What owners say belongs to these items themselves, in a relation they keep (a conversation opened in one): each owner is asked once for all of them. */
-async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
+export async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
   const owners = itemIds.length ? directory.filter(view => view.availability.available && isItemBelongingAction(view)) : [], issues: MainlineIssue[] = [], asked = new Set(itemIds);
   const groups = await Promise.all(owners.map(async view => {
     const source = actionReferenceOf(view);

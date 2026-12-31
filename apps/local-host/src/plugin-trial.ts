@@ -5,6 +5,7 @@ import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type Plug
 import { declarationsNeedingConsent } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import type { InstalledRelease } from "./installed-release.js";
+import { openReads, outOfSight, type Shown, shownIn } from "./plugin-holdings.js";
 import { artifactReadViews } from "./installed-stage-identity.js";
 import type { PluginInstallPreviewResult } from "./plugin-install-service.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
@@ -132,7 +133,7 @@ export type TrialRenewalResult =
   | { readonly status: "replaced"; readonly package_digest: string }
   /** It asks for more than the person agreed to: nothing was replaced, and the install sheet is theirs to answer. */
   | { readonly status: "asks_more"; readonly added: readonly TrialAddition[] }
-  /** It is no package that can be installed, it did not start, or something it needs is missing. What the person was trying is back as it was, with its data. */
+  /** It is no package that can be installed, it did not start, something it needs is missing, or it does not show what was there. What the person was trying is back as it was, with its data. */
   | { readonly status: "kept"; readonly error: ActionError };
 
 interface Previewed { readonly view: PluginInstallPreviewResult; readonly digest: string; readonly pkg: { readonly manifest: PluginManifest } }
@@ -143,44 +144,85 @@ export interface TrialRenewalPorts<Held> {
   /** Its row as the personal space has it now: one switched off there is not running, whatever other spaces do. */
   installedHere(pluginId: string): Promise<PluginInstanceRecord | undefined>;
   preview(bundle: unknown, source: PluginTrialSource): Promise<Held & Previewed>;
-  install(held: Held, assertOpen: () => void): Promise<unknown>;
+  /** `settled` is asked once the version runs, before the one it replaced is let go. */
+  install(held: Held, assertOpen: () => void, settled: () => Promise<void>): Promise<unknown>;
   installRelease(release: InstalledRelease): Promise<void>;
-  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. */
+  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. What `read` asked for is not among them. */
   underWay(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
+  /** One read of the plugin as the person makes it, in the personal space. */
+  read(pluginId: string, capabilityId: string, signal: AbortSignal): Promise<unknown>;
 }
+
+/** What the person was trying is not as it was, whatever else became of the renewal: it did not come back, or it is back without what was in it. */
+export const TRIAL_NOT_BACK = "workbench.plugin-trial.error.not-back", TRIAL_CHANGED_DATA = "workbench.plugin-trial.error.data-changed";
+const changedMeanwhile = () => new ActionError("actions.provider_changed", "The plugin on trial changed", { text_key: "workbench.installed.error.changed" });
 
 const failedVersion = (failure: unknown): ActionError => failure instanceof ActionError ? failure
   : new ActionError("actions.execution_failed", "The new version did not start", { text_key: "workbench.installed.error.upgrade-failed" });
 
 const WORKING: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["running", "crashed"]);
 
+/** How long the reads of a version may take: the new one's and those of the one before, once it is back, are made while the installation is held, and the person may want to switch it off. */
+const LOOK_MS = 20_000, LOOK_AGAIN_MS = 10_000;
+
+/** What reads show; one that did not answer, or not in time, is left out. `late`: a read was given up while it went on. */
+interface Look { readonly shown: ReadonlyMap<string, Shown>; readonly late: boolean }
+
+/** What these reads of the plugin show of the person's own data now. */
+async function look<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, reads: readonly string[], ms = LOOK_MS): Promise<Look> {
+  const shown = new Map<string, Shown>(), limit = new AbortController(), timer = setTimeout(() => { limit.abort(); }, ms);
+  const over = new Promise<never>((_resolve, reject) => { limit.signal.addEventListener("abort", () => { reject(limit.signal.reason); }, { once: true }); });
+  over.catch(() => { /* Heard where a read is waited for. */ });
+  try {
+    for (const id of reads) {
+      try { shown.set(id, shownIn(await Promise.race([ports.read(pluginId, id, limit.signal), over]))); } catch { /* Left out, as said. */ }
+      if (limit.signal.aborted) break;
+    }
+  } finally { clearTimeout(timer); }
+  return { shown, late: limit.signal.aborted };
+}
+
+async function shownNow<Held>(ports: TrialRenewalPorts<Held>, pluginId: string): Promise<Look> {
+  const record = await ports.installedHere(pluginId);
+  return record?.package_digest && WORKING.has(record.state) ? look(ports, pluginId, openReads(ports.packages.installed(record).packaged.manifest)) : { shown: new Map(), late: false };
+}
+
+/** The new version runs on the person's own data: what the one before showed of it is there to see, or it does not stay. What it no longer offers was taken away on purpose. */
+async function assertStillShown<Held>(ports: TrialRenewalPorts<Held>, next: PluginManifest, before: ReadonlyMap<string, Shown>): Promise<void> {
+  const reads = openReads(next).filter(id => before.has(id)), { shown } = await look(ports, next.plugin_uuid, reads), [id] = [...reads.filter(one => !shown.has(one)), ...outOfSight(before, shown)];
+  if (id !== undefined) throw new ActionError("actions.execution_failed", `The new version does not show what was there: ${id}`, { text_key: "workbench.plugin-trial.error.data-unseen" });
+}
+
 /**
  * Replacing a plugin ends whatever runs in it, and this time nobody chose the moment: what the person is in the middle of finishes first. It is
  * waited for with the installation let go, so that switching it off or uninstalling it meanwhile is never held up by it.
  */
 export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal): Promise<TrialRenewalResult> {
-  const consented = ports.consent.watch(input.plugin_id, input.source);
+  const { plugin_id, source, expected } = input, consented = ports.consent.watch(plugin_id, source);
+  /** Asked before the change and again at every step of it: the trial, the agreement and the work behind it all still stand. */
+  const stands = () => {
+    input.assertCurrent();
+    const now = ports.packages.record(plugin_id);
+    if (!now || now.state === "uninstalled" || now.installation_generation !== expected.installation_generation || !sameTrialSource(now.trial?.source, source)) throw changedMeanwhile();
+    consented();
+  };
+  let seen: Look | undefined;
   for (;;) {
-    const result = await attempt(ports, input, consented);
+    stands();
+    // Read with the installation let go as well: what it shows may take it a while. One that did not come to an answer is not asked again.
+    if (!seen?.late) seen = await shownNow(ports, plugin_id);
+    const result = await attempt(ports, input, stands, seen.shown);
     if (!("ended" in result)) return result;
     await result.ended;
   }
 }
 
-async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, consented: () => void): Promise<TrialRenewalResult | { readonly ended: Promise<void> }> {
+async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, stands: () => void, shown: ReadonlyMap<string, Shown>): Promise<TrialRenewalResult | { readonly ended: Promise<void> }> {
   const { plugin_id, source, expected } = input, { packages } = ports;
   return packages.withInstallation(plugin_id, async () => {
-    const changed = () => new ActionError("actions.provider_changed", "The plugin on trial changed", { text_key: "workbench.installed.error.changed" });
-    /** Asked before the change and again at every step of it: the trial, the agreement and the work behind it all still stand. */
-    const stands = () => {
-      input.assertCurrent();
-      const now = packages.record(plugin_id);
-      if (!now || now.state === "uninstalled" || now.installation_generation !== expected.installation_generation || !sameTrialSource(now.trial?.source, source)) throw changed();
-      consented();
-    };
     stands();
     const prior = await ports.installedHere(plugin_id);
-    if (!prior?.package_digest || prior.package_digest !== expected.package_digest) throw changed();
+    if (!prior?.package_digest || prior.package_digest !== expected.package_digest) throw changedMeanwhile();
     if (!WORKING.has(prior.state)) throw pluginErrors.state_invalid("A plugin that is switched off is not renewed", { key: "workbench.home-plugin-page.plugin-disabled" });
     const before = packages.installed(prior);
     let held: Held & Previewed;
@@ -194,10 +236,10 @@ async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal
     if (calls) return calls;
     stands();
     try {
-      await ports.install(held, stands);
+      await ports.install(held, stands, async () => { await assertStillShown(ports, held.pkg.manifest, shown); stands(); });
       return { status: "replaced", package_digest: held.digest };
     } catch (failure) {
-      await putBack(ports, plugin_id, prior, before, held.digest, failure);
+      await putBack(ports, plugin_id, prior, before, held.digest, failure, shown);
       // Taken back or stopped is not a version that failed: the caller hears which.
       stands();
       return { status: "kept", error: failedVersion(failure) };
@@ -206,10 +248,10 @@ async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal
 }
 
 /**
- * The new version is in place and does not run: the one the person was trying is installed again over it, from the package still kept. This is
+ * The new version is in place and does not run, or not with what was there: the one the person was trying is installed again over it, from the package still kept. This is
  * an explicit replacement on the one path where nobody is there to see the failure and choose (decision 70 stands everywhere else).
  */
-async function putBack<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, prior: PluginInstanceRecord, before: InstalledRelease, failedDigest: string, failure: unknown): Promise<void> {
+async function putBack<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, prior: PluginInstanceRecord, before: InstalledRelease, failedDigest: string, failure: unknown, shown: ReadonlyMap<string, Shown>): Promise<void> {
   const { packages } = ports;
   try {
     if (packages.record(pluginId)?.package_digest !== prior.package_digest) await ports.installRelease(before);
@@ -217,9 +259,12 @@ async function putBack<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, p
     if (now?.package_digest !== prior.package_digest || (prior.state === "running" && now?.state !== "running")) throw new Error("The version on trial is not back");
   } catch (error) {
     throw asActionError(Object.assign(new AggregateError([failure, error], "Trial renewal failed and the version before it did not come back", { cause: failure }),
-      { code: "actions.execution_failed", text_key: "workbench.plugin-trial.error.not-back", recovery: "check_result" as const }));
+      { code: "actions.execution_failed", text_key: TRIAL_NOT_BACK, recovery: "check_result" as const }));
   }
   if (failedDigest !== prior.package_digest) packages.discard(pluginId, failedDigest);
+  // It ran, and may have moved or changed what was there: that the one before is back does not say that it is as it was.
+  const [id] = prior.state === "running" ? outOfSight(shown, (await look(ports, pluginId, [...shown.keys()], LOOK_AGAIN_MS)).shown) : [];
+  if (id !== undefined) throw new ActionError("actions.execution_failed", `The version before is back and does not show what was there: ${id}`, { text_key: TRIAL_CHANGED_DATA, recovery: "check_result", cause: failure });
 }
 
 /** A plugin on trial joins no other space than the one it is tried in (`ProjectPluginRegistry.assertMayJoin`), whoever adds it and however. */

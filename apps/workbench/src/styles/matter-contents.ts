@@ -18,6 +18,7 @@ export const MATTER_CONTENT_STYLES = `
 .mt-ref-line .mt-row>small+.mt-clip{margin-left:0}
 .mt-step-action,.mt-list-ref{flex:none;min-height:34px;padding:0 8px;font-size:13px;color:var(--muted)}
 .mt-list-ref{padding:0 2px}
+.mt-stop[data-stop=old] .mt-step-action{margin:0 -10px 0 auto}
 .mt-row.mt-past{min-width:0;flex:1;font:inherit;color:inherit}
 .mt-row.mt-past>.mt-clip{margin-left:auto}
 [data-mt-refs] .mt-clip[data-total]{min-width:46px;gap:4px;font-size:12px;font-weight:500}

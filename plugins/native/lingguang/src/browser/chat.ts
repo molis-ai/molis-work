@@ -171,11 +171,14 @@ export function installChat(page: LingguangPage): void {
     if (event.key === "Escape") { page.showAsk(false); el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.focus(); }
   });
 
+  // Checking a missing reply can start another read while the workbench refreshes.
+  let latestRead = 0;
   page.refreshConversation = async signal => {
-    const id = s.conversation?.id;
-    if (!id || s.sending) return;
-    const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(id)}`, undefined, signal);
-    if (signal.aborted || s.conversation?.id !== id || s.sending) return;
+    const conversation = s.conversation;
+    if (!conversation || s.sending) return;
+    const read = ++latestRead;
+    const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
+    if (signal.aborted || read !== latestRead || s.conversation !== conversation || s.sending) return;
     renderContext(el.views.hidden ? payload.sparks : []);
     renderMessages(payload.messages);
   };

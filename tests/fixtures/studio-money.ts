@@ -11,7 +11,7 @@ import { declaredAction } from "./studio-manifest.js";
 export const V1 = "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT)";
 export interface Money { readonly size?: number; readonly schema?: string; readonly table?: string; readonly start?: string; readonly columns?: string; readonly shown?: string; readonly after?: string; readonly partition?: object; readonly more?: string; readonly beside?: string; readonly actions?: readonly object[]; readonly permissions?: readonly string[]; readonly declared?: object; readonly prompts?: Record<string, string> }
 /** Keeps what was spent. What a later version does otherwise is given: its tables, what it does at a start, what it reads. */
-const money = ({ size = 2, schema = V1, table = "entries", start = "", columns = "id, title, amount, note", shown = columns, after = "", partition = {}, more = "", beside = "", actions = [], permissions = [], declared = {}, prompts = {} }: Money = {}) => ({
+export const money = ({ size = 2, schema = V1, table = "entries", start = "", columns = "id, title, amount, note", shown = columns, after = "", partition = {}, more = "", beside = "", actions = [], permissions = [], declared = {}, prompts = {} }: Money = {}) => ({
   code: `import { ActionError, moveRows } from "@molis-ai/molis-work-plugin-sdk";
 export default { async start({ services }: any) { const db = services.database; void [ActionError, moveRows]; ${start}
   return { actions: [

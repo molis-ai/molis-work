@@ -465,7 +465,7 @@ class StudioSandbox implements StudioSandboxPort {
     const installed = installedCopy(this.#home, draft.plugin_uuid), parsed = parseDraftBuildManifest(draft);
     if (!installed) return { ok: false, alike: false, problems: [problemOf("not-installed", "common.error.not-found", draft.locale)], spaces: [] };
     if (!parsed.ok) return { ok: false, alike: false, problems: parsed.report.problems, spaces: [] };
-    const versions = `${stagedBuildDigest(draft.build)} ${installed.digest}`;
+    const versions = `${parsed.version} ${installed.digest}`;
     let going: Rehearsing | undefined;
     while (!going) {
       const one = this.#rehearsals.get(draft.build_uuid);
@@ -523,8 +523,8 @@ class StudioSandbox implements StudioSandboxPort {
     const { draft, versions } = told, key = `copy ${buildUuid}/${partitionId}`;
     return raced(this.#onQueue(key, async () => {
       signal?.throwIfAborted();
-      const parsed = parseDraftBuildManifest(draft), release = installedCopy(this.#home, draft.plugin_uuid), digest = stagedBuildDigest(draft.build);
-      if (!parsed.ok || !release || this.#told.get(buildUuid) !== told || versions !== `${digest} ${release.digest}`) return null;
+      const parsed = parseDraftBuildManifest(draft), release = installedCopy(this.#home, draft.plugin_uuid);
+      if (!parsed.ok || !release || this.#told.get(buildUuid) !== told || versions !== `${parsed.version} ${release.digest}`) return null;
       const before = this.#copies.get(key);
       if (before) await this.#remove(before);
       const own = this.#folders(buildUuid), plugin = { plugin_uuid: draft.plugin_uuid, install_id: installIdentity(draft) };
@@ -535,7 +535,7 @@ class StudioSandbox implements StudioSandboxPort {
         // Tried again, or gone with its draft, meanwhile: this copy is of what no longer stands.
         if (stale()) { discardSandboxDirs(own); await letGo(); return null; }
         const { definition, files } = stageDraftDefinition(draft.build, own.code, parsed.manifest, this.#onCopies);
-        const running: Running = { key, copy: true, buildUuid, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest: digest, version: parsed.version, files, title: parsed.manifest.name || draft.plugin_uuid, ...own,
+        const running: Running = { key, copy: true, buildUuid, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest: stagedBuildDigest(draft.build), version: parsed.version, files, title: parsed.manifest.name || draft.plugin_uuid, ...own,
           definition, beside: [], leaveRoom: () => { void letGo().catch(error => hostLog.warn("plugin-studio", "sandbox_copies_end_failed", error)); }, followers: new Set(), ended: new AbortController(), active: true,
           space: new SandboxSpace({ data: own.data, buildUuid, copyOf: { partition_id: partitionId, install_id: plugin.install_id }, changed: (pluginUuid, target) => announceChange(running, pluginUuid, target) }) };
         current = running;

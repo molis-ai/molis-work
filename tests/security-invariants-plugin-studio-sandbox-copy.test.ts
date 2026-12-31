@@ -16,7 +16,7 @@ import { hostTextProblems } from "../apps/local-host/dist/ui-text-provider.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { until } from "./fixtures/studio-world.js";
-import { found, library, rowsIn, SPENT, using } from "./fixtures/studio-money.js";
+import { found, library, money, rowsIn, SPENT, using } from "./fixtures/studio-money.js";
 
 // S-studio-sandbox-contained, batch 114-4 (decision 150): before a new version takes the installed one's place it is tried on copies of what the
 // person keeps in it. Whoever makes it is told what is wrong and where, and nothing of what is in there.
@@ -209,8 +209,13 @@ test("S-studio-sandbox-contained: only the person's own page is told what is in 
   const second = await look();
   assert.notEqual(second.instance_id, shown.instance_id);
   assert.equal((await invoke()).status, 404);
+  // Built again with nothing changed but the lines it stands on, it is the version that was tried.
+  const same = money({ shown: "id, upper(title) AS title, amount, note" });
+  await h.built("Money", `\n\n${same.code}`, same.manifest, same.prompts, h.draft);
+  const rebuilt = await look();
+  assert.equal((await h.f.request(rebuilt.preview_url)).status, 200);
   await h.next({});
-  assert.equal((await h.f.request(second.preview_url)).status, 404, "another build");
+  assert.equal((await h.f.request(rebuilt.preview_url)).status, 404, "another build");
   const third = await look();
   assert.equal((await h.f.request(third.preview_url)).status, 200);
   // One that is on its way as the build is tried again is of what no longer stands.

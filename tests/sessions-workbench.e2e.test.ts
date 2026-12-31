@@ -754,7 +754,15 @@ test("coming back while the service cannot be reached keeps the list, the record
   await evaluate(`(() => {
     const original = window.fetch.bind(window);
     window.__scope = "offline"; window.__scopeReads = 0;
+    window.__lists = 0;
     window.fetch = async (input, init) => {
+      if (new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith("/api/sessions/list")) {
+        window.__lists++;
+        const answer = await original(input, init);
+        // One asked for before the refusal, whose answer comes after it.
+        if (window.__holdList) { window.__holdList = false; await new Promise(resolve => { window.__releaseList = resolve; }); }
+        return answer;
+      }
       if (window.__scope === "on" || !new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith("/api/sessions/scope")) return original(input, init);
       window.__scopeReads++;
       if (window.__scope === "offline") throw new TypeError("Failed to fetch");
@@ -780,9 +788,16 @@ test("coming back while the service cannot be reached keeps the list, the record
   await evaluate("(() => { window.__scope = 'on'; document.querySelector('[data-sessions-stale] button').click(); })()");
   await waitFor("!document.querySelector('[data-sessions-stale] button') && document.querySelector('[data-sessions-body] [data-session-key]')");
   assert.deepEqual(await state(), { ...kept, note: false });
-  await evaluate("(() => { window.__scope = 'refused'; window.dispatchEvent(new Event('focus')); })()");
+  // Only the scope is refused: the list would still answer, and nothing it says is drawn or even asked for without a scope.
+  await evaluate("(() => { window.__holdList = true; document.querySelector('[data-sessions-search]').dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await waitFor("Boolean(window.__releaseList)");
+  await evaluate("(() => { window.__lists = 0; window.__scope = 'refused'; window.dispatchEvent(new Event('focus')); })()");
   await waitFor("!document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-detail] .mw-transcript')");
-  assert.deepEqual(await state(), { rows: false, record: false, task: null, note: false });
+  await evaluate("window.__releaseList()");
+  await waitFor("document.querySelector('[data-sessions-body] [data-sessions-retry], [data-sessions-body] [data-session-key]')");
+  assert.deepEqual({ ...await state(), lists: await evaluate("window.__lists") }, { rows: false, record: false, task: null, note: false, lists: 0 });
+  await evaluate("(() => { window.__scope = 'on'; document.querySelector('[data-sessions-retry]').click(); })()");
+  await waitFor("document.querySelector('[data-sessions-body] [data-session-key]')?.checkVisibility()");
 });
 
 test("QEA-32: cloud scope A to B to save and off sends one account and reuses owner discovery", { timeout: 120_000 }, async t => {

@@ -37,7 +37,7 @@ const spBlock = () => {
   const passed = step === "ok" ? 6 : 5, failed = step === "no" ? 2 : 1;
   const rest = [...judged ? [] : [L("1 题需要试用", "1 needs a trial", "1問は試用が必要")], L(`${failed} 题未通过`, `${failed} failed`, `${failed}問は不合格`), L("1 题无法判定", "1 unable to grade", "1問は判定不能")];
   return `${head(bt(L("再次评测", "Run again", "再評価"), "evprun", "", "s q"))}
-    <div class="fx wrap" style="margin:0 0 4px;gap:4px 14px;align-items:baseline"><span class="num" style="font-size:22px;font-weight:600">${L(`通过 ${passed}/8 题`, `${passed} of 8 passed`, `8問中${passed}問合格`)}</span><span class="low">${rest.join(L("，", ", ", "、"))}</span></div>
+    <div class="fx wrap" style="margin:0 0 4px;gap:4px 14px;align-items:baseline"><span class="num" style="font-size:22px;font-weight:600">${L(`通过 ${passed}/8 题`, `${passed} of 8 passed`, `8問中${passed}問合格`)}</span>${rest.map(some => `<span class="low">${some}</span>`).join("")}</div>
     <p class="low sm" style="margin:0 0 10px">${L("昨天 16:05 开始 · 默认模型 · 平均每题 26 分钟，返工 1.4 次", "Started yesterday at 16:05 · Default model · 26 minutes and 1.4 rounds of rework per question on average", "昨日 16:05 開始 · 既定モデル · 1問平均26分、手直し1.4回")}</p>
     ${SP.qs().map(([title, state, why, again], i) => i ? spRow(title, state, again ? `${why}<div style="margin-top:10px">${bt(L("重新评测此题", "Run this question again", "この問題を再評価"), "evprun", "", "s")}</div>` : why) : spRow(title, judged ? step : state, spTry())).join("")}`;
 };

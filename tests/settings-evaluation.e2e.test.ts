@@ -363,7 +363,7 @@ async function studioPage(t: import("node:test").TestContext, rounds: readonly E
 
 test("114-3b the plugins a round had made stand in one list with each result and its reason, and nothing opens beside the page", { timeout: 120_000 }, async t => {
   const { page, rowOf, asked, text } = await studioPage(t, [studioRound("r1", STUDIO_RESULTS)], STUDIO_RESULTS);
-  assert.match(await text(), /制作插件[^]*通过 5\/8 题\s*1 题需要试用，1 题未通过，1 题无法判定[^]*DeepSeek · 平均每题 26 分钟，返工 1 次/u);
+  assert.match(await text(), /制作插件[^]*通过 5\/8 题\s*1 题需要试用\s*1 题未通过\s*1 题无法判定[^]*DeepSeek · 平均每题 26 分钟，返工 1 次/u);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("[data-ev-item]")].map(item => item.dataset.evItem)`), ["weekly", "lending", "outing", "units", "expenses", "travel", "bills", "medicine"].map(studioId), "what needs a look comes first");
   assert.equal(await rowOf("weekly"), "每周周报草稿 插件已制作完成。以下 2 项无法在评测中验证，需要你试用后判定： 每周五 17:00 自动生成草稿 点击「复制」后，内容能粘贴到其他应用 安装插件 需要试用");
   assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：新增 1 条待办，催小冯归还麦克风。 未通过");
@@ -407,7 +407,7 @@ test("114-3b why a question did not pass names what was wrong and the right resu
   assert.equal(await rowOf("outing"), "周末出游排序 通过");
   assert.equal(await rowOf("bills"), "合租水电费分摊 助理没有使用该插件。 未通过");
   assert.equal(await rowOf("travel"), "? 出差申请核对 评测过程出错，本题未完成。 重新评测此题 无法判定");
-  assert.match(await text(), /通过 2\/7 题\s*4 题未通过，1 题无法判定/u);
+  assert.match(await text(), /通过 2\/7 题\s*4 题未通过\s*1 题无法判定/u);
 });
 
 test("114-3b while it runs the page says which question is under way and for how long, keeps the last result and can stop it", { timeout: 120_000 }, async t => {

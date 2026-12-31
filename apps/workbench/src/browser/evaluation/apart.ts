@@ -141,7 +141,7 @@ export function renderApart(set: ApartSet, options: { readonly running: (detail:
   const model = last?.model.provider_name ?? last?.model.model_id ?? "";
   const line = last ? readText("workbench.settings-evaluation.done-when", { when: when(last.started_at), line: average ? readText("workbench.settings-evaluation.apart-line", { model, average }) : model }) : average;
   return `${head(start("ghost", readText("workbench.settings-evaluation.again")))}<div class="ev-row ev-wrap ev-apart__score"><strong>${esc(readText("workbench.settings-evaluation.apart-score", { right: number(count("passed")), total: number(rows.length) }))}</strong>
-    <span class="ev-low">${esc(rest.join(readText("common.punctuation.clause-separator")))}</span></div>
+    ${rest.map(some => `<span class="ev-low">${esc(some)}</span>`).join("")}</div>
     ${line ? `<p class="ev-low ev-small">${esc(line)}</p>` : ""}<div class="ev-items">${list}</div>`;
 }
 

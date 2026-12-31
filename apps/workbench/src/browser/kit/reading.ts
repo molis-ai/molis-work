@@ -91,7 +91,9 @@ function prepareReadingBar(body: HTMLElement) {
     name.textContent = previous;
     back.append(name);
   } else {
-    const title = body.closest(".settings-document")?.querySelector(".kit-toolbar h1")?.textContent;
+    const page = body.closest(".settings-document");
+    const title = page?.querySelector<HTMLSelectElement>("[data-kit-kind]")?.selectedOptions[0]?.text
+      ?? page?.querySelector(".kit-toolbar h1")?.textContent;
     if (title && label) {
       label.textContent = title;
       back.setAttribute("aria-label", globalThis.t.text("workbench.kit.back-to-entry", { name: title }));

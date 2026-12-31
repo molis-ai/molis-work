@@ -257,6 +257,8 @@ export interface SearchIndexQuery {
   kinds?: readonly string[];
   cursor?: string | null;
   limit: number;
+  /** Those the caller is not told of (`reads_without`): passed over as a page is filled, so that they take nobody's place in it. */
+  without?(document: { readonly kind: string; readonly object_id: string; readonly project_id: string | null }): boolean;
 }
 export interface SearchIndexPort {
   sources(filter?: { project_id?: string | null; provider_id?: string }): SearchIndexSourceRecord[];

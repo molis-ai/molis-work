@@ -554,12 +554,32 @@ test("an issue whose conversation the person paused says so, and the next time d
   assert.deepEqual(b.stopped, ["work-1"], "gone on with later, it would say it was done");
 });
 
+test("what it read by taken back while its conversation stands still, or no Agent to be run any more: the next time goes on, or is said not to have", async t => {
+  const says = async (b: Awaited<ReturnType<typeof briefIssueBench>>) => (await b.view()).runs.map(({ state, problem }) => [state, problem && "key" in problem.text && problem.text.key]);
+  const b = await briefIssueBench(t), problem = { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" };
+  await b.rhythm();
+  await b.at(morning(17)); await b.ends("waiting");
+  // Nothing changed in the conversation itself, so nobody says so.
+  Object.assign(b.last(), { state: "failed", taken_back: true, problem });
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  assert.deepEqual([await says(b), (await b.view()).issues.items.length, b.stopped], [[["failed", problem.key]], 1, ["work-1"]]);
+  await b.at(morning(21)); await b.ends("waiting");
+  b.world.refused.add(assistantScheduledActions.read.capability_id);
+  b.world.open = () => Promise.reject(new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" }));
+  await b.at(morning(22));
+  assert.deepEqual([(await b.view()).runs.map(run => run.state), b.told.length], [["failed", "failed", "failed"], 1]);
+});
+
 test("while the person holds back all that runs by itself, what is being written is heard of as it ends, and the next one is said to come after that", async t => {
   const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
   b.due.hold(PROJECT, "2026-12-18T00:00:00.000Z");
   assert.equal((await b.view()).rhythms[0]!.next_at, morning(18));
   await b.call(issueActions.write, { rhythm_id }); await b.handIn(); await b.ends();
   assert.deepEqual([(await b.view()).issues.items.length, (await b.view()).runs], [1, []]);
+  // Held back over its last time, a rhythm has none to come.
+  await b.call(issueActions.save, { rhythm_id, repeat: { ...weekdays(), rule: { ...weekdays().rule, until: "2026-12-31" } } });
+  b.due.hold(PROJECT, "2027-01-04T00:00:00.000Z");
+  assert.deepEqual((await b.view()).rhythms.map(one => [one.enabled, one.next_at]), [[true, null]]);
 });
 
 test("what was said of a time is over once its rhythm is deleted, or the next issue tells of it", async t => {

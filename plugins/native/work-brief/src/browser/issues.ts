@@ -76,7 +76,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     if (!calm()) [...body.querySelectorAll<HTMLElement>(".wi-issue > *")].forEach((line, index) => line.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: index * 45, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
   };
 
-  /** Says that one came. An issue takes the place of an earlier one; one that was not written is never passed over. */
+  /** Says that one came. An issue takes the place of an earlier one; one that was not written keeps its own. */
   function offer(id: string, all: readonly Entry[]): void {
     const issue = (one: string) => all.find(entry => entry.id === one)?.is === "issue";
     if (!state.ready || issue(id) && issue(state.ready)) state.ready = id;
@@ -119,7 +119,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (came && !turns && newest !== opened) offer(newest, all);
       if (told) for (const id of lost) if (!told.has(id) && id !== newest && id !== opened && all.some(one => one.id === id)) offer(id, all);
       told = new Set(lost);
-      passed(id => !all.some(one => one.id === id));
+      // What one that was not written was to tell is told by the next of its rhythm. It is found among the earlier ones.
+      const overtaken = (one: Entry) => one.is === "failed" && all.some(next => next.is === "issue" && next.line.issue.rhythm_id === one.run.rhythm_id && next.line.issue.to > one.run.due_at);
+      passed(id => !all.some(one => one.id === id && !overtaken(one)));
       // The text is read before the page moves: should that fail, it stays where it is, and the one to turn to is still to come.
       if (came) state.shown ??= known ?? null;
       if (!turns && newest !== opened) known = newest;

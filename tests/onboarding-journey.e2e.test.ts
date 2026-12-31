@@ -488,6 +488,24 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
   assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}]`), ["整理采购单", "检查交货日期"]);
 });
 
+test("118-3 skipping the field in Industry Watch leaves the first message to the person", { timeout: 120_000 }, async t => {
+  const page = await openPage(t);
+  if (!page) return;
+  const { go, click, waitFor, evaluate, navigate, command, sessionId } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await click(PICKED("2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23")); await waitFor(on("asking"));
+  await page.view(390, 844);
+  assert.equal(await evaluate(text(".ob-continue [data-slot=button-label]")), zh("workbench.arrange.talk.skip"));
+  await click("[data-action=answer]"); await waitFor(on("plan"));
+  await navigate(() => command("Page.reload", {}, sessionId)); await waitFor(on("plan"));
+  assert.equal(await evaluate(text("#ob-first-word")), "");
+  assert.ok(await evaluate("document.querySelector('#ob-first-word').getBoundingClientRect().width >= 44"));
+  await click("#ob-first-word"); assert.equal(await evaluate("document.activeElement?.id"), "ob-first-word");
+  await click("[data-action=adopt]"); await enter(page);
+  await waitFor(`!sessionStorage.getItem("molis-work:first-task") && document.querySelector("[data-assistant-composer] textarea")?.value === ""`, 20_000);
+  assert.equal(page.model.requests.length, 0);
+});
+
 test("118-3 a ready-made scene asks its one thing without a model, keeps the answer as it was given, and goes where it says", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -505,7 +523,7 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("asking"));
   assert.deepEqual(await evaluate(`[document.querySelector('.ob-questions h2').textContent, [...document.querySelectorAll('[data-option]')].map(node => node.textContent.trim()), ${text(".ob-continue [data-slot=button-label]")}, document.querySelectorAll('.mw-steps li').length]`),
-    ["盯哪个行业？", ["人工智能", "新能源"], "让助理选择", 5]);
+    ["盯哪个行业？", ["人工智能", "新能源"], zh("workbench.arrange.talk.skip"), 5]);
   await everyWidth("scene-asking");
   await click("[data-option='2']");
   await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '提交回答'`);

@@ -1,3 +1,4 @@
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { toldNow } from "./fixtures/told-now.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -215,21 +216,8 @@ test("a plugin handing a result back links it to the work as a result; a reply w
 });
 
 function toolReply(name: string, input: unknown, opening?: string): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  if (opening) {
-    emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: opening } });
-    emit("content_block_stop", { index: 0 });
-  }
-  const index = opening ? 1 : 0;
-  emit("content_block_start", { index, content_block: { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name, input: {} } });
-  emit("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
-  emit("content_block_stop", { index });
-  emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+  const call = { name, input };
+  return cogniaScriptedResponse(opening ? [undefined, call] : call, opening);
 }
 
 test("a queued part whose role is disabled before a slot opens never runs: it ends, the person is told why, and the work that handed it out is told once", { timeout: 60_000 }, async t => {

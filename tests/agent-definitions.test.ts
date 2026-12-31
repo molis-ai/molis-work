@@ -386,7 +386,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
       nextRead = null;
       return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-document", offset: materialBody.length, length: 200 } });
     }
-    return reply(undefined, "好的。");
+    return reply();
   });
   const definitions = registry();
   definitions.prompts.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", allowedEditor("web-user"));

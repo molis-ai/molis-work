@@ -46,7 +46,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const modelEndpoint = await loopbackModel(t, async (_url, init) => {
     wires.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (++requests === 1) { asked.resolve(); await held.promise; }
-    return reply(undefined, "好的。");
+    return reply();
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,

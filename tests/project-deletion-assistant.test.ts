@@ -107,7 +107,7 @@ test("a Home without an Assistant library has nothing to clear and gets none", a
 
 test("a running Assistant lets go of the timed rounds of a deleted project's works", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-live-"));
-  const modelEndpoint = await loopbackModel(t, async () => reply(undefined, "好的。"));
+  const modelEndpoint = await loopbackModel(t, async () => reply());
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });

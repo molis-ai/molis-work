@@ -39,7 +39,7 @@ test("RCPT-323: the Assistant takes back a supplement its round has not read, an
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const request = bodies.push(typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array));
     if (request === 1) { asked.resolve(); await held.promise; }
-    return reply(undefined, "好的。");
+    return reply();
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-correct-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -108,7 +108,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   const modelEndpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const body = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
     requests.push(JSON.stringify(JSON.parse(body).messages));
-    return reply(undefined, "好的。");
+    return reply();
   });
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-written-")));
   await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], modelEndpoint);

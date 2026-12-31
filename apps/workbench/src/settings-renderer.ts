@@ -66,7 +66,9 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   },
   memory: ({ view }) => renderMemorySettings({ scope: "personal", projectId: null, projects: view.projects }),
   "work-records": ({ view }) => renderWorkRecordsSettings({ projects: view.projects }),
-  subscription: () => '<section data-subscription-settings aria-live="polite"></section>',
+  subscription: () => `<section class="settings-document">
+    <header class="settings-heading"><div class="settings-heading-title"><h1>${uiText("workbench.subscription.title")}</h1><span class="sub-space" hidden></span></div></header>
+    <div data-subscription-settings aria-live="polite"></div></section>`,
   usage: ({ view }) => renderUsageSettings(view),
   evaluation: ({ view }) => renderEvaluationSettings({ draft: view.evaluation_draft ?? null, models: view.evaluation_models ?? [] }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),

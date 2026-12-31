@@ -520,6 +520,8 @@ test("managed credits resume once after detachment, expire at 15s and keep the a
     !!mc.find('[data-managed-switch-byok]'), !!mc.find('[data-managed-output-downgraded]')]`),
   ["0.00 积分", "/settings/subscription", true, true]);
   await evaluate("mc.card().dataset.managedPending = '1'; mc.bind(); mc.reads[3].reject(new Error('offline'))");
+  assert.deepEqual(await evaluate(`[mc.find('[data-managed-used]').textContent, mc.find('[data-managed-usage]').textContent]`),
+    ["—", ""], "a failed refresh clears the previous usage details and shows one placeholder");
   assert.deepEqual(await evaluate(`[mc.card().hasAttribute('data-managed-pending'), mc.balance(),
     mc.find('[data-managed-notice]').textContent, !!mc.find('[data-managed-low-credits], [data-managed-output-downgraded]')]`),
   [false, "—", await evaluate("t.text('workbench.settings-models.managed-unavailable')"), false]);

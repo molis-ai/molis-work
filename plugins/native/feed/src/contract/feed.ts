@@ -1,5 +1,5 @@
 import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
-import type { AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import type { AttentionApi, AttentionReason } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export type FeedItemDisposition = "inbox" | "saved" | "promoted" | "archived";
@@ -143,8 +143,25 @@ export interface FeedQuery {
   publishedDates(itemIds: readonly string[]): ReadonlyMap<string, string>;
   facets(): { source_id: string; label: string; count: number; ignored: number }[];
   exists(itemId: string): boolean;
+  place(projectId: string, itemId: string): FeedItemPlace;
   countBySource(sourceId: string): number;
   findByLinkedGoal(projectId: string, goalId: string, itemId?: string): FeedItemRecord | null;
+}
+
+/** One Inbox entry that a change of its item closed. */
+export interface FeedClosedAttention {
+  entry_id: string;
+  reason: AttentionReason;
+  status: "open" | "in_progress";
+  detail: Record<string, unknown>;
+}
+
+/** Where an item is: its destination, what ignoring it kept, and the Inbox entries waiting for it. */
+export interface FeedItemPlace {
+  disposition: FeedItemDisposition;
+  ignored_from: Exclude<FeedItemDisposition, "archived"> | null;
+  ignored: FeedClosedAttention[];
+  waiting: FeedClosedAttention[];
 }
 
 export interface FeedCommands {
@@ -159,6 +176,8 @@ export interface FeedCommands {
   restore(projectId: string, itemId: string): FeedItemRecord;
   /** Back to where the item was when it was ignored, with the Inbox entries the ignoring closed open again. */
   undoIgnore(projectId: string, itemId: string): FeedItemRecord;
+  /** Undoes one move of the item: back to the place it was before, only while it is still at the revision that move made. */
+  putBack(projectId: string, itemId: string, revision: number, before: FeedItemPlace): FeedItemRecord;
   markRead(projectId: string, itemId: string): FeedItemRecord;
   linkGoal(
     projectId: string,

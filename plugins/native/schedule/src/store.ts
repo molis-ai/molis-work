@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
-import { decodeTiming, scheduleErrors, type Row, type ScheduleReader, type ScheduleTiming, type ScheduleWriter } from "./shared.js";
+import { decodeTiming, scheduleErrors, type Row, type ScheduleHand, type ScheduleReader, type ScheduleTiming, type ScheduleWriter } from "./shared.js";
 
 /** The object a task is about (a risk it reviews): named to find the task again, never a grant to read it. */
 export interface ScheduleSubject { readonly kind: string; readonly id: string }
@@ -38,11 +38,12 @@ export function mustTask(db: ScheduleReader, id: string): ScheduleTask {
   if (!task) throw scheduleErrors.not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
   return task;
 }
-export function insertTask(db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by">, now: string): ScheduleTask {
-  const id = `sct_${randomUUID()}`;
-  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
-    [id, input.title.trim(), input.instructions.trim(), ...timingColumns(input), input.subject?.kind ?? null, input.subject?.id ?? null, input.set_by, now, now]);
-  return mustTask(db, id);
+export const insertTask = (db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by">, now: string): ScheduleTask =>
+  writeTask(db, { ...input, task_id: `sct_${randomUUID()}`, enabled: true, created_at: now, updated_at: now });
+function writeTask(db: ScheduleWriter, task: ScheduleTask): ScheduleTask {
+  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [task.task_id, task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.set_by, task.enabled ? 1 : 0, task.created_at, task.updated_at]);
+  return mustTask(db, task.task_id);
 }
 export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): ScheduleTask {
   db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, updated_at = ? WHERE task_id = ?",
@@ -52,6 +53,43 @@ export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): S
 export function deleteTask(db: ScheduleWriter, id: string): void {
   db.run("DELETE FROM schedule_runs WHERE timer_id = ?", [id]);
   db.run("DELETE FROM schedule_tasks WHERE task_id = ?", [id]);
+}
+
+/** One change of a task, kept to be taken back: the task and whom the person had chosen for its changes, before it, and the task as it left it. */
+export interface ScheduleChange { readonly task_id: string; readonly before: ScheduleTask | null; readonly after: ScheduleTask | null; readonly hand_to: ScheduleHand | null }
+const CHANGE_RETENTION_DAYS = 30;
+export function keepChange(db: ScheduleWriter, { task_id, before, after, hand_to }: ScheduleChange, now: string): string {
+  const change_id = randomUUID();
+  db.run("DELETE FROM schedule_changes WHERE created_at < ?", [new Date(Date.parse(now) - CHANGE_RETENTION_DAYS * 86_400_000).toISOString()]);
+  db.run("INSERT INTO schedule_changes (change_id, task_id, before_json, after_json, hand_json, runs_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [change_id, task_id, before && JSON.stringify(before), after && JSON.stringify(after), hand_to && JSON.stringify(hand_to),
+      JSON.stringify(after ? [] : db.all("SELECT * FROM schedule_runs WHERE timer_id = ?", [task_id])), now]);
+  return change_id;
+}
+/** When it was last written is no part of it: with a later change taken back, the one before it can be too. */
+const contentOf = (task: ScheduleTask | null): string => JSON.stringify(task && { ...task, updated_at: null });
+/** The change, while the task is still as it left it. */
+export function changeToRevert(db: ScheduleReader, changeId: string): ScheduleChange {
+  const row = db.get("SELECT * FROM schedule_changes WHERE change_id = ?", [changeId]);
+  if (!row) throw scheduleErrors.not_found("Change to take back is gone", { key: "schedule.error.change-gone" });
+  const task_id = String(row.task_id), read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
+  const before = read<ScheduleTask>(row.before_json), after = read<ScheduleTask>(row.after_json);
+  if (contentOf(getTask(db, task_id)) !== contentOf(after) || !before && latestRuns(db, [task_id], 1).get(task_id)!.length) {
+    throw scheduleErrors.conflict("Scheduled task changed since", { key: "schedule.error.changed-since" });
+  }
+  return { task_id, before, after, hand_to: read<ScheduleHand>(row.hand_json) };
+}
+export function revertChange(db: ScheduleWriter, changeId: string, now: string): void {
+  const { task_id, before, after } = changeToRevert(db, changeId);
+  if (!before) deleteTask(db, task_id);
+  else if (after) saveTask(db, before, now);
+  else {
+    writeTask(db, { ...before, updated_at: now });
+    for (const run of JSON.parse(String(db.get("SELECT runs_json FROM schedule_changes WHERE change_id = ?", [changeId])!.runs_json)) as Row[])
+      db.run("INSERT INTO schedule_runs (timer_id, due_at, state, work_id, problem, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [run.timer_id, run.due_at, run.state, run.work_id, run.problem, run.started_at, run.finished_at] as PluginSqlValue[]);
+  }
+  db.run("DELETE FROM schedule_changes WHERE change_id = ?", [changeId]);
 }
 
 export function getRun(db: ScheduleReader, timerId: string, dueAt: string): ScheduleRun | null {

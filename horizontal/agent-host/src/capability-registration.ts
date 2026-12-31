@@ -497,6 +497,7 @@ export function registerAgentHostCapabilities<Context>(
       caller: pluginFor, assertOwner: assertSessionOwner, denied,
       check: async (context: Call) => { await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent(); },
       assertCurrent: (context: Call) => context.invocation.assertAuthorityCurrent(),
+      goesOn: async (context: Call, owner, session) => { await ports.agentHost(context).workLifetimes(session.runtime_id)?.resumeSessionWork(owner, session.session_id, { beforeEffect: () => context.invocation.beforeEffect(), assertCurrent: () => context.invocation.assertAuthorityCurrent() }); },
       over: (context: Call, owner, session) => { ports.agentHost(context).dispatches(owner)?.over(session.session_id); },
       endParts: async (context: Call, owner, session) => { await ports.agentHost(context).dispatches(owner)?.end(session.session_id, { beforeEffect: () => context.invocation.beforeEffect(), assertCurrent: () => context.invocation.assertAuthorityCurrent() }); },
     }),
@@ -529,13 +530,13 @@ export function registerAgentHostCapabilities<Context>(
       const assertIdle = async () => {
         const view = await readScopedSession(context, session);
         if (view.checkpoint_busy || view.recovery || view.unsettled_write || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
-          throw agentErrors.delegation_changed("Session still has an active run or an unresolved result", { key: "workbench.agent-host.error.archive-pending" });
+          throw agentErrors.work_changed("Session still has an active run or an unresolved result", { key: "workbench.agent-host.error.archive-pending" });
         }
       };
       await assertIdle();
       const control = { beforeEffect: assertIdle, assertCurrent: () => context.invocation.assertAuthorityCurrent() };
       await host.dispatches(owner)?.end(session.session_id, control);
-      await host.workDelegations(session.runtime_id)?.endSessionWork(owner, session.session_id, control);
+      await host.workLifetimes(session.runtime_id)?.endSessionWork(owner, session.session_id, control);
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {
@@ -630,6 +631,8 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
   denied(): Error; check(context: Context): Promise<void>; assertCurrent(context: Context): void;
   /** What the conversation handed out and is not done ends before it is put away, whichever plugin's it is. */
   endParts(context: Context, owner: AgentSessionView["owner"], session: AgentSessionRef): Promise<void>;
+  /** Its owner brings it back: what ended with the archive goes on. */
+  goesOn(context: Context, owner: AgentSessionView["owner"], session: AgentSessionRef): Promise<void>;
   /** It was put away: nothing of it is told as still standing. */
   over(context: Context, owner: AgentSessionView["owner"], session: AgentSessionRef): void;
 }) {
@@ -642,6 +645,8 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
     const current = await capability.read(session); ports.assertOwner(context, current.owner);
     await ports.check(context);
     if (command === "archive") await ports.endParts(context, current.owner, session);
+    // Before the session itself comes back: one brought back whose work stayed ended could never go on, and nobody would ask again.
+    if (command === "unarchive") await ports.goesOn(context, current.owner, session);
     if (command !== "read") await capability[command](session);
     if (command === "archive") ports.over(context, current.owner, session);
     const result = await capability.read(session);

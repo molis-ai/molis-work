@@ -120,8 +120,8 @@ test("P1-23 promoting an untitled dataset stores empty title '' instead of local
   });
   service.registerProvider({
     provider: { provider_id: DATASET_PLUGIN_ID, title: "Dataset", kind: "plugin", project_id: "project" },
-    definitions: [datasetActions.create, datasetActions.artifactPin, datasetActions.artifactPreview],
-    handlers: handlers.filter(h => [datasetActions.create.capability_id, datasetActions.artifactPin.capability_id, datasetActions.artifactPreview.capability_id].includes(h.capability_id)),
+    definitions: [datasetActions.create, datasetActions.restore, datasetActions.artifactPin, datasetActions.artifactPreview],
+    handlers: handlers.filter(h => [datasetActions.create.capability_id, datasetActions.restore.capability_id, datasetActions.artifactPin.capability_id, datasetActions.artifactPreview.capability_id].includes(h.capability_id)),
   });
   const caller: ActionCallContext = {
     actor_id: "reader", project_id: "project", audience: "user",

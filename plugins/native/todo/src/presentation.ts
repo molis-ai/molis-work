@@ -1,4 +1,4 @@
-import { bindActionHandler, defineItemCompleteAction, defineItemCreateAction, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineItemCompleteAction, defineItemCreateAction, WORK_ITEM_CREATE_OUTPUT_SCHEMA, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_VALUES_INPUT_SCHEMA, bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationDeclaration, type PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { TODO_SUBJECT_KIND } from "./contract.js";
@@ -11,10 +11,13 @@ const values: typeof reader = { ...reader, action: { ...reader.action, input_sch
   subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };
 const overview = definePresentationOverviewAction("todo.presentation.overview", "待办首页概况", ["todo:read"]);
 /** 「建成待办」 and 「完成」 on the line of matters. Written rows announce themselves, so neither names a topic to refresh. */
-const itemCreate = defineItemCreateAction("todo.work-item.create", { kind: TODO_SUBJECT_KIND, title: "创建待办", date: "optional", permissions: ["todo:write"],
-  description: "Creates a to-do with this title for a work item, due on date when the person named a day. Retrying the same request creates no second to-do." });
-const itemComplete = defineItemCompleteAction("todo.work-item.complete", { kind: TODO_SUBJECT_KIND, title: "完成待办", permissions: ["todo:write"],
-  description: "Marks a to-do done, or open again with completed false. Use only when the person says it is done." });
+/** Its answer names the change it made as well, by which it is undone; none where nothing changed. */
+const undoable = <I, O>(made: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...made, action: { ...made.action, undo: { capability_id: "todo.changes.revert", input: { change_id: "change_id" } },
+  output_schema: { ...WORK_ITEM_CREATE_OUTPUT_SCHEMA, properties: { ...WORK_ITEM_CREATE_OUTPUT_SCHEMA.properties, change_id: { type: ["string", "null"] } } } } });
+const itemCreate = undoable(defineItemCreateAction("todo.work-item.create", { kind: TODO_SUBJECT_KIND, title: "创建待办", date: "optional", permissions: ["todo:write"],
+  description: "Creates a to-do with this title for a work item, due on date when the person named a day. Retrying the same request creates no second to-do." }));
+const itemComplete = undoable(defineItemCompleteAction("todo.work-item.complete", { kind: TODO_SUBJECT_KIND, title: "完成待办", permissions: ["todo:write"],
+  description: "Marks a to-do done, or open again with completed false. Use only when the person says it is done." }));
 export const todoPresentationActions = { presentation: values, overview, itemCreate, itemComplete };
 
 const DISPLAY_FIELDS = ["title", "status", "due_at"] as const;
@@ -46,15 +49,17 @@ function summaryOf(active: readonly ViewItem[], today: string): PresentationOver
 
 /** What the line of matters may do to a to-do, through the store's own rules. */
 export interface TodoWorkItemWrites {
-  create(input: { title: string; request_id: string; due_date?: string }, caller: ActionExecutionContext): Promise<string>;
-  markDone(id: string, done: boolean, caller: ActionExecutionContext): Promise<unknown>;
+  create(input: { title: string; request_id: string; due_date?: string }, caller: ActionExecutionContext): Promise<{ id: string; change_id: string }>;
+  markDone(id: string, done: boolean, caller: ActionExecutionContext): Promise<string | null>;
 }
 
 export function createTodoPresentationHandlers(read: TodoStores["read"], today: () => string, writes: TodoWorkItemWrites): ActionHandlerBinding[] {
   return [
-    bindActionHandler(itemCreate, async ({ name, request_id, date }, caller) => ({ subject: { kind: TODO_SUBJECT_KIND,
-      id: await writes.create({ title: name, request_id, ...(date ? { due_date: date } : {}) }, caller) } })),
-    bindActionHandler(itemComplete, async ({ subject, completed }, caller) => { await writes.markDone(subject.id, completed, caller); return { subject }; }),
+    bindActionHandler(itemCreate, async ({ name, request_id, date }, caller) => {
+      const { id, change_id } = await writes.create({ title: name, request_id, ...(date ? { due_date: date } : {}) }, caller);
+      return { subject: { kind: TODO_SUBJECT_KIND, id }, change_id };
+    }),
+    bindActionHandler(itemComplete, async ({ subject, completed }, caller) => ({ subject, change_id: await writes.markDone(subject.id, completed, caller) })),
     bindPresentationValuesHandler(values, input => read(store => {
       const rows = store.shown(input.subjects.filter(subject => subject.kind === TODO_SUBJECT_KIND).map(subject => subject.id));
       return { items: input.subjects.map(subject => {

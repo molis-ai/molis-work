@@ -17,6 +17,8 @@ import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/te
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
+import { freely } from "./fixtures/work-lifetimes.js";
+import { assistantAgentWork } from "@molis-ai/molis-work-service-assistant";
 
 async function owner(home: Awaited<ReturnType<typeof openTestHome>>) {
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
@@ -230,8 +232,8 @@ test("a question asked again, a round done again and what the Host goes on with 
   assert.equal(own?.default, true);
   // Stopped, its question is closed; the person lets the work go on again, as they would before pressing for anything in it.
   await home.web.post(path + "/control", { kind: "stop" }); await settled(1, "stopped");
-  const { service, store, adapter } = await owner(home), ended = (await adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === work_id)!;
-  await adapter.delegations.reopen(ended.subject, { expected_version: ended.storage_version, mode: "confirm", expires_at: null, scopes: [] }, { async beforeEffect() {}, assertCurrent() {} });
+  const { service, store, adapter } = await owner(home), { subject } = assistantAgentWork(store.get(LOCAL_PERSON_ACTOR_ID, work_id))!;
+  await adapter.workLifetimes.resume(subject, freely);
   const again = (body: Record<string, unknown>) => ({ written_by: "page", text: "Start the site", ...body });
   const cases: [Record<string, unknown>, boolean][] = [
     [again({ reask: { run_id: asked!.run_id, pending_id: asked!.awaiting_input[0]!.pending_id } }), true],

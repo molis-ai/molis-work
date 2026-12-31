@@ -6,8 +6,9 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
@@ -126,6 +127,28 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
   await invoke("delete", { id }); assert.deepEqual((await invoke("list")).items, []);
   const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
+});
+
+test("each change of a form is taken back by the undo it declares, and a later edit is never overwritten", async t => {
+  const f = await fixture(t), undo = async (made: ActionDefinition, output: unknown) => {
+    const target = Object.values(actions).find(one => one.capability_id === made.action.undo!.capability_id)! as ActionDefinition;
+    return await f.bound.invoke(target, undoInput(made, target, output)) as { form: FormRecord };
+  };
+  const created = await f.bound.invoke(actions.create, { title: "登记" }), id = created.form.id;
+  const kept = ({ title, description, questions: asked, status, share_id }: FormRecord) => ({ title, description, questions: asked.map(({ id: key, title: words, order }) => ({ key, words, order })), status, share_id });
+  const updated = await f.bound.invoke(actions.update, { id, title: "改名", questions }), added = await f.bound.invoke(actions.generate, { id, prompt: "还有吗" });
+  await assert.rejects(undo(actions.create, created), { code: "form.conflict", text_key: "form.error.discard-changed" });
+  await assert.rejects(undo(actions.update, updated), { code: "form.conflict", text_key: "form.error.changed" });
+  assert.deepEqual(kept((await undo(actions.generate, added)).form), kept(updated.form));
+  const published = await f.bound.invoke(actions.publish, { id });
+  await f.bound.invoke(actions.submit, { id, answers });
+  const closed = await f.bound.invoke(actions.close, { id });
+  assert.deepEqual(kept((await undo(actions.close, closed)).form), kept(published.form), "collecting again under the same address");
+  assert.equal((await f.bound.invoke(actions.results, { id })).analysis.submission_count, 1, "responses stay");
+  assert.equal((await f.bound.invoke(actions.publish, { id })).before, undefined, "a call that changed nothing has nothing to undo");
+  const fresh = await f.bound.invoke(formContentActions.create, { title: "工作流里新建", request_id: "undo-create" });
+  await f.bound.invoke(actions.discard, undoInput(formContentActions.create, actions.discard, fresh) as { id: string });
+  await assert.rejects(f.bound.invoke(actions.get, { id: fresh.subject.id }), { code: "form.not_found" });
 });
 
 test("a question list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {

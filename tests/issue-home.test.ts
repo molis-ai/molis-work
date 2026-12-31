@@ -26,10 +26,11 @@ const caller: ActionExecutionContext = { actor_id: "external-client", project_id
 const picture = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };
 const original = { title: "记录窗口切换问题", type: "experience" as const, description: "  原话\n第二行\n", images: [picture] };
 
-test("ISSUE-03 actions explicitly declare their read, local_write and destructive effects", () => {
+test("ISSUE-03 actions explicitly declare their read and local_write effects, and what undoes a change", () => {
   for (const action of [issuesActions.list, issuesActions.read]) assert.equal(action.action.effect, "read");
-  for (const action of [issuesActions.create, issuesActions.update]) assert.equal(action.action.effect, "local_write");
-  assert.equal(issuesActions.delete.action.effect, "destructive");
+  for (const action of [issuesActions.create, issuesActions.update, issuesActions.delete, issuesActions.restore]) assert.equal(action.action.effect, "local_write");
+  assert.deepEqual(inspectActionDeclarations(ISSUES_ACTIONS, undefined), []);
+  for (const action of [issuesActions.update, issuesActions.delete]) assert.equal(action.action.undo?.capability_id, "issues.restore");
   assert.equal(actionReachesAudience(issuesActions.delete.action, "plugin"), false);
 });
 
@@ -190,7 +191,7 @@ test("RAC-1662 decision 91: an issue's title, description and image name are kep
   const created = await store.create({ title, type: "bug", description, images: [{ ...picture, name }] }, caller);
   assert.deepEqual([created.title, created.description, created.images[0]!.name], [title, description, name], "create keeps all three whole");
   const short = await store.create(original, caller);
-  const updated = await store.update({ id: short.id, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] });
+  const { restore_token: _token, ...updated } = await store.update({ id: short.id, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] });
   assert.deepEqual([updated.title, updated.description, updated.images[0]!.name], [title + "!", description + "!", name + "!"], "update keeps all three whole");
   await assert.rejects(store.update({ id: updated.id, title: "   " }), { code: "actions.input_invalid", text_key: "issues.error.title-invalid" });
   assert.deepEqual(store.read(updated.id), updated, "the refused update changed nothing");
@@ -248,6 +249,25 @@ test("C-08 S-issues-discard-token: issues.discard requires the one-time creation
   assert.deepEqual(await bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { id: decoy.id, discarded: true });
   assert.equal(store.list({}).items.length, 1);
   await assert.rejects(bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { code: "actions.missing" });
+});
+
+test("an update and a delete are taken back whole, once, and never over a later change of the same fields", async t => {
+  const home = await mkdtemp(join(tmpdir(), "issue-restore-")), connection = openIssueDb(home);
+  t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
+  const store = new IssueStore(connection.client, "owner");
+  const { creation_token: _token, ...issue } = await store.create(original, caller);
+  const first = await store.update({ id: issue.id, title: "改过的标题", images: [] }), second = await store.update({ id: issue.id, description: "改过的描述" });
+  // Another field changed since stays; the fields this change set go back, screenshots included.
+  const back = await store.restore({ id: issue.id, restore_token: first.restore_token });
+  assert.deepEqual([back.title, back.images, back.description], [original.title, original.images, "改过的描述"]);
+  await assert.rejects(store.restore({ id: issue.id, restore_token: first.restore_token }), { code: "actions.missing" });
+  await store.update({ id: issue.id, description: "又改了一次" });
+  await assert.rejects(store.restore({ id: issue.id, restore_token: second.restore_token }), { code: "actions.conflict", text_key: "issues.error.restore-changed" });
+  const before = store.read(issue.id), { restore_token } = await store.delete({ id: issue.id });
+  assert.equal(store.list({}).items.length, 0);
+  await assert.rejects(new IssueStore(connection.client, "other").restore({ id: issue.id, restore_token }), { code: "actions.missing" });
+  assert.deepEqual(await store.restore({ id: issue.id, restore_token }), { ...before, version: before.version + 1 });
+  await assert.rejects(store.restore({ id: issue.id, restore_token }), { code: "actions.missing" });
 });
 
 test("Issues update and delete save over whatever is there now", async t => {

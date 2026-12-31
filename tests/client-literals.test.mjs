@@ -48,6 +48,65 @@ test('independent client modules preserve public methods, optional chains, write
   assert.equal(compactPluginModule(withNamedExport), withNamedExport);
 });
 
+test('a packaged client shares a namespace while passing each distinct key intact', async () => {
+  const keys = Array.from({ length: 48 }, (_, i) => 'example.recurrence.display.option-' + i);
+  const rows = keys.map(key => 'host.read(' + JSON.stringify(key) + ')');
+  const source = 'export default host=>[' + rows.join(',') + '];';
+  const code = compactPluginModule(source);
+  const baseline = transformSync(source, { format: 'esm', minify: true, target: 'es2022' }).code;
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(baseline));
+  const { default: read } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const seen = [];
+  const labels = read({ read(key) { seen.push(key); return key; } });
+  assert.deepEqual(seen, keys);
+  assert.deepEqual(labels, keys);
+});
+
+test('packaged local initializers keep each data attribute intact', async () => {
+  const attributes = Array.from({ length: 32 }, (_, i) => 'data-calendar-recurrence-option-' + i);
+  const locals = attributes.map((key, i) => 'const field' + i + '=' + JSON.stringify(key) + ';');
+  const reads = attributes.map((_, i) => 'row.getAttribute(field' + i + ')');
+  const source = locals.join('') + 'export default row=>[' + reads.join(',') + '];';
+  const code = compactPluginModule(source);
+  const baseline = transformSync(source, { format: 'esm', minify: true, target: 'es2022' }).code;
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(baseline));
+  const { default: read } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const values = new Map(attributes.map((name, index) => [name, index]));
+  assert.deepEqual(read({ getAttribute: name => values.get(name) }), [...values.values()]);
+});
+
+test('packaged switch labels and repeated values keep exact keys, including the default branch', async () => {
+  const keys = Array.from({ length: 32 }, (_, i) => 'filter-' + i);
+  const cases = keys.map((key, i) => `case "${key}":return [${i},"${key}"];`).join('');
+  const source = `export default key=>{switch(key){${cases}default:return null;}}`;
+  const code = compactPluginModule(source);
+  assert.ok(code.length < transformSync(source, { format: 'esm', minify: true }).code.length);
+  const { default: lookup } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  keys.forEach((key, i) => assert.deepEqual(lookup(key), [i, key]));
+  assert.equal(lookup('filter-00'), null);
+});
+
+test('a packaged page preserves markup, interpolation order, escapes and tagged template boundaries', async () => {
+  const opening = '<button type="button" class="mw-btn mw-btn--ghost" data-group="技能">';
+  const row = '`' + opening + '${next()}\n  <span class="hint">${next()}</span></button>`';
+  const list = '[' + Array(12).fill(row).join(',') + ',tag' + row + ',`\\`' + opening + '${next()}`]';
+  const source = 'export default (next, tag) => ' + list;
+  const code = compactPluginModule(source);
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(source));
+  const client = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  let calls = 0;
+  const rows = client.default(() => ++calls, (strings, ...values) => [strings.raw, values]);
+  assert.equal(rows.pop(), '`' + opening + '27');
+  assert.deepEqual(rows.pop(), [[opening, '\n  <span class="hint">', '</span></button>'], [25, 26]]);
+  assert.deepEqual(rows, Array.from({ length: 12 }, (_, i) =>
+    opening + (2 * i + 1) + '\n  <span class="hint">' + (2 * i + 2) + '</span></button>'));
+  const page = 'globalThis.draw = function(next, tag) { return ' + list + ' }';
+  const compact = compactClientScript(page);
+  const render = script => vm.runInNewContext(script + ';let i=0;JSON.stringify(draw(()=>++i,(s,...v)=>[s.raw,v]))');
+  assert.equal(render(compact), render(page));
+  assert.ok(Buffer.byteLength(compact) < Buffer.byteLength(transformSync(page, { minify: true, charset: 'utf8' }).code));
+});
+
 test('an installed client shares dictionary prefixes and passes each complete key and value', async () => {
   const keys = Array.from({ length: 16 }, (_, i) => `documents.confirmation.action-${i}`);
   const calls = keys.map(key => `words?.t("${key}", text)`).join(',');

@@ -16,6 +16,8 @@ const LEAST = 48;
 interface Entry {
   readonly id: number; readonly target: UiSurfaceCardTarget; readonly heights: { narrow: number; wide: number };
   area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver; need: AgentSurfaceNeed; closed?: ClosedPermissionHere; busy: boolean; refused?: string;
+  /** It has just come and is brought into view once it has its height; false: it has been. */
+  arrives?: boolean;
 }
 
 function roundOf(value: unknown): UiSurfaceCardTarget | null {
@@ -47,11 +49,13 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
     const need = await ask(own), closed = need.blocked?.[0] === "plugin" ? await closedPermissionHere(route, pluginId, AGENT_SIDE_PANEL_PERMISSION) : undefined;
     Object.assign(own, { need, closed });
   };
+  const reveal = (own: Entry) => { if (own.arrives) { own.arrives = false; send("reveal", own.id); } };
   const fit = (own: Entry) => {
     const card = own.area?.surface?.firstElementChild;
     if (!card) return;
     const height = Math.max(LEAST, Math.ceil(card.getBoundingClientRect().height));
-    if (height === own.heights.wide) return;
+    own.arrives ??= true;
+    if (height === own.heights.wide) { reveal(own); return; }
     own.heights.narrow = own.heights.wide = height;
     own.area!.layout(own.box);
   };
@@ -114,7 +118,7 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
       if (entry !== own) return;
       if (!surfaceCardSays(own.need)) { settle(own, "none"); return; }
     } catch (error) { if (entry === own) close(isAbortError(error) ? "AbortError" : UNAVAILABLE); return; }
-    own.area = areas.open({ heights: own.heights, onHeight: height => send("size", id, { height }), mount(surface) {
+    own.area = areas.open({ heights: own.heights, onHeight(height) { send("size", id, { height }); if (height === own.heights.wide) reveal(own); }, mount(surface) {
       surface.className = "mw-platform-area surface-card-area";
       surface.setAttribute("aria-label", uiText.text("workbench.surface-card.title"));
       surface.addEventListener("click", event => void press(own, event));

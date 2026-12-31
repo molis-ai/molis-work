@@ -15,6 +15,7 @@ import {
   EVALUATION_BANK, EvaluationBenchFailure, EvaluationService, collectTaskWork, type EvaluationBench, type EvaluationJudge,
 } from "@molis-ai/molis-work-service-evaluation";
 import { ObservationLayer, observationKeys, withToolAttempt, type ObservationEnvironment } from "@molis-ai/molis-work-service-observation";
+import { packageManifest } from "./fixtures/code-package.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 installHostUiText();
@@ -524,12 +525,12 @@ test("114-3b a round of every question leaves the Studio's out; asked for by nam
 });
 
 test("114-3b the plugin a question made is kept with its run for the person alone, apart from what lists read, and goes with it", async t => {
-  const bundle = { format: "molis-plugin", payload: "kept" } as unknown as PluginPackageBundle;
+  const bundle: PluginPackageBundle = { payload: { manifest: packageManifest("studio-author", { pluginId: PLUGIN }), files: [{ path: "index.mjs", content_base64: "a2VwdC1hcGFydA==" }] } };
   const fx = rig(t, async () => ({ reply: "好了", made: madeAs("to_try"), package: bundle }));
   await fx.call(evaluationActions.samplesPut, ruled("own-kept", { made: { check: "plugin_made" } }));
   const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id), run_id = done.questions[0]!.run_ids[0]!;
   assert.deepEqual(await fx.call(evaluationActions.runsPackage, { run_id }), { bundle });
-  assert.equal(JSON.stringify(await fx.call(evaluationActions.runsList, {})).includes("molis-plugin"), false);
+  assert.equal(JSON.stringify(await fx.call(evaluationActions.runsList, {})).includes("a2VwdC1hcGFydA"), false);
   await assert.rejects(fx.service.invoke({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] }, evaluationActions.runsPackage, { run_id }));
   await fx.call(evaluationActions.samplesRemove, { sample_id: "own-kept", delete_runs: true });
   await assert.rejects(fx.call(evaluationActions.runsPackage, { run_id }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.not_found");

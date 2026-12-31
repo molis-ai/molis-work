@@ -31,7 +31,7 @@ async function scripted(t: TestContext, homeOf: () => string, script: (draft: ()
   };
   const turns = script(draft), asked: { who: string; body: StudioBody }[] = [];
   const { base } = await scriptedModelServer(t, async raw => {
-    const body = raw as unknown as StudioBody, all = JSON.stringify(body), who = all.includes(PROMPTS.qa) ? "qa" : all.includes(PROMPTS.lead) ? "lead" : "assistant";
+    const body = raw as StudioBody & typeof raw, all = JSON.stringify(body), who = all.includes(PROMPTS.qa) ? "qa" : all.includes(PROMPTS.lead) ? "lead" : "assistant";
     asked.push({ who, body });
     return await (turns[who]?.shift() ?? (who === "assistant" ? () => "好了。" : finish))(body);
   });

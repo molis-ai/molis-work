@@ -279,7 +279,16 @@ export function mountEvaluation(root: HTMLElement): () => void {
     right: number(detail.round.tally.passed), total: number(detail.round.tally.total), when: when(detail.round.started_at) }))}</strong>
     <div>${detail.questions.map(question => questionRow(question, readText("workbench.settings-evaluation.open-question"), detail.round.round_id)).join("")}</div></div>`;
 
+  /** The time a question has taken moves on by itself, for as long as one is under way and this page is there to show it. */
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  const stopTime = () => { clearInterval(ticking); ticking = undefined; };
+  const keepTime = () => {
+    if (!state.apart.some(set => set.current?.round.state === "running")) stopTime();
+    else ticking ??= setInterval(() => { if (root.isConnected) tickApart(body); else stopTime(); }, 30_000);
+  };
+
   function draw() {
+    keepTime();
     const { latest, current } = state, busy = state.busy || state.rounds.some(round => round.state === "running");
     const apart = () => state.apart.map(set => renderApart(set, { running: renderRunning, busy, handed: state.handed })).join("");
     if (state.allowed === false) {
@@ -402,8 +411,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
     frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" && frame.topic === "evaluation") refresh(); },
     status(status) { if (status === "lost") lost = true; else if (status === "open" && lost) { lost = false; refresh(); } },
   });
-  const ticking = setInterval(() => tickApart(body), 30_000);
-  function stop() { stream?.close(); clearInterval(ticking); }
+  function stop() { stream?.close(); stopTime(); }
   globalThis.addEventListener?.("pagehide", stop, { once: true });
   void read();
   return () => { if (!root.isConnected) stop(); else { pending = false; void read(); } };

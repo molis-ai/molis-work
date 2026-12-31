@@ -98,7 +98,7 @@ export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial, type RelayedWords } from "./material-instructions.js";
 export { JUDGMENT_ANSWER, JUDGMENT_UNSURE, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion } from "./inference.js";
 export { CONVERSATION_ASIDE, PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
-export { cardPage, mayHandWork, reviewText } from "./review-decisions.js";
+export { cardPage, mayHandWork, pushPermission, reviewText } from "./review-decisions.js";
 export { isSkillSource, pickedTextMaterial, readPickedMaterials, saysArchived, saysNothing, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";

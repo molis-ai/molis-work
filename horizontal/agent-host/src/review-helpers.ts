@@ -281,7 +281,7 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
 export function keptAnswers({ kind, document }: AgentReviewRequest, { permission, asksNoMore }: Pick<DecisionOwner, "permission" | "asksNoMore"> = {}): readonly AgentReviewRemember[] {
   if (document.kind === "step-continuation") return asksNoMore ? ["conversation"] : [];
   if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
-  if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp) return [];
+  if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp && !permission?.action) return [];
   return [...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
 }
 
@@ -368,7 +368,7 @@ export function assertRuleCurrent(permissions: UnifiedPermissionService, source:
 }
 
 export async function rememberRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
-  if (!request.run && request.operation?.kind !== "hand-work" || !permission.lasting) return;
+  if (!request.run && request.operation?.kind !== "hand-work" && !permission.action || !permission.lasting) return;
   await permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
     scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: keptUnder(permission),
     origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: permission.lasting.label },

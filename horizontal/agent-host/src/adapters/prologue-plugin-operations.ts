@@ -5,7 +5,7 @@ import type { Effect, Runtime, ExactRef, PolicyRule } from "@prologue/sdk";
 import type { AgentReviewObservation, AgentReviewReceipt, AgentReviewRecoveryView, AgentReviewRequest, AgentPluginOperation, AgentPluginReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentReviewQueue } from "../reviews.js";
 import { reviewRefresh, isPluginOperationReview, pluginOperationOf, type ReviewAuthority, type ReviewDecisionCommit } from "../review-helpers.js";
-import type { ReviewDecisionControl, ReviewDecisionStore } from "../review-decisions.js";
+import type { ReviewDecisionControl, ReviewDecisionStore, ReviewPermission } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
@@ -156,6 +156,8 @@ export interface ProloguePluginOperationPort {
     check(): Promise<void>;
     execute(assertCurrent: () => void): Promise<void>;
     isPluginRaised?(error: unknown): boolean;
+    /** What the person may let the asking AI do for good with their yes. Whoever prepares it looks for that answer first and says when only the person is left (`awaitPerson`). */
+    permission?: ReviewPermission;
   }): Promise<AgentReviewRequest>;
   close(): Promise<void>;
 }
@@ -411,7 +413,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
           void track(runtime.effects.cancel(effect.ref)).then(() => checking.delete(request.review_id),
             () => checking.set(request.review_id, { effect, restored: true }));
         };
-        try { queue.request(request, execution.authority, withdraw); }
+        try { queue.request(request, execution.authority, withdraw, execution.permission !== undefined); }
         catch (error) {
           live.delete(effect.ref.id); checking.delete(request.review_id);
           await runtime.effects.cancel(effect.ref);
@@ -460,7 +462,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             if (!receipt?.effect_uncertain && !receipt?.delivery_error && ["completed", "failed", "denied", "cancelled"].includes(runtime.effects.get(effect.ref)?.state ?? "")) checking.delete(request.review_id);
           }
         };
-        queue.registerDecisionHandler(request.review_id, (decision, commit) => track(decide(decision, commit)), { available: async () => answerable });
+        queue.registerDecisionHandler(request.review_id, (decision, commit) => track(decide(decision, commit)), { available: async () => answerable, ...(execution.permission ? { permission: execution.permission } : {}) });
         return request;
       } finally { busy.delete(workspaceKey); }
     })();

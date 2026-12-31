@@ -389,6 +389,16 @@ export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">
   return decision.verdict === "allow" && decision.via === "persistent_grant";
 }
 
+/**
+ * Pushing to one repository (decision 143 ⑤): the action the push was asked by, for that repository alone, kept for the AI that asked. Only that lasting
+ * allow answers it, and only for a push the platform found to go there by itself.
+ */
+export function pushPermission(project_id: string, asked_by: PermissionSubject, action: { readonly provider_id: string; readonly capability_id: string }, repository: string): ReviewPermission {
+  return { scope: projectScope(project_id), subject: asked_by, capability: capability.action(action.capability_id), effect: "external_send",
+    action: { provider_id: action.provider_id, object: repository, by_agent: { undoable: false } },
+    lasting: { label: repository, coverage: { kind: "action", ...action, object: repository } } };
+}
+
 /** Anything else a person approves once: the review kind itself, in the project the review belongs to. */
 export function reviewKindPermission(request: { project_id: string; plugin_id: string; kind: string }): ReviewPermission {
   return { scope: projectScope(request.project_id), subject: reviewSubject(request.plugin_id), capability: capability.action(`review:${request.kind}`), effect: "external_send" };

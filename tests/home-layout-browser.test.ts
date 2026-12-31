@@ -132,21 +132,20 @@ test("HOME-CUT2 custom page block srcdoc enforces strict C-05/C-10 isolation wit
   assert.doesNotMatch(doc.html, /4800/u, "no 4800px height cap in custom page block bridge");
 });
 
-test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into iframe.home-custom-block__frame on viewport intersection", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
+// Evaluate the shared build in each page's own realm, with the same shell subscription as the workbench.
+const homeBundle = buildSync({
+  stdin: {
+    contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { installLanguageText } from "./appearance-view.js";`,
+    resolveDir: fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url)), loader: "ts",
+  },
+  bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
+}).outputFiles[0]!.text;
+function installHome(ctx: vm.Context) {
+  browserModule("shell/subscribe", ctx);
+  vm.runInContext(homeBundle, ctx);
+}
 
+test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into iframe.home-custom-block__frame on viewport intersection", async t => {
   // Minimal DOM supporting `<section data-home-custom-block><div data-home-custom-slot>` reconciliation & iframe mounting.
   class MiniEl extends EventTarget {
     tagName: string;
@@ -398,8 +397,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     console,
   });
-  browserModule("shell/subscribe", ctx);
-  vm.runInContext(homeBundle, ctx);
+  installHome(ctx);
 
   const homeDisplay = {
     slot: { kind: "home" },
@@ -603,20 +601,6 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
 });
 
 test("P1-19 consecutive drags/resizes while an earlier layout save is still in flight update DOM order immediately, clear inline style.order, and resist stale save replies", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { installLanguageText } from "./appearance-view.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
-
   class CellEl extends EventTarget {
     tagName: string;
     ownerDocument: unknown;
@@ -860,7 +844,7 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     },
     queueMicrotask, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(homeBundle, ctx);
+  installHome(ctx);
 
   const initialBlocks: HomeBlock[] = [
     { id: "a", kind: "text", body: "Alpha" },
@@ -1009,16 +993,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
 });
 
 test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather than behind the inert backdrop [data-home-status]", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
-
   class PeekEl extends EventTarget {
     tagName: string; ownerDocument: unknown; parentElement: PeekEl | null = null; children: PeekEl[] = [];
     attrs = new Map<string, string>(); className = ""; style: Record<string, string> = {};
@@ -1124,7 +1098,7 @@ test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather tha
     molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
     queueMicrotask, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(homeBundle, ctx);
+  installHome(ctx);
   const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };

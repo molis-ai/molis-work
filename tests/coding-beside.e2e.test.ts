@@ -223,6 +223,8 @@ test("115-5: where both would change one file the person says which way, over th
   const left = await c.half(0, 2), right = await c.half(1, 2), asked = `document.querySelector("[data-coding-overlap]")`, choices = `[...${asked}.querySelectorAll("[data-coding-overlap-choice]")].map(node => node.dataset.codingOverlapChoice)`;
   await right.waitFor(`document.querySelector("[data-coding-fork-origin]")?.checkVisibility()`, 20_000);
   await c.receiver(words("coding.session.new-fork"));
+  const ownButton = 'document.querySelector("[data-coding-fork-folder=own]")';
+  await right.waitFor(`${ownButton}?.checkVisibility()`, 20_000);
   await c.say(`把 ${file} ${DROPDOWN}`);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
@@ -249,6 +251,13 @@ test("115-5: where both would change one file the person says which way, over th
   await c.say(`再把 ${file} 理一理`);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["wait", "parallel", "cancel"]);
+  assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "the origin no longer offers a folder either");
   await right.click("[data-coding-overlap-choice=cancel]");
   await right.waitFor(`${asked}.hidden && document.querySelector("[data-coding-status]").textContent.includes(${JSON.stringify(words("coding.overlap.not-sent"))})`, 10_000);
+  await exec("git", ["commit", "-am", "save changes"], { cwd: c.home.directory });
+  await c.say(`再检查 ${file}`);
+  await right.waitFor(`${asked}.checkVisibility()`, 30_000);
+  assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
+  assert.equal(await right.evaluate(`${ownButton}?.checkVisibility()`), true);
+  await right.click("[data-coding-overlap-choice=cancel]");
 });

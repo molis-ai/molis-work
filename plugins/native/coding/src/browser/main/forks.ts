@@ -75,7 +75,7 @@ export function foldsEarlier(page: Page, id: string): boolean {
 const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
 
 /** Where a branch began, between the rounds it was given and its own: whose it is, and whether the two write to the same files. */
-export function drawOrigin(page: Page, data: SessionData): void {
+export function drawOrigin(page: Page, data: SessionData, checked?: boolean): void {
   const { s, turns } = page, { forked_from: from } = data;
   let place = turns.querySelector<HTMLElement>(":scope > [data-coding-fork-origin]");
   if (!from) { place?.remove(); return; }
@@ -83,7 +83,9 @@ export function drawOrigin(page: Page, data: SessionData): void {
   const after = turns.querySelector(":scope > [data-coding-saved-history]");
   if (place.parentElement !== turns || place.previousElementSibling !== after) { if (after) after.after(place); else turns.prepend(place); }
   const title = from.session && (sessionTitle(from.session) || uiText.text("coding.session.untitled")), busy = roundActive(page) || sessionSending(page), own = from.apart && s.worktree;
-  const key = JSON.stringify([title, from.session?.archived, from.rounds, from.apart, s.worktree?.canonical_path, busy]);
+  const env = s.state.environment_readiness;
+  const separable = checked ?? (env?.workspace_id === s.workspaceId && env?.status !== "unavailable" && env?.separable === true);
+  const key = JSON.stringify([title, from.session?.archived, from.rounds, from.apart, s.worktree?.canonical_path, busy, separable]);
   if (place.dataset.drawn === key) return;
   place.dataset.drawn = key;
   const heading = from.session && !from.session.archived ? Object.assign(el("button", uiText.text("coding.fork.from", { title: title! }), "coding-fork-origin__of"), { type: "button" }) : el("strong", title ? uiText.text("coding.fork.from", { title }) : uiText.text("coding.fork.from-gone"));
@@ -91,7 +93,7 @@ export function drawOrigin(page: Page, data: SessionData): void {
   const note = el("p", own ? uiText.text("coding.fork.own-folder") : uiText.text(from.apart ? "coding.fork.apart" : "coding.fork.same-folder"));
   const action = document.createElement("template");
   // Once a round of its own is under way the folder is that round's; nothing is offered where there is nothing to be apart from.
-  if (!busy && (own || !from.apart)) action.innerHTML = renderButton(own ? { label: uiText.text("coding.fork.folder-back"), variant: "ghost", size: "sm", attrs: { "data-coding-fork-folder": "back" } }
+  if (!busy && (own || !from.apart && separable)) action.innerHTML = renderButton(own ? { label: uiText.text("coding.fork.folder-back"), variant: "ghost", size: "sm", attrs: { "data-coding-fork-folder": "back" } }
     : { label: uiText.text("coding.fork.folder-own"), variant: "secondary", size: "sm", attrs: { "data-coding-fork-folder": "own" } });
   const said = el("div", "", "coding-fork-origin__said"), mark = el("span", "", "coding-fork-origin__mark");
   mark.innerHTML = svgIcon("git-branch");
@@ -209,6 +211,8 @@ export function askOverlap(page: Page, overlaps: readonly Overlap[], separable: 
       lifetime.listen(node, "click", () => { if (value === "folder") void separate(node); else choose({ kind: value }); });
       actions.append(node);
     };
+    // The same Git inspection that just determined the available choices also updates the origin.
+    if (s.lastData?.forked_from) drawOrigin(page, s.lastData, separable);
     const apart = separable && !s.worktree;
     if (apart) offer(uiText.text("coding.fork.folder-own"), "folder", "primary");
     offer(uiText.text("coding.overlap.wait"), "wait", apart ? "secondary" : "primary");

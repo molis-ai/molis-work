@@ -166,7 +166,9 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
   await at("a.txt", "1 / 4");
   assert.deepEqual(await frame.evaluate("[-1, 1].map(step => document.querySelector(`[data-git-step=\"${step}\"]`).disabled)"), [true, false]);
   for (const touch of [true, false]) {
-    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: touch }, browser.sessionId);
+    const input = { enabled: touch, maxTouchPoints: 1 };
+    await browser.command("Emulation.setTouchEmulationEnabled", input, browser.sessionId);
+    await frame.frameCommand("Emulation.setTouchEmulationEnabled", input);
     await frame.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     const sizes = await frame.evaluate<[number, number, number][]>(`Array.from(document.querySelectorAll('[data-git-pager] button'), button => {
       const { width, height } = button.getBoundingClientRect();

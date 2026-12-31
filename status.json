@@ -1,32 +1,29 @@
 {
-  "revision": "0b010cf638633a7261dee111a1f9aae1016279a9",
-  "generatedAt": "2026-12-31T22:33:40Z",
+  "revision": "4b00d9d547cebe019b0dfea8b46193b5a6667ab5",
+  "generatedAt": "2026-12-31T22:54:27Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 5,
-    "next": 5,
-    "ready": 2,
+    "active": 4,
+    "next": 2,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "114-4",
       "116-5",
       "117-6",
       "118-6",
       "120-4"
     ],
     "next": [
-      "73-B",
-      "114-5",
-      "114-6",
       "117-7",
       "118-7"
     ],
     "ready": [
       "57",
+      "114-4",
       "115-7"
     ],
     "design": [],
@@ -6592,22 +6589,20 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4781",
         "4786",
         "4797",
         "4840"
       ],
-      "openPrs": [
-        "4840"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4840 lane/114-4-copy-trial。此前只交了 PR ⓪（手册的抄法和 SDK 的 moveRows）；114-4 其余各步未做；只交定案、方案和样稿（文档）；①谁在用它、②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做，⓪ 在 4781；只交第 ① 步（谁在用它的查询，没有界面）；②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；定案在 4786，⓪ 在 4781",
+      "who": "",
+      "note": "只交了 PR ⓪（手册的抄法和 SDK 的 moveRows）；114-4 其余各步未做；只交定案、方案和样稿（文档）；①谁在用它、②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做，⓪ 在 4781；只交第 ① 步（谁在用它的查询，没有界面）；②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；定案在 4786，⓪ 在 4781；只交第 ② 步（副本试换和抄数据，没有新画面）；③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；① 已由 4797 合入",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8862,7 +8857,7 @@
       "status": "部分合入",
       "progressText": "部分合入",
       "condition": "等 114-4",
-      "group": "next",
+      "group": "local",
       "prs": [
         "2150",
         "2171"
@@ -8886,7 +8881,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 114-4",
-      "group": "next",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8907,7 +8902,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 114-4",
-      "group": "next",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -9200,7 +9195,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0b010cf638633a7261dee111a1f9aae1016279a9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4b00d9d547cebe019b0dfea8b46193b5a6667ab5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10205,10 +10200,6 @@
       "title": "项目列表恢复后继续在个人空间写，手动切换时才带走草稿"
     },
     {
-      "number": 4903,
-      "title": "文档 · 新建后直接打开，不用等整个目录刷新"
-    },
-    {
       "number": 4904,
       "title": "助理 · 从「＋」选择页面建议时保留已写的要求"
     },
@@ -10235,6 +10226,18 @@
     {
       "number": 4912,
       "title": "对话中补充、撤回和停止，省掉重复的进度读取"
+    },
+    {
+      "number": 4914,
+      "title": "初次使用 · 重试找回原消息的结果，保留后来补充的要求"
+    },
+    {
+      "number": 4915,
+      "title": "对话交接 · 回到原项目再并行，沿用本人选的要点和原文范围"
+    },
+    {
+      "number": 4916,
+      "title": "插件卡片 · 停稳后不因自身就绪标记再排一次定位"
     }
   ]
 }

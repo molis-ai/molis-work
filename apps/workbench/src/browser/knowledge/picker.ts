@@ -538,7 +538,8 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     const online = kind() === "online";
     $("[data-knowledge-import-local]").hidden = online;
     $("[data-knowledge-import-online]").hidden = !online;
-    if (online) { if (!active) void connections(); } else if (!active) drawPicked();
+    if (online && active?.kind !== "online") void connections();
+    if (!online && !active) drawPicked();
   };
   function showAccounts(previous?: string) {
     const offer = sources?.offered.find(item => item.source === source.value), problem = offer?.problem;

@@ -104,6 +104,8 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   await b.waitFor("window.__importHeld === true");
   await b.pick([added]);
   await b.click('[data-knowledge-import-dialog] input[name="kind"][value="online"]');
+  await b.waitFor("document.querySelector('[data-knowledge-import-source] option')");
+  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), true);
   await b.click('[data-knowledge-import-dialog] input[name="kind"][value="files"]');
   await b.click('[data-knowledge-import-dialog] header [data-knowledge-import-close]');
   await b.click("[data-knowledge-import-open]");

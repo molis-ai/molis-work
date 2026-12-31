@@ -521,6 +521,8 @@
     "feed.actions.sources-enabled.description": "暂停或恢复拉取。暂停时保留已收到的消息。",
     "feed.actions.sources-disconnect.title": "断开来源账号",
     "feed.actions.sources-disconnect.description": "断开此来源的账号连接，重置拉取进度并改为手动拉取。公开来源可暂停或删除。",
+    "feed.actions.sources-sync-many.title": "更新来源",
+    "feed.actions.sources-sync-many.description": "拉取所列来源的新消息，并按已启用的捕捉规则处理。某个来源失败不影响其他来源。使用模型或网页搜索时可能收费。",
     "feed.actions.sources-sync.title": "立即拉取",
     "feed.actions.sources-sync.description": "立即拉取并去重，按已启用的捕捉规则处理新增或更新的消息。使用模型时可能收费。",
     "feed.actions.items-admission.title": "检查能否加入收件箱",

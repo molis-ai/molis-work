@@ -587,6 +587,8 @@
     "feed.actions.sources-enabled.description": "Pauses fetching new items from this source while keeping everything already received, or resumes fetching.",
     "feed.actions.sources-disconnect.title": "Disconnect source account",
     "feed.actions.sources-disconnect.description": "Disconnect the account for this source, reset the pull position and switch to manual pulls. Public sources can be paused or removed.",
+    "feed.actions.sources-sync-many.title": "Update sources",
+    "feed.actions.sources-sync-many.description": "Pulls new messages from the listed sources and applies enabled capture rules. If one source fails, the others continue. Model or web search fees may apply.",
     "feed.actions.sources-sync.title": "Pull now",
     "feed.actions.sources-sync.description": "Pull and deduplicate messages now. Apply enabled capture rules to new and updated messages. Model fees may apply.",
     "feed.actions.items-admission.title": "Check Inbox eligibility",

@@ -1,12 +1,27 @@
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY, type ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isHandInSource } from "./constants.js";
 import type { FeedItemProvider } from "./contract/feed.js";
 import type { FeedItemRecord, FeedSourceCatalogView, FeedSourceRecord } from "./projection.js";
 
 /** A source can be renamed after an article was captured. Both lists also search its current name. */
 export function feedSourceMatches(name: string | undefined, query: string | undefined): boolean {
   return Boolean(query && name?.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+}
+
+const LOOKS_LIKE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+/**
+ * How each source is named where a person decides about it: by its name, with its id after it only where the name alone would not say which.
+ * What was handed in stands under sources of its own, which are not followed.
+ */
+export function followedSourceLabels<S extends Pick<FeedSourceRecord, "source_id" | "name">>(sources: readonly S[]): Map<string, S> {
+  const followed = sources.filter(source => !isHandInSource(source.source_id)), shared = new Map<string, number>();
+  for (const { name } of followed) shared.set(name.trim(), (shared.get(name.trim()) ?? 0) + 1);
+  return new Map(followed.map(source => {
+    const name = source.name.trim();
+    return [name && shared.get(name) === 1 && !LOOKS_LIKE_ID.test(name) ? name : `${name} · ${source.source_id}`, source];
+  }));
 }
 
 export function feedDisplayTitle(item: { item_id: string; title: string }): string {

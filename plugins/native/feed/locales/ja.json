@@ -551,6 +551,8 @@
     "feed.actions.sources-enabled.description": "取得を一時停止または再開します。停止中も受信済みのメッセージは残ります。",
     "feed.actions.sources-disconnect.title": "ソースのアカウント連携を解除",
     "feed.actions.sources-disconnect.description": "このソースのアカウント連携を解除し、取得位置をリセットして手動取得に切り替えます。公開ソースは一時停止または削除できます。",
+    "feed.actions.sources-sync-many.title": "情報源を更新",
+    "feed.actions.sources-sync-many.description": "一覧にある情報源から新着メッセージを取得し、有効な収集ルールを適用します。一部が失敗しても、ほかの情報源は続行します。モデルやウェブ検索の利用料がかかる場合があります。",
     "feed.actions.sources-sync.title": "今すぐ取得",
     "feed.actions.sources-sync.description": "今すぐ取得し、重複を除きます。新着や更新メッセージには有効な収集ルールを適用します。モデルの利用料がかかる場合があります。",
     "feed.actions.items-admission.title": "受信箱への追加可否を確認",

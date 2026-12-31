@@ -36,11 +36,13 @@ const PULLS = [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTOR_PULL];
 const CAPTURE = "artifact:write";
 const JUDGE = ["attention:write", "judgments:write"];
 
+const SYNC_NEEDS = [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, ...JUDGE, EVIDENCE_COLLECT, EVIDENCE, CAPTURE];
+
 const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map<ActionDefinition, readonly string[]>([
   [feedSourceActions.register, PULLS], [feedSourceActions.update, PULLS], [feedSourceActions.schedule, PULLS], [feedSourceActions.enabled, PULLS],
   [feedSourceActions.add_account, [CONNECTOR_PULL]],
   [feedSourceActions.delete, [FEED_PULL, "attention:write", "context-ledger:write", CONNECTIONS, EVIDENCE_COLLECT]],
-  [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, ...JUDGE, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
+  [feedSourceActions.sync, SYNC_NEEDS], [feedSourceActions.sync_many, SYNC_NEEDS],
   [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, ...JUDGE, CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE, "notifications:write"]],
   [feedSourceActions.disconnect, [CONNECTIONS]],
   [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
@@ -54,7 +56,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
 ]);
 
 export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
-  feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync,
+  feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync, feedSourceActions.sync_many,
   feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.changeSlot, feedItemActions.promote, feedAttachmentActions.save,
 ]);
 const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([

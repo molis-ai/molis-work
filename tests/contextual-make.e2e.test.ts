@@ -162,8 +162,24 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor(`${CARD}?.textContent.includes('已撤销')`);
   assert.equal(todos().length, 0);
 
+  // One line the model finds two things in is split even after it was edited; put together again, the edit is back.
+  await select(false);
+  await evaluate(`(() => { const field = ${due}; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await act("split");
+  await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
+  await act("one");
+  await waitFor(`!${PANEL}.querySelector('.mw-make__item') && ${due}?.value === '2026-12-25'`);
+  // So is one the model could not read at first, asked again after an edit.
+  await evaluate("window.__down = true");
+  await act("split");
+  await waitFor(`${PANEL}.querySelector('[data-make=again]')`);
+  await evaluate(`(() => { const field = ${due}; field.value = "2026-12-26"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await evaluate("window.__down = false");
+  await act("again");
+  await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
+
   // Move into two to-dos. The owner rejects the second, then commits it but loses its reply.
-  await select(true);
+  await open("zh");
   const original = "志愿者两项安排";
   await editTitle(original);
   await act("make");
@@ -211,22 +227,6 @@ test("selected words open what will be made, with what it needs; made on one pre
   await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
   await waitFor(`${CARD}?.textContent.includes('已撤销')`);
   assert.equal(todos().length, 0);
-
-  // One line the model finds two things in is split even after it was edited; put together again, the edit is back.
-  await select(false);
-  await evaluate(`(() => { const field = ${due}; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await act("split");
-  await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
-  await act("one");
-  await waitFor(`!${PANEL}.querySelector('.mw-make__item') && ${due}?.value === '2026-12-25'`);
-  // So is one the model could not read at first, asked again after an edit.
-  await evaluate("window.__down = true");
-  await act("split");
-  await waitFor(`${PANEL}.querySelector('[data-make=again]')`);
-  await evaluate(`(() => { const field = ${due}; field.value = "2026-12-26"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await evaluate("window.__down = false");
-  await act("again");
-  await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
 
   // Added to a document found by name, at its end, with where it came from.
   await open("zh", false);

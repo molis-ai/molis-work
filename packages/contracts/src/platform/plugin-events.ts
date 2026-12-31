@@ -108,6 +108,10 @@ export interface PluginEventTypeDeclaration {
   type_version: number;
 }
 
+export interface PluginEventSubscribeSource extends PluginEventTypeDeclaration {
+  source_plugin_id: string;
+}
+
 export interface PluginEventSubscribeDeclaration extends PluginEventTypeDeclaration {
   /**
    * Sources this subscription accepts. Wildcards are rejected: a Plugin must
@@ -128,14 +132,11 @@ export interface PluginEventType<Payload = unknown> extends PluginEventTypeDecla
   validate(payload: unknown): Payload;
 }
 
-export interface PluginEventRef {
+export interface PluginEventRef extends PluginEventSubscribeSource {
   event_id: string;
   project_id: string;
   /** Monotonic per board. Subscribers resume from it after a restart. */
   sequence: number;
-  event_type_id: string;
-  type_version: number;
-  source_plugin_id: string;
   source_install_id: string;
 }
 
@@ -145,9 +146,7 @@ export interface PluginEventRecord<Payload = unknown> extends PluginEventRef {
   occurred_at: string;
 }
 
-export interface PluginEventPublishInput {
-  event_type_id: string;
-  type_version: number;
+export interface PluginEventPublishInput extends PluginEventTypeDeclaration {
   payload: unknown;
   correlation_id?: string;
 }
@@ -163,11 +162,9 @@ export interface PluginEventsClient {
   publish(input: PluginEventPublishInput): PluginEventPublishResult;
 }
 
-export interface PluginEventDeliveryContext {
+export interface PluginEventDeliveryContext extends PluginEventSubscriberIdentity {
   project_id: string;
   plugin_id: string;
-  install_id: string;
-  installation_generation: string;
   /** The subscriber's own installation identity, never the original publisher's caller. */
   actor_id: string;
   signal: AbortSignal;
@@ -181,16 +178,16 @@ export interface PluginEventSubscriberIdentity {
 
 export type PluginEventCursorState = "idle" | "delivering" | "retry_wait" | "quarantined";
 
-export interface PluginEventCursorRecord {
-  /** Changes on every persisted transition. */
-  revision: string;
+interface PluginEventCursorIdentity extends PluginEventSubscribeSource {
   project_id: string;
   subscriber_plugin_id: string;
   subscriber_install_id: string;
   subscriber_generation: string;
-  source_plugin_id: string;
-  event_type_id: string;
-  type_version: number;
+}
+
+export interface PluginEventCursorRecord extends PluginEventCursorIdentity {
+  /** Changes on every persisted transition. */
+  revision: string;
   delivered_sequence: number;
   state: PluginEventCursorState;
   retry_at: string | null;
@@ -205,22 +202,16 @@ export type PluginEventDeliveryFailureCode =
   | "plugin.subscriber_outcome_unknown"
   | "plugin.payload_invalid";
 
-export interface PluginEventDeliveryFailure {
+export interface PluginEventDeliveryFailure extends PluginEventSubscribeSource {
   code: PluginEventDeliveryFailureCode;
   project_id: string;
   subscriber_plugin_id: string;
-  source_plugin_id: string;
   event_id: string;
-  event_type_id: string;
-  type_version: number;
   message: string;
   occurred_at: string;
 }
 
-export interface PluginEventLogQuery {
-  event_type_id?: string;
-  type_version?: number;
-  source_plugin_id?: string;
+export interface PluginEventLogQuery extends Partial<PluginEventSubscribeSource> {
   since_sequence?: number;
   limit?: number;
 }
@@ -245,14 +236,7 @@ export interface PluginEventsRepository {
   deleteCursors(projectId: string, subscriberPluginId: string): void;
 }
 
-export interface PluginEventResolutionRecord {
-  project_id: string;
-  subscriber_plugin_id: string;
-  subscriber_install_id: string;
-  subscriber_generation: string;
-  source_plugin_id: string;
-  event_type_id: string;
-  type_version: number;
+export interface PluginEventResolutionRecord extends PluginEventCursorIdentity {
   event_id: string;
   cursor_revision: string;
   decision: "retry" | "skip";
@@ -282,12 +266,6 @@ export interface PluginEventRecoveryView {
   subscriber_manifest_digest: string | null;
   can_recover: boolean;
   unavailable_reason: string | null;
-}
-
-export interface PluginEventSubscribeSource {
-  source_plugin_id: string;
-  event_type_id: string;
-  type_version: number;
 }
 
 export interface PluginEventPublisherIdentity {

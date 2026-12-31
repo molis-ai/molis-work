@@ -13,6 +13,7 @@ import { ChromeHarness, type ChromePage } from "@molis-ai/molis-work-test-kit/br
 import type { DrawnTurn } from "./fixtures/reading-page-client.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UNAVAILABLE_WORDS, withBoardText } from "./fixtures/board-text.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { renderMolisWorkWorkbenchStylesheet } from "../apps/workbench/dist/page-assets.js";
 
 // 134-3, CUI-26 to CUI-29 in a real browser: the shared parts with the same turns at both ends, on a page built the way either end builds it.
@@ -100,6 +101,7 @@ for (const end of ENDS) test(`CUI-26 ${end}: a doubtful step is checked by keybo
 
 test("the pages a round looked at: a press opens the page while the round goes on, and before and after once it is over, folded onto what has come since", { timeout: 60_000, skip }, async () => {
   const page = await open("coding", []), one = (id: string, at: string) => ({ picture_id: id, view: { width: 1280, page: at } });
+  await page.evaluate(`reading.words(${JSON.stringify({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] })})`);
   const pictures = (taken: object[], live = false) => page.evaluate(`reading.pictures(${JSON.stringify(taken)}, ${live})`);
   const stands = () => page.evaluate("[...document.querySelectorAll('[data-taken-views] button')].map(button => button.dataset.viewsClose === undefined ? button.dataset.picture : 'fold')");
   const first = [one("a1", "a"), one("a2", "a")], loaded = "[...document.querySelectorAll('[data-taken-views] figure')].every(one => one.querySelector('img'))";

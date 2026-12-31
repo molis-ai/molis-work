@@ -43,6 +43,8 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   const hello = el("div", "home-hello"), name = el("h2", ""), offers = el("div", "home-offers"), why = el("p", "home-offer-why");
   hello.append(name); offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.home.start.ways")); why.setAttribute("aria-live", "polite");
   const wide = matchMedia("(min-width: 761px)");
+  const composer = island.querySelector<HTMLElement>("[data-assistant-composer]");
+  let resting: { box: HTMLElement; height: number } | undefined;
   let on = false, queued = false, settled = false, shown = "", moving: Animation[] = [];
   let packs: Pack[] = [], packsOf = "", opening = false;
   /** The page has said what it holds at least once: before that, nothing here can tell an empty project from one not read yet. */
@@ -153,19 +155,36 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     }, (settled || entering) && document.visibilityState === "visible");
     // The first look, once the page was read, finds the input where it stands; from then on it is seen going.
     if (read) { settled = true; entering = false; }
-    if (on) { readPacks(); paintOffers(); }
+    // At the center the words have a row of their own. Keep its room while the microphone takes over.
+    const box = on ? composer?.querySelector<HTMLElement>(".mw-composer__box") : null;
+    offers.hidden = !!box?.hasAttribute("data-dictating");
+    if (resting && (box !== resting.box || !offers.hidden)) {
+      resting.box.style.removeProperty("min-height");
+      resting = undefined;
+    }
+    if (box && offers.hidden && resting) box.style.minHeight = `${resting.height}px`;
+    if (box && !offers.hidden && box.parentElement?.hasAttribute("data-rest")) resting = { box, height: box.getBoundingClientRect().height };
+    if (on) {
+      readPacks(); paintOffers();
+    }
   };
   /** Many small changes of the page ask for one look, after they are all in. Not a frame's: a window nobody is looking at still has to end up right. */
   const ask = () => { if (queued) return; queued = true; queueMicrotask(paint); };
 
-  const watcher = new MutationObserver(ask);
+  // A system tab can park Home without changing the selected desktop surface.
+  const watcher = new MutationObserver(changes => {
+    if (changes.some(({ attributeName, target }) => attributeName !== "hidden" || target === panel ||
+      (target instanceof HTMLElement && target.dataset.workSurface === "home"))) ask();
+  });
   watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-  watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive"] });
+  watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive", "hidden"] });
+  if (composer) watcher.observe(composer, { subtree: true, attributes: true, attributeFilter: ["data-dictating", "data-rest"] });
   document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });
   wide.addEventListener("change", ask, { signal });
   signal.addEventListener("abort", () => {
     watcher.disconnect();
+    resting?.box.style.removeProperty("min-height");
     for (const motion of moving) motion.cancel();
     for (const node of [hello, offers]) node.remove();
     document.body.removeAttribute("data-home-start");

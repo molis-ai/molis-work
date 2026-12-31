@@ -738,6 +738,59 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   await waitFor("[...document.querySelectorAll('.mw-transcript [data-who=you]')].some(turn => turn.checkVisibility() && turn.textContent.includes('Check the light theme too'))");
 });
 
+test("a handoff cannot be started while it is not known whether one stands: neither before the first read nor after a start whose answer was lost", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx;
+  await writeFile(path.join(userHome, "thread.json"), JSON.stringify({ id: "01a29bf4-c37c-7920-a60f-c403add62498", cwd: alphaDir, items: [] }));
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "codex"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "linked_projects" } })) } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("[...document.querySelectorAll('[data-session-key]')].some(row => row.textContent.includes('Fix contrast'))");
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.__away = ["/api/sessions/handoff"]; window.__asked = {}; window.__begun = 0;
+    window.fetch = async (input, init) => {
+      const at = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+      if (at.endsWith("/api/sessions/handoff/begin")) { window.__begun++; await original(input, init); window.__away = ["/api/sessions/handoff"]; throw new TypeError("Failed to fetch"); }
+      const away = window.__away.find(one => at.endsWith(one));
+      if (!away) return original(input, init);
+      window.__asked[away] = (window.__asked[away] ?? 0) + 1;
+      throw new TypeError("Failed to fetch");
+    };
+  })()`);
+  const pane = (selector: string) => `document.querySelector('[data-sessions-handoff] ${selector}')`;
+  const again = async () => { await waitFor(`${pane("[data-handoff=load]")}?.checkVisibility()`); await evaluate(`${pane("[data-handoff=load]")}.click()`); };
+  const held = () => evaluate(`({ said: ${pane("[data-handoff-body]")}.innerText.includes('交接信息读取失败'), form: Boolean(${pane("[data-handoff-task]")}), start: Boolean(${pane("[data-handoff^=begin]")}) })`);
+  await evaluate("[...document.querySelectorAll('[data-session-key]')].find(row => row.textContent.includes('Fix contrast')).click()");
+  await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  await waitFor(`${pane("[data-handoff=load]")}?.checkVisibility()`);
+  assert.deepEqual(await held(), { said: true, form: false, start: false });
+  // The record can be read but not who may take the work: the Assistant is not put in their place.
+  await evaluate("window.__away = ['/api/assistant/names']");
+  await again();
+  await waitFor("window.__asked['/api/assistant/names'] > 0");
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.deepEqual(await held(), { said: true, form: false, start: false });
+  await evaluate("window.__away = []");
+  await again();
+  await waitFor(`${pane("[data-handoff-task]")} && !${pane(".sessions-handoff-waiting")}`);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-handoff]').contains(document.activeElement)"), true, "the keyboard stays in the column");
+
+  await evaluate(`${pane("[data-handoff=\"to:tool:codex\"]")}.click()`);
+  await evaluate(`(() => { const box = ${pane("[data-handoff-task]")}; box.value = 'Check the light theme too'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const start = pane("[data-handoff^=begin].mw-btn--primary:not(:disabled)");
+  await waitFor(`${start}?.checkVisibility()`);
+  await evaluate(`${start}.click()`);
+  await waitFor(`${pane("[data-handoff=load]")}?.checkVisibility()`);
+  assert.deepEqual(await held(), { said: true, form: false, start: false });
+  await evaluate("window.__away = []");
+  await again();
+  await waitFor("document.querySelector('[data-sessions-handoff]').innerText.includes('Codex 已接收')");
+  assert.equal(await evaluate("window.__begun"), 1);
+});
+
 test("coming back while the service cannot be reached keeps the list, the record and the handoff being written; a refusal clears them", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { withTools: true });
   if (!ctx) return;

@@ -383,6 +383,11 @@ test("global settings open each record, AI and diagnostics page from its own row
     assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('${nav} [aria-current=page]')].map(row => row.dataset.settingsSection)`), [id]);
     assert.equal(await b.evaluate(`document.querySelectorAll('${panel} .settings-breadcrumb').length`), 0);
   };
+  const expectWideWorkspace = async (id: string) => {
+    await b.settle();
+    const area = await b.box(panel);
+    assert.ok(area.width > 760 && area.height > 300, `${id} workspace is ${area.width}×${area.height}`);
+  };
   for (const [id, control] of [
     ["work-records", "[data-wr-tab=scope]"], ["prompts", "[data-prompt-search]"],
     ["library", ".capability-rules-link"], ["judgment-rules", "[data-functions-new]"],
@@ -390,12 +395,19 @@ test("global settings open each record, AI and diagnostics page from its own row
   ] as const) {
     await b.click(`${nav} [data-settings-section="${id}"]`);
     await expectPage(id, control);
-    if (id === "library" || id === "judgment-rules") {
-      await b.settle();
-      const area = await b.box(panel);
-      assert.ok(area.width > 760 && area.height > 300, `${id} has room for its list and editor`);
+    if (id === "judgment-rules") {
+      // The directory uses the settings column. Opening a rule gives the editor the wide workspace.
+      await b.click(`${panel} [data-functions-new]`);
+      const dialog = `${panel} [data-functions-create-dialog]`;
+      await b.waitFor(`document.querySelector('${dialog}')?.open`);
+      await b.click(`${dialog} [value=choice]`);
+      await b.waitFor(`document.querySelector('${panel} [data-functions-columns]')?.checkVisibility()`, 25_000);
+      await expectWideWorkspace(id);
+      await b.click(`${panel} [data-functions-back]`);
+      await expectPage(id, "[data-functions-new]");
     }
     if (id === "library") {
+      await expectWideWorkspace(id);
       await expectPage(id, ".kit-row");
       await b.click(`${panel} [data-kit-category=action]`);
       await b.click(`${panel} .kit-row.capability-row`);
@@ -423,6 +435,7 @@ test("global settings open each record, AI and diagnostics page from its own row
     await b.settle();
     const button = await b.box(`${panel} [data-functions-new]`);
     assert.ok(button.width > 0 && button.left >= 0 && button.right <= width, `new rule fits at ${width}px`);
+    assert.equal(button.height, 28, `new rule stays compact with a mouse at ${width}px`);
   }
 });
 
@@ -540,9 +553,16 @@ test("settings line up with the assistant input and leave room for the directory
   const help = `${current}[data-settings-panel=connections] .mw-settings-help-btn`;
   await b.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
   await b.setViewport(390, 850);
+  await b.waitFor("!matchMedia('(pointer: coarse)').matches");
+  await b.settle();
+  assert.equal((await b.box(help)).height, 28, "a narrow window with a mouse keeps Help compact");
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, b.sessionId);
+  await b.waitFor("matchMedia('(pointer: coarse)').matches");
   await b.settle();
   const target = await b.box(help);
   assert.ok(target.height >= 44 && target.width >= 44, "the connections help button retains a full touch target");
+  assert.equal(await b.evaluate(`document.querySelector('${help}').clientHeight`), 28, "the visible outline stays compact");
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: false }, b.sessionId);
   await b.setViewport(1800, 960);
   await b.settle();
   await b.click('[data-directory-panel="settings"] [data-settings-section="system.shelf"]');

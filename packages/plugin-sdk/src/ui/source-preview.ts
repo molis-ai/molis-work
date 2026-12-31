@@ -1,7 +1,7 @@
 import { renderButton, icon, type StateRingState } from "./state-ring.js";
 import { renderStatusMark, type MwStatusTone, renderPreviewCard } from "./feedback.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
-import { followScroll, placeOverlay } from "../browser.js";
+import { followScroll, placeOverlay } from "../browser/floating-and-ime.js";
 
 // The parts the Coding A-phase design added to the board (docs/design/coding-daily-basics/README.md「组件板新增」, scheme A of
 // each block, user 2026-11-04): the command chip with its argument and the prompt it sends, and the review card's check line.

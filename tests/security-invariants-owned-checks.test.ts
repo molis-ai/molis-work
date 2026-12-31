@@ -111,6 +111,37 @@ for (const by of ["round", "owner"] as const) test(`S-27 ASC-18 ASC-33: a look m
   assert.equal(f.model.requests.length, 3, "looking never calls the model");
 });
 
+test("S-27 ASC-18: a wait is registered when what the owner checks changed meanwhile, and its looks still check", { timeout: 25_000 }, async t => {
+  let checks = 0;
+  const f = await fixture(t, async () => ({ status: "satisfied" }), () => {
+    if (++checks === 1) throw new ActionError("actions.conflict", "Changed while it was checked", { text_key: "common.error.conflict" });
+    return checks === 2; // The scripted model asks once whether its wait was taken; the looks come after.
+  });
+  await f.start();
+  const refused = await untilSetup(async () => { const view = await f.view(); return view.wait && view.wait.state !== "waiting" ? view : undefined; }, "the first look refuses");
+  assert.equal(refused.wait!.conditions[0]!.last.checker_error, "agent.collaboration_check_refused");
+  assert.notEqual(refused.continuation?.state, "eligible");
+});
+
+test("S-27 ASC-18: a look during which what the owner checks changed says nothing, and the next look goes by how it stands then", { timeout: 45_000 }, async t => {
+  for (const then of ["allowed", "taken back"] as const) {
+    let looking = false, checks = 0;
+    const f = await fixture(t, async () => ({ status: looking ? "satisfied" : "pending" }), () => {
+      if (!looking) return true;
+      if (++checks === 1) throw new ActionError("actions.conflict", "Changed while it was checked", { text_key: "common.error.conflict" });
+      return then === "allowed";
+    });
+    await f.start(); looking = true;
+    const first = await untilSetup(async () => { const view = await f.view(); return view.wait?.conditions[0]?.last.checker_error ? view : undefined; }, "the look that says nothing");
+    assert.equal(first.wait!.conditions[0]!.last.checker_error, "CHECKER_UNKNOWN");
+    assert.equal(first.wait!.state, "waiting");
+    if (then === "allowed") { await untilSetup(async () => (await f.view()).continuation?.state === "eligible" ? true : undefined, "the next look lets it go on"); continue; }
+    const refused = await untilSetup(async () => { const view = await f.view(); return view.wait?.state !== "waiting" ? view : undefined; }, "the next look refuses");
+    assert.equal(refused.wait!.conditions[0]!.last.checker_error, "agent.collaboration_check_refused");
+    assert.notEqual(refused.continuation?.state, "eligible");
+  }
+});
+
 test("ASC-18: a transient owner read failure is unknown and retried without disclosing its error", { timeout: 25_000 }, async t => {
   let reads = 0;
   const f = await fixture(t, async () => { if (++reads === 1) throw new Error("fixture-private-provider-detail"); return { status: "satisfied" }; });
@@ -242,8 +273,34 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
     if (change === "grant") f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["connectors.records.read", "system.connectors"]), false);
     else f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { continuation_hold: "paused" });
     release.resolve();
-    try { await assert.rejects(reading, { code: "actions.forbidden" }); }
+    try { await assert.rejects(reading, { code: "actions.conflict" }); }
     finally { release.resolve(); delayed.mock.restore(); }
+  }
+});
+
+test("S-27 ASC-25 ASC-34: work or grants changing while a wait is checked refuse only that look; what was taken back is refused at the next", async t => {
+  const f = await connectionFixture(t), listed = JSON.stringify(["connectors.connections.read", "system.connectors"]), other = JSON.stringify(["connectors.records.read", "system.connectors"]);
+  const changes = {
+    draft: () => { f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { draft: "本人正在打字" }, false); },
+    "another grant": () => { f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, other, false); },
+    "this grant": () => { f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, listed, false); },
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const original = f.home.host.actionClient.bind(f.home.host);
+    let changed = false;
+    const during = t.mock.method(f.home.host, "actionClient", (...args: Parameters<typeof original>) => {
+      const client = original(...args);
+      if (args[0].project_id !== f.scope.project_id) return client;
+      return { ...client, discoverOne: async (...args: Parameters<typeof client.discoverOne>) => {
+        const view = await client.discoverOne(...args);
+        if (!changed && args[0].runtime_session_id === f.scope.session_id) { changed = true; change(); }
+        return view;
+      } };
+    });
+    try { await assert.rejects(f.checker.authorize(f.scope, f.params), { code: "actions.conflict" }, what); } finally { during.mock.restore(); }
+    assert.ok(changed, "it changed while it was checked");
+    if (what === "this grant") await assert.rejects(f.checker.authorize(f.scope, f.params), { code: "actions.forbidden" });
+    else await f.checker.authorize(f.scope, f.params);
   }
 });
 

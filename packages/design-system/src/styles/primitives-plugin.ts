@@ -207,10 +207,9 @@ ${BUTTON_STYLES}
   }
   .mw-input-group .mw-input, .mw-number .mw-input {
     border: 0; outline: 0; min-height: 26px; padding: 0; min-width: 0; background: transparent; box-shadow: none; border-radius: 0;
-  }
-  .mw-input-group .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]),
-  .mw-number .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) {
-    border: 0; outline: 0; background: transparent; box-shadow: none;
+    &:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) {
+      border: 0; outline: 0; background: transparent; box-shadow: none;
+    }
   }
   @media (forced-colors: active) {
     :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger):not(.mw-input-group *, .mw-number *):focus-visible,
@@ -685,7 +684,7 @@ export const PRIMITIVE_PLUGIN_MEDIA = `
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
+    body :is(.mw-btn:not(.mw-btn--link), button.mw-btn--link, a.mw-btn--link[href], button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
     .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }

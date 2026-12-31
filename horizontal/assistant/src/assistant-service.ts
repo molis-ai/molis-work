@@ -35,7 +35,7 @@ import { createScheduledWorks, type ScheduledWorks } from "./assistant-scheduled
 import { chooseCharacter, defaultCharacter, executeAssistantSend, type CreateWorkFn } from "./assistant-send.js";
 import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
-import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
+import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
 import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -572,7 +572,7 @@ function wireAssistantCollaborators(
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, lately: async (project, since) => await ports.proactive?.lately(project, since) ?? { changed: [], by_hand: [] }, settleUse: () => usage.today(),
-    reads: async work => (await ports.authority(work, { source: "host" })).actions?.(RUNTIME), stop: async work => { await stop(work); } });
+    reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); } });
   // Switched off, whoever changed it: what is under way ends at once.
   store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),

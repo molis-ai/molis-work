@@ -74,7 +74,7 @@ type ReportTurnAdapter = Parameters<typeof stopAndWait>[0] & { readSession(ref: 
 export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRef, session: AgentSessionView, reports: (runId: string) => boolean): Promise<AgentSessionView> {
   const running = session.latest_run && !agentRoundOver(session.latest_run) ? session.latest_run.ref : undefined;
   const role = session.latest_run?.frozen?.role_id;
-  if (!running || (role !== ASSISTANT_REPORT_ROLE_ID && role !== ASSISTANT_SCHEDULED_ROLE_ID && !reports(running.run_id))) return session;
+  if (!running || (role !== ASSISTANT_REPORT_ROLE_ID && role !== ASSISTANT_SCHEDULED_ROLE_ID && role !== ASSISTANT_LOOK_ROLE_ID && !reports(running.run_id))) return session;
   await stopAndWait(adapter, running);
   const after = await adapter.readSession(ref);
   if (after.latest_run && !agentRoundOver(after.latest_run)) throw assistantErrors.state("Report round still active", { key: "workbench.assistant.error.report-running" });

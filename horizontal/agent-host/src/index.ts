@@ -123,6 +123,7 @@ export { externalSessionChecker, type OwnedConditionChecker } from "./adapters/p
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { programWarden } from "./adapters/program-warden.js";
 export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./adapters/mcp-client.js";
+export { actionReaches } from "./adapters/prologue-network.js";
 export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
 export { screenModelMaterial } from "./adapters/prologue-common.js";

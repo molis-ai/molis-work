@@ -4,7 +4,6 @@ import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
 import { DEVELOPMENT_PACKAGE_HOSTS, type CommandDispatchContext } from "@prologue/sdk/node";
 import { actionReachesNetwork, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import type { NodeHost, RoundState, RunToolAttempt } from "./prologue-node-kit.js";
@@ -112,7 +111,7 @@ export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, 
  * Whether calling this action reaches the network. One that must call another reaches what that one reaches; one that cannot be read is
  * taken to reach out.
  */
-export async function actionReaches(client: AgentActionClient, view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> {
+export async function actionReaches(client: Parameters<typeof exactBoundActionView>[0], view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> {
   if (!view || actionReachesNetwork(view)) return true;
   for (const required of view.action.required_actions ?? []) {
     const key = `${required.provider_id}:${required.capability_id}`;

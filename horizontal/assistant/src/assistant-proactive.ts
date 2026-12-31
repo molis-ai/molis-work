@@ -131,6 +131,8 @@ export class ProactiveGate {
   }
   /** The conversation the look runs in: what it uses is counted by it. */
   runsIn(lookId: string, workId: string): void { this.db.prepare("UPDATE assistant_looks SET work_id=? WHERE actor_id=? AND look_id=?").run(workId, this.actorId, lookId); }
+  /** Those begun and not over yet. */
+  underWay(): ProactiveLook[] { return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND ended_at IS NULL`).all(this.actorId) as unknown as ProactiveLook[]; }
   end(lookId: string): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND look_id=? AND ended_at IS NULL").run(this.now().toISOString(), this.actorId, lookId); }
   /** A look that never reached the model did not take place. */
   drop(lookId: string): void { this.db.prepare("DELETE FROM assistant_looks WHERE actor_id=? AND look_id=? AND work_id IS NULL").run(this.actorId, lookId); }

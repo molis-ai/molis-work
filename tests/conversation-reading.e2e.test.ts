@@ -98,6 +98,23 @@ for (const end of ENDS) test(`CUI-26 ${end}: a doubtful step is checked by keybo
   assert.equal(await page.evaluate("document.querySelectorAll('.mw-made__item[data-attention]').length"), 0, "never also a failure");
 });
 
+test("the pages a round looked at: a press opens the page while the round goes on, and before and after once it is over, folded onto what has come since", { timeout: 60_000, skip }, async () => {
+  const page = await open("coding", []), one = (id: string, at: string) => ({ picture_id: id, view: { width: 1280, page: at } });
+  const pictures = (taken: object[], live = false) => page.evaluate(`reading.pictures(${JSON.stringify(taken)}, ${live})`);
+  const stands = () => page.evaluate("[...document.querySelectorAll('[data-taken-views] button')].map(button => button.dataset.viewsClose === undefined ? button.dataset.picture : 'fold')");
+  const first = [one("a1", "a"), one("a2", "a")], loaded = "[...document.querySelectorAll('[data-taken-views] figure')].every(one => one.querySelector('img'))";
+  await pictures(first, true); await page.wait(loaded);
+  await page.click("[data-picture=a2]");
+  assert.deepEqual([await page.evaluate("reading.watched"), await stands()], [["2"], ["a2"]], "it opens the page, and nothing in the conversation");
+  await pictures(first); await page.wait(loaded);
+  await page.click("[data-picture=a2]");
+  assert.deepEqual(await stands(), ["fold", "a1", "a2"]);
+  await pictures([...first, one("b1", "b"), one("a3", "a")]); await page.wait(loaded);
+  assert.deepEqual([await stands(), await page.evaluate("document.activeElement.hasAttribute('data-views-close')")], [["fold", "a1", "a3"], true], "drawn again under the keyboard, it keeps it");
+  await key(page, "Escape", "Escape", 27); await page.wait(loaded);
+  assert.deepEqual([await stands(), await page.evaluate("document.activeElement.dataset.picture")], [["a3", "b1"], "a3"], "what came meanwhile is there");
+});
+
 test("CUI-28 what changed opens under its row, stays through a repaint, and a read that failed is asked again by pressing again", { timeout: 60_000, skip }, async () => {
   const all = scenes("zh", "assistant"), page = await open("assistant", [drawn("zh", all.made)]), button = "[data-made-changes]";
   const state = () => page.evaluate(`(() => { const button = document.querySelector('${button}'), region = document.querySelector('.mw-made__changes'); return { expanded: button.getAttribute('aria-expanded'), label: button.textContent, hidden: region.hidden, words: region.textContent, focus: document.activeElement === button }; })()`);

@@ -105,6 +105,7 @@ function createAreaEntryApi(
     unmount(entry: AreaEntry): void; schedule(): void; readiness(): void;
     check(entry: AreaEntry, control: Element): FramedAreaRefusal | Rect;
     markUnplaced(): void;
+    toPage(): void;
   },
 ): FramedArea {
   let closed = false;
@@ -162,7 +163,12 @@ function createAreaEntryApi(
       if (keyboard && (ctx.root.ownerDocument.activeElement !== control || !entry.focus || entry.focus.name !== (control as HTMLElement).dataset.framedControl || at - entry.focus.at < FRAMED_AREA_STEADY_MS)) return { reason: "moved" };
       return null;
     },
-    close() { closed = true; ctx.areas.delete(entry); ctx.unmount(entry); ctx.schedule(); },
+    close() {
+      // Answered from the keyboard, it goes with the focus in it: that goes on in the page it stood in, not at the top of the window.
+      const held = !closed && ctx.scope.visible && entry.dom?.surface.contains(ctx.root.ownerDocument.activeElement);
+      closed = true; ctx.areas.delete(entry); ctx.unmount(entry); ctx.schedule();
+      if (held) ctx.toPage();
+    },
   };
 }
 
@@ -334,7 +340,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     open(options: FramedAreaOptions): FramedArea {
       const entry: AreaEntry = { dom: null, box: null, shown: null, movedAt: 0, height: -1, step: 0, crossed: false,
         focus: null, redrawing: false, press: null, reported: false, cramped: false, looked: 0, undrawn: false, options };
-      return createAreaEntryApi(entry, options, { scope, root, areas, unmount, schedule, readiness, check, markUnplaced: () => { unplaced = true; } });
+      return createAreaEntryApi(entry, options, { scope, root, areas, unmount, schedule, readiness, check, markUnplaced: () => { unplaced = true; }, toPage: () => frame.focus({ preventScroll: true }) });
     },
   };
 }

@@ -82,6 +82,7 @@ test("the person gives the page back, or turns the network on and has the page c
     assert.equal((await home.ended(run)).phase, "completed");
     assert.equal(taken, false);
     await page.wait(`!document.querySelector('${card("hand-back")}')`, { timeoutMs: 15_000 });
+    await page.wait("document.activeElement?.localName === 'iframe'", { timeoutMs: 15_000 });
 
     // Offline, the round reads how to check a page and finds no browser. Its reply says so; the way on stands under it.
     assert.equal((await home.call(project, "/api/agent/network?session=" + run.session_id, { conversation_open: false })).status, 200);

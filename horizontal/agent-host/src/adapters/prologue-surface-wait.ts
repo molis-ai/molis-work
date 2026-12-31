@@ -1,5 +1,6 @@
 import type { AgentSurfaceWait } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceWait } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceStep, HostSurfaceWait } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { PrologueEvent } from "./prologue-stream-state.js";
 
 /**
  * One wait for an interface a round may use but not yet: the person has it, or another round does (Decision 138). It stands before the look,
@@ -21,6 +22,26 @@ export class UnheardWords {
   /** It is in the conversation now, or was taken back. Said by the runtime's own events, which can come before its answer. */
   over(id: string): void { this.given.add(id); this.waiting.delete(id); }
   get any(): boolean { return this.waiting.size > 0; }
+}
+
+/** What a round is at, from the runtime's own events: every call has a result, also one that was refused, and every question an end. */
+export class RoundSteps {
+  private calls = 0;
+  private readonly asked = new Set<string>();
+  private now: HostSurfaceStep = "thinking";
+  constructor(private readonly tell: (now: HostSurfaceStep) => void) {}
+  observe(event: PrologueEvent): void {
+    const pending = (event as { pendingRef?: { id: string } }).pendingRef?.id;
+    switch (event.type) {
+      case "tool-call": this.calls += 1; break;
+      case "tool-result": this.calls = Math.max(0, this.calls - 1); break;
+      case "awaiting-approval": case "awaiting-input": this.asked.add(pending!); break;
+      case "pending-settled": case "pending-expired": case "pending-cancelled": this.asked.delete(pending!); break;
+      default: return;
+    }
+    const now = this.asked.size ? "asking" : this.calls ? "doing" : "thinking";
+    if (now !== this.now) this.tell(this.now = now);
+  }
 }
 
 export interface SurfaceWaitPorts {

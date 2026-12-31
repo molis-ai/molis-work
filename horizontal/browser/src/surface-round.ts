@@ -89,11 +89,18 @@ export class BrowserSurfaceRound {
     this.assertCurrent();
     if (this.reading.looksOnly) return;
     this.page.setControl({ mode: "assistant", work_id: this.context.session_id, ...(this.context.plugin_id ? { plugin_id: this.context.plugin_id } : {}), activity: { summary, point, at: new Date().toISOString() } });
+    this.quiet();
+  }
+
+  /** Quiet for so long, it is as good as at something else. */
+  private quiet(): void {
     clearTimeout(this.idle);
-    // Quiet for so long, it is as good as at something else.
     this.idle = setTimeout(() => this.turned(true), 60_000);
     this.idle.unref?.();
   }
+
+  /** Its step is over, done or not, one the person declined or that never reached the page included. */
+  rested(): void { if (this.live && this.page.worked) this.quiet(); }
 
   /**
    * The round's next step is at something else than the page, or at the page again. Meanwhile it is still its page, and the person may use it

@@ -594,6 +594,8 @@ export function lookedPlaces({ host, s }: Page, within: Element): void {
     host.showKept(place, s.current && place.checkVisibility() ? { session_id: s.current, scene: "coding", memory_ids: ids } : null);
   }
 }
+/** The browser beside the page, on this conversation's own page. */
+export const openBrowserPanel = (): void => { document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } })); };
 /** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */
 export function followMemory({ host, s }: Page): void {
   const now = s.current + " " + (s.lastRun && isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun.ref.run_id : "");

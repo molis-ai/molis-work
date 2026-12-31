@@ -3,7 +3,7 @@ import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ComputerActivity, ComputerControlMode, ComputerState, ComputerWaiting } from "@molis-ai/molis-work-contracts/services/computer";
-import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd, HostSurfaceWait } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd, HostSurfaceStep, HostSurfaceWait } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { eachListener, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { DesktopActionRiskAssessor } from "./desktop-action-risk.js";
@@ -37,7 +37,7 @@ interface ComputerDeskOptions {
 
 interface Waiter extends ComputerWaiting { readonly control: HostSurfaceContext }
 
-/** How long a round may be at something else before the next one waiting has the computer. Thinking, and waiting for the person's answer to a step on it, are not that. */
+/** How long a round may do something else before the next one waiting has the computer. Only what its other steps take counts, not the model thinking nor the wait for an answer. */
 const ELSEWHERE_MS = 60_000;
 /** How long the round whose turn it is has to begin: a look that fails before it takes the computer does not hold up the rest. */
 const TURN_MS = 15_000;
@@ -111,8 +111,8 @@ export class ComputerDesk implements DeskContext {
   /** Its turn has come and its look is under way. */
   private taking: { readonly control: HostSurfaceContext; readonly at: number } | null = null;
   private readonly without = new WeakSet<HostSurfaceContext>();
-  /** Since when the round with the computer has been at something else; null while it is not. */
-  private elsewhereAt: number | null = null;
+  /** How long the round with the computer has been doing something else since it last was at it; `since` stands while such a step is under way. Null while it is at the computer. */
+  private elsewhere: { spent: number; since: number | null } | null = null;
   private monitorGeneration = 0;
   private targetApp: Target | null = null;
   private activityNow: ComputerActivity | null = null;
@@ -141,7 +141,7 @@ export class ComputerDesk implements DeskContext {
     this.unsubscribeRevoked = options.onRevoked?.(event => this.revoked(event)) ?? (() => {});
     this.surfaceDriver = new ComputerDriver(this);
     this.offered = { ...this.surfaceDriver.surface(), waitsFor: control => this.waitsFor(control), declined: control => this.without.has(control),
-      turned: (control, elsewhere) => this.turned(control, elsewhere), onWaitChanged: (listener, control) => this.wait(listener, control) };
+      turned: (control, elsewhere) => this.turned(control, elsewhere), step: (control, now) => this.step(control, now), onWaitChanged: (listener, control) => this.wait(listener, control) };
   }
 
   private abortAssessments(reason: Error): void {
@@ -206,7 +206,8 @@ export class ComputerDesk implements DeskContext {
     this.letGo(this.lease, ended);
   }
 
-  private readonly lapsed = (): boolean => this.elsewhereAt !== null && Date.now() - this.elsewhereAt >= ELSEWHERE_MS;
+  private readonly lapsed = (): boolean => this.elsewhere !== null && this.awayFor(this.elsewhere) >= ELSEWHERE_MS;
+  private readonly awayFor = ({ spent, since }: { spent: number; since: number | null }): number => spent + (since === null ? 0 : Date.now() - since);
 
   /** Somebody else is to have the computer before `control`: whoever came earlier, or is just taking it. */
   private isBehind(control: HostSurfaceContext): boolean {
@@ -214,11 +215,16 @@ export class ComputerDesk implements DeskContext {
     return this.queue.length > 0 && this.queue[0]!.control !== control && this.taking?.control !== control;
   }
 
-  /** What `control` waits for before it can look: the person, who paused or took over, or its turn. Anything else the look itself says. */
+  /**
+   * What `control` waits for before it can look: the person, who paused or took over, when it goes on once they hand back; its turn, when another
+   * has the computer then. Anything else the look itself says.
+   */
   waitsFor(control: HostSurfaceContext): HostSurfaceWait | null {
-    if (this.closed || !this.settings.enabled || this.lease?.control === control && this.mode === "assistant") return null;
-    if (this.mode === "paused" || this.mode === "taken-over") return "person";
-    return this.isBehind(control) || this.lease && !this.lease.control.withdrawn?.() && !this.lapsed() ? "turn" : null;
+    if (this.closed || !this.settings.enabled) return null;
+    const theirs = this.mode === "paused" || this.mode === "taken-over", holds = this.lease?.control === control;
+    const behind = theirs && this.letFirst ? this.letFirst !== control
+      : !holds && (this.isBehind(control) || this.lease !== null && !this.lease.control.withdrawn?.() && !this.lapsed());
+    return behind ? "turn" : theirs ? "person" : null;
   }
 
   /** `control` stands in the queue until the returned function is called; when it is its turn by then, it takes the computer next. */
@@ -228,11 +234,12 @@ export class ComputerDesk implements DeskContext {
     const waiter: Waiter = { id: randomUUID(), control, session_id: control.session_id, ...(control.plugin_id ? { plugin_id: control.plugin_id } : {}) };
     this.waits.set(control, waiter);
     // The round that has the computer waits for the person only: it goes on where it was.
-    if (this.lease?.control !== control) { this.queue.push(waiter); this.changed(); }
+    if (this.lease?.control !== control) this.queue.push(waiter);
+    this.changed();
     return () => {
       off(); this.waits.delete(control);
       const at = this.queue.indexOf(waiter);
-      if (at < 0) return;
+      if (at < 0) { this.changed(); return; }
       let turn = false;
       try { requireSynchronous(control.assertCurrent()); turn = this.waitsFor(control) === null && !this.without.has(control); } catch { /* It ended while it waited. */ }
       if (turn) this.taking = { control, at: Date.now() };
@@ -266,7 +273,16 @@ export class ComputerDesk implements DeskContext {
       if (!elsewhere && this.waitsFor(control) === null) this.taking = { control, at: Date.now() };
       return;
     }
-    this.elsewhereAt = elsewhere ? this.elsewhereAt ?? Date.now() : null;
+    if (!elsewhere) { this.elsewhere = null; return; }
+    this.elsewhere ??= { spent: 0, since: null };
+    this.elsewhere.since ??= Date.now();
+  }
+
+  /** The model thinking, or a step that waits for the person's answer, is no time spent at something else (Decision 138). */
+  private step(control: HostSurfaceContext, now: HostSurfaceStep): void {
+    const away = this.elsewhere;
+    if (this.lease?.control !== control || !away || (now === "doing") === (away.since !== null)) return;
+    this.elsewhere = { spent: this.awayFor(away), since: now === "doing" ? Date.now() : null };
   }
 
   assertReady(control: HostSurfaceContext): void {
@@ -319,7 +335,8 @@ export class ComputerDesk implements DeskContext {
         problem, version: status?.version ?? null },
       permissions: status ? { ...status.permissions } : null,
       presence: presenceOf(status),
-      control: { mode: this.mode, session_id: this.lease?.session_id ?? null, ...(this.lease?.control.plugin_id ? { plugin_id: this.lease.control.plugin_id } : {}), paused_reason: this.pausedReason, activity: this.activityNow },
+      control: { mode: this.mode, session_id: this.lease?.session_id ?? null, ...(this.lease?.control.plugin_id ? { plugin_id: this.lease.control.plugin_id } : {}), paused_reason: this.pausedReason, activity: this.activityNow,
+        ...([...this.waits.keys()].some(control => !this.without.has(control) && this.waitsFor(control) === "person") ? { awaited: true as const } : {}) },
       target: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name, tier: this.targetApp.verdict.tier, reason: this.targetApp.verdict.reason } : null,
       allowed_apps: this.options.settings.allowedAppIds(),
       record_id: this.lease?.record_id ?? null,
@@ -388,7 +405,7 @@ export class ComputerDesk implements DeskContext {
     this.abortAssessments(refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" }));
     if (lease.record_id) this.options.records.settle(lease.record_id, ended);
     if (this.mode === "assistant" || this.stopping === lease) { this.mode = "idle"; this.pausedReason = null; }
-    this.lease = this.stopping = this.letFirst = this.elsewhereAt = null;
+    this.lease = this.stopping = this.letFirst = this.elsewhere = null;
     this.targetApp = null;
     this.activityNow = null;
     this.produced.length = 0;
@@ -454,7 +471,7 @@ export class ComputerDesk implements DeskContext {
       const metadata = this.contexts.get(control);
       const record = this.options.records.start({ session_id: control.session_id, run_id: metadata?.run_id ?? null, project_id: metadata?.project_id ?? null, goal: metadata?.goal ?? "" });
       this.lease = { control, session_id: control.session_id, record_id: record.id };
-      this.taking = this.elsewhereAt = null;
+      this.taking = this.elsewhere = null;
       this.targetApp = null;
       this.mode = "assistant";
     }

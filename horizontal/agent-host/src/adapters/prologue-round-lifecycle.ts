@@ -291,6 +291,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     }
     observeSupplement(event);
     if (event.type === "steer-applied" || event.type === "steer-withdrawn") at.surface.words?.over(event.steerId);
+    at.surface.steps?.observe(event);
     at.reminders?.observe(event);
     deps.state.laterSteps.observe(started.run.ref.id, event);
     deps.folderChecks?.observe(input.session_id, started.run.ref.id, event);

@@ -1,4 +1,4 @@
-import { bindReadingChanges, paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { bindReadingChanges, paintReading, takenPictures, type TakenPicture } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
@@ -42,3 +42,12 @@ export function cite(): void {
   for (const mark of thread.querySelectorAll<HTMLElement>("[data-cite]")) previews.bind(mark, { title: mark.dataset.cite!, read: async () => ({ excerpt: "还差 6 份", open: back => { returned = back; } }) });
 }
 export const comeBack = () => returned?.();
+
+export const watched: string[] = [];
+/** The pictures a round took, drawn again in one block as more of them come: while it goes on, a press opens the page it is at. */
+export function pictures(taken: readonly TakenPicture[], live: boolean): void {
+  let block = thread.querySelector<HTMLElement>("#pictures");
+  if (!block) { block = document.createElement("article"); block.id = "pictures"; thread.append(block); }
+  const read = async () => ({ media_type: "image/svg+xml", data: btoa('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>') });
+  for (const node of takenPictures(block, taken, read, (before, after) => before !== after, live ? () => { watched.push(String(taken.length)); } : undefined)) block.append(node);
+}

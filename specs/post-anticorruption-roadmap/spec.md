@@ -234,7 +234,7 @@
 | [66](reference/batches/66.md) | [`66-1` · Goal 长跑模式、写后报错当轮即时自修与简明检查命令／真实结果证据写回同一验收卡](reference/batches/66.md#batch-66-item-1) （**→ [`115-7`](reference/batches/115.md#batch-115-item-7)**，[决定 76](reference/decisions.md#decision-76)） |
 |  | [`66-2` · 默认「本地检查＋1 路综合 AI 评审」（共享缓存前缀 5 路多代理评审／简化与安全专科／对抗验证按需手动开启，PR 2，对齐决定 70 `D-43`）](reference/batches/66.md#batch-66-item-2) （**→ [`115-8`](reference/batches/115.md#batch-115-item-8)**，[决定 73](reference/decisions.md#decision-73)） |
 | [67](reference/batches/67.md) | [`67-1A` · `git` 插件提交签名、PR Base 分支防提权清洗与紧凑 PR／CI／评论跟进（支持手动点＋本人 GitHub 评论指令，无 Git 优雅降级）](reference/batches/67.md#batch-67-item-1a) （**→ [`115-9`](reference/batches/115.md#batch-115-item-9)**，[决定 76](reference/decisions.md#decision-76)） |
-|  | [`67-1B` · Coding 挂接 `system.computer` 桌面操控与共用右栏浏览器排队及三语 OCR 围栏（PR 2，守 Coding 样式零增长）](reference/batches/67.md#batch-67-item-1b) （**→ [`115-4`](reference/batches/115.md#batch-115-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
+|  | [`67-1B` · Coding 挂接 `system.computer` 桌面操控、右栏浏览器及三语 OCR 围栏（PR 2，守 Coding 样式零增长）](reference/batches/67.md#batch-67-item-1b) （**→ [`115-4`](reference/batches/115.md#batch-115-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`67-2` · 评测集录入：公开基准（Terminal-Bench／SWE-bench Verified 子集）+ Molis 黄金 E2E 基线（按决定 76 解耦他批技能题）](reference/batches/67.md#batch-67-item-2) （**→ [`115-13`](reference/batches/115.md#batch-115-item-13)**，[决定 76](reference/decisions.md#decision-76)） |
 | [68](reference/batches/68.md) | [新插件交付后半与 14 个样例 → 并入 114](reference/batches/68.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [69](reference/batches/69.md) | [`69-1` · 情境 W5 跨窗格／iframe 防卡死拖放底座与按落点轻重分级放入（串行 2 PR，PR 1：按需懒加载零首屏增长）](reference/batches/69.md#batch-69-item-1) （**→ [`119-4`](reference/batches/119.md#batch-119-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
@@ -352,7 +352,7 @@
 |  | [`115-2` · 联网与下载、工作区外授权和长期命令规则](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
 |  | [`115-2A` · TaskBoard 与长程任务执行](reference/batches/115.md#batch-115-item-2a) |
 |  | [`115-3` · 用户 Hooks、统一写后校验与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
-|  | [`115-4` · 桌面操控与右栏浏览器验证（人永远最高优先＋单 FIFO 队列）](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
+|  | [`115-4` · 桌面操控与右栏浏览器验证（人永远最高优先；一个对话一个页面，电脑排队，[决定 138](reference/decisions.md#decision-138)）](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
 |  | [`115-5` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行](reference/batches/115.md#batch-115-item-5)（原 `84-A`，前移） |
 |  | [`115-6` · 外部 AI 工具会话直接控制与运行中交接（平台统一会话条）](reference/batches/115.md#batch-115-item-6)（原 `60-1`） |
 |  | [`115-7` · Goal 长跑模式、写后即时自修与检查结果进验收卡](reference/batches/115.md#batch-115-item-7)（原 `66-1`，消费 `62-0`/`62-4A` Goal 底座） |

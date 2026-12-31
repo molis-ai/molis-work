@@ -14537,7 +14537,6 @@
     "workbench.mainline.new-item": "New work item",
     "workbench.mainline.new-item-placeholder": "What’s next?",
     "workbench.mainline.resume-draft": "Continue draft",
-    "workbench.mainline.light-kicker": "Work item",
     "workbench.mainline.item-type": "Work item type",
     "workbench.mainline.create": "Add",
     "workbench.mainline.create-as": "Create as {kind}",

@@ -339,10 +339,11 @@ export async function continueRound(page: Page, runId: string | null, asks?: { r
     // A plan round continues on its own graph; everything else starts a fresh round that the Host gives its own record of where the
     // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server.
     await startRound(page, id, undefined, next.intent, modelValue, currentSelection(page, id), { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...asks });
+    if (s.current !== id || !page.lifetime.alive) return;
     if (!asks || "board_go_on" in asks) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);
-    await readCurrent(page);
+    if (s.current === id) await readCurrent(page);
   } catch (error) {
     if (s.current === id) status(page, { error });
   } finally {

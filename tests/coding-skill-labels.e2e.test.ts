@@ -33,6 +33,8 @@ test("A Coding pick and the run details follow the exact installation's current 
     await page.wait("!!document.querySelector('[data-coding-test]')");
     const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
       import { ROUND_CLICKS, bindSkillRedo } from "./plugins/native/coding/src/browser/main/click-round.ts";
+      import { createRoundReading } from "./plugins/native/coding/src/page/round-reading.ts";
+      import { codingTimelineWords } from "./plugins/native/coding/src/page/timeline-words.ts";
       import { inputReceipts } from "./plugins/native/coding/src/browser/input-receipts.ts";
       import { foldTurn } from "./plugins/native/coding/src/browser/main/run-folds.ts";
       import { visibleRun } from "./plugins/native/coding/src/rounds.ts";
@@ -46,30 +48,34 @@ test("A Coding pick and the run details follow the exact installation's current 
       globalThis.operations = async (locale, packs, ref) => {
         const restore = installTextForTest({ locale, packs }), listeners = new AbortController();
         try {
-          const op = document.createElement("button"), node = document.createElement("section");
-          op.dataset.codingRerunChecks = "first";
-          op.dataset.codingCheckCall = "original-check";
-          const first = { ref: { session_id: "sdk", run_id: "first" }, frozen: { role_id: "builder" },
-            activity: [{ call_id: "original-check", name: "run-command", state: "completed", command_end: 0, target: "pnpm check @test.ts" }] };
-          const check = { ...first, ref: { ...first.ref, run_id: "check" }, round: { request: t.text("coding.round.card.rerun-check") } };
-          const sent = [], s = { allRuns: [first, check], current: "app", intent: "discuss", workspaceId: "w" };
+          const node = document.createElement("section"), reading = createRoundReading(codingTimelineWords(t.text));
+          const write = { call_id: "write", name: "write", activity_kind: "file-change", state: "completed", target: "src/test.ts" };
+          const first = { ref: { session_id: "sdk", run_id: "first" }, phase: "completed", turns: [], frozen: { role_id: "builder" },
+            activity: [write, { call_id: "original-check", name: "run-command", activity_kind: "command", state: "completed", command_end: 0, target: "pnpm check @test.ts" }, { ...write, call_id: "later" }] };
+          const project = { ...first, ref: { ...first.ref, run_id: "project" }, activity: [write] };
+          const check = { ...first, ref: { ...first.ref, run_id: "check" }, frozen: { role_id: "reader" }, round: { request: t.text("coding.round.card.rerun-check") } };
+          const sent = [], s = { allRuns: [first, check, project], lastRun: project, current: "app", intent: "execute", workspaceId: "w" };
           for (const name of ["methodSelections", "mcpSourceSelections", "materialSelections",
             "characterSelections", "characterSkills"]) s[name] = new Map();
           const done = Promise.withResolvers();
           const page = { s, q: () => node, turns: node, lifetime: { alive: true,
             listen: (on, type, handler) => on.addEventListener(type, handler, { signal: listeners.signal }) },
             refs: { draft: { owns: () => true },
-              composerModels: { value: () => '["p","m"]', effort: () => ({}), controls: ({ sending }) => { if (sent.length === 2 && !sending) done.resolve(); } },
+              composerModels: { value: () => '["p","m"]', effort: () => ({}), controls: ({ sending }) => { if (sent.length === 3 && !sending) done.resolve(); } },
               inputReceipts: inputReceipts({ api: async (path, method, body) => {
                 sent.push(JSON.parse(JSON.stringify(body)));
                 throw new Error(t.text("coding.turn.redo-unavailable"));
               } }) } };
-          const handler = ROUND_CLICKS.find(([selector]) => op.matches(selector))[1];
-          await handler(page, op);
-          if (sent.length !== 1) throw new Error(node.textContent || "No check was sent");
+          for (const run of [first, project]) {
+            node.innerHTML = reading.draw(run, { goesOn: run === project, children: new Map(), answers: new Map() }).after;
+            const op = node.querySelector("[data-coding-read-check]");
+            const handler = ROUND_CLICKS.find(([selector]) => op.matches(selector))[1];
+            await Promise.all([handler(page, op), handler(page, op)]);
+          }
+          if (sent.length !== 2 || s.intent !== "execute") throw new Error("Expected one read per check and the initial composer choice");
           bindSkillRedo(page);
           document.dispatchEvent(new CustomEvent("molis:skill-redo", { detail: { reply: "coding:check", named: [{ ref }] } }));
-          if (sent.length !== 2) throw new Error(node.textContent || "No redo was sent");
+          if (sent.length !== 3) throw new Error(node.textContent || "No redo was sent");
           await done.promise;
           return { sent, error: node.textContent };
         } finally { listeners.abort(); restore(); }
@@ -124,16 +130,15 @@ test("A Coding pick and the run details follow the exact installation's current 
         ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), catalog, body.runs[0]])})`);
       const { sent, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; error: string }>(`operations(...${JSON.stringify([
         locale, ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), ref])})`);
-      assert.deepEqual(sent[0]!.continued_from, { session_id: "sdk", run_id: "first" });
-      assert.equal(sent[0]!.rerun_check, "original-check");
-      assert.equal(sent[0]!.intent, "execute");
-      assert.ok(!("task" in sent[0]!) && !("material_notice_offsets" in sent[0]!));
-      assert.ok(!JSON.stringify(sent[0]).includes("pnpm check @test.ts"), "only the source run can supply the command");
-      assert.equal(sent[1]!.repeat_run_id, "check");
-      assert.equal(sent[1]!.intent, "execute");
-      assert.deepEqual(sent[1]!.named_skills, [ref]);
-      assert.equal(sent[1]!.auto_skills, false);
-      assert.ok(!("task" in sent[1]!) && sent.every(entry => !("original_input" in entry)));
+      for (const [index, run_id, request] of [[0, "first", { call_id: "original-check" }], [1, "project", "project"]] as const) {
+        assert.deepEqual(sent[index]!.continued_from, { session_id: "sdk", run_id });
+        assert.deepEqual(sent[index]!.read_check, request);
+      }
+      assert.ok(!JSON.stringify(sent).includes("pnpm check @test.ts"), "only the source run can supply the command");
+      assert.equal(sent[2]!.repeat_run_id, "check");
+      assert.deepEqual(sent[2]!.named_skills, [ref]);
+      assert.equal(sent[2]!.auto_skills, false);
+      assert.ok(sent.every(entry => entry.intent === "discuss" && !("task" in entry || "material_notice_offsets" in entry || "original_input" in entry)));
       assert.equal(error, pageText(locale, "coding")("coding.turn.redo-unavailable"));
       assert.deepEqual(wake, [pageText(locale, "coding")("coding.turn.wait-ended"), "📖  Review @mine.ts"]);
       assert.deepEqual(answered, [pageText(locale, "coding")("coding.turn.answer-received"), "📖  Review @mine.ts"]);

@@ -224,7 +224,7 @@ test("User Decision 5 memory card renders naming empty guidance and always-refer
   assert.match(genericEmpty, /此卡片中还没有记忆。/u);
 
   const row = (n: number) => ({
-    memory_id: `m-${n}`, text: `规则 ${n}`, cards: ["c1"], spaces: ["*"], kind: "convention", source: "manual",
+    memory_id: `m-${n}`, version: 1, text: `规则 ${n}`, cards: ["c1"], spaces: ["*"], kind: "convention", source: "manual",
     basis: "explicit", state: "active" as const, state_reason: null, expires_at: null, always: true as const,
     looked_at: "2026-12-29T00:00:00.000Z", character: null, said: null,
   });

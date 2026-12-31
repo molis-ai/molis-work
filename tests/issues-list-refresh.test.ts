@@ -70,7 +70,6 @@ function makePage(api: IssuesPage["api"]) {
   more.hidden = true;
   const elements: Record<string, FakeEl> = { list, "list-error": listError, more };
   // The main page has a root but no side-panel search controls.
-  const root = new FakeEl("div");
   root.append(listError, list, more);
   const page = {
     el: { root, list, desc: new FakeEl("textarea") },

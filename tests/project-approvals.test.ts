@@ -142,11 +142,12 @@ test("APR-19 a synced rule and its local replacement refer to the same scope reg
   value.rules[0]!.scope_json = spaced;
   receiver.receive({ ...sent, revision: 1, value });
   assert.deepEqual(receiver.conflicts(), []);
-  assert.equal(approvalRequiresPerson(local.read(), scope), true);
+  const active = () => local.read(false, owner).rules.map(rule => [rule.scope, rule.requires_person]);
+  assert.deepEqual(active(), [[scope, true]]);
   assert.equal(value.rules[0]!.scope_json, spaced, "the original sync message stays intact");
   await local.change({ kind: "set", scope, requires_person: false }, person.actor_id, at, current);
   assert.equal(local.read(false).rules.length, 1);
-  assert.equal(approvalRequiresPerson(local.read(), scope), false);
+  assert.deepEqual(active(), [[scope, false]]);
   assert.equal(local.read().rules.find(rule => rule.id === first.rules[0]!.id)?.state, "replaced");
   sender.acknowledge(sent.key, sent.operationId, 1);
   const replacement = receiver.next()!;

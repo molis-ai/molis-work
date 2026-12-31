@@ -296,7 +296,7 @@ test("session index: the public listing cannot attribute another installation's 
     const metadata = page.records.find(r => r.id === "mine")!.metadata;
     return { ...page, records: page.records.map(record => ({ ...record, metadata })) };
   });
-  const { found, damaged } = await reading.listOf(indexOwner);
+  const { found, damaged } = await reading.listOf([indexOwner]);
   assert.deepEqual(found.map(one => one.id), ["mine"]);
   assert.equal(damaged, 2);
   assert.equal((await index.read("other"))?.owner.install_id, "different");
@@ -309,7 +309,7 @@ test("session index: a damaged record on a later page blocks deletion without hi
   const storage: SessionStorage = host.storage;
   const reading = viewWithList(host, async query => query.cursor === "last" ? { records: [], damaged: ["unreadable"] }
     : { ...await storage.list(query), cursor: "last" });
-  const { found, damaged } = await reading.listOf(indexOwner);
+  const { found, damaged } = await reading.listOf([indexOwner]);
   assert.deepEqual(found.map(one => one.id), ["mine"]);
   assert.equal(damaged, 1);
   await assert.rejects(reading.ownedBy(indexOwner.project_id), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
@@ -337,7 +337,9 @@ test("session index: removing a conversation cannot reclaim another owner's reso
     }
     const revoked: string[] = [];
     let reads = 0, ended = 0;
+    const closed: string[][] = [];
     const lifecycle = sessionsPort({
+      surfaces: () => ({ over: async (project: string, id: string) => { closed.push([project, id]); } }),
       state, index: { read: async (id: string) => {
         assert.ok(++reads <= 8, "bounded traversal");
         return id === head.ref.id ? head : previous;
@@ -354,11 +356,13 @@ test("session index: removing a conversation cannot reclaim another owner's reso
       assert.deepEqual(revoked, ["head", "previous"]);
       assert.equal(state.sourceLinks.size, 0);
       assert.equal(ended, 1);
+      assert.deepEqual(closed, [[indexOwner.project_id, previous.ref.id]]);
     } else {
       await assert.rejects(removing, { code: "agent.history_invalid" }, condition);
       assert.deepEqual(revoked, []);
       assert.equal(state.sourceLinks.size, 2);
       assert.equal(ended, 0);
+      assert.deepEqual(closed, []);
     }
   }
 });

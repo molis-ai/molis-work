@@ -492,7 +492,7 @@ test("JPRV-02 editing a note in one window preserves its new date in another, in
   const { bound, caller, service } = fixture(t);
   const day = "2026-09-03", moved = "2026-09-05";
   const { note } = await bound.invoke(a.saveNote, { body: "讨论时间", day });
-  const state: JellyState = { tab: "notes", selected: day, anchor: day, mode: "month", dayNote: blankNote(day), note: blankNote(),
+  const state: JellyState = { tab: "notes", selected: day, anchor: day, mode: "month", dayNote: blankNote(day), note: blankNote(), quickDrafts: new Map(),
     notes: [], noteQuery: "", notesCursor: null, noteRead: false, notesRead: false, categoriesOpen: false, notice: null,
     categories: [], occurrences: [], loaded: null, filter: new Set(), query: "", load: "ready", error: null, draft: null, picked: new Set() };
   let onSave: (() => Promise<void>) | undefined;

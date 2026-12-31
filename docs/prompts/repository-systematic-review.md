@@ -112,7 +112,7 @@ For each plugin check:
 - the user task forms a complete loop; no placeholders, half implementations, unreachable or broken features;
 - registration, protocols, events and external entries are in place; inputs, outputs, persistence and artifacts agree;
 - it does not cross a domain owner or import another plugin's implementation; it does not duplicate a platform capability or miss one it should share;
-- install, first run, configuration change, disable and uninstall behave correctly; an upgrade is a new plugin (an optional `supersedes` migration only when the new plugin declares it); uninstalling and reinstalling keeps granted permissions;
+- install, first run, configuration change, disable and uninstall behave correctly; an upgrade that comes from elsewhere may be a new plugin, and one the person makes in Studio stays the same plugin, decision 150 (an optional `supersedes` migration only when the new plugin declares it); uninstalling and reinstalling keeps granted permissions;
 - permission revocation, failure, cancellation, concurrency and recovery are complete; empty data, first use, missing dependencies and no configured model have a reasonable path;
 - tests cover real behaviour.
 

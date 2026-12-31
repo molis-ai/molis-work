@@ -1,6 +1,6 @@
 import { type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { accountTransition } from "../account-transition.js";
+import { accountTransition, type TransitionPurpose } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
 import { clearReload, offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
 import { displayedLanguage, frameEnvironment, openingFrameLanguage } from "./appearance.js";
@@ -469,10 +469,10 @@ export async function mountFrame(
     businessScope.whenVisible(() => () => { pasted = null; });
     const draftWork = new Set<Promise<void>>(), pageReads = new Map<number, AbortController>();
     const flushes = new Map<number, { resolve(edited: boolean): void; reject(error: Error): void }>();
-    const flush = () => new Promise<boolean>((resolve, reject) => {
+    const flush = (purpose: TransitionPurpose) => new Promise<boolean>((resolve, reject) => {
       scope.assertCurrent(); draftsPrepared = false;
       if (!childConnected || (staticFrame && !editor)) { resolve(false); return; }
-      const id = ++flushSequence; flushes.set(id, { resolve, reject }); port.postMessage({ type: "draft-flush", id });
+      const id = ++flushSequence; flushes.set(id, { resolve, reject }); port.postMessage({ type: "draft-flush", id, quitting: purpose === "quit" });
     });
     scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; flushes.clear(); port.postMessage({ type: "draft-resume" }); }));
     scope.own(() => { for (const pending of flushes.values()) pending.reject(new Error("View closed")); flushes.clear(); for (const c of pageReads.values()) c.abort(); pageReads.clear(); });
@@ -534,7 +534,7 @@ export async function mountFrame(
       ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
       ...(bridge ? { bridge } : {}),
       interactionClaimSecret: handlers.interactionGate.claimSecret,
-      teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
+      readActions: grant.read_actions, teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
       search: slot ? "" : location.search, origin: location.origin, pluginId: pack.plugin_id, bundle: pack.bundle, surface: pack.id,
       ...(code.module ? { module: code.module } : {}), searchRow: pack.searchRow, recordRow: pack.recordRow,
       nativeFiles: Boolean(nativeFileInvoke()), shortcuts: handlers.navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)),

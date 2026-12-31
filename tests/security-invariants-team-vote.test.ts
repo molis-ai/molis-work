@@ -45,19 +45,28 @@ async function teamSpace(t: TestContext, plugins: string[] = [], desk: ActionDef
     assertCurrent() { if (!account.current) throw new Error("another account"); }, accessToken: async () => { await account.onToken?.(); return "token"; } };
   // Her own space and the team's in one installation, as signing in leaves them; the team's rights and her models are read from there.
   const installation = await realpath(await mkdtemp(join(tmpdir(), "team-vote-")));
-  t.after(() => rm(installation, { recursive: true, force: true }));
-  const [, home] = [undefined, TEAM].map(teamId => {
-    const space = accountSpace(lease as never, teamId), directory = accountReplicaHome(installation, lease as never, space);
-    prepareAccountReplicaHome(installation, directory);
-    ensureStorageSpace(directory, space);
-    return directory;
-  }) as [string, string];
   const projectAccess: TeamSpaceStatus["projectAccess"][number][] = [];
-  const status: TeamSpaceStatus = { teamId: TEAM, role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false, limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
-    membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
-  t.after(bindTeamCatalogAuthority(home, { assertCurrent() {}, currentStatus: () => status, readStatus: async () => status }));
-  t.after(bindTeamAi(home, installation, { lease: lease as never, teamId: TEAM, assertCurrent() {} }));
-  const f = await serveHomeRuntime(t, { homeDirectory: home }, { cloudImLease: lease as never });
+  let runtime: Awaited<ReturnType<typeof serveHomeRuntime>> | undefined;
+  try {
+    const [, home] = [undefined, TEAM].map(teamId => {
+      const space = accountSpace(lease as never, teamId), directory = accountReplicaHome(installation, lease as never, space);
+      prepareAccountReplicaHome(installation, directory);
+      ensureStorageSpace(directory, space);
+      return directory;
+    }) as [string, string];
+    const status: TeamSpaceStatus = { teamId: TEAM, role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false, limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
+      membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    t.after(bindTeamCatalogAuthority(home, { assertCurrent() {}, currentStatus: () => status, readStatus: async () => status }));
+    t.after(bindTeamAi(home, installation, { lease: lease as never, teamId: TEAM, assertCurrent() {} }));
+    runtime = await serveHomeRuntime(t, { homeDirectory: home }, { cloudImLease: lease as never });
+  } finally {
+    // Node runs these hooks in registration order. The installation includes the Home still used by the server and its background work.
+    t.after(async () => {
+      if (runtime) assert.deepEqual([runtime.server.listening, runtime.host.lifecycle()], [false, "closed"]);
+      await rm(installation, { recursive: true, force: true });
+    });
+  }
+  const f = runtime;
   const project = await f.project("团队项目");
   projectAccess.push({ projectId: project.project_id, role: "manager", responsible: 1, explicitRole: "manager", deleted: 0, epoch: 0, revision: 1 });
   for (const id of plugins.map(builtinPluginUuid)) await addProjectPlugin(f.web, project.project_id, id);

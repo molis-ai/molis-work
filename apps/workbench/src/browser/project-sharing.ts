@@ -1,5 +1,6 @@
 import type { ProjectRole } from "@molis-ai/molis-work-contracts/platform/storage";
 import { openPageDialog } from "./page-dialog.js";
+import { askTeam } from "./team-workbench.js";
 
 interface Person { userId: string; membershipId: string; name: string; role: string }
 interface Invitation { id: string; role: ProjectRole; kind: "invite" | "transfer" | "designate" | "reinstate" }
@@ -105,10 +106,10 @@ function privateAnswer(root: HTMLDetailsElement, discussion: boolean, signal: Ab
     question.disabled = true;
     output.textContent = globalThis.t.text("workbench.team-ai.running");
     try {
-      const result = await molisWorkRequest<{ text: string; label: string; truncated?: boolean }>("/api/team-ai", {
-        method: "POST", key: requestId, signal, body: { teamId: root.dataset.team, projectId: root.dataset.projectSharing,
-          source: source.value, track: "managed", prompt: question.value, requestId },
-      });
+      const result = await askTeam({
+        teamId: root.dataset.team, projectId: root.dataset.projectSharing, source: source.value,
+        track: "managed", prompt: question.value, requestId,
+      }, signal);
       if (!signal.aborted && root.open && root.isConnected) output.textContent = [result.label, result.text,
         ...(result.truncated ? [globalThis.t.text("common.model.answer-truncated")] : [])].join("\n");
     } catch {

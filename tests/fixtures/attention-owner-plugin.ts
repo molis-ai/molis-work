@@ -31,8 +31,8 @@ export function attentionOwnerPlugin(name = "attnowner") {
     object({ entry_id: { type: "string" }, status: { type: "string" } }, ["entry_id", "status"]));
   const forge = action<{ set: string; values?: PluginSqlValue[]; entry_id: string }, number>("forge", [write], "command",
     object({ set: { type: "string" }, values: { type: "array" }, entry_id: { type: "string" } }, ["set", "entry_id"]));
-  const list = action<{ waiting?: boolean; page_size?: number; cursor?: string }, AttentionPage<PluginAttentionEntryRecord>>("list", [PLUGIN_ATTENTION_READ_PERMISSION], "query",
-    object({ waiting: { type: "boolean" }, page_size: { type: "number" }, cursor: { type: "string" } }));
+  const list = action<{ waiting?: boolean; active?: boolean; page_size?: number; cursor?: string }, AttentionPage<PluginAttentionEntryRecord>>("list", [PLUGIN_ATTENTION_READ_PERMISSION], "query",
+    object({ waiting: { type: "boolean" }, active: { type: "boolean" }, page_size: { type: "number" }, cursor: { type: "string" } }));
   const drop = action<{ subject_type: string; subject_id: string }, number>("drop", [write], "command",
     object({ subject_type: { type: "string" }, subject_id: { type: "string" } }, ["subject_type", "subject_id"]));
   const settle = action<{ owner_plugin_uuid: string; entry_id: string; status: AttentionStatus; seen_revision: number }, PluginAttentionEntryRecord>("settle",
@@ -68,7 +68,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
           return attentionEntries(tx, attention).deleteSubject(subject_type, subject_id);
         }) },
         { ...list, handle: (_caller, input) => {
-          const { waiting, ...page } = input as { waiting?: boolean; page_size?: number; cursor?: string };
+          const { waiting, ...page } = input as { waiting?: boolean; active?: boolean; page_size?: number; cursor?: string };
           const service = context.services!.attention!;
           return waiting ? service.listWaiting(page) : service.list(page);
         } },

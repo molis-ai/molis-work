@@ -1,7 +1,7 @@
 import { nonEmptyString, objectSchema, skillRefSchema, parseSkillRefs } from "../platform/shared-helpers.js";
 import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 import { externalToolIdsWith } from "../platform/external-tools.js";
-import { inputSchemaFor, ACTION_REFERENCE_SCHEMA, type InferActionInput } from "../platform/action-types-meta.js";
+import { inputSchemaFor, ACTION_REFERENCE_SCHEMA, referencesAction, type ActionUsagePart, type ActionUsagesInput, type InferActionInput } from "../platform/action-types-meta.js";
 import { type ActionSchema, type ExactActionReference, parseExactActionReferences, type ActionDefinition } from "../platform/actions.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprints.js";
 import type { SkillRef } from "../services/agent-definitions.js";
@@ -337,6 +337,12 @@ export type CharacterRoleAvailability = { available: true } | { available: false
 /** What a role asks of a run: its tools, and the names of the Skills it imported (a run may pick some). */
 type CharacterRoleTools = Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> & { imported_skills?: CharacterImportedSkillEntry[] };
 export type CharacterImportedSkillEntry = { id: string; name: string; compatibility: "portable" | "native-only"; reason?: string };
+
+/** What was asked about that a role may use, by the actions and Skills it names: for whoever answers where those are used. */
+export const roleUsageParts = ({ action_tools, skills }: Pick<CharacterRoleContent, "action_tools" | "skills">, asked: ActionUsagesInput): ActionUsagePart[] => [
+  ...(action_tools ?? []).filter(ref => referencesAction(ref, asked)).map(ref => ({ kind: "action" as const, id: ref.capability_id })),
+  ...(skills ?? []).flatMap(({ source, skill_id }) => source.kind === "plugin" && source.plugin_id === asked.plugin_id ? [{ kind: "skill" as const, id: skill_id }] : []),
+];
 
 /** One of the person's originals: where it is used and whether it can be chosen. */
 export type CharacterOriginalEntry = CharacterRoleTools & {

@@ -1,5 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { reply } from "./fixtures/fixture-replies.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
 import { desktopState, surfaceContext } from "./fixtures/surface-target.js";
@@ -48,18 +49,6 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   throw new Error(`Expected ${what} not reached`);
 }
 
-function reply(tool?: { name: string; input: unknown }, text = "Done."): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name: tool.name, input: {} } : { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 /**
  * A page that starts blank; opening a site changes its scope, as the real driver's does. Like the real driver it reads
  * the person's blocks as they stand, and refuses a blocked site before looking or acting.
@@ -106,7 +95,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
-    return (script[turn++] ?? (() => reply()))(body);
+    return (script[turn++] ?? (() => reply(undefined, "Done.")))(body);
   }));
   const permissions = testPermissionService(), queue = new AgentReviewQueue({ permissions }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,

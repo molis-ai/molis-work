@@ -58,6 +58,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-conflict__title svg{width:var(--icon-md);height:var(--icon-md);color:var(--tone-attention)}
 .wb-conflict__pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .wb-conflict__pair>*{min-width:0;overflow-wrap:anywhere}
+.wb-conflict__pair p{white-space:pre-wrap}
 .wb-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .wb-actions--end{justify-content:flex-end;width:100%}
 .wb-edit{display:grid;gap:8px;max-width:60ch}
@@ -158,7 +159,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-source:disabled{cursor:default;opacity:.6}
 .wi-tag{display:inline-block;margin-inline-end:10px;padding:0 8px;border-radius:var(--r-tag);background:var(--surface-soft);color:var(--ink-soft);font-size:12px;line-height:20px;font-weight:530;letter-spacing:0;white-space:nowrap;vertical-align:3px}
 .wi-head .wi-tag{margin:0;vertical-align:0}
-.wi-edited{margin-inline-start:12px;color:var(--muted);font-size:12px;font-weight:400;letter-spacing:0;white-space:nowrap}
+.wi-edited,.wi-unsourced{margin-inline-start:12px;color:var(--muted);font-size:12px;font-weight:400;letter-spacing:0;white-space:nowrap}
 .wi-gap{margin-top:18px!important;color:var(--muted);font-size:15px;line-height:1.7}
 .wi-gap strong{color:var(--tone-blocked,var(--danger));font-weight:530}
 .wi-why{margin-top:-4px!important;color:var(--muted);font-size:15px}
@@ -177,7 +178,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-steps>h2,.wi-earlier>h2{margin-bottom:6px!important}
 .wi :is(.wi-step,.wi-main) small{flex:1;min-width:0;color:var(--muted);font-size:13px}
 .wi-step svg{width:12px;height:12px;align-self:center;color:var(--muted)}
-.wi-day{flex:none;width:84px;color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wi-day{flex:none;min-width:84px;color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .wi-kind{flex:none;width:52px;color:var(--muted);font-size:13px}
 .wi-opening{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wi-opening svg{width:13px;height:13px;margin-inline-end:7px;vertical-align:-2px}
@@ -198,7 +199,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-reads ul{display:block}
 .wi-reads label{min-height:44px}
 .wi-wide,.wi-chip--add span{display:none}
-.wi-day{width:64px}
+.wi-day{min-width:64px}
 .wi-item{gap:10px}
 .wi-begin .wi-note{margin-inline-start:0}
 .wi :is(.wi-step,.wi-main){flex-wrap:wrap;gap:2px 10px}

@@ -23,6 +23,7 @@ import { renderMemoryStage } from "./memory/ui.js";
 import { renderSessionsOverlays, renderSessionsStage } from "./sessions/ui.js";
 import { knowledgeClientTag } from "./settings-capability-tabs.js";
 import { renderInlinePageText } from "./language-resource.js";
+import { OPENING_BEHIND, renderOpened, renderOpeningFrame } from "./opening-page.js";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 
@@ -76,6 +77,8 @@ export interface WorkbenchShellPageView extends Pick<MolisWorkWebView, "stage_re
   workbench_space?: "local" | "personal" | "team";
   /** The personal space while the person's first run has not ended: its first card, with the round they left part-way when there is one. */
   first_run?: import("./project-home.js").FirstRunCard;
+  /** Whether the project had anything on its line when that was last kept: where its home's first things will stand is then shown while they are read. */
+  home_rows?: boolean;
   plugin_stages?: readonly string[];
   /** Host-owned failures are not plugin HTML and cannot request a page grant. */
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];
@@ -181,6 +184,8 @@ interface ShellMainBodyInput<TView extends WorkbenchShellPageView> {
   readonly selection: ResolvedShellStageSelection;
   readonly projectOptions: readonly ShellProject[];
   readonly title: string;
+  /** Just before the page's scripts. */
+  readonly complete?: string;
 }
 
 function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellMainBodyInput<TView>): string {
@@ -211,7 +216,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           <div class="tab-workspace-panes" data-tab-panes></div>
           <div class="tab-workspace-exclusive" data-tab-exclusive hidden></div>
           <div class="tab-workspace-pool" data-surface-pool hidden>
-            ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id, view.first_run)}
+            ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id, view.first_run, view.home_rows)}
             ${page?.html ?? ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
             ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}${renderMemoryStage()}
@@ -233,7 +238,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
     </main>
   </div>
   ${renderGlobalSearchOverlay(primitives)}
-  <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
+  <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}${input.complete ?? ""}
   <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }
 
@@ -246,6 +251,9 @@ FORM: 用户指定 continuous-workspace-v11；保留画布节点、分屏及真�
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 -->\n`;
 
+/** Where the document of a project that is not open yet is cut in two. */
+const CUT = "<!--opening-->";
+
 /** The shell's whole page: Workbench owns placement while plugin owners retain their own UI and facts. */
 export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPageView>(
   owners: WorkbenchShellPageOwners,
@@ -253,7 +261,11 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument } = owners;
   const primitives = { readText, escapeHtml, icon, htmlLang };
 
-  function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string): string {
+  /**
+   * The whole page; or, for a project that is not open yet, its two parts (opening-page.ts). `opening` needs only what the catalog and the
+   * Manifests say. `opened` goes on from it in the same document, whose head and body element are the first part's.
+   */
+  function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string, part: "whole" | "opening" | "opened" = "whole"): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
       rendered: view.plugin_stage_surfaces ?? [],
@@ -267,6 +279,30 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
     const appearance = owners.appearance?.current();
     const collection = selection.parts?.collection;
     const widthPreference = directoryWidthPreferenceScript(view.project?.project_id ?? "", collection ?? "current");
+    const attributes: WorkbenchDocumentRenderRequest["body_attributes"] = {
+      class: "immersive-workbench",
+      "data-board-view": collection,
+      "data-route-prefix": view.route_prefix,
+      "data-project-id": view.project?.project_id || "",
+      "data-project-title": view.project?.display_name || null,
+      "data-project-plugin-revision": view.project_plugin_revision ?? null,
+      "data-workbench-space": view.workbench_space ?? null,
+      "data-team-composer-drafts": view.team_composer_drafts ?? null,
+      "data-desktop-shell": "true",
+      "data-desktop-surface": selection.initialDesktopSurface,
+      "data-page-owner": selection.page?.owner ?? null,
+      "data-page-owns-address": selection.parts?.open_stage ? "true" : null,
+      "data-page-address-item": selection.parts?.address_item?.item_id ?? null,
+      "data-page-address-title": selection.parts?.address_item?.title ?? null,
+      "data-page-address-view": selection.parts?.address_item?.view ?? null,
+    };
+    const body = part === "opening"
+      ? renderOpeningFrame(primitives, { name: view.project?.display_name || title, projectId: view.project?.project_id ?? "", rows: view.home_rows === true, sprite: owners.renderIconSprite(),
+        bar: { sideTabs: projectSideTabs(enabledPlugins, view.route_prefix, directory), sideViews: { discussion: view.discussion } } }) + CUT
+      : (part === "opened" ? CUT + renderOpened(attributes, eventCursor) : "") + renderShellMainBody({
+        view, owners, primitives, enabledPlugins, directory, places, declared, selection, projectOptions, title,
+        ...(part === "opened" ? { complete: OPENING_BEHIND } : {}),
+      });
     const html = renderWorkbenchDocument({
       preamble_html: SHELL_DOCUMENT_PREAMBLE,
       lang: htmlLang(),
@@ -274,37 +310,11 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + receiveStationText(owners.catalogTextPacks),
       head_html: `<script>${themeBootstrapScript};${widthPreference}</script>
   <link rel="stylesheet" href="__WORKBENCH_CSS__">${appearanceHead(appearance)}`,
-      body_attributes: {
-        class: "immersive-workbench",
-        "data-board-view": collection,
-        "data-route-prefix": view.route_prefix,
-        "data-project-id": view.project?.project_id || "",
-        "data-project-title": view.project?.display_name || null,
-        "data-project-plugin-revision": view.project_plugin_revision ?? null,
-        "data-workbench-space": view.workbench_space ?? null,
-        "data-team-composer-drafts": view.team_composer_drafts ?? null,
-        "data-desktop-shell": "true",
-        "data-desktop-surface": selection.initialDesktopSurface,
-        "data-page-owner": selection.page?.owner ?? null,
-        "data-page-owns-address": selection.parts?.open_stage ? "true" : null,
-        "data-page-address-item": selection.parts?.address_item?.item_id ?? null,
-        "data-page-address-title": selection.parts?.address_item?.title ?? null,
-        "data-page-address-view": selection.parts?.address_item?.view ?? null,
-      },
-      body_html: renderShellMainBody({
-        view,
-        owners,
-        primitives,
-        enabledPlugins,
-        directory,
-        places,
-        declared,
-        selection,
-        projectOptions,
-        title,
-      }),
+      body_attributes: attributes,
+      body_html: body,
     });
-    return prefixLocalLinks(html, view.route_prefix);
+    const shown = part === "opening" ? html.slice(0, html.indexOf(CUT)) : part === "opened" ? html.slice(html.indexOf(CUT) + CUT.length) : html;
+    return prefixLocalLinks(shown, view.route_prefix);
   }
   return { renderMolisWorkWeb };
 }

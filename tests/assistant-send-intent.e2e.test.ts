@@ -3,7 +3,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSendInput, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -16,6 +16,47 @@ import { untilPasses } from "./fixtures/until-passes.js";
 
 const chrome = sharedGoalChrome();
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
+
+for (const retry of [false, true]) test(`CUI-18: first message keeps its original materials and setup method (${retry ? "retry" : "new attachment"})`, { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  let barrier = await sendBarrier(browser, [
+    { urlPattern: "*/api/assistant/methods", requestStage: "Response" },
+    { urlPattern: "*/api/assistant/send", requestStage: "Request" },
+  ]);
+  try {
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+    await browser.waitFor("document.body.hasAttribute('data-home-start')");
+    await browser.click("[data-assistant-composer] textarea");
+    const methods = await barrier.next();
+    assert.ok(methods.request.url.endsWith("/methods"));
+    await putInput(browser, "准备  周报");
+    await browser.click("[data-assistant-composer] [data-composer-send]");
+    const next = `[...document.querySelectorAll("[data-strip-key^='file:']")].some(item => item.innerText.includes("第二条的材料"))`;
+    if (!retry) { await putInput(browser, "再看这份", "第二条的材料"); await browser.waitFor(next); }
+    await barrier.release(methods);
+    const first = await barrier.next();
+    const body = JSON.parse(first.request.postData!) as AssistantSendInput;
+    assert.equal(body.text, "准备  周报");
+    assert.deepEqual(body.materials?.map(item => item.method?.kind === "skill" && item.method.ref.skill_id), ["space-setup"]);
+    if (retry) {
+      await barrier.drop(first); await barrier.close();
+      barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+      const check = "[data-assistant-composer] [data-composer-status-action=check]";
+      await browser.waitFor(`document.querySelector('${check}')`); await browser.click(check);
+      await browser.waitFor(`!document.querySelector('${check}') && document.querySelector('[data-assistant-composer] textarea').value === '准备  周报'`);
+      await browser.click("[data-assistant-composer] [data-composer-send]");
+      const again = await barrier.next();
+      assert.deepEqual(JSON.parse(again.request.postData!), body);
+      await barrier.release(again);
+      await browser.waitFor(CURRENT_WORK);
+      return;
+    }
+    await barrier.release(first);
+    await browser.waitFor(`${CURRENT_WORK} && !document.querySelector('[data-assistant-composer] .mw-composer[data-state=sending]')`);
+    assert.equal(await browser.evaluate(next), true);
+    assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "再看这份");
+  } finally { await barrier.close(); }
+});
 
 // W2-18-SEND-01: a real draft HTTP request holds Send while the person chooses B and prepares B's next message.
 test("W2-18-SEND-01: waiting for A's draft sends A's intent and preserves B's selection, draft and materials", { timeout: 90_000 }, async t => {

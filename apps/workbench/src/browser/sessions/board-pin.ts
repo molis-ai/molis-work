@@ -23,7 +23,7 @@ export function createSessionBoardPin({ detailEl, row, toast, signal }: Options)
     el.disabled = !place;
     el.setAttribute("aria-busy", String(!known && !problem));
     el.querySelector("[data-board-label]")!.textContent = uiText.text(known?.on ? "workbench.sessions.board.stop" : "workbench.sessions.board.start");
-    el.querySelector("small")!.textContent = problem ?? (!known ? "" : place ? uiText.text("workbench.sessions.board.place", { title: place.title })
+    el.querySelector("small")!.textContent = problem ?? (!known ? "" : known.handed_by && !place ? uiText.text("workbench.sessions.handed-by", { title: known.handed_by.title }) : place ? uiText.text("workbench.sessions.board.place", { title: place.title })
       : uiText.text(at.attribution.state === "unfiled" ? "workbench.sessions.board.unfiled" : "workbench.sessions.board.no-conversation"));
   }
 

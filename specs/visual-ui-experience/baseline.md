@@ -47,7 +47,7 @@
 
 ## 原始证据与复现
 
-测量脚本：[http-baseline.mjs](../../scripts/visual/http-baseline.mjs)。完整样本：[04](evidence/http-04.json)、[05](evidence/http-05.json)、[06](evidence/http-06.json)。原始文件保留响应头/响应体耗时、状态码、字节、环境、数据规模及进程统计；不输出控制令牌或真实数据。
+测量脚本：[http-baseline.mjs](../../scripts/visual/http-baseline.mjs)。完整样本 `evidence/http-04.json`、`http-05.json`、`http-06.json` 已移出当前工作树，可从 Git 历史 `a45ddf09fc` 取回（`git show a45ddf09fc:specs/visual-ui-experience/evidence/http-04.json`）。原始文件保留响应头/响应体耗时、状态码、字节、环境、数据规模及进程统计；不输出控制令牌或真实数据。
 
 ```sh
 pnpm install --frozen-lockfile --offline
@@ -91,7 +91,7 @@ node scripts/run-tests.mjs tests/workbench-asset-cache.test.ts tests/catalog-rea
 - 一次同步目录叫一轮（`packages/kernel/src/directory-pass.ts`）：提供方自身状态、模型设置、安装记录在轮内各读一次，轮外每次现读；读失败不留存。宿主的依赖检查在一轮发现里共用一份场景与绑定，内核 `usages`、`targets` 一次调用只算一份目录。
 - 证明：`tests/action-directory-pass.test.ts`（一轮只问一次、下一轮现读并看到变化、轮外不留、失败不留），以及受影响的 164 个文件（含 S-15 撤权、动作网关、场景、模型可用性）全部通过。
 
-**同条件对照**：同一台机器、同一时段交替运行 main（`origin/main` 干净工作树）与本分支各 3 个独立进程，负载 3.0–4.0；HTTP 每路径 30 次，浏览器为无头 Chrome、1440×900、动效开启（隐藏 `navigator.webdriver`）、新配置目录。原始数据与汇总脚本在 `evidence/2026-10-19-directory-pass/`（汇总：[summarize.cjs](evidence/2026-10-19-directory-pass/summarize.cjs)，`node summarize.cjs <该目录>`）；本分支各文件的 `commit` 是基点、`dirty` 计数是当时未提交的同一份改动。
+**同条件对照**：同一台机器、同一时段交替运行 main（`origin/main` 干净工作树）与本分支各 3 个独立进程，负载 3.0–4.0；HTTP 每路径 30 次，浏览器为无头 Chrome、1440×900、动效开启（隐藏 `navigator.webdriver`）、新配置目录。原始数据与汇总脚本原在 `evidence/2026-10-19-directory-pass/`（含 `summarize.cjs`，已移出当前工作树，可从 Git 历史 `a45ddf09fc` 取回）；本分支各文件的 `commit` 是基点、`dirty` 计数是当时未提交的同一份改动。
 
 | 路径 | main 中位数（p95 或范围） | 本分支 |
 | --- | ---: | ---: |
@@ -121,7 +121,7 @@ node scripts/run-tests.mjs tests/workbench-asset-cache.test.ts tests/catalog-rea
 - 切走时只记录滚动过的元素，不逐个读整个表面的 `scrollTop`（`scripts/client/system-tabs.ts`）；Goal 详情是否叠放先看开关再量宽度（`immersive-navigation.ts`）；删掉对隐藏标签行的 `scrollIntoView`（`frame-container.ts`，那一行始终隐藏）。
 - 样式条件改为元素上的标记：拖动目录宽度时工作区带 `is-tree-resizing`，分屏用已有的 `[data-split]`，市场有可用更新时切换器与菜单带 `data-market-updates`；插件创作台预览页的 `html:has(…)` 只看 `body` 的直接子元素。守卫：`tests/style-has-scope.test.ts`（页面根上的 `:has()` 只许看子元素，工作区、底栏、切换器上不许用 `:has()`；把旧规则放回去会失败），规则写进 DESIGN.md「Don't」。
 
-**同条件对照**：同一台机器、同一时段，本分支与回退这些源码改动后的同一分支（只差上面这些文件，测量脚本相同）各 3 个独立进程；无头 Chrome、1440×900、动效开启、新配置目录、种子数据；顺序 pages、home、todo、home、feed、home、issues、home、pages、home、todo、home，每次按下前若入口不在底栏就先打开切换器、等它的打开动效结束再量入口位置。原始数据、脚本与汇总在 `evidence/2026-10-19-click-path/`（脚本 [click-path.mjs](evidence/2026-10-19-click-path/click-path.mjs)，汇总 `node summarize.cjs <该目录>`，追踪归类在 `forced-style.txt`）。
+**同条件对照**：同一台机器、同一时段，本分支与回退这些源码改动后的同一分支（只差上面这些文件，测量脚本相同）各 3 个独立进程；无头 Chrome、1440×900、动效开启、新配置目录、种子数据；顺序 pages、home、todo、home、feed、home、issues、home、pages、home、todo、home，每次按下前若入口不在底栏就先打开切换器、等它的打开动效结束再量入口位置。原始数据、脚本与汇总原在 `evidence/2026-10-19-click-path/`（含 `click-path.mjs`、`summarize.cjs`、`forced-style.txt`，已移出当前工作树，可从 Git 历史 `a45ddf09fc` 取回）。
 
 | 每次按下（3 次运行共 36 次） | 回退 | 本分支 |
 | --- | ---: | ---: |

@@ -1228,3 +1228,178 @@ test("P2-6③ createClientLoader localizes load failures via common.error.unavai
     (globalThis as { t?: unknown }).t = savedT;
   }
 });
+
+test("mountHome cleans up shell-event stream and timers if initialization throws halfway through, isolates rollback errors, and avoids double-dispose", async () => {
+  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
+  const homeBundle = buildSync({
+    stdin: {
+      contents: `export { mountHome } from "./project-home.js";`,
+      resolveDir,
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    platform: "browser",
+    format: "iife",
+    globalName: "molisWorkHomeView",
+  }).outputFiles[0]!.text;
+
+  const activeTimers = new Set<number>();
+  let nextTimerId = 1;
+  const fakeSetTimeout = () => {
+    const id = nextTimerId++;
+    activeTimers.add(id);
+    return id;
+  };
+  const fakeClearTimeout = (id?: number) => {
+    if (id !== undefined) activeTimers.delete(id);
+  };
+
+  class StubEl extends EventTarget {
+    ownerDocument: unknown;
+    parentElement: StubEl | null = null;
+    dataset: Record<string, string> = {};
+    hidden = false;
+    open = false;
+    innerHTML = "";
+    textContent = "";
+    isConnected = true;
+    classList = { add() {}, remove() {}, toggle() { return true; }, contains: () => false };
+    constructor(ownerDocument: unknown) { super(); this.ownerDocument = ownerDocument; }
+    closest() { return null; }
+    contains() { return false; }
+    querySelector(_sel: string): StubEl | null { return null; }
+    querySelectorAll() { return []; }
+    replaceChildren() {}
+    setAttribute() {}
+    removeAttribute() {}
+    toggleAttribute() { return false; }
+    close() { this.open = false; }
+  }
+
+  const makeHarness = (withInterval: boolean) => {
+    const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
+    const win = Object.assign(new EventTarget(), {
+      location: loc,
+      history: { replaceState() {}, pushState() {} },
+      molisShellStreams: undefined as Map<string, unknown> | undefined,
+      ...(withInterval ? { setInterval: () => 0, clearInterval() {} } : {}),
+    });
+    const doc = Object.assign(new EventTarget(), {
+      documentElement: { lang: "en" },
+      hidden: false,
+      activeElement: null,
+      location: loc,
+      defaultView: win,
+      body: null as StubEl | null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => new StubEl(doc),
+    });
+    doc.body = new StubEl(doc);
+    const root = new StubEl(doc), groups = new StubEl(doc), status = new StubEl(doc);
+    const margin = new StubEl(doc), version = new StubEl(doc), peek = new StubEl(doc), peekContent = new StubEl(doc);
+    peek.querySelector = (sel: string) => sel === "[data-home-peek-content]" ? peekContent : null;
+    root.querySelector = (sel: string) => ({
+      "[data-home-groups]": groups,
+      "[data-home-status]": status,
+      "[data-home-margin]": margin,
+      "[data-home-version]": version,
+      "[data-home-peek]": peek,
+    })[sel] ?? null;
+
+    const ctx = vm.createContext({
+      window: win,
+      document: doc,
+      location: loc,
+      history: win.history,
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      HTMLElement: StubEl,
+      Element: StubEl,
+      Node: StubEl,
+      HTMLInputElement: class {},
+      HTMLSelectElement: class {},
+      HTMLTextAreaElement: class {},
+      MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+      CustomEvent,
+      Event,
+      AbortController,
+      AbortSignal,
+      DOMException,
+      URL,
+      URLSearchParams,
+      crypto,
+      CSS: { escape: (v: string) => v },
+      t: Object.assign((k: string) => k, { text: (k: string) => k }),
+      molisWorkRequest: { show() {} },
+      queueMicrotask,
+      setTimeout: fakeSetTimeout,
+      clearTimeout: fakeClearTimeout,
+      console,
+    });
+    vm.runInContext(homeBundle, ctx);
+    const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+      mountHome(host: Record<string, unknown>): { dispose(): void };
+    };
+    return { win, root, homeView };
+  };
+
+  // 1. Mid-mount throw (exact f522dde13d missing-setInterval failure) + a throwing later cleanup during rollback:
+  // rollback must isolate the secondary throw, still close molisShellStreams and offers, and rethrow the original TypeError.
+  const failing = makeHarness(false);
+  const origRemove = failing.root.removeEventListener.bind(failing.root);
+  failing.root.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => {
+    origRemove(type, listener, options);
+    if (type === "molis-work:view-refresh") throw new Error("secondary cleanup failure");
+  }) as typeof failing.root.removeEventListener;
+  let rollbackOffersCleared = 0;
+  assert.throws(() => failing.homeView.mountHome({
+    shown: () => true,
+    root: failing.root,
+    read: async () => ({}),
+    navigationFrom: () => () => false,
+    market() {},
+    settingsHref: () => "#",
+    offers: () => ({ refresh() {}, clear() { rollbackOffersCleared += 1; throw new Error("offers clear failure"); } }),
+    projectKey: "proj-1",
+    translate: (k: string) => k,
+    receipt() {},
+    changed() {},
+    offerApi: async () => ({}),
+    words: async () => {},
+  }), /setInterval/);
+
+  // Flush microtasks from the aborted shell-event-stream connect() so any leaked reconnect timer would surface.
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(failing.win.molisShellStreams, "shell-event stream map was instantiated before the mid-mount throw");
+  assert.equal(failing.win.molisShellStreams.size, 0, "failed mountHome must close and remove its shell-event stream even when a later cleanup throws");
+  assert.equal(rollbackOffersCleared, 1, "failed mountHome must still roll back host.offers()");
+  assert.equal(activeTimers.size, 0, "failed mountHome must leave zero pending reconnect timers");
+
+  // 2. Normal mount + dispose() tears down each resource at most once (no double offers.clear()).
+  const normal = makeHarness(true);
+  let normalOffersCleared = 0;
+  const mounted = normal.homeView.mountHome({
+    shown: () => false,
+    root: normal.root,
+    read: async () => ({}),
+    navigationFrom: () => () => false,
+    market() {},
+    settingsHref: () => "#",
+    offers: () => ({ refresh() {}, clear() { normalOffersCleared += 1; } }),
+    projectKey: "proj-1",
+    translate: (k: string) => k,
+    receipt() {},
+    changed() {},
+    offerApi: async () => ({}),
+    words: async () => {},
+  });
+  assert.ok(normal.win.molisShellStreams, "shell-event stream map instantiated on normal mount");
+  assert.equal(normal.win.molisShellStreams.size, 1, "shell-event stream is active before dispose()");
+  mounted.dispose();
+  assert.equal(normalOffersCleared, 1, "normal dispose() must invoke offers.clear() once, not twice");
+  assert.equal(normal.win.molisShellStreams.size, 0, "normal dispose() closes shell-event stream");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(activeTimers.size, 0, "normal dispose() leaves zero pending timers");
+});

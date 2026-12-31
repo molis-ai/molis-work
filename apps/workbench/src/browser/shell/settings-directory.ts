@@ -811,7 +811,7 @@ function resolveProjectSettingsRequest(
   const section = projectSectionFromPath(url.pathname, projectPrefix, projectSections);
   if (!section) return null;
   const extra = keptAddress(url, PROJECT_DEFAULTS, PROJECT_QUERY_EXTRAS, section);
-  const linkedItem = section === "kit" && new URLSearchParams(extra).has("install");
+  const linkedItem = section === "kit" && ["install", "draft_ref"].some(name => new URLSearchParams(extra).has(name));
   const guidanceTarget = section === "guidance" && url.searchParams.has("draft_ref");
   const fetchPath =
     linkedItem || guidanceTarget

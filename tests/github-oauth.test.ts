@@ -308,6 +308,22 @@ test("RAC-2542: a service whose token endpoint hangs holds up only its own autho
   assert.notEqual(hung.connection_id, live.connection_id);
 });
 
+test("with no sign-in open the device poller reads nothing until the database is written again, and a sign-in begun then is polled at the next tick", { timeout: 20_000 }, async t => {
+  const home = await homeOf(t), time = clock(t), remote = github(t);
+  let tick: (() => unknown) | undefined;
+  registerConnectorDevicePolling(home, { every: (task: { run: () => unknown }) => { tick = task.run; } } as never);
+  await tick!(); await tick!();
+  const prepared = t.mock.method(DatabaseSync.prototype, "prepare");
+  await tick!(); await tick!();
+  assert.equal(prepared.mock.callCount(), 0, "nothing was written since the last look");
+  prepared.mock.restore();
+  remote.options.polls = [tokenAnswer];
+  await startDeviceOAuth(home, START);
+  time.advance(6);
+  await tick!(); await settle();
+  assert.equal(remote.of(TOKEN_URL).length, 1);
+});
+
 test("RAC-2542: stopping the Host's periodic tasks aborts the polls in flight and waits for them: nothing is committed or written afterwards", { timeout: 20_000 }, async t => {
   const home = await homeOf(t), time = clock(t), remote = github(t);
   let tick: (() => unknown) | undefined, stop: (() => unknown) | undefined;

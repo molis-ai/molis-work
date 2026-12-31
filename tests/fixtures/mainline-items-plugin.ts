@@ -10,7 +10,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { ActionError, bindActionHandler, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionDefinition, type ActionExecutionContext, type ActionSubject,
   type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { definePresentationValuesAction, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { definePresentationValuesAction, PRESENTATION_SUBJECTS_AT_ONCE, PRESENTATION_VALUES_INPUT_SCHEMA, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type BackgroundPlugin } from "./home-background-plugin.js";
 import { startProjectPlugins } from "./plugin-callers.js";
@@ -31,7 +31,7 @@ export function notesPlugin() {
     notes: new Map<string, Note>(), memos: new Set<string>(),
     /** The request ids it was asked to make a note under, in order; a repeated id gives the same note. */
     creates: [] as Array<{ request_id: string; name: string; audience: string }>, made: new Map<string, string>(),
-    related: new Map<string, ActionSubject[]>(), next: new Map<string, WorkItemNextStep | null>(), nextCalls: 0, valuesCalls: 0,
+    related: new Map<string, ActionSubject[]>(), next: new Map<string, WorkItemNextStep | null>(), nextCalls: 0, valuesCalls: 0, /** Which notes each read of values asked for. */ valuesAsked: [] as string[][],
     /** Set to make the next 「建成」 fail after the note is made: a cancel or a lost answer on the way back. */
     failAfterCreate: false,
     /** Its reader says that a note opens on its own page. */
@@ -43,7 +43,10 @@ export function notesPlugin() {
   };
   const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", [READ]);
   const memoReader = defineSubjectContextAction("notes.memo.read", "memo", "便签", [READ]);
-  const values = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记显示字段", [READ]);
+  const reads = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记显示字段", [READ]);
+  // It refuses to answer for more at once than the platform asks for, as To-do and Pages do.
+  const values: typeof reads = { ...reads, action: { ...reads.action, input_schema: { ...PRESENTATION_VALUES_INPUT_SCHEMA, properties: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties,
+    subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: PRESENTATION_SUBJECTS_AT_ONCE } } } } };
   const create = defineItemCreateAction("notes.items.create", { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: [WRITE] });
   const related = defineItemRelatedAction("notes.items.related", { kind: "note", title: "笔记的相关", description: "读取和笔记相关的对象。", permissions: [READ] });
   const next = defineItemNextAction("notes.items.next", { kind: "note", title: "笔记的下一步", description: "读取笔记的下一步。", permissions: [READ] });
@@ -78,6 +81,7 @@ export function notesPlugin() {
       { ...values, handle: (_caller: ActionExecutionContext, input: unknown) => {
         state.valuesCalls++;
         const { subjects, fields } = input as { subjects: ActionSubject[]; fields: string[] };
+        state.valuesAsked.push(subjects.map(({ id }) => id));
         return { items: subjects.map(subject => {
           const found = state.notes.get(subject.id);
           if (!found) return { subject, revision: "0", state: "deleted" };

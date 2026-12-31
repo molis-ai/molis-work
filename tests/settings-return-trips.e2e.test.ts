@@ -1,7 +1,7 @@
 import { copyTabBeside, moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { untilPasses } from "./fixtures/until-passes.js";
-// Return trips through the settings, in the browser (specs/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
+// Return trips through the settings, in the browser (specs/archive/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
 // DRT-23, DRT-25, and S-return-trip-source ④). The
 // page is Schedule's, opened with no text model; its client host is caught as the page gets it, so the test calls `host.returns`
 // the way a plugin does. The model is saved the way a person saves one, against the stand-in provider on 127.0.0.1, and only the

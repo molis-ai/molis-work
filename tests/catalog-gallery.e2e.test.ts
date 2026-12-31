@@ -148,6 +148,24 @@ test("the gallery keeps references reachable and previews edits without changing
   await open("chapter=controls#button");
   const radius = "getComputedStyle(document.querySelector('.mw-button-preview .mw-btn')).borderRadius";
   const oldRadius = await evaluate(radius);
+  for (const [width, touch] of [[390, false], [390, true], [1024, false]] as const) {
+    await b.setViewport(width, 844, touch);
+    await command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, sessionId);
+    await waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const widths = [];
+    for (const size of ["small", "medium", "large"]) {
+      await click(`#button [data-choice=${size}]`);
+      const measures = await evaluate<number[][]>(`[...document.querySelectorAll('.mw-button-preview .mw-btn')].map(el =>
+        [el.offsetWidth, el.offsetHeight, ${touch} ? el.clientHeight : el.offsetHeight])`);
+      assert.equal(measures.length, 3);
+      for (const [w, h, face] of measures) {
+        assert.equal(face, 28, `${width}, ${size}, touch=${touch}`);
+        if (touch) assert.ok(w! >= 44 && h! >= 44);
+      }
+      widths.push(measures[0]![0]!);
+    }
+    assert.ok(widths[2]! > widths[0]!, "changing side padding changes the label's room");
+  }
   const ink = "getComputedStyle(document.querySelector('.mw-button-preview .mw-btn')).backgroundColor";
   const systemInk = "getComputedStyle(document.querySelector('#button .mw-catalog__specimens .mw-btn--primary')).backgroundColor";
   const oldInk = await evaluate(ink);

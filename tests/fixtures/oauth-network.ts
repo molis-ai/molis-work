@@ -4,6 +4,7 @@ import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import type { TestContext } from "node:test";
+import type { CleanupScope } from "./ordered-cleanup.js";
 // `.ts`: probe-lifecycle.mjs loads this file with plain Node, which does not map `.js` to it.
 import { isolateProxyEnvironment } from "./source-network.ts";
 import "./test-mode.ts";
@@ -17,7 +18,7 @@ export type OAuthNetworkAnswer = (url: string, init: { method: string; headers: 
  * resolves included (the pinned lookup runs before anything is answered). Every name resolves to a public address. An answer that throws
  * is a failed connection. Returns the addresses sent to, in order.
  */
-export function oauthNetwork(t: TestContext, answer: OAuthNetworkAnswer): string[] {
+export function oauthNetwork(t: CleanupScope & Pick<TestContext, "mock">, answer: OAuthNetworkAnswer): string[] {
   isolateProxyEnvironment(t);
   const sent: string[] = [];
   const originalLookup = dns.lookup.bind(dns);

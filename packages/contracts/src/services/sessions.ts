@@ -571,8 +571,9 @@ export interface ExternalSessionBoardSetInput { session_key: string; shown: bool
 /**
  * The person puts a session on a task board: one task there says where it stands. `on`: the conversation whose board has it.
  * `offered`: the one it would go to. Neither: the project has no conversation that carries work, or the session is in no project.
+ * `handed_by`: the conversation whose Agent had the tool make it for a part of its work (S-agent-handover); that part is its task there already.
  */
-export interface ExternalSessionBoardView { session_key: string; on: { title: string } | null; offered: { title: string } | null }
+export interface ExternalSessionBoardView { session_key: string; on: { title: string } | null; offered: { title: string } | null; handed_by: { title: string } | null }
 
 /**
  * The refusals of the Sessions actions, declared here so the service and the callers that must tell them apart name one table. `not_found`
@@ -628,7 +629,7 @@ const untrusted = { const: "untrusted" };
 
 const messageId = { type: "string", pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" } as const;
 const followed = { anyOf: [{ type: "null" }, { type: "object", properties: { title: text }, required: ["title"] }] };
-const boardView = { type: "object", properties: { session_key: sessionKey, on: followed, offered: followed }, required: ["session_key", "on", "offered"] };
+const boardView = { type: "object", properties: { session_key: sessionKey, on: followed, offered: followed, handed_by: followed }, required: ["session_key", "on", "offered", "handed_by"] };
 const followView = { type: "object", properties: { following: bool, since: nullableText, checked_at: nullableText, sessions: count, skipped: count, unfiled: count, project_ai_read: bool },
   required: ["following", "since", "checked_at", "sessions", "skipped", "unfiled", "project_ai_read"] };
 const controlView = { type: "object", properties: { session_key: sessionKey, controllable: bool, state: { enum: ["idle", "unknown", "away", "running", "asking", "stopping", "stuck"] }, revision,

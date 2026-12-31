@@ -1,5 +1,5 @@
 /* 117-1 个人助理：从 12-14 的初版接着细化（改了什么、为什么写在 README「117-1 怎么做」）。
-   助理团、每步先问我、一直办到完、在别处继续、认识你、主动帮手、安静准备。终端在 b-terminal-117.js。全部是模拟数据。 */
+   助理团、每步先问我、一直办到完、在别处继续、认识你。主动帮手在 b-helper-117-5.js。终端在 b-terminal-117.js。全部是模拟数据。 */
 
 /* ---- 每步先问我：和别处的待确认是同一种卡；框里的状态圆也算它，任务板上那一件是橙点 ---- */
 DEC.push({
@@ -83,21 +83,7 @@ document.addEventListener("keydown", e => { if (e.target.closest?.("input,textar
 
 /* 定时简报改在简报页里设，画在 b-brief-117-4.js */
 
-/* ---- 主动帮手：默认关；五样各自能关；每天几件、自己接着办几次、模型用多少都有上限；能先停一天 ---- */
-const HK = () => [
-  [L("提前准备", "Get ready ahead", "先回りの準備"), L("开会、出发之前，先把要用的找齐", "Before a meeting or a trip, gather what you will need", "会議や出発の前に、使うものをそろえておく")],
-  [L("等人的事", "Waiting on someone", "返事待ち"), L("等了几天没回的，起一句催问", "When a reply is days late, draft a nudge", "何日も返事がないとき、催促の下書きを作る")],
-  [L("两边对不上", "Out of step", "食い違い"), L("一处改了、另一处还是旧的，说一声", "When one place changed and another still has the old version, say so", "片方が変わり、もう片方が古いままなら知らせる")],
-  [L("做完核一遍", "Check the result", "終わったら確認"), L("说做完的，回头看结果是不是真的到了", "After something is done, look again that it really landed", "完了したものが本当に届いたか見直す")],
-  [L("可能用得上", "Might help", "役に立ちそう"), L("看到跟在办的事有关的，放一句", "When something relates to work under way, leave a line", "進行中の件に関係するものを見つけたら、ひとこと置く")]
-];
-SET.helper = () => {
-  const on = !!F().help, off = on ? "" : "opacity:.45;pointer-events:none";
-  return `<div class="set">${line(L("允许助理提前备一些", "Let the assistant prepare ahead", "先回りの準備を許可する"), SW("help", L("主动帮手", "Proactive help", "先回りの手伝い")))}</div>${on && F().hp ? `<div class="box fx" style="margin-top:14px;gap:10px">${I("clock")}<span style="flex:1">${L("停到今天结束，明天照常。", "Paused until the end of today. Tomorrow as usual.", "今日の終わりまで止めています。明日からいつもどおりです。")}</span>${bt(L("现在就接着", "Resume now", "今すぐ再開"), "set", "hp=", "s")}</div>` : on && F().hf ? `<div class="box fx" style="margin-top:14px;gap:10px">${I("clock")}<span style="flex:1">${L("今天的模型额度用完了，停到明天，不补做。", "Today's model allowance is used up. It stops until tomorrow and makes nothing up.", "今日のモデルの上限に達しました。明日まで止め、あとから補いません。")}</span>${bt(L("调高上限", "Raise the limit", "上限を上げる"), "set", "hf=", "s")}</div>` : ""}<div style="${off}"><p class="say" style="margin:24px 0">${L(`每天最多 ${tok("h1", ["3 件", "1 件", "5 件"])}，放在首页「接下来」的最后。我没点，就不算数。`, `At most ${tok("h1", ["3", "1", "5"])} a day, at the end of Next on the home page. Nothing counts until I say so.`, `1 日 ${tok("h1", ["3 件", "1 件", "5 件"])}まで、ホームの「次に」の最後に置く。わたしが押すまでは何も実行しない。`)}</p>
-    <div class="h2">${L("备哪些", "What to prepare", "準備するもの")}</div><div class="set">${HK().map(([n, d], i) => line(`<span class="b" style="font-weight:530">${n}</span><br><span class="low sm">${d}</span>`, sw(!F()["hn" + i], "set", "hn" + i + "=!", n))).join("")}</div>
-    <div class="h2">${L("有上限", "Limits", "上限")}</div><div class="set">${line(L("没人回应时，自己接着办", "Carrying on without a reply", "返事がないまま自分で続ける"), tok("hx", [L("最多 3 次", "3 times at most", "最大 3 回"), L("最多 1 次", "once at most", "最大 1 回"), L("最多 5 次", "5 times at most", "最大 5 回")]))}${line(L("每天用在这上面的模型", "Model use for this each day", "1 日にこれに使うモデル"), F().hf ? `<span class="low sm">${L("今天用完了，停到明天，不补做", "Used up today. It stops until tomorrow and makes nothing up", "今日の分は使い切りました。明日まで止め、あとから補いません")}</span>` : `<span class="low sm num">${L("今天 1.2 万 /", "Today 12k /", "今日 1.2 万 /")}</span>${tok("hb", [L("5 万", "50k", "5 万"), L("2 万", "20k", "2 万"), L("10 万", "100k", "10 万")])}`)}</div>
-    <div class="h2">${L("别打扰", "Quiet times", "静かにする時間")}</div><div class="set">${line(L("晚上十点以后不备", "Nothing after 10 pm", "夜 10 時以降は準備しない"), SW("hq", L("晚上十点以后不备", "Nothing after 10 pm", "夜 10 時以降は準備しない")))}${line(L("今天先不要", "Not today", "今日はやめておく"), F().hp ? `<span class="low sm">${L("停着", "paused", "停止中")}</span>` : bt(L("先停到今天结束", "Pause until tonight", "今日の終わりまで止める"), "set", "hp=1", "s"))}</div><p class="low sm" style="margin-top:12px">${L("备好的只放在「接下来」那一行，不弹通知、不加角标。点「开始办」前先核对一遍现在的情况。", "Prepared items only sit in that one row under Next, with no pop-ups or badges. Before Start runs, it checks the current facts again.", "準備したものは「次に」の 1 行に置くだけで、通知もバッジも出しません。「始める」を押す前に、今の状況をもう一度確かめます。")}</p></div>`;
-};
+/* 主动帮手和首页那一行改在 b-helper-117-5.js */
 
 /* ---- 日文：初版和共用部件里，这几屏会出现的英文 ---- */
 Object.assign(JA, {
@@ -113,7 +99,7 @@ Object.assign(JA, {
   "Done": "完了", "Waiting for you": "あなた待ち", " is on it": "が担当中", "Not started": "未着手", "Paused": "停止中", "you": "あなた", "paused": "停止中", "2 min": "2 分", "1 min": "1 分", "just started": "始めたところ",
   "About you": "あなたについて", "Scheduled brief": "定時ブリーフ", "Proactive help": "先回りの手伝い", "Notifications": "通知", "Permissions": "許可のルール", "Connections": "資料と接続", "Appearance": "外観と言語", "Sync": "同期", "Backup": "バックアップ", "Usage and cost": "使用量と費用", "Version": "バージョン", "on": "オン", "off": "オフ", "1 down": "1 件切断",
   "Saturday, December 19, 19:00": "12 月 19 日（土）19:00", "A river under the moon": "月明かりの川", "Conversations and work under way": "進行中の会話と依頼", "Sort for me": "おまかせ整理", "Confirm the entry guide": "入場案内を確認", "The venue moved the time and gate · document": "会場から時間と入口の変更連絡 · 文書", "Confirm the terrace booking": "テラスの借用時間を確認", "Waiting on the venue, 3 days · to-do": "会場の返事待ち 3 日 · ToDo", "Add sessions to the signup page": "申込ページに回の選択を追加", "Needs 2 packages approved · Coding": "依存パッケージ 2 件の許可待ち · Coding", "Next": "次に", "Organize": "整理", "Remind the volunteers": "ボランティアに連絡", "you set Friday at 15:00": "金曜 15:00 に予定", "Me": "自分",
-  "A volunteer reminder, drafted ahead": "ボランティアへの連絡を先に下書きしました", "Start": "始める", "Skip": "いらない", "Volunteer reminder": "ボランティアへのリマインダー",
+  "Start": "始める", "Skip": "いらない", "Volunteer reminder": "ボランティアへのリマインダー",
   "Saved": "保存済み", "v3": "第 3 版", "Conversation": "会話", "Where this came from": "この段落の出どころ", "This Saturday's screening is on the riverside terrace. The river path is closed for now, so allow ten extra minutes.": "今週土曜の上映は川辺のテラスで行います。川沿いの遊歩道が一時閉鎖中のため、10 分ほど余裕を見てお越しください。",
   "Venue notice, updated Friday": "会場のお知らせ（金曜更新）", "Use the change": "修正を採用", "Keep the original": "元のままにする", "You left off here": "前回ここまで", "If it rains": "雨天の場合", "If it rains by evening we move to the hall beside the east gate, same start time. Please keep your signup confirmation.": "夕方に雨なら東門横のホールに移ります。開始時間は変わりません。申込の確認メールをお手元にご用意ください。",
   "Meet on the terrace at 17:30 for badges and torches. At 18:00 two of you go to the east gate and one stays at the west gate to guide people.": "17:30 にテラスに集合し、名札と懐中電灯を受け取ってください。18:00 に 2 人は東門へ、1 人は西門で案内をお願いします。", "Next from the editor: the step-free route.": "編集担当は次に、段差のない経路を書きます。", "The editor is writing": "編集担当が書いています",
@@ -138,10 +124,5 @@ batch("117-1", () => ({ n: L("个人助理", "The assistant", "アシスタン�
   ["cont-fail", L("没接成", "Not taken", "受け取れなかった"), L("说清为什么，原来的照常办", "Says why. The work carries on here", "理由を示し、作業はここで続く"), () => as7({ cont: "fail" })],
   ["dock", L("放进分屏", "In a split", "分割画面に置く"), L("要长聊就放旁边", "Beside the page for longer talks", "長く話すときは横に置く"), () => { as7(); S.conv = false; at([[["home", "doc:guide", "data:signup"], "doc:guide"], [["chat"], "chat"]], { ratio: .58, f: wide() ? 0 : 1 }); }],
   ["intro", L("认识你", "About you", "あなたについて"), L("三问，按数字就选，随时跳过", "Three questions. Press a number, skip any time", "3 つの質問。数字キーで選べ、いつでも飛ばせる"), () => { F().kn = 0; [0, 1, 2].forEach(i => { F()["ka" + i] = ""; }); one("set:know"); }],
-  ["intro-done", L("答完了", "Answered", "回答済み"), L("变成三条记忆；每周问一句近况另开", "Three memories. A weekly check-in is a separate switch", "3 件の記憶に。毎週の近況確認は別スイッチ"), () => { F().kn = 3; ["ka0", "ka1", "ka2"].forEach((k, i) => { F()[k] = KQ()[i][1][0]; }); one("set:know"); }],
-  ["helper", L("主动帮手", "Proactive help", "先回りの手伝い"), L("默认关；五样各自能关，都有上限", "Off by default. Five kinds, each with limits", "初期はオフ。5 種類それぞれに上限"), () => { Object.assign(F(), { help: true, hp: "", hf: "" }); one("set:helper"); }],
-  ["helper-pause", L("先停一天", "Paused for today", "今日は停止"), L("一下就停，明天照常", "One tap, back tomorrow", "ワンタップで止まり、明日から再開"), () => { Object.assign(F(), { help: true, hp: 1, hf: "" }); one("set:helper"); }],
-  ["helper-full", L("今天用完了", "Used up today", "今日の分は終了"), L("停到明天，不补做", "Stops until tomorrow, nothing made up", "明日まで止め、あとから補わない"), () => { Object.assign(F(), { help: true, hp: "", hf: 1 }); one("set:helper"); }],
-  ["offers", L("安静准备", "Quiet drafts", "静かな下準備"), L("虚线的一行，不点就不算数", "One dashed row. Nothing counts until you tap", "点線の 1 行。押すまで何も起きない"), () => { F().help = true; F().ready = ""; one("home"); $(".offer")?.scrollIntoView({ block: "center" }); }],
-  ["offer-start", L("点了开始办", "After Start", "「始める」のあと"), L("先核对现在的情况，变了的先改再给你", "It checks the facts first and updates what changed", "今の状況を確かめ、変わった点を直してから渡す"), () => { F().help = true; F().ready = ""; one("home"); A.offer(); }]
+  ["intro-done", L("答完了", "Answered", "回答済み"), L("变成三条记忆；每周问一句近况另开", "Three memories. A weekly check-in is a separate switch", "3 件の記憶に。毎週の近況確認は別スイッチ"), () => { F().kn = 3; ["ka0", "ka1", "ka2"].forEach((k, i) => { F()[k] = KQ()[i][1][0]; }); one("set:know"); }]
 ] }));

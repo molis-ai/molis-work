@@ -12,7 +12,7 @@ export interface RhythmView extends Omit<Rhythm, "for_plugins"> { kind: IssueKin
 /** One line of the list: an issue as it reads, without its body. */
 export interface IssueLine { brief_id: string; revision: number; title: string; written_at: string; issue: IssueFacts; opening: string | null }
 /** An issue that is being written, or was not. `doing`: the source it looks something up at now, by the platform's record of its steps. */
-export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null;
+export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null; /** Its conversation stands still until the person goes on with it. */ waits?: true;
   looked?: readonly { name: OwnedTextRef; state: "reading" | "read" | "failed" | "refused" }[] }
 export interface MissedLine { rhythm_id: string; kind: IssueKind; due_at: string }
 export interface IssuesView { rhythms: RhythmView[]; /** The person's own content, and whether issues here are written from it. */ reads: { permission: PrivateRead; on: boolean }[]; runs: RunLine[]; missed: MissedLine[]; latest: IssueLine[]; issues: Page<IssueLine>;
@@ -53,7 +53,7 @@ export const issueActions = {
     "Have the scheduled briefs of this space read one kind of the person's own content, or leave it alone. Left alone, an issue being written is stopped and not kept, and later ones say it was not read.", audiences: ["user"], ...CHANGED, permissions: WRITE,
     input_schema: object({ permission: { enum: PRIVATE_READS }, on: { type: "boolean" } }), output_schema: object({ reads: array(loose) }) }),
   remove: define<{ deleted: true; undo: RhythmUndo }>()("rhythms.delete", "local_write", { title: "删掉一条定时", description:
-    "Remove one of the times a brief is written at. Issues already written stay. work-brief.rhythms.save with the same rhythm_id and all fields brings it back.", ...PEOPLE, ...CHANGED, ...UNDO, permissions: WRITE, input_schema: object({ rhythm_id: id }), output_schema: object({ deleted: { const: true }, undo: rhythmUndo }) }),
+    "Remove one of the times a brief is written at. Issues already written stay. work-brief.rhythms.restore with its undo brings it back as it was.", ...PEOPLE, ...CHANGED, ...UNDO, permissions: WRITE, input_schema: object({ rhythm_id: id }), output_schema: object({ deleted: { const: true }, undo: rhythmUndo }) }),
   restore: define<{ restored: true }>()("rhythms.restore", "local_write", { title: "撤销对定时简报的改动", description:
     "Take back one change to a time briefs are written at, given its undo unchanged. Refused when it changed since. Issues already written stay, and one that was stopped is not written.", ...PEOPLE, ...CHANGED, permissions: WRITE,
     input_schema: object({ undo: rhythmUndo }), output_schema: object({ restored: { const: true } }) }),

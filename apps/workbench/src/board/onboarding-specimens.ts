@@ -1,11 +1,11 @@
+import type { CatalogSay } from "@molis-ai/molis-work-design-board";
 import { onboardingParts as parts, ONBOARDING_PART_STYLES } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-type Say = (key: string, values?: Record<string, string | number>) => string;
 const specimen = (label: string, content: string) => `<div class="mw-catalog__specimen"><span class="mw-catalog__label">${esc(label)}</span>${content}</div>`;
 
 /** The onboarding round's own parts (118-2), in the words the page itself uses. Everything else on that page is a control shown elsewhere on this board. */
-export function renderOnboardingSection(say: Say): string {
+export function renderOnboardingSection(say: CatalogSay): string {
   const plugins = ["Pages", "Todo", "Jelly"], plain = { "data-specimen": true };
   const plan = `<div class="ob-plan"><p>${esc(say("workbench.arrange.plan.plugins", { n: 3 }))} ${plugins.map(label => parts.chip({ label })).join(" ")} ${parts.token(say("workbench.arrange.plan.what"), plain)}</p><p>${
     esc(say("workbench.arrange.plan.first", { task: "\u0001" })).replace("\u0001", parts.editable("ob-specimen-task", say("workbench.arrange.tidy.next"), say("workbench.arrange.plan.first-name")))}</p></div>`;

@@ -1,4 +1,4 @@
-import { catalogFigure } from "@molis-ai/molis-work-design-board";
+import { catalogFigure, catalogStage, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { readFileSync } from "node:fs";
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, escapeHtml, format, renderButton, renderCheckbox, renderChoice, renderField, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -16,12 +16,10 @@ import {
  * services, accounts and keys are sample data;
  * nothing signs in or is stored. The two 试一下 specimens move on timers, the way a real connection would.
  */
-type Say = (text: string, values?: Record<string, string | number>) => string;
-
 const signInSteps = () => [uiText.text("workbench.service-connection-specimens.sign-in"), uiText.text("workbench.service-connection-specimens.see-what-it-can-do"), uiText.text("workbench.service-connection-parts.ready")] as const;
 const keySteps = () => [uiText.text("workbench.service-connection-parts.add-key"), uiText.text("workbench.service-connection-parts.verify-key"), uiText.text("workbench.service-connection-parts.ready")] as const;
 
-function steps(readText: Say, names: readonly string[], at: number, state: ConnectionProgressState, live?: boolean): string {
+function steps(readText: CatalogSay, names: readonly string[], at: number, state: ConnectionProgressState, live?: boolean): string {
   return renderConnectionProgress({ steps: names, at, state, live }, readText);
 }
 
@@ -35,7 +33,7 @@ function primary(label: string, attrs: Record<string, string> = {}): string {
 
 const running = (label: string) => renderStatusMark({ label, state: "running", tone: "progress", plain: true });
 
-function keyField(_L: Say, rejected: boolean): string {
+function keyField(_L: CatalogSay, rejected: boolean): string {
   return renderField({
     label: uiText.text("workbench.service-connection-specimens.mini-max-api-key"),
     hint: rejected ? undefined : uiText.text("workbench.service-connection-specimens.create-one-under-api-keys-mini-max-platform"),
@@ -63,7 +61,7 @@ function linesSpecimen(): string {
   ].join("")}</ul>`;
 }
 
-function progressSpecimen(readText: Say): string {
+function progressSpecimen(readText: CatalogSay): string {
   const one = (label: string, names: readonly string[], at: number, s: ConnectionProgressState) => `<li><span>${escapeHtml(uiText.text(label))}</span>${steps(readText, names, at, s, false)}</li>`;
   const list = `<ul class="mw-conn-board__states">${one("workbench.service-connection-specimens.step-1-under-way", signInSteps(), 0, "running")}${one("workbench.service-connection-specimens.step-2-under-way", signInSteps(), 1, "running")}${one("workbench.service-connection-specimens.rate-limited-2", signInSteps(), 1, "hold")}${one("workbench.service-connection-specimens.key-refused", keySteps(), 0, "failed")}${one("workbench.service-connection-specimens.sign-cancelled", signInSteps(), 0, "cancelled")}${one("common.control.done", signInSteps(), 2, "done")}</ul>`;
   const names = signInSteps();
@@ -74,7 +72,7 @@ function progressSpecimen(readText: Say): string {
   return `${list}${catalogFigure(uiText.text("workbench.service-connection-specimens.try-screen-reader-hears-each-step"), live)}`;
 }
 
-function cardsSpecimen(readText: Say, markFor: (id: string) => string): string {
+function cardsSpecimen(readText: CatalogSay, markFor: (id: string) => string): string {
   const github = markFor("github"), model = markFor("model-api"), image = model;
   const connected = uiText.text("workbench.service-connection-specimens.name-connected-account", { name: "GitHub", account: "yijunw0212" });
   const ask = renderConnectionCard({ mark: github, state: "ask", title: uiText.text("workbench.service-connection-specimens.read-git-hub-notifications-connect-git-hub-first"), reason: uiText.text("workbench.service-connection-specimens.carries-once-connected"), connected, action: primary(uiText.text("workbench.service-connection-specimens.connect-name", { name: "GitHub" })) });
@@ -97,7 +95,7 @@ function cardsSpecimen(readText: Say, markFor: (id: string) => string): string {
 }
 
 /** The section the board places after 插件行视图: three specimens, each part in its states. */
-export function renderServiceConnectionSection(readText: Say, markUri?: (id: string) => string | undefined): string {
+export function renderServiceConnectionSection(readText: CatalogSay, markUri?: (id: string) => string | undefined): string {
   const markFor = (id: string) => renderConnectorMark(id, escapeHtml, { mark_uri: markUri?.(id) });
   return `<section class="mw-catalog__section" id="service-connections" data-primitive="service-connections"><h2>${escapeHtml(uiText.text("workbench.service-connection-specimens.service-connections"))}</h2>
     <div class="mw-catalog__specimens">
@@ -139,17 +137,15 @@ function connectionNeedView(stage: View["stage"], read: View["read"], more: Part
 }
 
 /** One card as the shell holds it: a fixed width, the height that width gets (or the folded line's), the card's markup inside. */
-function connectionNeedCard(readText: Say, owner: string, entry: View, width: number): string {
+function connectionNeedCard(readText: CatalogSay, owner: string, entry: View, width: number): string {
   const height = entry.stage === "line" ? CONNECTION_NEED_HEIGHTS.line : width < 480 ? CONNECTION_NEED_HEIGHTS.narrow : CONNECTION_NEED_HEIGHTS.wide;
   return `<div class="mw-platform-area connection-need-area" data-connection-need-specimen="${entry.stage}" data-stage="${entry.stage}" style="width:${width}px;height:${height}px">${connectionNeedHtml(readText, owner, entry)}</div>`;
 }
 
-function connectionNeedFigure(_L: Say, caption: string, body: string): string {
-  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-cn-board__stage">${body}</div></figure>`;
-}
+const connectionNeedFigure = catalogStage("mw-cn-board__stage");
 
 /** The section the board places after 平台区域. */
-export function renderConnectionNeedSection(readText: Say): string {
+export function renderConnectionNeedSection(readText: CatalogSay): string {
   const samplePlugin = uiText.text("workbench.connection-need-specimens.sample-plugin");
   const github = { service_title: "GitHub", reason: readText("workbench.catalog-board.wb.cn-source-reason"), connection: null };
   const signedIn = { ...github, connection: { label: "yijunw0212" } };
@@ -171,15 +167,15 @@ export function renderConnectionNeedSection(readText: Say): string {
   const assistant = `<div class="mw-platform-area connection-need-area assistant-connection-need" data-connection-need-specimen="assistant" data-stage="ask" style="width:400px">${connectionNeedHtml(readText, uiText.text("workbench.connection-need-specimens.assistant"), connectionNeedView("ask", { service_title: "GitHub", connection: null }, {}, null))}</div>`;
   return `<section class="mw-catalog__section" id="connection-need" data-primitive="connection-need"><h2>${escapeHtml(uiText.text("workbench.connection-need-specimens.connection-card-place-platform-area"))}</h2>
     <div class="mw-catalog__specimens">
-      ${stages.map(([caption, owner, entry]) => connectionNeedFigure(readText, caption, connectionNeedCard(readText, owner, entry, 560) + connectionNeedCard(readText, owner, entry, 375))).join("\n      ")}
-      ${connectionNeedFigure(readText, uiText.text("workbench.connection-need-specimens.folded-into-one-line-connected-cancelled-asked-again"), lines)}
-      ${connectionNeedFigure(readText, uiText.text("workbench.connection-need-specimens.same-card-under-assistant-result"), assistant)}
+      ${stages.map(([caption, owner, entry]) => connectionNeedFigure(caption, connectionNeedCard(readText, owner, entry, 560) + connectionNeedCard(readText, owner, entry, 375))).join("\n      ")}
+      ${connectionNeedFigure(uiText.text("workbench.connection-need-specimens.folded-into-one-line-connected-cancelled-asked-again"), lines)}
+      ${connectionNeedFigure(uiText.text("workbench.connection-need-specimens.same-card-under-assistant-result"), assistant)}
     </div>
   </section>`;
 }
 
 /** The letter card (S-plugin-letter-card) as the shell draws it: ready to send, no mailbox yet, and a send nobody confirmed. The letter is sample data; nothing is sent. */
-export function renderLetterCardSection(readText: Say): string {
+export function renderLetterCardSection(readText: CatalogSay): string {
   const account = { label: "hello@riverside.example" }, view = (stage: LetterCardView["stage"], more: Partial<LetterCardView> = {}): LetterCardView => ({ stage, note: "", accounts: [account], chosen: 0, recipients: ["terrace@venue.example"], services: [{ service_id: "gmail", title: "Gmail" }], ...more });
   const card = (entry: LetterCardView) => `<div class="mw-platform-area letter-area" data-letter-specimen="${entry.stage}" style="width:360px;height:${LETTER_CARD_HEIGHTS.narrow}px">${letterCardHtml(readText, entry)
     .replaceAll('id="letter-to"', "").replaceAll('for="letter-to"', "").replace(/(data-letter="to"[^>]*>)/u, "$1terrace@venue.example")}</div>`;
@@ -215,14 +211,14 @@ const installView = (stage: PackageInstallView["stage"], sheet: PackageInstallSh
   ({ stage, sheet, step: 1, note: "", busy: false, answered: false, ...more });
 
 /** One sheet as the shell holds it: a fixed width, the height that width and its rows get, the sheet's markup inside. */
-function installCard(readText: Say, entry: PackageInstallView, width: number): string {
+function installCard(readText: CatalogSay, entry: PackageInstallView, width: number): string {
   return `<div class="mw-platform-area install-sheet" data-install-sheet-specimen="${entry.stage}"${entry.sheet?.origins ? " data-specimen-addresses" : ""} data-stage="${entry.stage}" style="width:${width}px;height:${packageInstallHeight(entry, width)}px">${packageInstallHtml(readText, uiText.text("workbench.package-install-specimens.plugin-studio"), entry)}</div>`;
 }
 
-const packageInstallFigure = (caption: string, body: string) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-is-board__stage">${body}</div></figure>`;
+const packageInstallFigure = catalogStage("mw-is-board__stage");
 
 /** The section the board places after 原处的连接卡. */
-export function renderPackageInstallSection(readText: Say): string {
+export function renderPackageInstallSection(readText: CatalogSay): string {
   const s = uiText.text, first = sample({
     dependencies: [
       { name: "Calendar Studio", reason: s("workbench.package-install-specimens.read-meetings-in-your-calendar"), optional: false, status: "ready" },

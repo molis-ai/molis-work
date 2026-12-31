@@ -1,5 +1,4 @@
 import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { catalogStage, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { SEND_AREA_STYLES, sendCardHtml, type SendCardContent, type SendCardView } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 /**
@@ -7,7 +6,8 @@ import { SEND_AREA_STYLES, sendCardHtml, type SendCardContent, type SendCardView
  * for the person, in every stage and at the narrow step (375px). Drawn with the card's own markup (`sendCardHtml`), so the specimens
  * are what a page shows. The addresses and the letter are sample data; nothing is sent.
  */
-export const platformCardFigure = catalogStage("mw-send-board__stage");
+type Say = (key: string, values?: Record<string, string | number>) => string;
+
 const ACCOUNT = { account: "specimen-a", label: "me@example.com" }, OTHER = { account: "specimen-b", label: "studio@example.com" };
 
 function letter(accounts: SendCardContent["accounts"]): SendCardContent {
@@ -19,7 +19,7 @@ function letter(accounts: SendCardContent["accounts"]): SendCardContent {
 }
 
 /** One card as the shell holds it. The shell puts the words in as values; a still specimen has them written into the same fields. */
-function card(readText: CatalogSay, view: SendCardView, width: number): string {
+function card(readText: Say, view: SendCardView, width: number): string {
   const { content } = view, words = (index: string) => escapeHtml(String(content!.input[content!.rows[Number(index)]!.at[0]!]));
   const html = sendCardHtml(readText, view)
     .replace(/(<input [^>]*data-send-field="([^"]+)"[^>]*)>/g, (_all, start: string, name: string) => `${start} value="${words(name)}">`)
@@ -29,7 +29,7 @@ function card(readText: CatalogSay, view: SendCardView, width: number): string {
 }
 
 /** The section the board places after the connection card. */
-export function renderSendCardSection(readText: CatalogSay): string {
+export function renderSendCardSection(readText: Say): string {
   const one = letter([ACCOUNT]), two = letter([ACCOUNT, OTHER]), none = letter([]);
   const stages: ReadonlyArray<readonly [string, SendCardView]> = [
     [uiText.text("workbench.send-card-specimens.waiting"), { stage: "ready", note: "", content: one }],
@@ -38,10 +38,11 @@ export function renderSendCardSection(readText: CatalogSay): string {
     [uiText.text("workbench.send-card-specimens.on-its-way"), { stage: "sending", note: "", content: one }],
     [uiText.text("workbench.send-card-specimens.did-not-go"), { stage: "failed", note: uiText.text("workbench.send-card-specimens.did-not-go-note"), content: one }],
   ];
+  const figure = (caption: string, body: string) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-send-board__stage">${body}</div></figure>`;
   return `<section class="mw-catalog__section" id="send-card" data-primitive="send-card"><h2>${escapeHtml(uiText.text("workbench.send-card-specimens.section"))}</h2>
     <div class="mw-catalog__specimens">
-      ${stages.map(([caption, view]) => platformCardFigure(caption, card(readText, view, 560) + (view.stage === "ready" ? card(readText, view, 375) : ""))).join("\n      ")}
-      ${platformCardFigure(uiText.text("workbench.send-card-specimens.reading-and-gone"), card(readText, { stage: "asking", note: "" }, 560) + card(readText, { stage: "gone", note: uiText.text("workbench.send-card-specimens.gone-note") }, 560))}
+      ${stages.map(([caption, view]) => figure(caption, card(readText, view, 560) + (view.stage === "ready" ? card(readText, view, 375) : ""))).join("\n      ")}
+      ${figure(uiText.text("workbench.send-card-specimens.reading-and-gone"), card(readText, { stage: "asking", note: "" }, 560) + card(readText, { stage: "gone", note: uiText.text("workbench.send-card-specimens.gone-note") }, 560))}
     </div>
   </section>`;
 }

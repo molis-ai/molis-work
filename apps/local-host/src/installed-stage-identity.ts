@@ -62,7 +62,6 @@ export function installedPageRelease({ install_id, installation_generation, mani
 }
 
 export { sameInstalledRelease };
-export const installationChangedError = () => new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
 
 export const installedStageIdentity = (scope: SurfaceInstallationRef["scope"], record: Release): SurfaceInstallationRef =>
   ({ scope, ...installedPageRelease(record) });

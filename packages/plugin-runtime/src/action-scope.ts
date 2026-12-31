@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   type PluginActiveInstance,
-  type PluginContributionSource, addListener, pluginStopped
+  type PluginContributionSource, pluginStopped
 } from "./lifecycle.js";
 
 /**
@@ -149,7 +149,8 @@ export function beginPluginActivation(activation: PluginInstance, pluginId: stri
 export function onPluginActivationRevoked(activation: PluginInstance | undefined, listener: () => void): () => void {
   const calls = activation && activationCalls.get(activation);
   if (!calls) return () => {};
-  return addListener(calls.listeners, listener);
+  calls.listeners.add(listener);
+  return () => { calls.listeners.delete(listener); };
 }
 
 /** Ends the activation, and with it every call of it still under way: they hear `actions.plugin_unavailable`, the same as its background work. */

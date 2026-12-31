@@ -13,7 +13,7 @@ import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
 import { questionReferences } from "./reference-search.js";
 import type { FrameScope } from "./plugin-frame/types.js";
-import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
+import { subscribeShellEvents } from "./shell-event-stream.js";
 
 export type AssistantSubtaskRequest = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 
@@ -195,8 +195,18 @@ export function assistantSubtaskSource(ports: { api: AssistantSubtaskRequest; dr
 
 async function subscribeAssistantEvents(_target: string, invalidate: () => void, signal: AbortSignal): Promise<() => void> {
   if (signal.aborted) throw new DOMException("View closed", "AbortError");
-  const stream = subscribeShellEvents(platformChangeReader("assistant", invalidate,
-    frame => frame.kind === "attention" && frame.partition_id === null));
+  let lost = false;
+  const stream = subscribeShellEvents({
+    frame(frame) {
+      if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "assistant") || (frame.kind === "attention" && frame.partition_id === null)) {
+        invalidate();
+      }
+    },
+    status(state) {
+      if (state === "lost") lost = true;
+      else if (state === "open" && lost) { lost = false; invalidate(); }
+    },
+  });
   const stop = () => { signal.removeEventListener("abort", stop); stream.close(); };
   signal.addEventListener("abort", stop, { once: true });
   return stop;

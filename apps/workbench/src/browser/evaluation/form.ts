@@ -12,7 +12,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { platformChangeReader } from "../shell-event-stream.js";
 import { callEvaluation, esc, mark, number, openMenu, openSide, showFailure, when, type FormStart } from "./question.js";
 
 export type { FormStart };
@@ -88,7 +87,7 @@ async function startingDraft(start: FormStart, signal?: AbortSignal): Promise<Dr
 }
 
 function waitForEvaluationRound(roundId: string, signal: AbortSignal): Promise<EvaluationRoundDetail | null> {
-  let reading = false, dirty = false;
+  let reading = false, dirty = false, lost = false;
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (value: EvaluationRoundDetail | null, error?: unknown) => {
@@ -117,7 +116,10 @@ function waitForEvaluationRound(roundId: string, signal: AbortSignal): Promise<E
         if (dirty && !settled && !signal.aborted) { dirty = false; void check(); }
       }
     };
-    const stream = globalThis.molisWorkSubscribeShellEvents?.(platformChangeReader("evaluation", check));
+    const stream = globalThis.molisWorkSubscribeShellEvents?.({
+      frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "evaluation")) void check(); },
+      status(status) { if (status === "lost") lost = true; else if (status === "open" && lost) { lost = false; void check(); } },
+    });
     signal.addEventListener("abort", onAbort, { once: true });
     void check();
   });

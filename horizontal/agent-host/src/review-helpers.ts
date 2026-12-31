@@ -1,4 +1,4 @@
-import { isNonEmptyString, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -89,9 +89,10 @@ export interface ReviewAuthority {
  */
 export type ReviewSettlementListener = (request: AgentReviewRequest, receipt: AgentReviewReceipt, origin?: ReviewAuthority) => void;
 
+const filled = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 /** A declared kind's name, as the Manifest reader takes it: lowercase words joined by hyphens. */
 const DECLARED_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const ownedText = (value: unknown) => isRecord(value) && (isNonEmptyString(value.owner) && isNonEmptyString(value.key) || typeof value.literal === "string");
+const ownedText = (value: unknown) => isRecord(value) && (filled(value.owner) && filled(value.key) || typeof value.literal === "string");
 const fileMode = (value: unknown) => value === null || value === "100644" || value === "100755";
 
 /**
@@ -101,11 +102,11 @@ const fileMode = (value: unknown) => value === null || value === "100644" || val
 export function isPluginOperationReview(request: { run: unknown; operation?: unknown; kind: unknown; document: unknown }): boolean {
   const { operation, document } = request;
   if (request.run !== null || !isRecord(operation) || !isRecord(document) || request.kind !== document.kind) return false;
-  if (!isNonEmptyString(operation.operation_id) || !isNonEmptyString(operation.workspace_id) || typeof operation.kind !== "string" || !DECLARED_KIND.test(operation.kind) || operation.kind === "checkpoint-rewind"
-    || operation.session_id !== undefined || typeof operation.writes_workspace !== "boolean" || !isNonEmptyString(operation.directory) || !ownedText(operation.plugin_text)
-    || operation.quiet_directories !== undefined && !(Array.isArray(operation.quiet_directories) && operation.quiet_directories.every(directory => isNonEmptyString(directory)))
-    || operation.reconcile_action !== undefined && !(isRecord(operation.reconcile_action) && isNonEmptyString(operation.reconcile_action.capability_id))
-    || operation.source_run !== undefined && !(isRecord(operation.source_run) && isNonEmptyString(operation.source_run.session_id) && isNonEmptyString(operation.source_run.run_id))) return false;
+  if (!filled(operation.operation_id) || !filled(operation.workspace_id) || typeof operation.kind !== "string" || !DECLARED_KIND.test(operation.kind) || operation.kind === "checkpoint-rewind"
+    || operation.session_id !== undefined || typeof operation.writes_workspace !== "boolean" || !filled(operation.directory) || !ownedText(operation.plugin_text)
+    || operation.quiet_directories !== undefined && !(Array.isArray(operation.quiet_directories) && operation.quiet_directories.every(filled))
+    || operation.reconcile_action !== undefined && !(isRecord(operation.reconcile_action) && filled(operation.reconcile_action.capability_id))
+    || operation.source_run !== undefined && !(isRecord(operation.source_run) && filled(operation.source_run.session_id) && filled(operation.source_run.run_id))) return false;
   if (!ownedText(document.title_text) || !ownedText(document.action_text) || document.boundary_text !== undefined && !ownedText(document.boundary_text)) return false;
   const fields = (value: unknown) => Array.isArray(value) && value.every(field => isRecord(field) && ownedText(field.label_text)
     && (typeof field.value === "string" ? field.value_text === undefined : field.value === undefined && ownedText(field.value_text)));
@@ -113,7 +114,7 @@ export function isPluginOperationReview(request: { run: unknown; operation?: unk
   if (document.kind !== "file-changes") return false;
   return (document.fields === undefined || fields(document.fields))
     && [document.before_label_text, document.after_label_text].every(text => text === undefined || ownedText(text))
-    && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => isRecord(file) && isNonEmptyString(file.path)
+    && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => isRecord(file) && filled(file.path)
       && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && fileMode(file.before_mode) && file.before_mode !== null)
       && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode) && file.after_mode !== null));
 }
@@ -121,7 +122,7 @@ export function isPluginOperationReview(request: { run: unknown; operation?: unk
 /** The plugin operation a review is, or null for a round's review or a checkpoint rewind. */
 export function pluginOperationOf(request: Pick<AgentReviewRequest, "operation">): AgentPluginOperation | null {
   const operation = request.operation;
-  return operation && operation.kind !== "checkpoint-rewind" && operation.session_id === undefined && isNonEmptyString(operation.workspace_id) ? operation as AgentPluginOperation : null;
+  return operation && operation.kind !== "checkpoint-rewind" && operation.session_id === undefined && filled(operation.workspace_id) ? operation as AgentPluginOperation : null;
 }
 
 export const pluginOperation = (request: AgentReviewRequest): string | null => pluginOperationOf(request)?.kind ?? null;

@@ -3,7 +3,6 @@ import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { lazyClientScript } from "./client-script.js";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { inspectLocaleSet, parseLocalePack, parseUiLanguageCatalog, platformTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFileResult, UiLanguageTag, UiLocalePack, UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -63,7 +62,7 @@ export function readWorkbenchSubPacks(name: string): UiLocalePack[] {
 
 interface LanguageAsset { readonly href: string; readonly body: string; readonly etag: string }
 const built = new Map<UiLanguageTag, LanguageAsset>();
-const languageClient = lazyClientScript("./language-client.js", import.meta.url);
+let client: string | undefined;
 
 const KEY_FRAGMENT = /[a-z0-9]{3,}/gu;
 // These are outside stable keys, exclude the separator, and need no JSON escaping.
@@ -127,7 +126,8 @@ function languageAsset(tag: UiLanguageTag): LanguageAsset | null {
   if (prior) return prior;
   const pack = workbenchPlatformText.pack(tag);
   if (!pack) return null;
-  const body = languageClient() + languagePackScript(pack);
+  client ??= readFileSync(new URL("./language-client.js", import.meta.url), "utf8");
+  const body = client + languagePackScript(pack);
   const digest = sha256Hex(body).slice(0, 24);
   const asset = { href: `/assets/locale/workbench.${tag}.${digest}.js`, body, etag: '"' + digest + '"' };
   built.set(tag, asset);

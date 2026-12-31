@@ -5,7 +5,6 @@ import { UI_REQUEST_CLIENT_SCRIPT, PLATFORM_SURFACE_CLIENT_PATHS, type PlatformS
 import { SKILL_SETTINGS_STYLES, MEMORY_SETTINGS_STYLES, KNOWLEDGE_PICKER_STYLES, KNOWLEDGE_SETTINGS_STYLES, PLUGIN_TRUST_SETTINGS_STYLES, PROJECT_SETTINGS_PAGE_STYLES, PROJECT_DIRECTORIES_STYLES } from "./styles/project-settings-page.js";
 import { PLATFORM_AREA_STYLES, CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, MARK_LAYER_STYLES, SEND_AREA_STYLES, PLACEMENT_SLOT_STYLES, PLACEMENT_STYLES, PROJECT_HOME_STYLES } from "./styles/platform-area.js";
 import { readFileSync } from "node:fs";
-import { lazyClientScript } from "./client-script.js";
 import { appearanceClientSource } from "./settings-appearance.js";
 import { FUNCTIONS_STYLES } from "./judgment-rules/styles.js";
 import { MATERIALS_STAGE_STYLES, SIDE_BROWSER_STYLES, SIDE_CONTROLS_SCRIPT, SIDE_COMPUTER_STYLES, SIDE_FILES_STYLES, SIDE_HELP_SCRIPT, SIDE_PANEL_STYLES } from "./side-panel.js";
@@ -270,23 +269,50 @@ export function workbenchClientSource(): string {
 ((document,window,globalThis,Math,Object,JSON,Array,String,Number,Boolean,Promise,Map,Set,encodeURIComponent,Error,Intl,WeakMap,WeakSet,installFoundation)=>{${CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT};installFoundation();${SIDE_CONTROLS_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_MEMORY_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}
 })(document,window,globalThis,Math,Object,JSON,Array,String,Number,Boolean,Promise,Map,Set,encodeURIComponent,Error,Intl,WeakMap,WeakSet,()=>{${VISUAL_FOUNDATION_CLIENT_SCRIPT}});`;
 }
-export const renderMolisWorkWorkbenchClientScript = lazyClientScript("./workbench-client.js", import.meta.url);
-export const renderMolisWorkMainlineClientScript = lazyClientScript("./mainline-client.js", import.meta.url);
-export const renderMolisWorkRichTextClientScript = lazyClientScript("./rich-text-client.js", import.meta.url);
-export const renderMolisWorkAssistantSubtasksClientScript = lazyClientScript("./assistant-subtasks-bundle.js", import.meta.url);
-export const renderMolisWorkPublishingClientScript = lazyClientScript("../dist/publishing.js", import.meta.url);
+let compiledClient: string | undefined;
+export function renderMolisWorkWorkbenchClientScript(): string {
+  return compiledClient ??= readFileSync(new URL("./workbench-client.js", import.meta.url), "utf8");
+}
+let compiledMainline: string | undefined;
+export function renderMolisWorkMainlineClientScript(): string {
+  return compiledMainline ??= readFileSync(new URL("./mainline-client.js", import.meta.url), "utf8");
+}
+let compiledRichText: string | undefined;
+export function renderMolisWorkRichTextClientScript(): string {
+  return compiledRichText ??= readFileSync(new URL("./rich-text-client.js", import.meta.url), "utf8");
+}
+let compiledAssistantSubtasks: string | undefined;
+export function renderMolisWorkAssistantSubtasksClientScript(): string {
+  return compiledAssistantSubtasks ??= readFileSync(new URL("./assistant-subtasks-bundle.js", import.meta.url), "utf8");
+}
+let compiledPublishing: string | undefined;
+export function renderMolisWorkPublishingClientScript(): string {
+  return compiledPublishing ??= readFileSync(new URL("../dist/publishing.js", import.meta.url), "utf8");
+}
 
+let compiledSetupSave: string | undefined;
 /** 「把这套摆法存下来」, fetched the first time a project is saved as a setup (118-4). */
-export const renderMolisWorkSetupSaveClientScript = lazyClientScript("../dist/setup-save.js", import.meta.url);
+export function renderMolisWorkSetupSaveClientScript(): string {
+  return compiledSetupSave ??= readFileSync(new URL("../dist/setup-save.js", import.meta.url), "utf8");
+}
 
+let compiledMake: string | undefined;
 /** 「建」, the panel that shows what will be made from the words in hand (119-2). */
-export const renderMolisWorkMakeClientScript = lazyClientScript("../dist/make.js", import.meta.url);
+export function renderMolisWorkMakeClientScript(): string {
+  return compiledMake ??= readFileSync(new URL("../dist/make.js", import.meta.url), "utf8");
+}
 
+let compiledCarry: string | undefined;
 /** What follows a drag across the workbench, fetched by the first one (119-4). */
-export const renderMolisWorkCarryClientScript = lazyClientScript("../dist/carry.js", import.meta.url);
+export function renderMolisWorkCarryClientScript(): string {
+  return compiledCarry ??= readFileSync(new URL("../dist/carry.js", import.meta.url), "utf8");
+}
 
+let compiledNote: string | undefined;
 /** Writing a conclusion in the project's discussion, fetched by the first one (132-5). */
-export const renderMolisWorkNoteClientScript = lazyClientScript("../dist/note.js", import.meta.url);
+export function renderMolisWorkNoteClientScript(): string {
+  return compiledNote ??= readFileSync(new URL("../dist/note.js", import.meta.url), "utf8");
+}
 
 /** Bind only the programs here. Their URLs and when to load them belong to the surface. */
 const platformSurfacePrograms: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {

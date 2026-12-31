@@ -1,6 +1,6 @@
 // The component board's words: the Workbench language resource's `catalog` sub-pack, read on demand (`/__ui/catalog*` only), never at production start-up.
 import { readFileSync } from "node:fs";
-import { registerCatalogBoardText, type CatalogSay } from "@molis-ai/molis-work-design-board";
+import { registerCatalogBoardText } from "@molis-ai/molis-work-design-board";
 import { activeUiLocale, createTextReader, matchLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -45,7 +45,7 @@ export function catalogInlinePageText(tag: UiLanguageTag): { readonly slot: stri
 }
 
 /** Plain-text catalog reader for standalone specimen renders (such as unit tests outside `/__ui/catalog` HTTP). */
-export function catalogBoardSay(tag: UiLanguageTag): CatalogSay {
+export function catalogBoardSay(tag: UiLanguageTag): (key: string, values?: Readonly<Record<string, string | number>>) => string {
   const matched = declaredTag(tag) ?? WORKBENCH_LANGUAGES.default;
   const set = [...new Set([matched, WORKBENCH_LANGUAGES.default])].flatMap(locale => catalogBoardText.pack(locale) ?? []);
   const reader = createTextReader({ locale: matched, packs: set });

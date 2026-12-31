@@ -16,7 +16,7 @@ import {
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import { eventDeliveryFailure } from "./events.js";
-import { addListener, drainWork } from "./lifecycle.js";
+import { drainWork } from "./lifecycle.js";
 
 /** The installation a host event is addressed to: the one that asked for what the event reports. */
 export interface HostEventRecipient {
@@ -161,7 +161,10 @@ export class PluginHostEvents {
   }
 
   observeFailures(listener: (failure: PluginEventDeliveryFailure) => void): () => void {
-    return addListener(this.#failureListeners, listener);
+    this.#failureListeners.add(listener);
+    return () => {
+      this.#failureListeners.delete(listener);
+    };
   }
 
   /** The type as the Host declares it, sent the way the type table says; a type sent the other way is refused, not converted. */

@@ -184,6 +184,3 @@ export function specimen(label: string, body: string): string {
 export function catalogFigure(caption: string, body: string): string {
   return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
 }
-
-export const catalogStage = (className: string) => (caption: string, body: string) =>
-  catalogFigure(caption, `<div class="${escapeHtml(className)}">${body}</div>`);

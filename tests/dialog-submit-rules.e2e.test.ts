@@ -249,10 +249,7 @@ async function refusingChanges({ command, sessionId, on, origin, projectId }: Br
     if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
     // The shell flushes observations, asks for automation offers, reads what waits and what the project references on its own timers, even over an
     // open dialog. Refuse them as before, but never let them stand in for the submit or supply its first body.
-    // The visible project also polls its external session list. This exact read still receives a refusal.
-    const sessionPoll = path === `/projects/${projectId}/api/sessions/list` && request.postData === JSON.stringify({ view: "project", limit: 100 });
-    const background = request.method === "POST" && (sessionPoll ||
-      path === `/projects/${projectId}/api/observation/ui` ||
+    const background = request.method === "POST" && (path === `/projects/${projectId}/api/observation/ui` ||
       path === `/projects/${projectId}/api/automation/recommendations/offer` || path === `/projects/${projectId}/api/host/surface-attention` || path === `/projects/${projectId}/api/publishing/references`);
     if (holding && !background) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}`, body: request.postData });
     else void answer(String(event.requestId));
@@ -512,7 +509,6 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
         fetch(api + "/observation/ui", { method: "POST", body: JSON.stringify({ facts: [] }) }),
         fetch(api + "/automation/recommendations/offer", { method: "POST", body: "{}" }),
         fetch(api + "/host/surface-attention", { method: "POST", body: "{}" }),
-        fetch(api + "/sessions/list", { method: "POST", body: JSON.stringify({ view: "project", limit: 100 }) }),
         fetch("/vux29-synthetic", { method: "POST", body: "the submission" }),
       ].map(reply => reply.then(response => response.status)));
       return true;
@@ -523,19 +519,14 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
       window.vuxControls = Promise.all([
         fetch(api + "/observation/ui", { method: "PUT" }),
         fetch(api + "/automation/recommendations/offer-other", { method: "POST" }),
-        fetch(api + "/sessions/list", { method: "PUT", body: JSON.stringify({ view: "project", limit: 100 }) }),
-        fetch(api + "/sessions/list", { method: "POST", body: "{}" }),
-        fetch(api + "/sessions/list-other", { method: "POST", body: JSON.stringify({ view: "project", limit: 100 }) }),
       ].map(reply => reply.then(response => response.status)));
       return true;
     })()`);
-    const expected = ["POST /vux29-synthetic", "PUT " + path + "/observation/ui", "POST " + path + "/automation/recommendations/offer-other",
-      "PUT " + path + "/sessions/list", "POST " + path + "/sessions/list", "POST " + path + "/sessions/list-other"];
-    await untilPasses(() => assert.ok(probe.sent().length >= expected.length), { timeout: 10_000 });
-    assert.deepEqual(probe.sent().sort(), expected.sort());
+    await untilPasses(() => assert.ok(probe.sent().length >= 3), { timeout: 10_000 });
+    assert.deepEqual(probe.sent().sort(), ["POST /vux29-synthetic", "PUT " + path + "/observation/ui", "POST " + path + "/automation/recommendations/offer-other"].sort());
     assert.equal(probe.firstBody(), "the submission");
     await probe.refuse();
-    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500, 500, 500], [500, 500, 500, 500, 500]]);
+    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500, 500], [500, 500]]);
   } finally { await probe.stop(); }
   const audit = await submitAudit(browser);
   const run = async (how: "good" | "twice" | "closes" | "silent" | "cancelFirst") => {

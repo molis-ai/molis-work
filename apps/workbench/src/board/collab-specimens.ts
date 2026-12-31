@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { AgentReviewDocument, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { catalogFigure, catalogStage, resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
+import { catalogFigure, resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { SESSION_SOURCE_STYLES, WHO_STYLES, renderPermitRow, renderTranscript, type MwPermitNote, type MwTranscriptEntry, type MwTranscriptOptions } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderBadge, renderButton, renderComposer, renderStatusMark, renderSubtaskConversation, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AGENT_REVIEW_STYLES, assistantComposerLabels, renderAgentReviewSurface, subtaskConversationLabels } from "@molis-ai/molis-work-app-workbench/board-parts";
@@ -16,6 +16,7 @@ import { subtaskSpecimenView, subtaskStateLabel, type SubtaskSpecimenState } fro
  * conditions and service-connection sections are); the sample person names are data, not UI words.
  */
 
+type Say = (text: string, values?: Record<string, string | number>) => string;
 type Kind = "person" | "ai";
 interface Who { readonly name: string; readonly kind: Kind; readonly mark?: string; readonly assistant?: boolean }
 
@@ -27,10 +28,10 @@ const ASSISTANT: Who = { name: "workbench.collab-specimens.assistant", kind: "ai
 
 /** A person is round, an AI is square; the Assistant carries its spark instead of an initial. UI role names (“你”, the
  * Assistant) are words of the interface and go through the translator. */
-const nameOf = (say: CatalogSay, who: Who) => who === YOU ? say("workbench.collab-specimens.you")
+const nameOf = (say: Say, who: Who) => who === YOU ? say("workbench.collab-specimens.you")
   : who === ZHE ? say("workbench.catalog-board.wb.collab-zhe")
   : who.assistant ? say("workbench.collab-specimens.assistant") : who.name;
-function who(say: CatalogSay, entry: Who, size: "sm" | "lg" = "sm"): string {
+function who(say: Say, entry: Who, size: "sm" | "lg" = "sm"): string {
   const name = nameOf(say, entry);
   const face = entry.assistant ? icon("sparkles")
     : entry === ZHE ? say("workbench.catalog-board.wb.collab-zhe-mark")
@@ -39,7 +40,7 @@ function who(say: CatalogSay, entry: Who, size: "sm" | "lg" = "sm"): string {
 }
 
 /** Who has it: the person's round face, and the AI they handed it to stacked behind. */
-function owner(say: CatalogSay, label: string, ...faces: Who[]): string {
+function owner(say: Say, label: string, ...faces: Who[]): string {
   return `<span class="mw-owner"><span class="mw-owner__faces">${faces.map((face) => who(say, face)).join("")}</span><span>${label ? say(label) : faces[0] ? nameOf(say, faces[0]) : ""}</span></span>`;
 }
 
@@ -47,7 +48,7 @@ function specimen(caption: string, body: string): string {
   return `<figure class="mw-catalog__specimen"><figcaption>${caption}</figcaption>${body}</figure>`;
 }
 
-function requirement(say: CatalogSay, state: "done" | "open" | "none", title: string, evidence: string, extra: string): string {
+function requirement(say: Say, state: "done" | "open" | "none", title: string, evidence: string, extra: string): string {
   const checked = state === "done";
   const label = state === "none" ? say("workbench.collab-specimens.title-no-evidence-yet-so-it-cannot", { title: say(title) })
     : say(checked ? "workbench.collab-specimens.title-verified-tap-to-uncheck" : "workbench.collab-specimens.title-check-it-once-verified", { title: say(title) });
@@ -55,7 +56,7 @@ function requirement(say: CatalogSay, state: "done" | "open" | "none", title: st
     + `<div class="mw-req__body"><span class="mw-req__title">${say(title)}</span><span class="mw-req__evidence">${say(evidence)}</span>${extra}</div></li>`;
 }
 
-function requirementsSpecimen(say: CatalogSay): string {
+function requirementsSpecimen(say: Say): string {
   const rows = [
     requirement(say, "done", "workbench.collab-specimens.paying-inside-wechat-works", "workbench.collab-specimens.evidence-notices-moved-to-https-tests-16", owner(say, "workbench.collab-specimens.you-codex", YOU, CODEX)),
     requirement(say, "open", "workbench.collab-specimens.orders-made-up-for-23-users", "workbench.collab-specimens.evidence-21-orders-made-up-2-refunded", `<span class="mw-decision">${say("workbench.collab-specimens.you-decided-the-2-re-ordered-ones")}</span>${owner(say, "workbench.collab-specimens.zhe-claude-code", ZHE, CLAUDE)}`),
@@ -64,14 +65,14 @@ function requirementsSpecimen(say: CatalogSay): string {
   return `<div class="mw-reqs" data-collab-reqs><p class="mw-reqs__head"><span>${say("workbench.collab-specimens.completion")}</span><b data-reqs-count>1/3</b><span class="mw-reqs__bars" aria-hidden="true"><i data-on></i><i></i><i></i></span></p><ul>${rows}</ul></div>`;
 }
 
-const topics = (say: CatalogSay): readonly { name: string; status: string; tone: "progress" | "done" | "quiet"; unread?: boolean; concluded?: boolean; current?: boolean }[] => [
+const topics = (say: Say): readonly { name: string; status: string; tone: "progress" | "done" | "quiet"; unread?: boolean; concluded?: boolean; current?: boolean }[] => [
   { name: say("workbench.collab-specimens.main-group"), status: say("workbench.collab-specimens.value-4-members-last-09-20"), tone: "quiet" },
   { name: say("workbench.collab-specimens.friday-release"), status: say("workbench.collab-specimens.discussing-zhe-09-40"), tone: "progress", unread: true },
   { name: say("workbench.collab-specimens.new-home-page"), status: say("workbench.collab-specimens.discussing-xiaolin-yesterday-18-02"), tone: "progress" },
   { name: say("workbench.collab-specimens.payment-failing"), status: say("workbench.collab-specimens.concluded-you-confirmed-15-12"), tone: "done", concluded: true, current: true },
 ];
 
-function topicsSpecimen(say: CatalogSay): string {
+function topicsSpecimen(say: Say): string {
   const all = topics(say);
   const current = all.find((topic) => topic.current)!;
   const chips = all.map((topic) => `<button type="button" class="mw-topic" aria-pressed="${Boolean(topic.current)}" data-status="${topic.status}" data-tone="${topic.tone}"${topic.unread ? " data-unread" : ""}>${topic.name}${topic.concluded ? icon("check") : ""}${topic.unread ? `<span class="mw-sr-only">${say("workbench.collab-specimens.unread")}</span>` : ""}</button>`).join("");
@@ -80,12 +81,12 @@ function topicsSpecimen(say: CatalogSay): string {
     + `<label class="mw-thread-compose"><span data-topic-to>${say("workbench.collab-specimens.to-name", { name: current.name })}</span><input class="mw-thread-compose__input" placeholder="${say("workbench.collab-specimens.write-a-message")}" aria-label="${say("workbench.collab-specimens.messages")}"></label></div>`;
 }
 
-function conversationSpecimen(say: CatalogSay): string {
+function conversationSpecimen(say: Say): string {
   return `<div class="mw-convo"><p class="mw-said">${say("workbench.collab-specimens.no-rush-heard", { heard: `<mark class="mw-heard">${say("workbench.collab-specimens.if-only-every-release-could-be-rehearsed")}</mark>` })}</p>`
     + `<p class="mw-preparing" data-collab-preparing>${who(say, ASSISTANT)}<span class="mw-preparing__line" data-preparing-line>${say("workbench.collab-specimens.read-zhe-s-document")}</span></p></div>`;
 }
 
-function broughtSpecimen(say: CatalogSay): string {
+function broughtSpecimen(say: Say): string {
   const rows = [[say("workbench.collab-specimens.paying-inside-wechat-works"), owner(say, "workbench.collab-specimens.you", YOU)], [say("workbench.collab-specimens.orders-made-up-for-23-users"), owner(say, "", ZHE)], [say("workbench.collab-specimens.pay-once-on-a-real-device"), owner(say, "workbench.collab-specimens.zhe-accepts", ZHE)]]
     .map(([title, face], index) => `<li><span class="mw-brought__n">${index + 1}</span><span>${title}</span>${face}</li>`).join("");
   return `<article class="mw-brought" data-collab-brought><p class="mw-brought__by">${who(say, ASSISTANT)}<b>${say("workbench.collab-specimens.assistant")}</b><span>09:14</span></p>`
@@ -95,11 +96,11 @@ function broughtSpecimen(say: CatalogSay): string {
     + `<p class="mw-brought__result" data-brought-result hidden>${icon("check")}<span data-brought-said></span>${renderButton({ label: say("workbench.collab-specimens.withdraw"), variant: "ghost", size: "sm", attrs: { "data-brought-undo": true } })}</p></div></article>`;
 }
 
-function source(say: CatalogSay, glyph: "star" | "mail" | "git-branch", meta: string, text: string, span: "start" | "mid" | "end", joined: boolean): string {
+function source(say: Say, glyph: "star" | "mail" | "git-branch", meta: string, text: string, span: "start" | "mid" | "end", joined: boolean): string {
   return `<li class="mw-source" data-span="${span}"${joined ? " data-joined" : ""}><span class="mw-source__icon">${icon(glyph)}</span><span><span class="mw-source__meta">${meta}</span>${say(text)}</span>${joined ? `<span class="mw-urgent">${say("workbench.collab-specimens.urgent")}</span>` : ""}</li>`;
 }
 
-function sourcesSpecimen(say: CatalogSay): string {
+function sourcesSpecimen(say: Say): string {
   return `<div class="mw-joined"><ul class="mw-sources" aria-label="${say("workbench.collab-specimens.three-sources-on-the-same-thing")}">${[
     source(say, "star", say("workbench.collab-specimens.app-store-review-08-41"), "workbench.collab-specimens.spinning-ever-since-i-paid-no-order", "start", true),
     source(say, "mail", say("workbench.collab-specimens.customer-email-three-stores-08-57"), "workbench.collab-specimens.all-3-of-our-clerks-fail-to", "mid", true),
@@ -111,14 +112,14 @@ function sourcesSpecimen(say: CatalogSay): string {
     + `<p class="mw-rule__done">${icon("message")}${say("workbench.collab-specimens.it-called-you-in-at-payment-failing")}</p></div></div>`;
 }
 
-function reviewSpecimen(say: CatalogSay): string {
+function reviewSpecimen(say: Say): string {
   const row = (title: string, meta: string) => `<li class="mw-review__row"><span class="mw-source__icon">${icon("file")}</span><span><b>${say(title)}</b><span class="mw-source__meta">${say(meta)}</span></span>${renderButton({ label: say("workbench.collab-specimens.review"), variant: "secondary", size: "sm", attrs: { "data-review": true, "aria-pressed": "false" } })}</li>`;
   return `<div class="mw-review" data-collab-review><p class="mw-review__head"><span>${say("workbench.collab-specimens.two-platforms-you-review-both-before-it")}</span><b data-review-count>0/2</b></p>`
     + `<ul>${row("workbench.collab-specimens.wechat-article", "workbench.collab-specimens.drafted-by-your-claude-3-200-words")}${row("workbench.collab-specimens.xiaohongshu-6-pages", "workbench.collab-specimens.made-by-xiaolin-s-chatgpt-portrait")}</ul>`
     + `<div class="mw-review__send">${renderButton({ label: say("workbench.collab-specimens.send-it-out"), variant: "primary", size: "sm", disabled: true, attrs: { "data-review-send": true } })}</div></div>`;
 }
 
-export function renderCollabSection(say: CatalogSay): string {
+export function renderCollabSection(say: Say): string {
   const faces = [YOU, ZHE, ASSISTANT, CODEX, CLAUDE].map((entry) => `<span class="mw-collab-face">${who(say, entry, "lg")}<span>${nameOf(say, entry)}</span></span>`).join("");
   return `<section class="mw-catalog__section" id="collab" data-primitive="collab"><h2>${say("workbench.collab-specimens.collaboration-parts")}</h2>
     <p class="mw-catalog__hint">${say("workbench.collab-specimens.proposals-for-review-not-shipped-yet-collaboration")}</p>
@@ -196,13 +197,12 @@ export function renderSubtaskSpecimen(state: SubtaskSpecimenState): string {
 export function renderSubtaskConversationSection(): string {
   const states: readonly SubtaskSpecimenState[] = ["running", "round-ended", "answer", "approval", "stopped", "failed", "interrupted", "unavailable"];
   const tools = `<div class="mw-subtask-demo-tools">${(["history", "read-error", "reset"] as const).map(key => renderButton({ label: t.text(DEMO_WORD[key]), variant: "secondary", size: "sm", attrs: { "data-subtask-demo": key } })).join("")}</div>`;
-  const figure = catalogStage("mw-subtask-specimen");
-  const figures = states.map(state => figure(subtaskStateLabel(state), renderSubtaskSpecimen(state))).join("");
+  const figures = states.map(state => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(subtaskStateLabel(state))}</figcaption><div class="mw-subtask-specimen">${renderSubtaskSpecimen(state)}</div></figure>`).join("");
   const unreadable = renderSubtaskSpecimen("running").replace('<div class="mw-subtask__feedback" data-subtask-feedback role="status"></div>',
     `<div class="mw-subtask__feedback" data-subtask-feedback role="status">${escapeHtml(t.text("common.conversation.read-failed"))} ${renderButton({ label: t.text("common.conversation.read-again"), variant: "link", attrs: { "data-subtask-retry": true } })}</div>`);
   return `<section class="mw-catalog__section" id="subtask-conversation" data-primitive="subtask-conversation"><h2>${escapeHtml(t.text("workbench.subtask-conversation.title"))}</h2>`
     + `<p class="mw-catalog__hint">${escapeHtml(t.text("workbench.subtask-conversation.specimen-note"))}</p><div class="mw-catalog__specimens mw-subtask-specimens">${figures}`
-    + figure(t.text("common.conversation.read-failed"), unreadable) + `</div>${tools}</section>`;
+    + `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(t.text("common.conversation.read-failed"))}</figcaption><div class="mw-subtask-specimen">${unreadable}</div></figure></div>${tools}</section>`;
 }
 export const SUBTASK_SPECIMEN_STYLES = `
   .mw-subtask-specimens { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
@@ -331,7 +331,9 @@ const install = (args: string[]): AgentReviewDocument => ({ kind: "command", com
 
 const deck = (rows: readonly AgentReviewRow[]) => renderAgentReviewSurface({ rows, primitives: { escape: escapeHtml, icon, formatDate: value => value } });
 
-const reviewDeckFigure = catalogStage("mw-review-deck-specimen");
+function reviewDeckFigure(caption: string, body: string): string {
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-review-deck-specimen">${body}</div></figure>`;
+}
 
 /** The summary page, as the page script shows it after the last card: the cards' sheet put away, the summary shown. */
 const onSummary = (html: string) => html.replace(" data-deck-sheet>", " data-deck-sheet hidden>").replace(/(data-deck-summary[^>]*?) hidden>/, "$1>");

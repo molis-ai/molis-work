@@ -4,7 +4,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTION_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { isLocaleTag } from "./ui/file-reader.js";
+import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { NOTIFICATION_LEVELS, REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { keyOwnerProblem, textPrefixProblem, textRefProblems, pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
@@ -419,6 +419,8 @@ export function fileHandlerDeclarationProblems(manifest: PluginManifest): string
 // so the shape check is what keeps a declared language inside the package. The files themselves are read by the platform, not here.
 
 const TAG_PROBLEM = "Not a language tag (such as zh, en, zh-Hant, pt-BR, with this capitalization and hyphenation)";
+
+const isLocaleTag = (value: unknown): value is string => typeof value === "string" && LOCALE_TAG.test(value);
 
 function availableProblems(available: readonly unknown[]): string[] {
   const tags = available.filter(isLocaleTag);

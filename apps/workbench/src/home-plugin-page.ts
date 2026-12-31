@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type TextArgs, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
 import { sideViewPlaceKey, homePluginKeys, homeToolKeysScript } from "./side-view-document.js";
-import { renderPlatformFrameSurface, stageOpeningView } from "./declared-stages.js";
+import { renderPlatformFrameSurface } from "./declared-stages.js";
 import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { pluginNameWords, type DirectoryViewToolbarAction, type PluginNameWordSource } from "@molis-ai/molis-work-ui-host";
@@ -59,7 +59,7 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
     record_row: sanitizeUiRecordRow(ui?.record_row),
     style_features: sanitizePluginFrameStyleFeatures(ui?.style_features),
   });
-  const openingView = stageOpeningView({ ui: { views: ui?.views ?? [] } });
+  const openingView = entry.manifest.ui?.views?.find(view => view.slot === "stage") ?? entry.manifest.ui?.views?.find(view => view.slot === "navigator");
   const toolbarActions: DirectoryViewToolbarAction[] | undefined = openingView?.toolbar_actions?.length
     ? openingView.toolbar_actions.map(action => ({
       id: action.id,

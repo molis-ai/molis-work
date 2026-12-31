@@ -6,7 +6,7 @@ import { aroundSummaries, createPrologueCompactor } from "./prologue-round-lifec
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { appliedSupplements, runControls, steerNotice } from "./prologue-subagents.js";
+import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { MEMORY_TOOLS } from "../gateway-prompts.js";
 import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -17,7 +17,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { personalContinuationOpenings } from "./prologue-session-index.js";
 import { bindChildGateway, childPromptDelivery, childRoleRestorer, childTail } from "./prologue-round-children.js";
 import { rolePromptReader } from "./prologue-model-switch.js";
-import { sayStopping, stopControl } from "./prologue-common.js";
+import { sayStopping, stopControl, stopSdkRun } from "./prologue-common.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindOpenWork, type PrologueWork } from "./prologue-work-lifetimes.js";
 import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagents.js";
@@ -301,7 +301,9 @@ async function continueSubagentAttempt(
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
   state.activeRuns.set(newRunId, {
-    ...runControls(continued, dispatch?.select), usePolicy: authority.usePolicy, assertAuthority: assertCurrent,
+    selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
+    stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
+    assertAuthority: assertCurrent,
     steer: steerNotice(deps.index, parentRun.session_id, continued.control, assertCurrent),
   });
   state.liveSessions.set(child.session.id, newRunId);

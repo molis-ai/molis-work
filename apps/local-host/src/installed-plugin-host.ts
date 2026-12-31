@@ -245,7 +245,7 @@ async function letGoInstalledPlugin(state: InstalledHostState, pluginId: string,
   finally { await state.lifecycleContext!.forget(pluginId, installId); }
 }
 
-function createLifecycleContext(state: InstalledHostState) {
+function createLifecycleContext(state: InstalledHostState): InstalledLifecycleContext {
   const home = state.homeDirectory, projectId = state.projectId;
   return {
     platform: state.platform,
@@ -271,7 +271,7 @@ function createLifecycleContext(state: InstalledHostState) {
       forgetPluginAgentDefinitions(pluginHomeFor(home), installId);
       state.forgetDefinitions(pluginId);
     },
-  } satisfies InstalledLifecycleContext;
+  };
 }
 
 function createReloadHandle(state: InstalledHostState) {
@@ -478,17 +478,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   });
   state.definition = defs.definition;
   state.forgetDefinitions = defs.forget;
-  const context = createLifecycleContext(state);
-  state.lifecycleContext = context;
-  state.lifecycle = installedLifecycle(context);
+  state.lifecycleContext = createLifecycleContext(state);
+  state.lifecycle = installedLifecycle(state.lifecycleContext);
   state.reloading = createReloadHandle(state);
-  const { platform, platformOf, releaseFor, recoveryErrors, registerPrompts, definition, closed } = context;
-  const platformFor = (pluginId: string) => platformNowOf(state, pluginId);
-  const records = () => recordsHere(state);
   state.recovery = installedPackageRecovery({
     packages, scope: "project", homeKey: homeKey(homeDirectory), projectId,
-    recordFor: pluginId => recordForHere(state, pluginId), records, releaseFor, recoveryErrors, registerPrompts,
-    platform, platformOf, platformNow: platformFor, definition, closed, heldOffHere: record => state.switchedOff.has(record.plugin_id),
+    recordFor: pluginId => recordForHere(state, pluginId), records: () => recordsHere(state), releaseFor: pluginId => releaseForHere(state, pluginId),
+    recoveryErrors: state.recoveryErrors, registerPrompts: (release, mode) => registerPromptsHere(state, release, mode),
+    platform: state.platform, platformOf: (pluginId, installId) => platformOfPartition(state, pluginId, installId), platformNow: pluginId => platformNowOf(state, pluginId),
+    definition: release => state.definition!(release), closed: state.lifecycleContext.closed, heldOffHere: record => state.switchedOff.has(record.plugin_id),
   });
   const close = () => closeInstalledHost(state);
   try {
@@ -496,12 +494,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     live.add(state.reloading);
     await state.recovery.open();
     return {
-      platform, platformFor, platformOf, actions: state.actions, lifecycle: state.lifecycle, recovery: state.recovery, close,
-      records, releaseFor, recoveryErrors,
+      platform: state.platform,
+      platformFor: (pluginId: string) => platformNowOf(state, pluginId),
+      platformOf: (pluginId: string, installId: string) => platformOfPartition(state, pluginId, installId),
+      actions: state.actions, lifecycle: state.lifecycle, recovery: state.recovery, close,
+      records: () => recordsHere(state), releaseFor: (pluginId: string) => releaseForHere(state, pluginId), recoveryErrors: state.recoveryErrors,
       installPackage: (release: InstalledRelease, input: InstallPackageInput) => installPackageHere(state, release, input),
       packageOf: (pluginId: string) => packages.packageForControl(recordForHere(state, pluginId)),
       uninstall: async (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => {
-        const retained = await uninstallInstalledRecord(context, pluginId, input);
+        const retained = await uninstallInstalledRecord(state.lifecycleContext!, pluginId, input);
         await partitionHostOf(state)?.stopPlugin(pluginId, projectId).catch(() => {});
         partitionHostOf(state)?.syncInstalledEntries(true);
         return retained;
@@ -514,7 +515,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (off) state.switchedOff.add(pluginId);
         else state.switchedOff.delete(pluginId);
       },
-      installations: () => records().map(item => ({
+      installations: () => recordsHere(state).map(item => ({
         record: item, pluginId: item.plugin_id,
         state: state.recoveryErrors.has(item.plugin_id) ? "failed" : item.state,
         ...(state.recoveryErrors.has(item.plugin_id) ? { error: state.recoveryErrors.get(item.plugin_id) } : {}),

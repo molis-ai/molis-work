@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { StudioTableSheet } from "./attachments.js";
-import { withStudioDatabase } from "./drafts.js";
+import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 
 // The person's own table going into the plugin (batch 114-2). The platform reads it cell by cell and hands the rows to an action of the plugin's own,
 // which knows what each column means; no model copies a figure. The same rows go into the sandbox, so the person watches the plugin grow on their
@@ -185,7 +186,7 @@ export class StudioImports {
 
   /** All it was given, what is put to use no more included. */
   all(buildUuid: string): StudioImport[] {
-    const row = withStudioDatabase(this.home, db => db.reader.prepare("SELECT imports FROM plugin_studio_imports WHERE build_uuid = ?").get(buildUuid)) as { imports: string } | undefined;
+    const row = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT imports FROM plugin_studio_imports WHERE build_uuid = ?").get(buildUuid)) as { imports: string } | undefined;
     return row ? JSON.parse(row.imports) as StudioImport[] : [];
   }
   /** What is put to use. */
@@ -214,7 +215,7 @@ export class StudioImports {
   }
 
   #write(buildUuid: string, assertCurrent: () => void, change: (all: StudioImport[]) => StudioImport[]): void {
-    withStudioDatabase(this.home, ({ writer }) => {
+    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, ({ writer }) => {
       assertCurrent();
       const row = writer.prepare("SELECT imports FROM plugin_studio_imports WHERE build_uuid = ?").get(buildUuid) as { imports: string } | undefined;
       writer.prepare(`INSERT INTO plugin_studio_imports (build_uuid, imports, updated_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)

@@ -27,7 +27,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.js";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import { acceptsLibraryVersion, buildWiringView, resolvePortInput, portUnknown } from "./wiring-repository.js";
-import { addListener, drainWork } from "./lifecycle.js";
+import { drainWork } from "./lifecycle.js";
 
 /** Reads a published Artifact version. The graph never owns Artifact storage. */
 export interface PluginArtifactReaderPort {
@@ -354,12 +354,14 @@ export class PluginInputGraph implements PluginWiringApi {
 
   /** Told after one of this graph's plugins publishes or withdraws an output value, for the partition's other instances to read again. */
   observeOutputs(listener: () => void): () => void {
-    return addListener(this.#s.outputListeners, listener);
+    this.#s.outputListeners.add(listener);
+    return () => { this.#s.outputListeners.delete(listener); };
   }
 
   /** Told after a consumer took new inputs without failing: what to show, never what to do (the consumer already did its work). */
   observeDeliveries(listener: (delivery: PluginInputDelivery) => void): () => void {
-    return addListener(this.#s.deliveryListeners, listener);
+    this.#s.deliveryListeners.add(listener);
+    return () => { this.#s.deliveryListeners.delete(listener); };
   }
 
   /** A source's Manifest: one of this graph's plugins, else a plugin enabled in another instance of the same partition. */
@@ -368,7 +370,8 @@ export class PluginInputGraph implements PluginWiringApi {
   }
 
   observeFailures(listener: (failure: PluginInputFailure) => void): () => void {
-    return addListener(this.#s.failureListeners, listener);
+    this.#s.failureListeners.add(listener);
+    return () => { this.#s.failureListeners.delete(listener); };
   }
 
   /** Validate a binding against both Manifests before it is ever persisted. */

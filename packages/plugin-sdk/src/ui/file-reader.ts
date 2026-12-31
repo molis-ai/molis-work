@@ -24,8 +24,6 @@ export interface UiEnvironmentInput {
   readonly problems?: readonly UiEnvironmentProblem[];
 }
 
-export const isLocaleTag = (value: unknown): value is string => typeof value === "string" && LOCALE_TAG.test(value);
-
 /** What a snapshot says when the language it was given is not a tag (`LOCALE_TAG`). */
 const UNDETERMINED_LOCALE = "und";
 

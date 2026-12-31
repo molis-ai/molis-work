@@ -7,7 +7,7 @@ import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/su
 import { consentSubject, type PluginConsentLedger, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { consentsChanged } from "./entry-user-action.js";
 import { hasPackage, sameInstalledRelease } from "./installed-release.js";
-import { installationChangedError, installedManifestMatches } from "./installed-stage-identity.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { isWithdrawnRecord } from "./preinstalled-packages.js";
 import { pluginConsentSettingsDoor } from "./board-permission.js";
@@ -137,12 +137,13 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       const selected = current();
       if (!selected) throw new ActionError("actions.target_invalid", "Expected an installed default material source", { text_key: "workbench.installed.error.default-source" });
       const { manifest, subject } = selected;
-      if (!sameInstalledRelease(input.target, selected.record)) throw installationChangedError();
+      const changed = () => new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
+      if (!sameInstalledRelease(input.target, selected.record)) throw changed();
       await caller.beforeEffect();
       pluginConsentSettingsDoor.entryOf(caller);
       const latest = current();
       if (!latest || !sameInstalledRelease(input.target, latest.record) || latest.subject !== subject
-        || latest.record.package_digest !== selected.record.package_digest) throw installationChangedError();
+        || latest.record.package_digest !== selected.record.package_digest) throw changed();
       ledger.record({ plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
       const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null

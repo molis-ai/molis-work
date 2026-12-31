@@ -233,7 +233,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
     }).observe(document.querySelector('[data-todo-save-status]'), { attributes: true })`);
     await type(`[data-todo-field='waiting.${first[0]}']`, first[1]);
     await waitFor("document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved'");
-    const saved = byTitle(waiting.title)!.waiting!;
+    const saved: typeof waiting.waiting = byTitle(waiting.title)!.waiting!;
     assert.deepEqual([saved.who, saved.contact?.address ?? "", await evaluate(`document.querySelector("${address}").value`)], [who, email, email]);
   }
   assert.equal(byTitle(waiting.title)!.waiting?.what, "确认合同金额");

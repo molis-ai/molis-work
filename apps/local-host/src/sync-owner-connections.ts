@@ -106,13 +106,6 @@ export function pagedPartitionedReplica(options: Parameters<typeof partitionedRe
   });
 }
 
-export function fileStamp(path: string, database = false) {
-  const file = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return file ? [file.dev, file.ino, file.mode, file.uid, file.gid, file.size, database ? "" : file.ctimeNs, file.mtimeNs].join("/") : "-";
-}
-// SQLite opens reapply the same file mode. ctime changes even when content and access do not.
-export const databaseStamp = (path: string) => [path, ...["", "-wal", "-journal"].map(suffix => fileStamp(path + suffix, true))];
-
 /** Only verified library bindings supply detached observers. They contain file/permission
  * identities and an optional owner token, never a callable business adapter or a database lease. */
 export const passiveSyncRevisions = new WeakMap<SyncReplicaAdapter, (check: (permission: string) => void) => string | null>();

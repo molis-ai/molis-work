@@ -74,12 +74,12 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_requirements (
-    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL,
+    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL, via TEXT NOT NULL, capability_id TEXT,
     PRIMARY KEY (build_uuid, requirement_id)
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_qa_records (
     record_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL,
-    evidence TEXT NOT NULL, carried_from TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
+    evidence TEXT NOT NULL, carried_from TEXT, verification TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id);
   CREATE TABLE IF NOT EXISTS plugin_studio_person_records (
@@ -235,11 +235,8 @@ export class StudioDrafts {
    * installing the same draft again replaces the same plugin. Where none worked yet, one with errors is packaged as it is when it has a
    * Manifest and an entry; `build_ok` says so, and the install sheet, not the Studio, decides what installing it means.
    */
-  async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
-    const draft = this.get(buildUuid), { build: last } = this.folders(draft.build_uuid), [worked] = this.builds(draft.build_uuid);
-    // One that failed is no version of the plugin while an earlier one works: that is what the person sees, tries and installs.
-    const failed = (parseJson<{ ok?: unknown } | null>(readFileOrNull(join(last, "build-result.json")), null))?.ok !== true;
-    const build = failed && worked ? this.keptBuild(draft.build_uuid, worked.version).build : last;
+  async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean; version: string | null }> {
+    const draft = this.get(buildUuid), { build } = this.output(draft.build_uuid, "use");
     const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
     // Publishing moves the old directory aside before renaming the staged one. The path can briefly be absent.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
@@ -271,7 +268,7 @@ export class StudioDrafts {
       files.push({ path, content_base64: bytes.toString("base64") });
     }
     assertSameBuild();
-    return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
+    return { bundle: { payload: { manifest, files } }, build_ok: report.ok, version: report.ok ? report.version : null };
   }
 
   /**
@@ -339,28 +336,50 @@ export class StudioDrafts {
     }
   }
 
-  /** The latest build that worked, by its content: what the sandbox runs and what QA's findings are about. */
-  version(buildUuid: string): string | null {
-    const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);
-    return report?.ok === true && typeof report.version === "string" ? report.version : null;
+  /** Reuse action-only checks solely across a change confined to the page bundle. */
+  onlyPageChanged(buildUuid: string, from: string): boolean {
+    const before = this.keptBuild(buildUuid, from).build, after = this.folders(buildUuid).build;
+    const files = (root: string) => {
+      const report = parseJson<StudioBuildResult | null>(readFileOrNull(join(root, "build-result.json")), null);
+      return report?.outputs.filter(file => file !== PLUGIN_PACKAGE_FILES.client && file !== PLUGIN_PACKAGE_FILES.style).sort();
+    };
+    const a = files(before), b = files(after);
+    return !!a?.length && a.length === b?.length && a.every((file, index) => {
+      if (file !== b[index]) return false;
+      const text = readFileOrNull(join(before, file));
+      return text !== null && text === readFileOrNull(join(after, file));
+    });
   }
 
-  /** What the pages of the latest build draw themselves though the component board has a part for it, each with where it is and the part to take. */
-  drawn(buildUuid: string): string[] {
-    const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);
-    return (report?.warnings ?? []).flatMap(item => "code" in item && item.code === "drawn_by_hand" ? [`${item.file}:${item.line} ${item.text}`] : []);
+  /** The team may check only the latest attempt. The person can still use the last good build while a later attempt is broken. */
+  output(buildUuid: string, purpose: "work" | "use") {
+    let { build } = this.folders(buildUuid);
+    const read = () => parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(build, "build-result.json")), null);
+    let report = read(), previous = false;
+    if (purpose === "use" && !report?.ok) {
+      const [worked] = this.builds(buildUuid);
+      if (worked) {
+        build = this.keptBuild(buildUuid, worked.version).build;
+        report = read();
+        previous = true;
+      }
+    }
+    const version = report?.ok === true && typeof report.version === "string" ? report.version : null;
+    const drawn = (report?.warnings ?? []).flatMap(item => "code" in item && item.code === "drawn_by_hand" ? [`${item.file}:${item.line} ${item.text}`] : []);
+    return { build, version, drawn, previous };
   }
 
-  /** The Manifest of the latest build that worked; null when there is none, or it does not parse. */
-  manifest(buildUuid: string): PluginManifest | null {
-    if (this.version(buildUuid) === null) return null;
-    const written = parseJson<unknown>(readFileOrNull(join(this.folders(buildUuid).build, PLUGIN_PACKAGE_FILES.manifest)), null);
-    try { return isRecord(written) ? parsePluginManifest({ ...written, plugin_uuid: this.get(buildUuid).plugin_uuid }) : null; } catch { return null; }
-  }
+  version(buildUuid: string): string | null { return this.output(buildUuid, "work").version; }
+  drawn(buildUuid: string): string[] { return this.output(buildUuid, "work").drawn; }
 
-  /** The text of one of the latest build's language files; null for any other file, and for one that is not there. */
-  builtText(buildUuid: string, path: string): string | null {
-    return /^locales\/[A-Za-z-]+\.json$/u.test(path) ? readFileOrNull(join(this.folders(this.get(buildUuid).build_uuid).build, path)) : null;
+  /** The names and declarations people see must come from one and the same directory. */
+  description(buildUuid: string, purpose: "work" | "use" = "use") {
+    const { build, version } = this.output(buildUuid, purpose);
+    if (version === null) return null;
+    const written = parseJson<unknown>(readFileOrNull(join(build, PLUGIN_PACKAGE_FILES.manifest)), null);
+    if (!isRecord(written)) return null;
+    const read = (path: string) => /^locales\/[A-Za-z-]+\.json$/u.test(path) ? readFileOrNull(join(build, path)) : null;
+    try { return { manifest: parsePluginManifest({ ...written, plugin_uuid: this.get(buildUuid).plugin_uuid }), read }; } catch { return null; }
   }
 
   private exists(buildUuid: string): boolean {

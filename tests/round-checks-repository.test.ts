@@ -77,9 +77,16 @@ test("hooks of Claude Code's settings are brought over by choice, and one that c
 });
 
 test("a check shared with the team is written to the repository's file and is on for the one who wrote it", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": JSON.stringify({ note: "kept", hooks: {} }) }, turns: [] });
-  await round.change({ save: { display_name: "Types", when: "after-changes", pace: "batch", command: "pnpm typecheck", files: [".ts"] }, shared: true });
-  const written = JSON.parse(await readFile(join(round.project, ".molis/hooks.json"), "utf8")) as { note: string; hooks: Record<string, unknown> };
+  const source = JSON.stringify({ note: "kept", hooks: {} });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": source }, turns: [] });
+  const file = join(round.project, ".molis/hooks.json");
+  const share = () => round.change({ save: { display_name: "Types", when: "after-changes", pace: "batch", command: "pnpm typecheck", files: [".ts"] }, shared: true });
+  await chmod(file, 0);
+  try { await assert.rejects(share(), { text_key: "workbench.checks.refusal.broken" }); }
+  finally { await chmod(file, 0o600); }
+  assert.equal(await readFile(file, "utf8"), source, "an unreadable file was not empty");
+  await share();
+  const written = JSON.parse(await readFile(file, "utf8")) as { note: string; hooks: Record<string, unknown> };
   assert.equal(written.note, "kept");
   assert.deepEqual((await round.checks()).checks.map(row => [row.origin, row.on, row.unseen, row.display_name, row.command]), [["repository", true, undefined, "Types", "pnpm typecheck"]]);
   await round.change({ remove: (await round.checks()).checks[0]!.check_id });

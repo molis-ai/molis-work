@@ -1,6 +1,6 @@
 # Molis Work 的 killer 场景
 
-最近核对：2026-11-26 · 对齐[产品介绍](产品介绍.md)、[外部补研](research/2026-10-18-外部补研.md)、[产品优化建议](产品优化建议.md)与[路线书决定 68](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-68)。完整历史 25 角色 136 条场景卡已归档至 [2026-11-04 角色与使用链路](archive/2026-11-04-role-journeys/角色与使用链路.md)；本文保留精简主推剧本、十个跨角色模式摘要与验证方案。成熟度标签见 [README](README.md#成熟度标签)。
+最近核对：2026-11-26 · 对齐[产品介绍](产品介绍.md)、[外部补研](research/2026-10-18-外部补研.md)、[产品优化建议](产品优化建议.md)与[路线书决定 68](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-68)。完整历史 25 角色 136 条场景卡已移入 Git 历史 `a45ddf09fc`（取回见 [归档版本说明](archive/版本说明.md)）；本文保留精简主推剧本、十个跨角色模式摘要与验证方案。成熟度标签见 [README](README.md#成熟度标签)。
 
 ---
 
@@ -159,7 +159,7 @@
 
 ## 5. 十个跨角色模式摘要（自 2026-11-04 角色总览抽提）
 
-原 25 角色 136 条链路卡（归档见 [archive/2026-11-04-role-journeys/](archive/2026-11-04-role-journeys/角色与使用链路.md)）可收拢为十个高频跨角色模式：
+原 25 角色 136 条链路卡（已移入 Git 历史 `a45ddf09fc`，取回见 [archive/版本说明.md](archive/版本说明.md)）可收拢为十个高频跨角色模式：
 
 | 模式 | 核心机制 | 对应场景 | 现役状态与主要瓶颈 |
 | --- | --- | --- | --- |

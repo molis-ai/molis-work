@@ -114,11 +114,11 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | Module | Refuses | Tests |
 | --- | --- | --- |
 | `project-sqlite-driver.mjs` | Any code that opens `better-sqlite3`, including text handed to `node -e`, `eval`, `new Function`, `vm` or an eval worker. Two SQLite libraries on one file in one process drop each other's locks (S-46) | `tests/project-sqlite-driver-boundary.test.mjs` |
-| `platform-plugin-imports.mjs` | Platform code that imports a plugin package (PEQ-03, `specs/plugin-equal-standing/spec.md` §3); the remaining Host wiring is locked to its existing entry files | `tests/builtin-plugin-assembly-gate.test.ts` |
+| `platform-plugin-imports.mjs` | Platform code that imports a plugin package (PEQ-03, `specs/archive/plugin-equal-standing/spec.md` §3); the remaining Host wiring is locked to its existing entry files | `tests/builtin-plugin-assembly-gate.test.ts` |
 | `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
 | `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
 | `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |
-| `source-import-cycle.mjs` | A circle of files that load each other, in `apps/local-host/src`, in a package split out of it (`62-4B-2`) or in `horizontal/sessions/src` | `tests/source-import-cycle.test.mjs` |
+| `source-import-cycle.mjs` | A circle of files that load each other, in `apps/local-host/src`, in a package split out of it (`62-4B-2`), in `horizontal/sessions/src`, or in `horizontal/agent-host/src` | `tests/source-import-cycle.test.mjs` |
 
 ## On-demand tools in this folder
 
@@ -129,11 +129,12 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
 | `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7; `--check` verifies the committed table against the code |
 
-### Spec acceptance IDs (`spec-coverage.mjs`, report only)
+### Spec acceptance IDs (`spec-coverage.mjs`, tiered CI gate)
 
 `node scripts/check-spec-coverage.mjs` reports whether the acceptance criteria of specs in progress have IDs and whether tests
-cite them. It exits 0 whatever it finds; `--strict` exits 1 on a problem; a wrong argument or an unreadable repository exits 2.
-It is no longer a CI step. The writing rules are in [specs/README.md](../../specs/README.md), "Acceptance IDs".
+cite them. Without flags it exits 0 whatever it finds; `--strict-refs` exits 1 on `stale-reference` and `duplicate-id` while keeping
+`uncovered` report-only, and runs in CI `checks` and `pnpm t1` (Decision 107 `#57`); `--strict` additionally fails on `uncovered`
+and stays on-demand; a wrong argument or an unreadable repository exits 2. The writing rules are in [specs/README.md](../../specs/README.md), "Acceptance IDs".
 
 | Problem | Meaning |
 | --- | --- |

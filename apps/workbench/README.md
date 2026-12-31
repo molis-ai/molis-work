@@ -6,7 +6,7 @@ Package name: `@molis-ai/molis-work-app-workbench`. Internal workspace package c
 
 ## Typical call
 
-`apps/local-host/src/web-http.ts` calls the workbench renderer created with explicit Host ports (`createMolisWorkWorkbenchRenderer`). The renderer emits HTML documents, content-hashed stylesheets (`workbench.css`, `arrival.css`, `settings.css`, `plugin-base.css`), browser module bundles built by esbuild (`tooling/build-client.mjs`), and sliced locale dictionaries (`resources/locales/{en,zh,ja}.json`).
+`apps/local-host/src/web-http.ts` calls the workbench renderer created with explicit Host ports (`createWorkbenchRenderer`). The renderer emits HTML documents, content-hashed stylesheets (`workbench.css`, `arrival.css`, `settings.css`, `plugin-base.css`), browser module bundles built by esbuild (`tooling/build-client.mjs`), and sliced locale dictionaries (`resources/locales/{en,zh,ja}.json`).
 
 ## Where to read the code
 

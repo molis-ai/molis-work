@@ -9,11 +9,10 @@ import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { homeListeners, hostLog } from "@molis-ai/molis-work-host-base";
 import { publishingTargets, type PublishingDatabase } from "@molis-ai/molis-work-service-placement";
-import { fixedVersionRows, hasFixedVersionsTable, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { databaseStamp, fixedVersionRows, hasFixedVersionsTable, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { assertOwnPartitionFile, partitionPluginScope, readPartitionReachSync } from "./partition-plugin-scope.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
-import { databaseStamp } from "./sync-owner-connections.js";
 
 // ---- Partition publishing record & arrival notifications ----
 

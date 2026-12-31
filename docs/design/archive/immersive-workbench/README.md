@@ -36,24 +36,24 @@ python3 -m http.server 64520 --bind 127.0.0.1 --directory docs/design/immersive-
 - 市场卡片默认两列、间距 `16px`、圆角 `10px`；右侧插件内容区不超过 `680px` 时改为单列。安装面板宽 `420px`，受视口宽高约束。
 - Goal 节点宽 `274px`、最小高 `158px`、圆角 `12px`。工作框与遮罩限制在右侧画布内，主区承载对话或终端，右栏承载信息与时间线；窄内容区按需覆盖显示右栏。减少动画偏好下直接切换。
 
-这些选择只记录本次探索，不构成全产品设计规范。方向合同见 [index.html](index.html) 的首个 body 注释，行为范围以 [原型 spec](../../../../specs/archive/immersive-workbench-design/spec.md) 为准。`navigation.js` / `navigation.css` 管项目菜单、两层目录、市场和模拟安装；`workbench.js` / `workbench.css` 管画布、工作框和按项目分开的演示状态。
+这些选择只记录本次探索，不构成全产品设计规范。方向合同见 `index.html` 的首个 body 注释（静态原型文件及审阅截图已从工作树移除，保留在 Git 历史 `a45ddf09fc` 中），行为范围以 [原型 spec](../../../../specs/archive/immersive-workbench-design/spec.md) 为准。`navigation.js` / `navigation.css` 管项目菜单、两层目录、市场和模拟安装；`workbench.js` / `workbench.css` 管画布、工作框和按项目分开的演示状态。
 
 ## 验证与交接
 
-最新顶部对齐已验证：当前深色预览 `703×936`、浅色桌面 `1560×1083`、浅色手机 `390×844` 的左右顶部均为 `32px`，操作中心一致，项目行从其下方开始。收起/展开目录、插件切换、Goal 展开及手机键盘焦点正常，无裁切、页面横向溢出或浏览器错误。截图：[当前宽度](review/aligned-titlebar-user.png)、[浅色桌面](review/aligned-titlebar-light.png)、[手机](review/aligned-titlebar-mobile.png)。
+最新顶部对齐已验证：当前深色预览 `703×936`、浅色桌面 `1560×1083`、浅色手机 `390×844` 的左右顶部均为 `32px`，操作中心一致，项目行从其下方开始。收起/展开目录、插件切换、Goal 展开及手机键盘焦点正常，无裁切、页面横向溢出或浏览器错误。原截图保留在 Git 历史 `a45ddf09fc`：`review/aligned-titlebar-user.png`（当前宽度）、`review/aligned-titlebar-light.png`（浅色桌面）、`review/aligned-titlebar-mobile.png`（手机）。
 
 此前卡片选中态与手机 item 操作验证保留在 spec；`raised-plugin-strip-*.png` 的顶部高度已由当前对齐版替代，卡片底色、圆角和阴影继续保留。
 
 前版纯文字标签的搜索、返回与草稿恢复验证保留在 spec；`quiet-plugin-strip-*.png` 的下划线样式已由当前卡片选中态替代。
 
-此前横向插件栏的行为验证见 [plugin-strip-qa.txt](review/plugin-strip-qa.txt)；该轮带图标和两侧箭头的截图已被最新纯文字标签版替代。
+此前横向插件栏的行为验证见 `review/plugin-strip-qa.txt`（Git 历史 `a45ddf09fc`）；该轮带图标和两侧箭头的截图已被最新纯文字标签版替代。
 
-此前市场与两层目录的完整检查见 [linear-navigation-qa.txt](review/linear-navigation-qa.txt)，以下 14 张为该轮历史截图；横向插件栏以最新截图为准：
+此前市场与两层目录的完整检查见 `review/linear-navigation-qa.txt`（Git 历史 `a45ddf09fc`），以下 14 张该轮历史截图亦保留在 Git 历史 `a45ddf09fc`：
 
-- 桌面：[根层与画布](review/linear-desktop-canvas.png)、[展开对话](review/linear-desktop-expanded.png)、[Goal 树与终端](review/linear-desktop-tree.png)、[项目菜单](review/linear-project-menu.png)。
-- 市场与创建：[插件市场](review/linear-market.png)、[选择安装项目](review/linear-install.png)、[空项目](review/linear-empty-project.png)、[新 Goal](review/linear-fresh-goal.png)。
-- 手机：[市场搜索](review/linear-mobile-market.png)、[安装面板](review/linear-mobile-install.png)、[Goal 目录](review/linear-mobile-directory.png)。
-- 用户当前宽度：[目录](review/linear-user-529-directory.png)、[市场](review/linear-user-529-market.png)；[浅色树与终端工作框](review/linear-light-canvas.png)沿用截图文件名，内容不是空画布。
+- 桌面：`review/linear-desktop-canvas.png`（根层与画布）、`review/linear-desktop-expanded.png`（展开对话）、`review/linear-desktop-tree.png`（Goal 树与终端）、`review/linear-project-menu.png`（项目菜单）。
+- 市场与创建：`review/linear-market.png`（插件市场）、`review/linear-install.png`（选择安装项目）、`review/linear-empty-project.png`（空项目）、`review/linear-fresh-goal.png`（新 Goal）。
+- 手机：`review/linear-mobile-market.png`（市场搜索）、`review/linear-mobile-install.png`（安装面板）、`review/linear-mobile-directory.png`（Goal 目录）。
+- 用户当前宽度：`review/linear-user-529-directory.png`（目录）、`review/linear-user-529-market.png`（市场）；`review/linear-light-canvas.png`（浅色树与终端工作框，沿用截图文件名，内容不是空画布）。
 
 [此前独立审阅](review/linear-finish-review.md)结论为 `ship`，仅覆盖当时的等级 2 原型。横向栏另经布局预评估与浏览器验证。源码审阅保留 P2：工作框已打开时切换 Goal，树中高亮可能仍停留在旧目标，留待后续处理。
 

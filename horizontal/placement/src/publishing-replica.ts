@@ -1,6 +1,7 @@
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isNonEmptyString } from "@molis-ai/molis-work-contracts/platform/json";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, createSyncConflictState, isIsoTimestamp, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { PUBLISHING_SCHEMA_SQL, publishingRows, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, referenceIdOf, type PublishingRow } from "./publishing.js";
 
@@ -34,8 +35,6 @@ interface Received { readonly row: PublishingRow; readonly versions: PublishingR
 
 const invalid = () => new ActionError("actions.input_invalid", "Publication record does not match its source space", { text_key: "common.error.invalid" });
 const collision = () => new ActionError("actions.conflict", "Published version content differs across devices", { text_key: "workbench.publishing.error.version-conflict" });
-const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const time = (value: unknown) => text(value) && Number.isFinite(Date.parse(value));
 const earliest = (...times: readonly PublishingRow[string][]) => times.filter(item => item !== null).sort()[0] ?? null;
 
 /** A row as this version reads it, and the fields it does not know, kept as they came (decision 105). */
@@ -44,7 +43,7 @@ function rowOf(input: unknown, columns: readonly string[]): { row: PublishingRow
   const row: PublishingRow = {};
   for (const column of columns) {
     const value = fields[column];
-    if (column === "withdrawn_at" || column === "chosen_at" ? value !== null && !time(value) : column.endsWith("_at") ? !time(value) : !text(value)) throw invalid();
+    if (column === "withdrawn_at" || column === "chosen_at" ? value !== null && !isIsoTimestamp(value) : column.endsWith("_at") ? !isIsoTimestamp(value) : !isNonEmptyString(value)) throw invalid();
     row[column] = value as PublishingRow[string];
   }
   if (!isUuid(row.version_uuid) || row.snapshot_json !== undefined && !validSnapshot(row.snapshot_json)) throw invalid();
@@ -53,7 +52,7 @@ function rowOf(input: unknown, columns: readonly string[]): { row: PublishingRow
 function validSnapshot(raw: PublishingRow[string]): boolean {
   try {
     const snapshot: unknown = JSON.parse(raw ?? "");
-    return isRecord(snapshot) && typeof snapshot.title === "string" && text(snapshot.type) && time(snapshot.at)
+    return isRecord(snapshot) && typeof snapshot.title === "string" && isNonEmptyString(snapshot.type) && isIsoTimestamp(snapshot.at)
       && (snapshot.related_lineages === undefined || Array.isArray(snapshot.related_lineages) && snapshot.related_lineages.every(id => id === null || isUuid(id)));
   } catch { return false; }
 }
@@ -65,12 +64,12 @@ export function publishingReplica(db: ReplicaDatabase, partitionId: string, spac
   const decode = (key: string): string => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { throw invalid(); }
-    if (!Array.isArray(parts) || parts.length !== 4 || parts[0] !== partitionId || parts[1] !== PUBLISHING_JOURNAL || parts[2] !== role || !text(parts[3])) throw invalid();
+    if (!Array.isArray(parts) || parts.length !== 4 || parts[0] !== partitionId || parts[1] !== PUBLISHING_JOURNAL || parts[2] !== role || !isNonEmptyString(parts[3])) throw invalid();
     return parts[3];
   };
   const targetKey = (id: string): [string, string] => {
     const parts = id.split(" ");
-    if (parts.length !== 2 || !parts.every(text) || parts[0] === PERSONAL_SPACE_PROJECT_ID) throw invalid();
+    if (parts.length !== 2 || !parts.every(part => isNonEmptyString(part)) || parts[0] === PERSONAL_SPACE_PROJECT_ID) throw invalid();
     return parts as [string, string];
   };
   const local = (id: string): { row: PublishingRow; versions: PublishingRow[] } | null => {

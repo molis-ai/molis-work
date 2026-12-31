@@ -1,4 +1,5 @@
 import type { MaterialNotices } from "../platform/model-prompts.js";
+import { isNonEmptyString } from "../platform/json.js";
 import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
@@ -369,15 +370,14 @@ export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_T
 }
 
 function checkTextMaterial(material: AgentTextMaterial): void {
-  const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || !isNonEmptyString(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "Invalid text material ID, title or body", { kind: "invalid", text_key: "common.error.invalid" });
   }
   if ("source_version_uuid" in material && !isUuid(material.source_version_uuid)) {
     throw new ActionError("actions.input_invalid", "Invalid text material version UUID", { kind: "invalid", text_key: "common.error.invalid" });
   }
-  const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !okStr(material.subject.kind, 200) || !okStr(material.subject.id, 16_584));
-  if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, AGENT_READ_REVISION_CHARS))) {
+  const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !isNonEmptyString(material.subject.kind, 200) || !isNonEmptyString(material.subject.id, 16_584));
+  if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !isNonEmptyString(material.read_revision, AGENT_READ_REVISION_CHARS))) {
     throw new ActionError("actions.input_invalid", "Invalid material reference or read revision", { kind: "invalid", text_key: "common.error.invalid" });
   }
 }

@@ -202,7 +202,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 | 规则 | 现在写的 | 改成 | 方向 |
 | --- | --- | --- | --- |
-| `S-studio-sandbox-contained` | 沙箱里没有本人的数据；试换从不用装着的插件的库，只读它的表名和列名 | 「副本沙箱例外。它放一个空间里这个插件自己的库、附件和设置的副本，没有模型、网络、账号和别的插件。只有平台能在里面调动作，只有本人的页面能看。小队只收到条数、位置、固定的几种错和声明过的列名。用完就删，断电没删掉的，宿主启动时删。只有本人按了『给它看』的那一条能出来。」 | **放宽一处**，本人 12-30 已同意方向 |
+| `S-studio-sandbox-contained` | 沙箱里没有本人的数据；试换从不用装着的插件的库，只读它的表名和列名 | 「副本沙箱例外。它放一个空间里这个插件自己的库、附件和设置的副本，没有模型、网络、账号和别的插件。只有平台能在里面调动作，只有本人的页面能看。小队只收到条数、位置、固定的几种错和声明过的列名。用完就删，断电没删掉的，宿主启动时删。只有本人按了『给它看』的那一条能出来。」 | **放宽一处**，做法本人 12-30 已定，条文还没给本人看 |
 | `S-package-install-sheet` | 单子上标了「收回过」的，同意就等于重新打开 | 加一句：「换新版的单子不重新打开收回过的，只写明它们继续关着」；并写上换之前先等在跑的做完 | 收紧 |
 | `S-closed-permissions`、`S-94` | 权限只在安装时给；之后只有「重新打开收回过的」这一个入口，单子上标了收回过、同意了也算 | 多一种「新版要的、这个空间还没同意过的」，同一道核对、同样只有本人能按；换新版的单子不算重新打开 | **放宽一处**：装好以后还能补给权限 |
 | `S-plugin-trial` | 自动换新前后，看有没有哪个列表变空了 | 换成逐条比；换之前先在副本上试 | 收紧 |
@@ -393,7 +393,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 ### 5.4 要跟着改和要删的
 
-- **已改（定案）**：决定 70 ④、71 ④、146 ⑨ 加注，决定 150；`batches/114.md` 的对应几行；总规范 §5.5、第 105 条；`CALL-CHAINS.md`、`CONTRACT-CHANGES.md`、`PLUGIN-PLATFORM.md` 里「升级就是新插件」的说法；审查 Skill 第五分册的两句，不先改，② ③ 会被拿旧口径判错。
+- **已改（定案）**：决定 70 ④、71 ④、146 ⑨ 加注，决定 150；`batches/114.md` 的对应几行；总规范 §5.5、第 105 条；`CALL-CHAINS.md`、`CONTRACT-CHANGES.md`、`PLUGIN-PLATFORM.md`、`POLICY.md` 和 `apps/local-host/README.md` 里「升级就是新插件」的说法；审查 Skill 第五分册的两句，不先改，② ③ 会被拿旧口径判错。
 - **手册和技能**：`elements.md` 的抄法（见 6 的 ⓪）、`PLUGIN-DEVELOPMENT.md` 的「Replacing an installed plugin」、`THIRD-PARTY-PLUGINS.md`、`HOME-DATA.md` 和 `SSOT-MATRIX.md`（三张新表）、随包章节 `skill-sources.json`、各包 README。
 - **两处代码注释**（② 顺手改）：`plugin-core-specs.ts` 和 `declaration-problems.ts` 里「升级就是新插件」的说法。
 - **要删的旧代码**：`rehearse` 的空库路径；`outOfSight` 只看「变空了」的比法，和它在 `renewTrial` 里的用处，一起换成逐条比；`renewTrial` 里自己的等待循环。

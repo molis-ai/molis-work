@@ -7,7 +7,7 @@
 const L = (z, e, j) => { const s = G(z, e, j); return S.lang === "zh" ? s : s.replaceAll("¥", "CN¥"); };
 ["rmk", "rmt", "rmu", "rmp", "rmd", "rmg"].forEach(k => SX.pages.add(k));
 document.head.insertAdjacentHTML("beforeend", `<style id="rm114">
-.rm{display:flex;flex-direction:column;gap:20px;padding-top:2vh}.phone .rm{padding-top:0}.mid .rm:has(.rms){margin-top:-6px}.phone .rm:has(.rms){margin-top:-14px}.phone .rms h2{margin-bottom:4px}.phone .rms .rmb{margin-top:10px}
+.rm{display:flex;flex-direction:column;gap:20px;padding-top:2vh}.phone .rm{padding-top:0}.mid .rm:has(.rms){margin-top:-6px}.phone .rm:has(.rms){margin-top:-14px}.phone .rms h2{margin-bottom:2px}.phone .rms .rmb{margin-top:10px}
 .rmh{margin:0;font-size:24px;font-weight:560;line-height:1.4;letter-spacing:-.015em;text-wrap:balance;word-break:auto-phrase}.phone .rmh{font-size:21px}.rmh+.rmp{margin-top:6px}
 .rmh,.rml,.rmp{text-spacing-trim:trim-start}
 .rmp{font-size:14.5px;line-height:1.7;color:var(--low);text-wrap:pretty}
@@ -19,7 +19,7 @@ document.head.insertAdjacentHTML("beforeend", `<style id="rm114">
 .rml button.t0{color:var(--ink);border-bottom:1.5px solid var(--edge);font-weight:560;line-height:1.3}.rml button.t0:hover{border-color:var(--ink)}
 .rmsub{grid-column:2/-1;padding:4px 0 6px}
 .rmtb{width:100%;border-collapse:collapse;font-size:14.5px;font-variant-numeric:tabular-nums}.rmtb :is(th,td){padding:5px 0;text-align:right;font-weight:400;border-top:1px solid var(--rule)}.rmtb th{color:var(--low);font-size:13px;border:0;padding:0 0 5px}.rmtb :is(th,td):first-child{text-align:left}.rmtb :is(th,td)+:is(th,td){width:6.2em}.rmtb .w{color:var(--wait);font-weight:570}
-.rms{border-radius:16px;box-shadow:var(--raised);padding:20px 22px 18px}.dark .rms{background:var(--float)}.phone .rms{padding:12px 16px 14px;box-shadow:none;margin:0 -16px;border-radius:0}.rms h2{font-size:19px;font-weight:600;line-height:1.45;margin:0 0 8px}.rms .rml{padding:6px 0;font-size:14px}.rms .rmb{margin-top:14px;gap:8px 6px}.mid .rms{padding:14px 18px 12px}.mid .rms h2{margin-bottom:4px;font-size:18px}.mid .rms .rml{padding:4px 0}.phone .rms .rml{padding:3px 0}.mid .rm:has(.rms){padding-top:0}
+.rms{border-radius:16px;box-shadow:var(--raised);padding:20px 22px 18px}.dark .rms{background:var(--float)}.phone .rms{padding:12px 16px 14px;box-shadow:none;margin:0 -16px;border-radius:0}.rms h2{font-size:19px;font-weight:600;line-height:1.45;margin:0 0 8px}.rms .rml{padding:6px 0;font-size:14px}.rms .rmb{margin-top:14px;gap:8px 6px}.mid .rms{padding:14px 18px 12px}.mid .rms h2{margin-bottom:4px;font-size:18px}.mid .rms .rml{padding:4px 0}.phone .rms .rml{padding:2px 0}.mid .rm:has(.rms){padding-top:0}
 .rmb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rmcap{display:flex;align-items:center;gap:8px 12px;min-height:38px;margin:0 0 14px;font-size:13px;color:var(--low);flex-wrap:wrap}
 .rmr{display:grid;grid-template-columns:18px minmax(0,1fr) auto minmax(4.6em,max-content);gap:0 11px;align-items:center;min-height:34px;font-size:14px;border-radius:9px;margin:0 -8px;padding:0 8px}.rmr svg.i{width:16px;height:16px;color:var(--low)}.rmr .d{color:var(--low);font-size:12.5px;margin-left:9px}.rmr .a{text-align:right;font-variant-numeric:tabular-nums}.rmr .f{font-size:12.5px;color:var(--low);white-space:nowrap;font-variant-numeric:tabular-nums}.rmr .f.w{color:var(--wait);font-weight:570}.rmr.nu{background:var(--acs)}.rmr.not{color:var(--low)}.rmr.not>svg.i{opacity:.5}

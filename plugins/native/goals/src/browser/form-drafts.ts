@@ -113,16 +113,19 @@ export function formDrafts(host: FormDraftsHost) {
       : globalThis.t.text("goals.form-drafts.not-kept");
     return responseFailure({ error: said, recovery: "retry_save" }, 0, said);
   };
-  const unread = new Map<HTMLFormElement, () => Promise<void>>();
+  const unread = new Map<string, (form: HTMLFormElement) => Promise<void>>();
   let failing = false, problem: unknown;
   // A retry of a failed read must show what comes back, never replay an edit the person made since.
   const say = (reason: unknown) => host.failed(failure(reason), async () => {
     if (!failing || signal.aborted) return;
     if (unread.size) {
-      await Promise.all([...unread.values()].map(read => read()));
-      if (failing) say(problem);
+      const retries = new Map(unread);
+      unread.clear();
+      await Promise.all([...root.querySelectorAll<HTMLFormElement>(FORMS)].map(form =>
+        form.closest("dialog:not([open])") ? undefined : retries.get(keyOf(form))?.(form)));
+      if (failing && (unread.size || store.unsaved)) say(problem);
     } else if (isDraftChanged(problem) && reason !== problem) say(problem);
-    else await store.retry().catch(say);
+    else if (store.unsaved) await store.retry().catch(say);
   });
   const store: DraftStore = new DraftStore(host.drafts, { changed: (state, reason) => {
     problem = reason;
@@ -197,17 +200,21 @@ export function formDrafts(host: FormDraftsHost) {
   };
   for (const type of ["input", "change", "click"]) root.addEventListener(type, changed, { signal });
 
-  const read = <T>(form: HTMLFormElement, show: (value: T) => void) => {
+  const read = <T>(form: HTMLFormElement, show: (target: HTMLFormElement, value: T) => void) => {
     const key = keyOf(form), before = store.entry(key).saved;
-    const attempt = async () => {
+    // The list can redraw before or during a retry. The same plan may also be open in the detail.
+    const matches = (target: HTMLFormElement) => target.isConnected && keyOf(target) === key && !target.closest("dialog:not([open])");
+    const attempt = async (initial: HTMLFormElement) => {
       const entry = await store.read<T>(key).catch(() => null);
-      if (signal.aborted || !form.isConnected || keyOf(form) !== key) return;
-      form.toggleAttribute("data-draft-kept", kept());
-      if (!entry) { unread.set(form, attempt); return; }
-      unread.delete(form);
-      if (entry.value !== null && entry.saved === before && !form.closest("dialog:not([open])")) show(entry.value);
+      if (signal.aborted) return;
+      if (entry) unread.delete(key); else unread.set(key, attempt);
+      const targets = matches(initial) ? [initial] : [...root.querySelectorAll<HTMLFormElement>(FORMS)].filter(matches);
+      for (const target of targets) {
+        target.toggleAttribute("data-draft-kept", kept());
+        if (entry && entry.value !== null && entry.saved === before) show(target, entry.value);
+      }
     };
-    return attempt();
+    return attempt(form);
   };
 
   return {
@@ -218,21 +225,21 @@ export function formDrafts(host: FormDraftsHost) {
       if (!drawn.has(form)) drawn.set(form, rowsOf(form));
       form.inert = true;
       try {
-        await read<KeptForm>(form, value => {
-          if (form.dataset.liveDirty === "true") return;
-          putBack(form, value, cite);
-          seen.set(form, value);
-          sayRestored(form, value.at);
+        await read<KeptForm>(form, (target, value) => {
+          if (target.dataset.liveDirty === "true") return;
+          putBack(target, value, cite);
+          seen.set(target, value);
+          sayRestored(target, value.at);
         });
       } finally { form.inert = false; }
     },
     /** Puts back the reasons half written for the plans `within` shows. They hold no refresh back: drawn again, they are put back again. */
     async restorePlans(within: ParentNode) {
-      await Promise.all([...within.querySelectorAll<HTMLFormElement>(PLAN_FORM)].map(form => read<string>(form, value => {
-        const reason = planReason(form);
+      await Promise.all([...within.querySelectorAll<HTMLFormElement>(PLAN_FORM)].map(form => read<string>(form, (target, value) => {
+        const reason = planReason(target);
         if (reason && asDrawn(reason)) {
           reason.value = value;
-          seen.set(form, value);
+          seen.set(target, value);
         }
       })));
     },

@@ -7,22 +7,13 @@ import { eventDeliverables } from "../plugins/native/goals/src/browser/event-for
 import { formDrafts, type FormDraftsHost } from "../plugins/native/goals/src/browser/form-drafts.js";
 
 function goalForms(t: TestContext) {
-  const prevGlobals = {
-    t: Reflect.get(globalThis, "t"),
-    CSS: Reflect.get(globalThis, "CSS"),
-    document: Reflect.get(globalThis, "document"),
-    HTMLElement: Reflect.get(globalThis, "HTMLElement"),
-    HTMLFormElement: Reflect.get(globalThis, "HTMLFormElement"),
-    HTMLSelectElement: Reflect.get(globalThis, "HTMLSelectElement"),
-    HTMLTextAreaElement: Reflect.get(globalThis, "HTMLTextAreaElement"),
-    molisWorkRequest: Reflect.get(globalThis, "molisWorkRequest"),
-  };
-  t.after(() => {
-    for (const [key, value] of Object.entries(prevGlobals)) {
-      if (value === undefined) Reflect.deleteProperty(globalThis, key);
-      else Reflect.set(globalThis, key, value);
-    }
-  });
+  for (const key of ["t", "CSS", "document", "HTMLElement", "HTMLFormElement", "HTMLSelectElement", "HTMLTextAreaElement", "molisWorkRequest"]) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
 
   class StubElement {
     readonly tagName: string;
@@ -50,7 +41,7 @@ function goalForms(t: TestContext) {
       }
     }
     replaceChildren(...nodes: Array<StubElement | string>): void {
-      for (const child of this.children) child.parent = null;
+      for (const child of this.children) { child.parent = null; child.isConnected = false; }
       this.children.length = 0;
       this.append(...nodes);
     }
@@ -385,6 +376,35 @@ test("retry puts the unseen title back before editing and never replaces typing 
       assert.equal(JSON.parse(savedDrafts.get("create")!).controls["title\n\n0"], "Original proposal with notes");
     }
   }
+});
+
+test("a read retry follows a redrawn plan in both views and lets a separate failed save retry", async t => {
+  const { savedDrafts, draftStorage, settled, openPage, type, makePlan } = goalForms(t);
+  const other = await openPage();
+  type(other.planReason, "First proposal");
+  await settled();
+  const read = draftStorage.read, save = draftStorage.compareAndSwap;
+  draftStorage.read = async key => { if (key === "plan:prop-1") throw new Error("offline"); return read(key); };
+  const retries: Array<() => void> = [];
+  const { root, tree, title } = await openPage((_, retry) => retries.push(retry));
+  const list = makePlan(), detail = makePlan();
+  tree.replaceChildren(list.form);
+  root.append(detail.form);
+  draftStorage.compareAndSwap = async () => { throw new Error("offline"); };
+  type(title, "An unrelated goal");
+  await settled();
+  draftStorage.read = read;
+  draftStorage.compareAndSwap = save;
+  retries.shift()!();
+  await settled();
+  assert.deepEqual([list.reason.value, detail.reason.value], ["First proposal", "First proposal"]);
+  assert.equal(savedDrafts.has("create"), false);
+  retries.shift()!();
+  await settled();
+  assert.equal(JSON.parse(savedDrafts.get("create")!).controls["title\n\n0"], "An unrelated goal");
+  type(list.reason, list.reason.value + " with revisions");
+  await settled();
+  assert.equal(savedDrafts.get("plan:prop-1"), JSON.stringify("First proposal with revisions"));
 });
 
 test("a redrawn plan can clear its submitted reason without clearing a newer edit in the detail", async t => {

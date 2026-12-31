@@ -361,13 +361,24 @@ export async function stopThere(adapter: AgentRuntimeAdapter, { takers, actor_id
 /** The same wherever its rounds are run: `stop` ends the one that is on, unless it was `asked` to before. */
 export async function stopAll(adapter: AgentRuntimeAdapter, { space, session_id, actor_id }: Pick<DispatchConversation, "space" | "session_id"> & { readonly actor_id: string | undefined },
   control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, stop: (run: AgentRunRef) => Promise<void>, running: Stopping = () => () => {}, asked: ReadonlySet<string> = new Set()): Promise<"round" | "wait" | undefined> {
-  // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it.
-  const { waits } = await lookThere(adapter, space, session_id!, what);
-  for (const { wait: { wait_id } } of waits) await inHandoutEffect(adapter, control, () => adapter.collaboration!.control(space, { kind: "cancel-wait", wait_id }, actor_id));
+  let may = control, stopped = false;
+  const end = async (run: AgentRunRef) => {
+    const takeBack = running(run);
+    try { await stop(run); } catch (error) { takeBack(); throw error; }
+    // Taken: what is left of the stop is no longer whoever asked for it to be sure of.
+    may = DECIDED; stopped = true;
+  };
+  const now: typeof control = { beforeEffect: () => may.beforeEffect(), assertCurrent: () => may.assertCurrent() };
+  // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it. What the round at work
+  // has yet to take up is its own until it is stopped, so that goes last and has it stopped, under the round's own checks and not those of the wait.
+  const { waits, going: at_work } = await lookThere(adapter, space, session_id!, what);
+  const stopping = at_work && { run_id: at_work.run_id, stop: AsyncLocalStorage.bind(async () => { if (!asked.has(at_work.run_id)) await end(at_work); }) };
+  const taken = ({ continuation }: (typeof waits)[number]) => Number(continuation?.state === "claimed");
+  for (const { wait: { wait_id } } of [...waits].sort((a, b) => taken(a) - taken(b))) await inHandoutEffect(adapter, now, () => adapter.collaboration!.control(space, { kind: "cancel-wait", wait_id }, actor_id, undefined, stopping));
+  if (stopped) return "round";
   const { going } = await lookThere(adapter, space, session_id!, what);
   if (!going || asked.has(going.run_id)) return waits.length ? "wait" : undefined;
-  const takeBack = running(going);
-  try { await stop(going); } catch (error) { takeBack(); throw error; }
+  await end(going);
   return "round";
 }
 

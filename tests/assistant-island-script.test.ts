@@ -840,6 +840,7 @@ test("91-3: conversation re-render keeps the fold button right after its user su
     get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
   };
   const conv = assistantModule("conversation", globals).createConversation({
+    nightly: { under: () => [] },
     paintJump: noop, reaskQuestion: async () => {}, showError: noop, reviews: { mountWorkReview: noop },
     adoptView: () => true, poll: noop, render: noop, reload: async () => {}, input: new MiniElement("textarea"),
     showWorkError: noop, connection: { reset: noop, connectionCard: noop }, api: async () => ({}), readText: t.text,

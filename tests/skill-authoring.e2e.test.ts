@@ -228,7 +228,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
   // 复制通用技能，编辑副本的占位符，保存时关闭原技能。
-  await page.click(act("up"));
+  await page.click(act("overview"));
   await page.fill("[data-kit-search]", "分析与决策");
   const systemSkill = "[...document.querySelectorAll('.kit-row')].find(node => node.querySelector('strong').textContent === '分析与决策')";
   await page.wait(`!!${systemSkill}`, { describe: state });

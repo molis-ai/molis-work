@@ -21,6 +21,7 @@ export {
 } from './team.js';
 export { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 export { drawnIn, type StudioDrawn } from "./drawn.js";
+export { movedProblems, type MovedProblem } from "./moved.js";
 export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
 export { importIdOf, inPlaceOf, placeOneMore, placeSheet, type StudioImport, type StudioImportActions, type StudioImported, StudioImports, type StudioTable } from './tables.js';

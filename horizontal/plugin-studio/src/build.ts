@@ -10,6 +10,7 @@ import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type Bund
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { drawnIn } from "./drawn.js";
+import type { MovedProblem } from "./moved.js";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -84,7 +85,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | MovedProblem["code"];
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }

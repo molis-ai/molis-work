@@ -10,6 +10,7 @@ export {
   runImmediateTransaction,
   sqliteErrorName,
   sqliteStoreLabel,
+  sqliteTokens,
   sqliteVersionRefusal,
   storageErrors,
   type ImmediateTransactionDatabase,
@@ -149,6 +150,7 @@ export {
   applySqliteBaseline,
   assertExistingHomeSpace,
   assertSqliteBaselineTriggers,
+  declaredSqliteObjects,
   describeSqliteBaseline,
   heldHomeSqlite,
   homeSqlitePath,
@@ -167,6 +169,7 @@ export {
   type HomeSqliteOpenOptions,
   type ReleasedHomes,
   type SqliteBaseline,
+  type SqliteDeclaredObject,
   type SqliteSchemaObject,
 } from "./sqlite-baseline.js";
 export {

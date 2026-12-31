@@ -15,7 +15,7 @@ import { writeExpenses } from "./fixtures/studio-expenses.js";
 // person agreed to, the swap and the way back are the installation service's (tests/security-invariants-plugin-trial.test.ts).
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
-async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; reason?: string }; outcome?: StudioRenewal | null } = {}) {
+async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; reason?: string }; outcome?: StudioRenewal | null; keeps?: object } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-renewal-"))), partition = () => join(home, "projects", "personal"), done: string[] = [];
   t.after(() => rmSync(home, { recursive: true, force: true }));
   let beforeAnswer: (() => Promise<void>) | undefined;
@@ -28,7 +28,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   const ports = {
     // The Host says when the work a message is for is done (`StudioCall.finished`).
     agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished ?? (() => {}); return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
-    catalog: () => ({ installed: () => ({ manifest: {}, trial: given.trial ?? true, content: "one", off: [] }) }),
+    catalog: () => ({ installed: () => ({ manifest: given.keeps ? { databases: { partition: given.keeps } } : {}, trial: given.trial ?? true, content: "one", off: [] }) }),
     sandbox: () => ({ async preview({ build, build_uuid, plugin_uuid }: SandboxDraftRef) {
       const report = JSON.parse(await readFile(join(build, "build-result.json"), "utf8"));
       return { build_uuid, plugin_uuid, ok: report.ok, version: report.version, has_client: report.outputs.includes("client.mjs"), actions: [], views: [], problems: [] };
@@ -36,13 +36,13 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   service.registerProvider(pluginStudioActionProvider(home, partition, ports));
-  const caller = (audience: "user" | "agent" | "mcp"): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : "agent:prologue", project_id: null, audience, principal: audience === "user" ? simulatedPrincipal("user") : audience === "mcp" ? simulatedPrincipal("mcp", "mcp:x") : { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" });
-  const call = <T>(name: string, input: object, audience: "user" | "agent" | "mcp" = "user") => service.invoke(caller(audience), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
+  const caller = (audience: "user" | "agent" | "mcp", locale: string): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : "agent:prologue", project_id: null, audience, principal: audience === "user" ? simulatedPrincipal("user") : audience === "mcp" ? simulatedPrincipal("mcp", "mcp:x") : { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale });
+  const call = <T>(name: string, input: object, audience: "user" | "agent" | "mcp" = "user", locale = "en") => service.invoke(caller(audience, locale), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
   await call("session.send", { build_uuid, text: "Add a row" });
   const [one] = qa.save(build_uuid, [{ statement: "Adds a row", expected: "One row more" }]);
-  return { build_uuid, done, call, requirement_id: one!.requirement_id,
+  return { build_uuid, done, call, requirement_id: one!.requirement_id, manifest: join(drafts.folders(build_uuid).draft, "manifest.json"),
     onAnswer: (work: () => Promise<void>) => { beforeAnswer = work; },
     breakBuild: async () => {
       await writeFile(join(drafts.folders(build_uuid).draft, "src/client.ts"), "export default (");
@@ -190,4 +190,28 @@ test("a failed edit leaves the last working package, preview and findings togeth
   assert.equal(ready.qa.previous, undefined);
   assert.equal(ready.qa.requirements[0]?.result, null);
   assert.partialDeepStrictEqual(await h.call("sandbox.preview", input), { ok: true, version: fixed.version });
+});
+
+test("a version that would leave the person's rows behind is built and answered with what is wrong, and is not done until that is put right", async t => {
+  const table = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (id TEXT PRIMARY KEY);`, step = { from: "costs", key: "id", to: "expenses_old", to_key: "id" };
+  const h = await studio(t, { keeps: { version: 1, schema: table("costs") + table("expenses_old"), moved: [step] } }), input = { build_uuid: h.build_uuid };
+  const build = (locale: string, audience: "user" | "agent" = "user") => h.call<{ ok: boolean; warnings: { code: string; text: string; file?: string }[] }>("build", input, audience, locale);
+  const state = (audience: "user" | "agent" = "agent") => h.call<StudioQaState>("requirements.get", input, audience), codes = async () => (await state()).moved?.map(({ code }) => code);
+  h.record("passed");
+  assert.deepEqual([await codes(), studioQaVerdict(await state())], [["plugin.declaration.moved_step_missing", "plugin.declaration.moved_table_dropped"], "continue"]);
+  assert.match((await state()).moved![0]!.text, /from costs to expenses_old/u);
+  h.finish();
+  await later();
+  assert.deepEqual(h.done, [], "nothing goes in by itself");
+  const said = async (locale: string) => { const built = await build(locale); assert.equal(built.ok, true, "the person can still try and install it"); return built.warnings.filter(({ code }) => code.startsWith("plugin.declaration.")).map(({ code, file, text }) => [code.split(".").at(-1), file, text.includes("costs")]); };
+  for (const locale of ["zh", "ja"]) assert.deepEqual(await said(locale), [["moved_step_missing", "manifest.json", true], ["moved_table_dropped", "manifest.json", true]]);
+
+  const manifest = JSON.parse(await readFile(h.manifest, "utf8")), { partition } = manifest.databases;
+  await writeFile(h.manifest, JSON.stringify({ ...manifest, databases: { partition: { ...partition, schema: `${partition.schema};${table("costs")}${table("expenses_old")}`, moved: [step] } } }));
+  assert.deepEqual(await said("en"), []);
+  h.record("passed");
+  assert.deepEqual([await codes(), studioQaVerdict(await state())], [undefined, "met"]);
+  h.finish();
+  await h.over();
+  assert.deepEqual(h.done, ["rehearsed", "renewed"]);
 });

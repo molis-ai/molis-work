@@ -163,7 +163,8 @@ const evidenceText = (items: readonly ObservationEvidenceItemView[] | undefined,
  * What the Assistant did, in order: each action it called and each tool of its own that brought something in. The board's own tools are left
  * out, the board itself says what came of them. An action refused before it reached its owner has only the tool attempt's record, so that counts.
  */
-function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedCapability[] = []): readonly EvaluationStep[] {
+function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedCapability[] = [], madePlugin?: string): readonly EvaluationStep[] {
+  const by = (provider_id: unknown) => madePlugin !== undefined && provider_id === madePlugin ? { made: true as const } : {};
   const recorded = new Map(capabilities.map(item => [`${item.provider_id}:${item.capability_id}`, item]));
   const refused = new Set(attemptsRefusedOnTheWay(work.records));
   return work.records.flatMap((record): EvaluationStep[] => {
@@ -172,7 +173,7 @@ function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedC
     const content = { ...(input === undefined ? {} : { input }), ...(result === undefined ? {} : { result }) };
     if (record.fact === "action.call" && typeof record.detail.action === "string") {
       const known = recorded.get(`${record.provider_id}:${record.detail.action}`);
-      return [{ action: record.detail.action, ...(record.provider_id ? { provider_id: record.provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}),
+      return [{ action: record.detail.action, ...(record.provider_id ? { provider_id: record.provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}), ...by(record.provider_id),
         change: isActionCommandRecord(record), outcome: record.outcome, ...failure, ...content }];
     }
     if (record.fact !== "agent.tool" || !record.stage) return [];
@@ -180,7 +181,7 @@ function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedC
     if (capability_id !== undefined || calls_action === true) {
       if (!refused.has(record) || typeof capability_id !== "string") return [];
       const known = recorded.get(`${provider_id}:${capability_id}`);
-      return [{ action: capability_id, ...(typeof provider_id === "string" ? { provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}),
+      return [{ action: capability_id, ...(typeof provider_id === "string" ? { provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}), ...by(provider_id),
         change: known ? known.effect !== "read" : false, outcome: record.outcome, ...failure }];
     }
     return record.stage.startsWith("board-") ? [] : [{ action: record.stage, change: false, outcome: record.outcome, ...failure, ...content }];
@@ -321,7 +322,7 @@ async function doTask(ctx: RunExecutionContext, startedMs: number): Promise<Exec
     if (error.reason === "model_unavailable") throw evaluationErrors.model_unavailable("The model gave no answer", { key: "workbench.evaluation.error.model-unavailable" });
     return { runView: runViewOf(ctx, "live_model", startedMs, { results: unanswered(sample), unknowns: ["not_answered"], limitations: [], records: [], funnel: funnelOf(undefined), usage: usageOf(undefined, []) }), outcomeCounts: {}, holdRecordIds: [] };
   }
-  const answer = { ...done.answer, steps: stepsOf(done.work, sample.task!.capabilities) };
+  const answer = { ...done.answer, steps: stepsOf(done.work, sample.task!.capabilities, done.answer.made?.plugin_id) };
   const scored = await score(ctx, done.work, deriveRunCoverageUnknowns(done.work.coverage, sample, ctx.nowIso()), answer);
   const unknowns = answer.ended === "timed_out" ? [...scored.unknowns, "not_answered" as const] : scored.unknowns;
   const runView = { ...runViewOf(ctx, "live_model", startedMs, { ...scored, unknowns }), answer, model_run_info: { mode: "live" as const, provider: done.model.provider_id, model_id: done.model.model_id,

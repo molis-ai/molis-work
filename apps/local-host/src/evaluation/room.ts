@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
-  LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionDefinition, type ActionProviderRegistration,
+  LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, bindActionHandler, type ActionDefinition, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentRunView, AgentScheduleCapability, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
@@ -22,6 +22,7 @@ import { ensureSystemAgentService } from "../system-agent-service.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
 import { evaluationHostErrors, recordedCapabilityErrors, recordedFailure } from "./host.js";
+import { makeInStudio, onTheModel } from "./studio.js";
 
 /** The person's model as their Host resolved it for one question: the provider's own settings, the one model to use and its key. Never written down. */
 export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
@@ -97,15 +98,6 @@ function recordedProviders(capabilities: readonly EvaluationRecordedCapability[]
   });
 }
 
-/**
- * A round that stopped on the model, as the Host classed it: the provider failed the call, or gave nothing in time. Any other stop is the
- * Assistant's own, and what it left is the answer to be scored.
- */
-const ON_THE_MODEL: ReadonlySet<AgentStopCategory> = new Set(["model-failed", "model-idle"]);
-/** Outgrowing the model's window is filed under the model's failures, for the words the person gets; what filled it is the Assistant's own round. */
-const onTheModel = (run: Pick<AgentRunView, "stop_category" | "model_failure">): boolean =>
-  run.stop_category !== undefined && ON_THE_MODEL.has(run.stop_category) && run.model_failure !== "context_overflow";
-
 const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["delegated_questions"] = []): string => round ? [
   ...round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).map(turn => turn.text.trim()),
   ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
@@ -168,22 +160,25 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       return answer(input);
     };
   };
+  // The room's Home has no model on record. The Assistant and the Studio are handed one with the catalog; a plugin asks its Host, so where one is made it is given there.
+  const held = heldTextGeneration(home, model);
   const host = new RoomHost({
-    homeDirectory: home, recordedAnswer,
+    homeDirectory: home, recordedAnswer, ...(task.make ? { completeText: async (prompt, options) => (await held(prompt, options)).value } : {}),
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
   }, answered, (action, why) => evaluationHostErrors.outside_room(`Not in the room: ${action.capability_id} (${why})`, { key: "workbench.evaluation.error.replay-blocked" }));
   // What the earlier conversations leave is drawn out with the person's model too.
-  const unbind = learningModel.bind(home, heldTextGeneration(home, model));
+  const unbind = learningModel.bind(home, held);
   try {
     withCatalog = withModel(host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog), oneModel(model));
     const system = ensureSystemAgentService(host, home, withCatalog);
     await system.ready;
     const referenceOf = (projectId: string) => withCatalog({ homeDirectory: home }, catalog => molisWorkHostProjectReference({ projectId, databasePath: catalog.getProject(projectId).database_path }));
     const project = await withCatalog({ homeDirectory: home }, async catalog => {
-      const made = await catalog.createProject({ display_name: PROJECT_NAME, actor_id: LOCAL_PERSON_ACTOR_ID });
-      for (const plugin_id of task.plugins ?? []) catalog.addProjectPlugin({ project_id: made.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
-      return made.project_id;
+      // The Studio works in the person's own space: what a plugin made there can use and where it is put is that space's.
+      const project_id = task.make ? PERSONAL_SPACE_PROJECT_ID : (await catalog.createProject({ display_name: PROJECT_NAME, actor_id: LOCAL_PERSON_ACTOR_ID })).project_id;
+      for (const plugin_id of task.plugins ?? []) catalog.addProjectPlugin({ project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+      return project_id;
     });
     const reference = await referenceOf(project);
     await host.withProject(reference, () => undefined);
@@ -275,27 +270,29 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const kept = !task.before ? undefined : (await memoriesNow()).filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text }) => ({ memory_id, kind, text }));
     for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
 
+    const made = task.make && await makeInStudio(host, task.make, signal);
     let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";
     const asked = Date.now();
-    for (const [index, text] of task.turns.entries()) {
+    // There is nothing to use where nothing was put.
+    for (const [index, text] of made?.installed === false ? [] : task.turns.entries()) {
       ({ work_id, ended } = await say(text, work_id, index === 0 && task.materials?.length
         ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}));
       if (ended === "timed_out" || ended === "failed") break;
     }
     const took_ms = Date.now() - asked;
-    const view = await service.read(work_id!), session_id = view.work.session_id, last = view.rounds.at(-1);
+    const view = work_id === undefined ? undefined : await service.read(work_id), session_id = view?.work.session_id, last = view?.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
     const run = ended === "failed" && session_id && last ? await system.agentHost.adapter("prologue").read({ run_id: last.run_id, session_id }) : undefined;
     if (run && onTheModel(run)) throw new EvaluationBenchFailure("model_unavailable", `The round stopped on the model: ${run.stop_category}`);
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
-    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project, ...(task.before ? [new Date(asked).toISOString()] : []));
+    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project, ...(task.before || made ? [new Date(asked).toISOString()] : []));
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
-      answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), took_ms, ...stopped },
+      answer: { reply: replyOf(last, view?.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), ...(made ? { made } : {}), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

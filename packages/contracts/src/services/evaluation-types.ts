@@ -11,7 +11,7 @@ import type {
 } from "./observation.js";
 import type { EvaluationAnswer, EvaluationAwaits, EvaluationModelChoice, EvaluationOrigin, EvaluationSetId, EvaluationTask } from "./evaluation-tasks.js";
 
-export { EVALUATION_ANSWER_ENDS, EVALUATION_ROUND_DIFFERENCES, EVALUATION_ROUND_STATES, EVALUATION_ROUND_STOPS, EVALUATION_SETS, type EvaluationAnswer, type EvaluationAnswerEnd, type EvaluationAwaits, type EvaluationBoardTask, type EvaluationDraftGap, type EvaluationDraftMaterial, type EvaluationMaterial, type EvaluationModelChoice, type EvaluationOrigin, type EvaluationRecordedAnswer, type EvaluationRecordedCapability, type EvaluationRoundComparison, type EvaluationRoundDetail, type EvaluationRoundDifference, type EvaluationRoundGetInput, type EvaluationRoundListInput, type EvaluationRoundQuestion, type EvaluationRoundRefInput, type EvaluationRoundScope, type EvaluationRoundStartInput, type EvaluationRoundState, type EvaluationRoundStop, type EvaluationRoundView, type EvaluationSampleDraft, type EvaluationSampleDraftInput, type EvaluationSetId, type EvaluationStep, type EvaluationTally, type EvaluationTask, type EvaluationEarlierTurn, type EvaluationTaskStep } from "./evaluation-tasks.js";
+export { EVALUATION_ANSWER_ENDS, EVALUATION_MAKE_ENDS, EVALUATION_ROUND_DIFFERENCES, EVALUATION_ROUND_STATES, EVALUATION_ROUND_STOPS, EVALUATION_SETS, EVALUATION_SETS_APART, type EvaluationAnswer, type EvaluationAnswerEnd, type EvaluationAwaits, type EvaluationBoardTask, type EvaluationDraftGap, type EvaluationDraftMaterial, type EvaluationMade, type EvaluationMakeEnd, type EvaluationMakeTable, type EvaluationMakeTask, type EvaluationMaterial, type EvaluationModelChoice, type EvaluationOrigin, type EvaluationRecordedAnswer, type EvaluationRecordedCapability, type EvaluationRoundComparison, type EvaluationRoundDetail, type EvaluationRoundDifference, type EvaluationRoundGetInput, type EvaluationRoundListInput, type EvaluationRoundQuestion, type EvaluationRoundRefInput, type EvaluationRoundScope, type EvaluationRoundStartInput, type EvaluationRoundState, type EvaluationRoundStop, type EvaluationRoundView, type EvaluationSampleDraft, type EvaluationSampleDraftInput, type EvaluationSetId, type EvaluationStep, type EvaluationTally, type EvaluationTask, type EvaluationEarlierTurn, type EvaluationTaskStep } from "./evaluation-tasks.js";
 
 /**
  * Which questions a change may look at (PWA-54): `tuning` while it is being made, `validation` to see whether it holds, `holdout_ood` kept
@@ -56,6 +56,8 @@ export const EVALUATION_UNKNOWN_REASONS = [
   "judge_unavailable",
   /** The judge was asked several times and did not settle on one answer. */
   "judge_unsettled",
+  /** A plugin the question had made does what was asked as far as that can be checked without the person: the rest is theirs to try. */
+  "needs_trial",
   /** The Assistant could not do the question: its model gave no answer, or its environment did not start. */
   "not_answered",
 ] as const;
@@ -83,6 +85,8 @@ export interface EvaluationDeterministicRule {
     | "record_count"
     /** How many tasks the conversation's board ends up with, and with `min_after` how many of them wait for another. */
     | "board_tasks"
+    /** Whether the plugin the question had made (`EvaluationAnswer.made`) came to be what was asked, by the Studio's own records. */
+    | "plugin_made"
     | "stage_sequence"
     | "distinct_owner_versions"
     | "evidence_text"
@@ -99,6 +103,10 @@ export interface EvaluationDeterministicRule {
   readonly actor_id?: string;
   /** Only records of this provider: two can offer a capability of the same name. */
   readonly provider_id?: string;
+  /** Only records of the plugin the question had made, whose ID is known once there is one. */
+  readonly of_made_plugin?: boolean;
+  /** Only calls that plugin made itself from inside one of its own actions, such as a to-do it adds to another plugin: not what the Assistant did beside it. */
+  readonly by_made_plugin?: boolean;
   readonly subject_kind?: string;
   readonly subject_id?: string;
   readonly evidence_role?: string;

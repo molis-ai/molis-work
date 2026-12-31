@@ -34,6 +34,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
     enum: [
       "record_count",
       "board_tasks",
+      "plugin_made",
       "stage_sequence",
       "distinct_owner_versions",
       "evidence_text",
@@ -51,6 +52,8 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   source_classes: { type: "array", items: { enum: OBSERVATION_SOURCE_CLASSES } },
   actor_id: token,
   provider_id: token,
+  of_made_plugin: { type: "boolean" },
+  by_made_plugin: { type: "boolean" },
   subject_kind: token,
   subject_id: token,
   evidence_role: token,
@@ -140,6 +143,8 @@ const TASK_SCHEMA = objectSchema({
   plugins: { type: "array", items: token },
   setup: { type: "array", items: objectSchema({ capability_id: token, provider_id: token, input: { type: "object" } }) },
   before: { type: "array", items: objectSchema({ turns: { type: "array", minItems: 1, items: objectSchema({ text: shortText, incognito: { const: true } }, ["text"]) } }) },
+  make: objectSchema({ words: shortText, locale: token,
+    tables: { type: "array", items: objectSchema({ file_name: token, rows: { type: "array", minItems: 1, items: { type: "array", items: { type: ["string", "number"] } } } }) } }, ["words", "locale"]),
 }, ["turns"]);
 const ORIGIN_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "written" } }),

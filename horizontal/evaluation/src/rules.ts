@@ -356,7 +356,36 @@ function evalBoardTasks(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCo
   return fits ? ok(rationale, pointers) : fail(rationale, pointers);
 }
 
-function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
+/** What became of the plugin the question had made. What only the person can try is not counted as working, nor as broken. */
+function evalPluginMade(ctx: RuleEvaluationContext): RawVerdict {
+  const made = ctx.answer?.made;
+  if (!made) return unknown(["evidence_missing"], words("workbench.evaluation.reason.plugin-missing"), []);
+  switch (made.ended) {
+    case "asked": return unknown(["not_answered"], words("workbench.evaluation.reason.plugin-asked"), []);
+    case "timed_out": return unknown(["not_answered"], words("workbench.evaluation.reason.plugin-timed-out"), []);
+    case "unfinished": return fail(words("workbench.evaluation.reason.plugin-unfinished"), []);
+    default:
+      if (!made.installed) return fail(words("workbench.evaluation.reason.plugin-not-installed"), []);
+      return made.ended === "made" ? ok(words("workbench.evaluation.reason.plugin-made"), []) : unknown(["needs_trial"], words("workbench.evaluation.reason.plugin-to-try"), []);
+  }
+}
+
+/** The calls made from inside a call of `plugin_id`, however deep: by the invocation each names as its parent, never by when it happened. */
+function callsMadeBy(plugin_id: string | undefined, records: readonly ObservationQueriedRecord[]): readonly ObservationQueriedRecord[] {
+  const inside = new Set(records.flatMap(({ provider_id, work }) => plugin_id !== undefined && provider_id === plugin_id && work.invocation_id ? [work.invocation_id] : []));
+  const own = new Set(inside);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const { work } of records) if (work.invocation_id && work.parent_invocation_id && inside.has(work.parent_invocation_id) && !inside.has(work.invocation_id)) { inside.add(work.invocation_id); grown = true; }
+  }
+  return records.filter(({ work }) => work.invocation_id !== undefined && inside.has(work.invocation_id) && !own.has(work.invocation_id));
+}
+
+function evalDeterministic(given: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], all: RuleEvaluationContext): RawVerdict {
+  const plugin_id = all.answer?.made?.plugin_id;
+  // Without a plugin nothing can have been done by it, whoever else's records there are.
+  const rule = !given.of_made_plugin ? given : { ...given, provider_id: plugin_id ?? "no plugin was made" };
+  const ctx = !given.by_made_plugin ? all : { ...all, records: callsMadeBy(plugin_id, all.records) };
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return unknown(["unexposed"], words("workbench.evaluation.reason.unexposed"), []);
   }
@@ -382,6 +411,7 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
       return ok(words("workbench.evaluation.reason.count-in-range", { count: matched.length }), ptrs());
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
+    case "plugin_made": return evalPluginMade(ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);
     case "evidence_text": {

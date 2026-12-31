@@ -4,6 +4,7 @@ import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   EVALUATION_SETS,
+  EVALUATION_SETS_APART,
   type EvaluationRoundComparison,
   type EvaluationRoundDetail,
   type EvaluationRoundQuestion,
@@ -107,7 +108,7 @@ export class EvaluationRounds {
       .map(sample => store.putSample(sample, { holdId: null, heldCount: 0 }, this.options.nowIso()).sample);
     const own = () => store.listSamples({ purpose: "own" }).items.filter(sample => sample.task);
     switch (scope.kind) {
-      case "all": return shipped(() => true);
+      case "all": return shipped(({ set_id }) => !set_id || !EVALUATION_SETS_APART.has(set_id));
       case "set": return shipped(sample => sample.set_id === scope.set_id);
       case "own": return own();
       case "failed": {

@@ -32,4 +32,5 @@ export {
   type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioRehearsal, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
+export { asked, type AskedQuestion, latestRound, type StudioProgress, toPick, tried, working } from './progress.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

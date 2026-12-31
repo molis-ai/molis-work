@@ -10,7 +10,6 @@ import type {
   MemoryScope, MemorySignalReport, MemorySignalResult, MemoryNightCalls, MemoryWaitingQuestion, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type CardReader, createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
@@ -286,13 +285,16 @@ export class MemoryService {
     if (!changes.length) return [];
     return this.whereNow(caller, changes);
   }
-  /** What the night added, told once: under the first answer the person gets after it where it is used (`tellOfNight`). `caller`: where that conversation is. */
-  async addedAtNight(caller: MemoryCaller, under: { conversation: string; since: string }): Promise<MemoryKept[]> {
-    const here = [spaceOf(caller), MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID], anywhere = { ...caller, project_id: null };
-    const { since, change_ids } = tellOfNight(this.ports.ledger, caller.actor_id, spaces => usedIn(spaces, here), under, this.ports.now?.() ?? new Date());
-    if (!change_ids.size) return [];
-    const changes = (await this.changes(anywhere, { since, limit: 200 })).filter(one => change_ids.has(one.change_id));
-    return (await this.whereNow(anywhere, changes)).map(one => ({ ...one, night: true as const }));
+  /**
+   * What the night added, told once: under the first answer the person gets after it where it is used (`tellOfNight`), by whom that conversation is with
+   * (`reader`). Whoever asks draws it: what is asked for here is told nowhere else.
+   */
+  async addedAtNight(caller: MemoryCaller, reader: MemoryCaller, since: string): Promise<MemoryKept[]> {
+    const here = this.bindableSpaces(reader), told = tellOfNight(this.ports.ledger, caller.actor_id, spaces => usedIn(spaces, here), { conversation: reader.session_id!, since }, this.ports.now?.() ?? new Date());
+    if (!told.change_ids.size) return [];
+    const night = (await this.whereNow(caller, await this.changes(caller, { since: told.since, ids: told.change_ids, limit: 200 }))).map(one => ({ ...one, night: true as const }));
+    told.done();
+    return night;
   }
   private async whereNow(caller: MemoryCaller, changes: readonly MemoryChange[]): Promise<MemoryKept[]> {
     const now = new Map((await this.list(caller)).items.map(item => [item.memory_id, item.spaces]));
@@ -361,6 +363,7 @@ export class MemoryService {
       throw error;
     });
     let { memory } = result;
+    if (caller.person && request.action === "remove") this.patternBasis.declined(caller.actor_id, request.memory_id, true);
     this.patternWorded(caller, memory);
     if (memory && before !== undefined && memory.text !== before) this.patternBasis.restored(caller.actor_id, memory.memory_id);
     // The person has it in use as it is, or where they say.
@@ -395,9 +398,15 @@ export class MemoryService {
     if (memory && this.patternBasis.of(actor_id, memory.memory_id)) this.patternBasis.worded(actor_id, memory.memory_id, memory.source === "auto" || memory.source === "accepted");
   }
 
-  forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }
+  async forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> {
+    const forgetting = await this.soon.forget(caller, memoryIds);
+    for (const id of memoryIds) this.patternBasis.declined(caller.actor_id, id, true);
+    return forgetting;
+  }
   takeBack(caller: MemoryCaller, forgetId: string): { memory_ids: string[] } {
-    return this.soon.takeBack(caller, forgetId);
+    const back = this.soon.takeBack(caller, forgetId);
+    for (const id of back.memory_ids) this.patternBasis.declined(caller.actor_id, id, false);
+    return back;
   }
 
   candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
@@ -409,10 +418,11 @@ export class MemoryService {
   }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 
-  changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
+  changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
     const id = this.ports.ledger.change(changeId)?.memory_id, before = await this.patternEntry(caller, id), undone = await this.writes.undo(caller, changeId), after = before && await this.patternEntry(caller, id);
-    // Undone, it may be in the AI's words again, or in the person's; and in earlier ones, which rest on what they did.
+    // Taken back altogether, or in the AI's words again, or in the person's; and in earlier ones, which rest on what they did.
+    if (before && !after && id) this.patternBasis.declined(caller.actor_id, id, true);
     if (after) this.patternWorded(caller, { memory_id: after.entry.memory_id, source: after.meta.source });
     if (after && after.entry.text !== before.entry.text) this.patternBasis.restored(caller.actor_id, after.entry.memory_id);
     return undone;
@@ -462,7 +472,11 @@ export class MemoryService {
     });
   }
 
-  changeBatch(caller: MemoryCaller, request: MemoryBatchRequest) { return this.batch.change(caller, request); }
+  async changeBatch(caller: MemoryCaller, request: MemoryBatchRequest) {
+    const result = await this.batch.change(caller, request);
+    if (caller.person && request.action === "remove") for (const { memory_id } of request.items) this.patternBasis.declined(caller.actor_id, memory_id, true);
+    return result;
+  }
   listOperations(caller: MemoryCaller, query: MemoryOperationsQuery) {
     personOnly(caller, "Only the person can list pending memory operations");
     caller.signal?.throwIfAborted();

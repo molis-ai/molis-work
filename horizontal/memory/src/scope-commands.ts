@@ -92,7 +92,7 @@ export interface MemoryScopeCommandsApi {
   forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
   /** What the person said of how they like things, on these cards, for a call that goes by them: whole, the latest changed first, as many as fit. */
   habits(caller: MemoryCaller, request: MemoryHabitsRequest): Promise<MemoryHabitsFound>;
-  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
+  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
   clear(caller: MemoryCaller, spaces: MemorySpaces): Promise<MemoryClearResult>;
@@ -309,7 +309,7 @@ async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, { cards, obj
     .flatMap(({ entry: { memory_id, text } }) => text.length > left ? [] : (left -= text.length, [{ memory_id, text }])) };
 }
 
-async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
+async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number } = {}): Promise<MemoryChange[]> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : ctx.boundSpaces(caller).filter(space => !filter.spaces || filter.spaces.includes(space));
   let own: Set<string> | undefined;
@@ -324,7 +324,7 @@ async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, fi
     ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
       ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}),
       ...(filter.since !== undefined ? { since: filter.since } : {}),
-      include: ({ spaces, memory_id, session_id }) => usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
+      include: ({ change_id, spaces, memory_id, session_id }) => (!filter.ids || filter.ids.has(change_id)) && usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
     }),
     caller.signal,
   );

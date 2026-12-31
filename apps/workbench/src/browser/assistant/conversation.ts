@@ -178,6 +178,8 @@ function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, s
 }
 
 interface Options {
+  /** What the night added, under the latest answer. */
+  nightly: Pick<ReturnType<typeof import("../memory/night-line.js").nightLine>, "under">;
   paintJump: (state: "following" | "detached") => void;
   reaskQuestion: (work: AssistantWork, run_id: string, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
@@ -602,9 +604,12 @@ export function createConversation(options: Options) {
   /** What was kept since the person last spoke, under the latest answer only. */
   const notedOf = (round: Round): string => {
     const view = session.view;
-    if (!view?.memory_changes?.length) return "";
+    if (!view) return "";
     const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
-    return under?.id === round.run_id ? notedLines(view.memory_changes, under.since, { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
+    if (under?.id !== round.run_id) return "";
+    // Stopped, the person says it differently: what the night added waits for an answer that stands.
+    const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, under.since) : [];
+    return notedLines([...view.memory_changes ?? [], ...night], under.since, { project_id: view.work.scope.project_id, title: session.project?.title });
   };
   const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {

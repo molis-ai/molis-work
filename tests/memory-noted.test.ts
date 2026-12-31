@@ -74,6 +74,20 @@ test("what the night added has a line of its own under the answer, with the same
   assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜里整理时记录了 2 条记忆"]);
   assert.deepEqual(acts(notedLines([night("p")], since, place)), ["everywhere", "undo"]);
   assert.deepEqual(lines(night("p", { now: null })), [], "forgotten elsewhere since");
+  assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜里整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
+});
+
+test("the Assistant's page asks for the night's once for each latest answer, and again only when memories change", async () => {
+  const asked: string[] = []; let drawn = 0, answer: MemoryKept[] = [change("n", ["river"], { night: true }), change("a", ["river"])];
+  const { nightLine } = browserModule("memory/night-line", { t: { text: pageText("zh") }, URLSearchParams, encodeURIComponent, molisWorkRequest: async (path: string) => { asked.push(path); return { kept: answer, place: {} }; } }) as typeof import("../apps/workbench/src/browser/memory/night-line.js");
+  const line = nightLine({ drawn: () => { drawn++; }, signal: new AbortController().signal }), work = { kind: "assistant", id: "w1", project_id: "river" }, since = "2026-12-30T08:00:00.000Z", settle = () => new Promise(done => setImmediate(done));
+  assert.equal(line.under(work, since).length, 0);
+  line.under(work, since); await settle();
+  assert.deepEqual([[...line.under(work, since)].map(one => one.memory_id), drawn, asked], [["n"], 1, [`/projects/river/api/memory/sessions/assistant/w1/kept?since=${encodeURIComponent(since)}`]]);
+  answer = []; await line.reload();
+  assert.deepEqual([line.kept().length, asked.length], [0, 2]);
+  line.under(work, "2026-12-30T09:00:00.000Z"); await settle();
+  assert.equal(asked.length, 3, "their next message begins anew");
 });
 
 test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {
@@ -95,8 +109,7 @@ test("taken back, the same line brings it back until its minute is over; an answ
 
 test("a work a plugin carries is told what was kept in the plugin's conversation too, once each, the latest first", async () => {
   const asked: object[] = [], own = change("a", undefined, { at: "2026-12-29T08:00:01.000Z" }), there = change("b", undefined, { at: "2026-12-29T08:00:03.000Z" });
-  const memory = { changes: async (_caller: unknown, filter: { work_id?: string; session_id?: string }) => { asked.push(filter); return filter.session_id ? [there, own] : [own]; }, list: async () => ({ items: [{ memory_id: "a", spaces: ["river"] }] }),
-    addedAtNight: async (caller: { project_id: string }, under: object) => { asked.push({ project_id: caller.project_id, ...under }); return [change("n", ["river"], { night: true })]; } };
+  const memory = { changes: async (_caller: unknown, filter: { work_id?: string; session_id?: string }) => { asked.push(filter); return filter.session_id ? [there, own] : [own]; }, list: async () => ({ items: [{ memory_id: "a", spaces: ["river"] }] }) };
   const bridge = new AssistantMemoryBridge({} as never, { memory: () => memory } as never, "person", new Map(), new Set(), {} as never);
   const work = { work_id: "w1", created_at: "2026-12-29T07:00:00.000Z", scope: { kind: "project", project_id: "river" }, session_id: "s1", executor: { kind: "plugin", runtime_session_id: "theirs" } };
   const { changes } = await bridge.memoryTrail(work as never, [], new Map());
@@ -104,8 +117,4 @@ test("a work a plugin carries is told what was kept in the plugin's conversation
   assert.deepEqual(asked, [{ work_id: "w1", limit: 20 }, { session_id: "theirs", since: work.created_at, limit: 20 }]);
   asked.length = 0; await bridge.memoryTrail({ ...work, executor: { kind: "assistant" } } as never, [], new Map());
   assert.deepEqual(asked, [{ work_id: "w1", limit: 20 }], "its own rounds all name the work");
-  asked.length = 0;
-  const rounds = [{ run_id: "r1", started_at: "2026-12-30T08:00:00.000Z" }, { run_id: "r2", started_at: "2026-12-30T08:01:00.000Z", goes_on: true }];
-  const with_night = await bridge.memoryTrail({ ...work, executor: { kind: "assistant" } } as never, rounds as never, new Map());
-  assert.deepEqual([asked.at(-1), with_night.changes.at(-1)!.night], [{ project_id: "river", conversation: "work:w1", since: "2026-12-30T08:00:00.000Z" }, true], "under the answer to what the person said last");
 });

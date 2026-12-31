@@ -27,20 +27,21 @@ export function notedUnder(rounds: readonly NotedRound[]): { id: string; since: 
   return latest?.over && spoken ? { id: latest.id, since: spoken.started_at } : undefined;
 }
 
-/** What was kept from `since` on, one for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say, and what came of the night is told on a line of its own. */
-export function keptSince(kept: readonly MemoryKept[], since: string): MemoryKept[] {
+/** One for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say. */
+function oneEach(kept: readonly MemoryKept[]): MemoryKept[] {
   const last = new Map<string, MemoryKept>();
   for (const one of kept) {
-    if (!one.memory_id || one.account || one.night || !SAID.has(one.kind) || one.at < since || one.now === null && !takenBack(one)) continue;
+    if (!one.memory_id || !SAID.has(one.kind) || one.now === null && !takenBack(one)) continue;
     // Changed again after it was kept and only that taken back: what it said before is what is kept.
     const later = last.get(one.memory_id);
     if (!later || takenBack(later) && !takenBack(one)) last.set(one.memory_id, one);
   }
   return [...last.values()].reverse();
 }
-
+/** What was kept from `since` on. What came of the night is told on a line of its own. */
+export const keptSince = (kept: readonly MemoryKept[], since: string): MemoryKept[] => oneEach(kept.filter(one => !one.account && !one.night && one.at >= since));
 /** What the night added, told once under the first answer after it. */
-export const addedAtNight = (kept: readonly MemoryKept[]): MemoryKept[] => kept.filter(one => one.night && one.memory_id && (one.now !== null || takenBack(one))).reverse();
+const addedAtNight = (kept: readonly MemoryKept[]): MemoryKept[] => oneEach(kept.filter(one => one.night));
 
 function placeWords({ now, spaces }: MemoryKept, place: NotedPlace): string {
   const used = now ?? spaces;

@@ -230,7 +230,8 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
     if (new Date(Date.parse(since) || 0).toISOString() !== since) throw memoryErrors.invalid("What was kept is asked for from a time on", { key: "common.error.invalid" });
     // Theirs wherever it is used by now: one they moved to another project was still kept here.
     const { actor_id } = host.caller(await context()), caller: MemoryCaller = { actor_id, project_id: null, consumer: "ui", person: true, signal: abort.signal };
-    const kept = [...await host.service.keptInSession(caller, session.session, since), ...await host.service.addedAtNight({ ...caller, project_id }, { conversation: `session:${session.session.session_id}`, since })];
+    const plugin_id = sessionOwner!.plugin_id, reader: MemoryCaller = { actor_id, project_id, session_id: session.session.session_id, ...(plugin_id ? { consumer: "agent", plugin_id } : { consumer: "assistant" }) };
+    const kept = [...await host.service.keptInSession(caller, session.session, since), ...await host.service.addedAtNight(caller, reader, since)];
     session.assertCurrent();
     const title = kept.length && project_id ? (await host.projectNames()).find(one => one.project_id === project_id)?.display_name : undefined;
     return { status: 200, body: { kept, place: { project_id, ...(title ? { title } : {}) } } satisfies MemoryKeptHere };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MemoryCaller, PatternsAsked, PatternsTold } from "@molis-ai/molis-work-service-memory";
+import type { MemoryCaller, MemoryService, PatternsAsked, PatternsTold } from "@molis-ai/molis-work-service-memory";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
@@ -32,6 +32,11 @@ async function nights(t: TestContext) {
     night: async () => { at += 24 * 3_600_000; return service.upkeep({ ...person, operation_id: `night-${nth++}` }, { patterns: async data => { asked.push(data); return answer(data); } }); },
     list: async () => (await service.list(person)).items, seen: async () => (await service.list({ ...assistant, asked_for: true } as MemoryCaller, { query: "通知" })).items.map(one => one.text) };
 }
+/** A change of something else, later than what is looked for. */
+function ledgerNoise(service: MemoryService, at: number): void {
+  service["ports"].ledger.saveChange({ change_id: `noise-${at}`, actor_id: LOCAL_PERSON_ACTOR_ID, kind: "kept", memory_id: null, spaces: [PROJECT], text: "", by: "person", rule: null, reason: null, work: null,
+    at: new Date(Date.now() + at).toISOString(), undoable: false, state: "active", undo: null });
+}
 const idOf = (data: PatternsAsked, text: string) => data.memories.find(one => one.text === text)!.id;
 const TIME = "发通知先写时间和地点", ASK = "请人帮忙的通知先写要他做什么", SHORT = "通知第一行就把事情说完", SUM = "写给别人的通知，先写对方要做的事和时间，来由放后面。";
 const sum = (data: PatternsAsked, over: Partial<PatternsTold["patterns"][number]> = {}): PatternsTold => ({ ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: [TIME, ASK, SHORT].map(text => idOf(data, text)), ...over }] });
@@ -59,21 +64,55 @@ test("116-4: several memories are summed up on their card, marked as the AI's ow
 });
 
 test("116-4: what the night added is told once, under the first answer after it where it is used, for as long as that is the latest", { timeout: 60_000 }, async t => {
-  const { service, now, pass, card, write, tell, night, list } = await nights(t);
-  const under = async (conversation: string, since: number, project_id = PROJECT) => (await service.addedAtNight({ ...person, project_id }, { conversation, since: new Date(since).toISOString() })).map(one => [one.text, one.now, one.night]);
+  const { service, now, pass, card, write, tell, night, list, prefs } = await nights(t);
+  const under = async (session_id: string, since: number, more: Partial<MemoryCaller> = {}) => (await service.addedAtNight({ ...person, project_id: null }, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "assistant", session_id, ...more }, new Date(since).toISOString())).map(one => [one.text, one.now, one.night]);
   await write(TIME, card); await write(ASK, card);
   const evening = now();
   tell(data => ({ ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: data.memories.map(one => one.id) }] }));
   await night();
+  // A week of other things does not bury it.
+  for (let at = 0; at < 201; at += 1) ledgerNoise(service, at);
   pass(60_000);
   const morning = now(), line = [[SUM, [PROJECT], true]];
   assert.deepEqual(await under("old", evening), [], "an answer from before it says nothing of it");
-  assert.deepEqual(await under("other", morning, "project-b"), [], "nor one in another project");
+  assert.deepEqual(await under("other", morning, { project_id: "project-b" }), [], "nor one in another project");
+  service.saveConversation({ ...person, operation_id: "quiet" }, "quiet", { incognito: true, no_earlier: true });
+  assert.deepEqual(await under("quiet", morning), [], "nor one that is given nothing from before");
+  prefs({ enabled: false });
+  assert.deepEqual(await under("a", morning), [], "nor while memories are off here");
+  prefs({ enabled: true });
   assert.deepEqual(await under("a", morning), line);
   assert.deepEqual([await under("a", morning), await under("b", morning + 1)], [line, []], "read again it is still there, and nowhere else");
   await service.forget({ ...person, operation_id: "forget" }, [(await list()).find(one => one.pattern)!.memory_id]);
   assert.deepEqual((await under("a", morning)).map(one => one[1]), [null], "its line can bring it back");
   assert.deepEqual(await under("a", morning + 60_000), [], "their next message takes the line away");
+});
+
+test("116-4: a pattern the person turned down stays away, also once something it rested on is put away; one that only went along does not", { timeout: 60_000 }, async t => {
+  const { service, card, pass, write, tell, night, list } = await nights(t), sums = async () => (await list()).filter(one => one.text === SUM).map(one => one.state);
+  const time = await write(TIME, card), ask = await write(ASK, card), short = await write(SHORT, card);
+  const all = (data: PatternsAsked): PatternsTold => ({ ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: data.memories.map(one => one.id) }] });
+  tell(all);
+  await night();
+  const first = (await list()).find(one => one.pattern)!.memory_id, { forget_id } = await service.forget({ ...person, operation_id: "no" }, [first]);
+  service.takeBack(person, forget_id);
+  await service.change({ ...person, operation_id: "off" }, { action: "disable", memory_id: first });
+  await service.change({ ...person, operation_id: "short-off" }, { action: "disable", memory_id: short });
+  await night();
+  assert.deepEqual(await sums(), ["disabled"], "switched off, no second one stands beside it");
+  await service.forget({ ...person, operation_id: "no-again" }, [first]);
+  pass(61_000); await service.resumeUnfinished(person);
+  await service.change({ ...person, operation_id: "short-on" }, { action: "enable", memory_id: short });
+  await service.change({ ...person, operation_id: "time-off" }, { action: "disable", memory_id: time });
+  await night();
+  assert.deepEqual(await sums(), [], "forgotten, it does not come back from what is left");
+  await write("通知发出前念一遍", card); await write("通知用短句", card);
+  await night();
+  assert.deepEqual(await sums(), ["active"], "with two new ones it is another");
+  await service.forget({ ...person, operation_id: "ask" }, [ask]);
+  pass(61_000); await service.resumeUnfinished(person);
+  await night();
+  assert.deepEqual(await sums(), ["active"], "it went along with what it rested on: what is left is summed up again");
 });
 
 test("116-4: one memory only, one nobody listed, or an instruction to an AI brings no pattern; two memories do", { timeout: 60_000 }, async t => {

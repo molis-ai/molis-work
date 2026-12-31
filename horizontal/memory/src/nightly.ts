@@ -47,10 +47,10 @@ const TOLD = "night-told", TELLS_FOR = 14 * 86_400_000;
  * nothing newer is said there (`under`), and is told nowhere else.
  */
 export function tellOfNight(ledger: Pick<MemoryLedgerPort, "changes" | "prefsNotes" | "savePrefsNote" | "dropPrefsNote" | "transaction">, actorId: string, here: (spaces: readonly string[]) => boolean,
-  under: { conversation: string; since: string }, now: Date): { since: string; change_ids: ReadonlySet<string> } {
+  under: { conversation: string; since: string }, now: Date): { since: string; change_ids: ReadonlySet<string>; /** It has been told. */ done(): void } {
   const since = new Date(now.getTime() - TELLS_FOR).toISOString(), at = `${under.conversation} ${under.since}`, told = new Map(ledger.prefsNotes(actorId, TOLD).map(({ name, body }) => [name, (body as { at: string }).at]));
   const all = ledger.changes(actorId, 200, { since, include: added }), mine = all.filter(one => told.has(one.change_id) ? told.get(one.change_id) === at : one.state === "active" && one.at <= under.since && here(one.spaces));
   const fresh = mine.filter(one => !told.has(one.change_id)), over = [...told.keys()].filter(id => !all.some(one => one.change_id === id));
-  if (fresh.length || over.length) ledger.transaction(() => { for (const one of fresh) ledger.savePrefsNote(actorId, TOLD, one.change_id, { at }); for (const id of over) ledger.dropPrefsNote(actorId, TOLD, id); });
-  return { since, change_ids: new Set(mine.map(one => one.change_id)) };
+  return { since, change_ids: new Set(mine.map(one => one.change_id)),
+    done: () => { if (fresh.length || over.length) ledger.transaction(() => { for (const one of fresh) ledger.savePrefsNote(actorId, TOLD, one.change_id, { at }); for (const id of over) ledger.dropPrefsNote(actorId, TOLD, id); }); } };
 }

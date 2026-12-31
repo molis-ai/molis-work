@@ -37,7 +37,9 @@ export interface PatternBasisApi {
   /** It does not hold for what they say by now, and is out of use until it is written anew or the person has it back. */
   outdate(actorId: string, patternId: string): void;
   outdated(actorId: string, patternId: string): boolean;
-  /** Whether what these would bring is there already: another pattern in use rests on all of them. One the person forgot or switched off comes back only with two new ones. */
+  /** The person turned this one down itself, or took that back: forgotten along with what it rests on it is not. */
+  declined(actorId: string, patternId: string, yes: boolean): void;
+  /** Whether what these would bring is there already: another pattern in use rests on all of them. One the person turned down or switched off comes back only with two new ones. */
   known(actorId: string, memoryIds: readonly string[], itself: string | undefined): boolean;
   /**
    * One memory goes by another id from here on: merged into it, or copied without a part that was erased, which a pattern in the AI's words may still
@@ -50,9 +52,9 @@ export interface PatternRests { readonly needs: readonly string[]; readonly excu
 interface Version { readonly memory_id: string; readonly version: number }
 /**
  * `earlier`: what it rested on besides, in an earlier version. `was`: ids that went by others since, by a merge or an erase: only to know what goes along. `despite`: what the person has it in use without, each as it stood when they
- * said so. `theirs`: they reworded it.
+ * said so. `theirs`: they reworded it. `declined`: they forgot it.
  */
-interface Basis { memory_ids: string[]; as_of?: Record<string, number>; earlier?: string[]; was?: string[]; despite?: Record<string, string>; theirs?: true; outdated?: true }
+interface Basis { memory_ids: string[]; as_of?: Record<string, number>; earlier?: string[]; was?: string[]; despite?: Record<string, string>; theirs?: true; outdated?: true; declined?: true }
 
 const BASIS = "pattern-basis";
 type Known = ReturnType<typeof lastKnownOf>;
@@ -64,8 +66,8 @@ const union = (...all: readonly (readonly string[] | undefined)[]): string[] => 
 export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote" | "dropPrefsNote" | "changesOf" | "revisions" | "forgetting">, now: () => Date = () => new Date()): PatternBasisApi {
   const row = (actorId: string, id: string) => ledger.prefsNote(actorId, BASIS, id) as Basis | null;
   const rows = (actorId: string) => ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => ({ ...body as Basis, id: name }));
-  const save = (actorId: string, id: string, { memory_ids, as_of, earlier, was, despite, theirs, outdated }: Basis) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids, ...(as_of && Object.keys(as_of).length ? { as_of } : {}),
-    ...(earlier?.some(one => !memory_ids.includes(one)) ? { earlier: earlier.filter(one => !memory_ids.includes(one)) } : {}), ...(was?.length ? { was } : {}), ...(despite && Object.keys(despite).length ? { despite } : {}), ...(theirs ? { theirs } : {}), ...(outdated ? { outdated } : {}) } satisfies Basis);
+  const save = (actorId: string, id: string, { memory_ids, as_of, earlier, was, despite, theirs, outdated, declined }: Basis) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids, ...(as_of && Object.keys(as_of).length ? { as_of } : {}),
+    ...(earlier?.some(one => !memory_ids.includes(one)) ? { earlier: earlier.filter(one => !memory_ids.includes(one)) } : {}), ...(was?.length ? { was } : {}), ...(despite && Object.keys(despite).length ? { despite } : {}), ...(theirs ? { theirs } : {}), ...(outdated ? { outdated } : {}), ...(declined ? { declined } : {}) } satisfies Basis);
   /** By the log, each memory looked up once. */
   const looking = (actorId: string) => {
     const seen = new Map<string, Known>(), at = now();
@@ -106,7 +108,14 @@ export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | 
     asOf: (actorId, id) => row(actorId, id)?.as_of ?? {},
     outdate: (actorId, id) => { const one = row(actorId, id); if (one) save(actorId, id, { ...one, outdated: true }); },
     outdated: (actorId, id) => !!row(actorId, id)?.outdated,
-    known: (actorId, ids, itself) => { const stand = rests(actorId), { known } = looking(actorId); return rows(actorId).some(one => one.id !== itself && stand(one.id) !== false && ids.filter(id => !one.memory_ids.includes(id)).length < (known(one.id).in_use ? 1 : 2)); },
+    declined: (actorId, id, yes) => { const one = row(actorId, id); if (one && !!one.declined !== yes) save(actorId, id, { ...one, declined: yes ? true : undefined }); },
+    known: (actorId, ids, itself) => {
+      const stand = rests(actorId), { known } = looking(actorId);
+      return rows(actorId).some(one => {
+        const switched = known(one.id).switched, no = one.declined || switched?.kind === "disabled" && switched.by === "person";
+        return one.id !== itself && (no || known(one.id).in_use && stand(one.id) !== false) && ids.filter(id => !one.memory_ids.includes(id)).length < (no ? 2 : 1);
+      });
+    },
     replaced: (actorId, was, next, by) => {
       const swap = (ids: readonly string[]) => union(ids.map(id => id === was ? next : id)), { leaving } = ledger.forgetting.read();
       for (const { id, ...one } of rows(actorId)) {

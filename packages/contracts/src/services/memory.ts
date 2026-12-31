@@ -989,7 +989,7 @@ export interface MemoryLedgerPort {
     work_id?: string;
     /** Only those recorded at this time or later. */
     since?: string;
-    include?(change: Pick<MemoryChangeRecord, "spaces" | "memory_id" | "session_id">): boolean;
+    include?(change: MemoryChangeRecord): boolean;
   }): MemoryChangeRecord[];
   /** Every change recorded for one memory, newest first. */
   changesOf(memoryId: string): MemoryChangeRecord[];

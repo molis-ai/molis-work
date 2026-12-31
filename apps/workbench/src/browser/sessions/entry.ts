@@ -105,9 +105,7 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
     return;
   }
   if (!allowed) {
-    if (!ctx.scope) {
-      ctx.bodyEl.innerHTML = `<button type="button" class="mw-btn" data-sessions-retry>${uiText("common.control.retry")}</button>`;
-    } else if (!ctx.bodyEl.querySelector(".sessions-first")) firstRead(ctx.bodyEl, ctx.scope, ctx.saved);
+    if (ctx.scope && !ctx.bodyEl.querySelector(".sessions-first")) firstRead(ctx.bodyEl, ctx.scope, ctx.saved);
     return;
   }
   const shown = ctx.droidRows ?? ctx.rows;
@@ -150,6 +148,7 @@ function personalReadScope(scope: SessionScopeWithMeta): string {
   ]);
 }
 
+/** Answers whether the page holds a scope to go on with: the one read now, or the one from before where this read failed. */
 async function loadSurfaceScopeMeta(ctx: SurfaceCtx) {
   const seq = ++ctx.scopeSeq;
   try {
@@ -158,12 +157,20 @@ async function loadSurfaceScopeMeta(ctx: SurfaceCtx) {
     applySurfaceScopeMeta(ctx, next);
   } catch (err) {
     if (seq !== ctx.scopeSeq) return false;
+    if (!ctx.scope) {
+      // Nothing says what may be shown, so nothing is: the list says why in its place, and trying again begins with the scope.
+      ctx.listRead?.controller.abort();
+      ctx.listRead = { controller: new AbortController(), state: "failed", error: err, retry: () => { void loadSurfaceList(ctx); } };
+      paintSurfaceList(ctx);
+      return false;
+    }
     showError(err);
   }
   return true;
 }
 
 async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset" | "refresh" | "next" | "previous" = "reset"): Promise<void> {
+  if (!ctx.scope && !await loadSurfaceScopeMeta(ctx)) return;
   if (page === "next" && !ctx.nextCursor || page === "previous" && ctx.pageCursors.length === 1) return;
   const pageCursors = page === "reset" ? [null] : page === "next" ? [...ctx.pageCursors, ctx.nextCursor]
     : page === "previous" ? ctx.pageCursors.slice(0, -1) : ctx.pageCursors;
@@ -498,7 +505,6 @@ function createScopeLifecycle(
     paintSurfaceList(ctx);
     const reload = async () => {
       if (scope) applySurfaceScopeMeta(ctx, scope);
-      else if (!await loadSurfaceScopeMeta(ctx)) return;
       if (!signal?.aborted) await loadSurfaceList(ctx);
     };
     void reload().then(() => {
@@ -558,6 +564,7 @@ function mountSessionsSurface(
       shown: () => ctx.view === "project" && ctx.sources.some(source => source.state !== "not_allowed" && source.state !== "unsupported"),
       changed: async () => { await loadSurfaceScopeMeta(ctx); await loadSurfaceList(ctx, false, "refresh"); },
       look: async () => {
+        if (!ctx.scope) return;
         await loadSurfaceList(ctx, false, "refresh");
         const row = ctx.detail && ctx.rows.find(one => one.session_key === ctx.detail!.row.session_key);
         if (row?.news?.new_count) await loadNewestEntries(ctx, row.session_key);
@@ -635,10 +642,7 @@ function mountSessionsSurface(
     stepHit: (direction) => void stepHit(ctx, direction).catch(showError),
     loadList: (w) => loadSurfaceList(ctx, w),
     refresh: () => { void lifecycle.recheck(true); },
-    retryList: async () => {
-      if (ctx.scope && ctx.listRead?.retry) return ctx.listRead.retry();
-      if (await loadSurfaceScopeMeta(ctx)) await loadSurfaceList(ctx);
-    },
+    retryList: async () => { if (ctx.listRead?.retry) ctx.listRead.retry(); else await loadSurfaceList(ctx); },
     paintList: () => paintSurfaceList(ctx),
     loadPage: async (page, fromReader) => {
       const before = ctx.pageCursors, seq = ctx.detailSeq;
@@ -671,7 +675,7 @@ function mountSessionsSurface(
   watchSessionChanges(signal, projectId, () => void lifecycle.recheck(), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
   void organizer.refresh();
   paintSurfaceList(ctx);
-  void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));
+  void loadSurfaceList(ctx);
 }
 
 interface SessionsHost extends SessionNavigation {

@@ -335,6 +335,8 @@ export interface PluginConnectionServiceDeclaration {
   readonly tenant?: ConnectorRequestTenant;
   /** Request headers reserved for action JSON parameters. */
   readonly parameter_headers?: readonly string[];
+  /** The person's own content that what is read from an account tells of, as an action says it (`tells_of`): a mailbox's, their letters. */
+  readonly tells_of?: readonly string[];
   /** How the Host attaches saved credentials on outbound requests. Defaults to `{ token: "bearer", oauth: "bearer" }`. */
   readonly request_credential?: { readonly token?: ConnectorRequestCredential; readonly oauth?: ConnectorRequestCredential };
   /** Whether the Host may refresh OAuth credentials on 401 (`"host"` or `"none"`, default `"none"`). */

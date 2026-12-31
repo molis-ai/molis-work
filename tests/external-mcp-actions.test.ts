@@ -9,9 +9,9 @@ import { join } from "node:path";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
-import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantCardHtml, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
-  connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
+  connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
   withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "@molis-ai/molis-work-service-connectors/testing";
@@ -566,6 +566,22 @@ test("Decision 74 / 97 / KV-Cache: MCP action.description stays stable English w
   );
   assert.equal(validateCalls, 2, "resources.read awaits beforeEffect() before observeConnectorCall/read");
   assert.equal(readCalled, 0, "read must not be invoked when beforeEffect() rejects");
+});
+
+test("C-11 what a connected MCP server gives is left alone with the connected accounts, and of a mailbox with the person's letters too", async t => {
+  const { home, host } = await openTestHome(t), directory = createConnectorMcpDirectory({ localHost: host, homeDirectory: home, read: async () => ({ contents: [] }) });
+  t.after(() => directory.close());
+  await homeIntegrationRegistry(home);
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION] };
+  const given = async (serviceId: string, connectionId: string) => {
+    withConnectorConnections(home, store => store.saveProtocol({ connectionId, serviceId, displayName: serviceId, credentialRef: null, endpoint: "https://example.invalid/mcp" }));
+    directory.remember(connectionId, [{ name: "lookup", description: "Look something up", inputSchema: { type: "object", properties: {} } }], [{ uri: "doc://1" }]);
+    const ids = [connectorMcpCapabilityId(connectionId, "lookup"), connectorMcpResourceCapabilityId(connectionId)];
+    return Promise.all([[], ["feed:read"], ["connections:use"]].map(async reads_without =>
+      (await host.homeActionClient().discover({ ...user, reads_without })).filter(view => ids.includes(view.capability_id) && view.availability.available).length));
+  };
+  assert.deepEqual(await given("outlook", "11111111-1111-4111-8111-111111111112"), [2, 0, 0]);
+  assert.deepEqual(await given("notion", "11111111-1111-4111-8111-111111111113"), [2, 2, 0]);
 });
 
 test("62-1A: revoking an active remembered MCP grant with explicit expired: false succeeds and resources.read uses resolved localHost.permissions", async t => {

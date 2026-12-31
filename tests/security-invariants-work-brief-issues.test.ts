@@ -1,21 +1,30 @@
 /** 117-4: one issue from the press to the page, with the product's Host, permissions, Assistant and Risk plugin. Only the model's answers are the test's. */
 import assert from "node:assert/strict";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, bindActionHandler, defineArtifactPreviewAction, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, readsWithout, tellsOf, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
-import { OVERVIEW_PROVIDER_ID, overviewReadAction, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE_SQL, overviewReadAction, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { runningPartitionPlatformServices } from "../apps/local-host/dist/partition-platform-services.js";
 import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
 import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { PRIVATE_READS, type PrivateRead } from "../plugins/native/work-brief/dist/model.js";
+import gmail from "../plugins/official-integrations/catalog/dist/services/gmail/actions.js";
+import { gmailIntegrationManifest } from "../plugins/official-integrations/catalog/dist/services/gmail/index.js";
+import outlook from "../plugins/official-integrations/catalog/dist/services/outlook/actions.js";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -205,6 +214,52 @@ test("C-11 what the person has left alone is not read for an issue, and the issu
   assert.deepEqual([runs, line?.opening, line?.issue.gaps.map(gap => "permission" in gap ? gap.permission : gap.source)], [[], "The north gate is closed on Friday.", ["feed:read"]]);
 });
 
+/** Reads that are open to an Agent, of a plugin that ships with the product or a service of the platform. */
+const agentReads = (actions: readonly ActionDefinition[]) => actions.filter(one => one.operation === "query" && one.action.audiences.includes("agent"));
+test("C-11 each kind the person can leave alone is refused to every action that tells of it, by whatever permission that is read", () => {
+  const of = (plugin: string) => agentReads(shippedOwnerManifest(plugin)!.actions ?? []), named = (actions: readonly ActionDefinition[], ...ids: string[]) => ids.map(id => { const found = actions.find(one => one.capability_id === id); assert.ok(found, id); return found; });
+  const coding = of(CODING_PLUGIN_ID), mail = [gmail, outlook].flatMap(service => agentReads(service.actions.map(({ definition }) => definition as ActionDefinition)));
+  const told: Record<PrivateRead, readonly ActionDefinition[]> = {
+    // All of Coding's is of its conversations. A title is the conversation's too.
+    "sessions:history": [...coding, ...named(agentReads(Object.values(sessionsActions) as ActionDefinition[]), "sessions.list", "sessions.project_subject.read", "sessions.history.read")],
+    "workspace:read": [...named(coding, "coding.changesets.read", "coding.excerpts.read"), ...named(of(GIT_PLUGIN_ID), "git.state", "git.results", "git.operations", "git.summary"), ...named(of(DIFF_PLUGIN_ID), "diff.state")],
+    "feed:read": [...of(FEED_PLUGIN_ID), ...named(of(INBOX_PLUGIN_ID), "inbox.subject.read", "inbox.search.entries", "inbox.events"), ...named(mail, "gmail.message.search", "gmail.thread.read", "outlook.message.search", "outlook.thread.read")],
+    "connections:use": mail,
+    "work-records:read": [],
+  };
+  assert.ok(coding.length > 10);
+  for (const permission of PRIVATE_READS) for (const { capability_id, action } of told[permission]) {
+    assert.ok(readsWithout({ reads_without: [permission] }, action), `${capability_id} tells of ${permission}`);
+    assert.ok(!readsWithout({}, action));
+  }
+  assert.ok(readsWithout({ reads_without: ["feed:read"] }, { permissions: [], tells_of: (gmailIntegrationManifest as PluginManifest).connection_services![0]!.tells_of }), "and so says the service of its accounts");
+  // The library and the list of what goes on in every project have no permission of their own for these: they go by what the plugin says there.
+  const made = (plugin: string) => shippedOwnerManifest(plugin)!, preview = (plugin: string) => made(plugin).artifacts.produces.map(type => made(plugin).actions!.find(one => one.capability_id === type.preview!.capability_id)!);
+  for (const [permission, actions] of [["sessions:history", [...preview(CODING_PLUGIN_ID), ...made(CODING_PLUGIN_ID).actions!.filter(({ action }) => action.output_type === "molis.background-tasks.collection.v1")]], ["workspace:read", preview(CODING_PLUGIN_ID)], ["feed:read", preview(FEED_PLUGIN_ID)]] as const) {
+    assert.ok(actions.length);
+    for (const { capability_id, action } of actions) assert.ok(readsWithout({ reads_without: [permission] }, action), `${capability_id} tells of ${permission}`);
+  }
+});
+
+test("C-11 with the project's files left alone the round is given no folder and no tool that reads one", { timeout: 120_000 }, async t => {
+  const answer: Reply = () => ({ name: "report-round", input: { changed: true, claims: [{ text: "The gate is closed." }] } }), w = await world(t, [answer, () => "Handed in.", answer, () => "Handed in."]);
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "brief-issue-folder-"))), path = `/projects/${w.project.project_id}/api/project-settings/directories`;
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await w.web.post(path, { change: "add", input: { workspace_path: folder, expected_revision: (await w.web.get<{ revision: string }>(path)).revision } });
+  const { rhythm_id } = await w.rhythm(), reads = async () => { const from = w.seen.length; await w.action.invoke(issueActions.write, { rhythm_id }); await w.settled(); return toolNames(w.seen[from]!).filter(name => ["list", "search", "read"].includes(name)); };
+  assert.deepEqual(await reads(), ["list", "search", "read"]);
+  await w.action.invoke(issueActions.read_from, { permission: "workspace:read", on: false });
+  assert.deepEqual(await reads(), []);
+});
+
+test("U-01 C-11 in the personal space, what is written for another plugin besides is read from no other project, which that one may not read itself", { timeout: 120_000 }, async t => {
+  const w = await world(t, [], "personal"), other = await w.f.project("Riverside", [TODO_PLUGIN_ID]);
+  await w.web.post("/api/settings/personal/cross-space", { join: other.project_id });
+  const round = (...answers_plugins: string[]): ActionCallContext => ({ ...w.by, audit_actor_id: "assistant:one", audience: "agent", principal: { kind: "assistant" }, answers_plugins, skill_round: { consumer: "assistant", named: [] } });
+  const look = (caller: ActionCallContext) => w.client.invoke(caller, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["task"] }).then(() => "read", error => error.code);
+  assert.deepEqual([await look(round(WORK_BRIEF_PLUGIN_ID)), await look(round(WORK_BRIEF_PLUGIN_ID, TODO_PLUGIN_ID))], ["read", "actions.forbidden"]);
+});
+
 test("C-11 what was left alone is not read on another road either: not from the Inbox, by a search, from the work records or the list of what waits", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t, { completeText: undefined }), project = await f.project("Screening", [WORK_BRIEF_PLUGIN_ID, FEED_PLUGIN_ID, INBOX_PLUGIN_ID]), TITLE = "ZEBRATITLE", BODY = "ZEBRABODY";
   const client = f.host.actionClient(project.reference), plugins = [...new Set([FEED_PLUGIN_ID, INBOX_PLUGIN_ID].flatMap(id => shippedOwnerManifest(id)!.permissions.map(one => one.permission)))];
@@ -224,6 +279,70 @@ test("C-11 what was left alone is not read on another road either: not from the 
   // Until the index has it, so that nothing is taken for left out that only was not there yet.
   await until("each road to have it", async () => Object.values(await told(round())).every(Boolean)).catch(error => { throw new Error(JSON.stringify(last), { cause: error }); });
   assert.deepEqual(await told(round(["feed:read"])), Object.fromEntries(roads.map(([road]) => [road, false])));
+});
+
+/** One whose two results stand in the library: of a conversation, and of nothing of the person's own. It has something going on as well, named after that conversation. */
+const TALKS = "6c1e7a2f-4b3d-4c8e-9f10-2a3b4c5d6e7f";
+const keepTalks: ActionDefinition = { capability_id: "talks.keep", operation: "command", action: { title: "Keep", description: "Keep both.", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "artifact:write"],
+  subject_kinds: [], input_schema: { type: "object", properties: { talks: { type: "integer" } } }, output_schema: { type: "object" } } };
+function talks(): PluginDefinition {
+  const of = (name: string) => `talks.${name}`, types = [["talk", "ZEBRATALK"], ["leaflet", "OPENLEAFLET"]] as const;
+  const previews = types.map(([type]) => defineArtifactPreviewAction(of(`${type}.preview`), type, ["artifact:read"])), actions = [tellsOf(previews[0]!, "sessions:history"), previews[1]!, tellsOf(defineBackgroundTasksAction(of("tasks"), ["talk"], "Talks", ["storage:private"]), "sessions:history"), keepTalks];
+  return { manifest: { plugin_uuid: TALKS, name: "Talks", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], capabilities: { provides: [] }, ui: { contributions: [] }, actions,
+    permissions: ["storage:private", "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "Keeps talks" })), overview_projection: { kinds: ["background_task"] },
+    artifacts: { produces: types.map(([type], at) => ({ artifact_type_id: `example.${type}`, schema_version: 1, title: type, preview: { capability_id: previews[at]!.capability_id } })), consumes: [] },
+    databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: OVERVIEW_TABLE_SQL } } },
+  start: async context => {
+    const { fixedVersions, database } = context.services!;
+    return { actions: actions.map(definition => ({ ...definition, handle: async (_caller: unknown, input: unknown) => {
+      if (definition === keepTalks) {
+        const more = (input as { talks?: number }).talks ?? 0;
+        for (let at = 1; at <= more; at++) await fixedVersions!.fix({ object_kind: "talk", object_id: `talk-${at}`, artifact_type_id: "example.talk", schema_version: 1, title: `ZEBRATALK ${at}`, content: { json: { text: "ZEBRATALK BODY" } } });
+        if (more) return {};
+        for (const [type, title] of types) await fixedVersions!.fix({ object_kind: type, object_id: type, artifact_type_id: `example.${type}`, schema_version: 1, title, content: { json: { text: `${title} BODY` } } });
+        await database!.transaction(tx => { overviewRows(tx).upsert("background_task", { row_id: "talk", title: "ZEBRATALK", state: "running", waiting: false, updated_at: new Date().toISOString() }); });
+        return {};
+      }
+      if (definition === actions[2]) return { source: { plugin_id: TALKS, title: "Talks" }, tasks: [] };
+      const { artifact } = input as { artifact: { version_uuid: string; version: number; title: string } };
+      return { subject: { kind: "artifact", id: artifact.version_uuid }, revision: String(artifact.version), title: artifact.title, media_type: "text/plain", encoding: "utf8", data: `${artifact.title} BODY`, truncated: false };
+    } })) } as never;
+  } };
+}
+
+test("C-11 what a plugin made of what is left alone is told of neither by the library, a search, the project's knowledge nor the list of what goes on; what it made of nothing private is", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { project: [talks()] } }), space = await f.personal(), project = await f.project("Screening");
+  await f.web.post("/api/settings/personal/cross-space", { join: project.project_id });
+  const round = (project_id: string, reads_without?: readonly string[]): ActionCallContext => ({ ...person([...LOCAL_OWNER_PERMISSIONS], project_id), audit_actor_id: "assistant:one", audience: "agent", principal: { kind: "assistant" }, answers_plugins: [WORK_BRIEF_PLUGIN_ID],
+    skill_round: { consumer: "assistant", named: [] }, ...(reads_without ? { reads_without } : {}) });
+  const me = person([...LOCAL_OWNER_PERMISSIONS, "storage:private", "artifact:write"], project.project_id), client = f.host.actionClient(project.reference), views = await f.host.inspectActions(round(project.project_id), project.reference);
+  const call = (caller: ActionCallContext, capability_id: string, input: object) => client.invoke(caller, { capability_id, provider_id: views.find(view => view.capability_id === capability_id)!.provider.provider_id } as never, input as never);
+  await client.invoke(me, { ...keepTalks, provider_id: TALKS }, {});
+  const versions = await until("both to stand in the library", async () => { const found = (await call(me, "artifacts.browse", {}) as { versions: { version_uuid: string; title: string }[] }).versions; return found.length === 2 && found; });
+  const each = (input: (id: string) => object) => versions.map(({ version_uuid }) => input(version_uuid)), words = ["ZEBRATALK", "OPENLEAFLET"];
+  const roads: [string, object[]][] = [["artifacts.browse", [{}]], ["artifacts.content.list", [{}]], ["artifacts.content.read", each(item_id => ({ item_id }))], ["artifacts.subject.read", each(subject_id => ({ subject_id }))],
+    ["artifacts.read", each(version_uuid => ({ reference: { version_uuid }, with_content: true }))], ["artifacts.export", each(version_uuid => ({ reference: { version_uuid } }))],
+    ["search.query", words.map(query => ({ query }))], ["knowledge.search", words.map(query => ({ query }))], ["knowledge.grep", words.map(pattern => ({ pattern }))], ["knowledge.list", [{}]],
+    ["knowledge.read", each(id => ({ subject: { kind: "artifact", id } }))]];
+  const heard = (answers: unknown) => words.filter(word => JSON.stringify(answers).includes(word));
+  const told = async (without?: readonly string[]) => Object.fromEntries([...await Promise.all(roads.map(async ([road, inputs]) => [road, heard(await Promise.all(inputs.map(input => call(round(project.project_id, without), road, input).catch(error => String(error.code)))))] as const)),
+    ["the round's own list", heard((await f.host.search!.knowledgeCatalog(project.project_id, views, "", { caller: { ...me, ...(without ? { reads_without: without } : {}) }, client })).catalog.pieces)] as const]);
+  let last = {};
+  await until("each road to have both", async () => Object.values(last = await told()).every(found => (found as string[]).length === 2)).catch(error => { throw new Error(JSON.stringify(last), { cause: error }); });
+  assert.deepEqual(await told(["sessions:history"]), Object.fromEntries(Object.keys(last).map(road => [road, ["OPENLEAFLET"]])));
+  assert.deepEqual(await told(["feed:read"]), last, "what is left alone is another thing");
+  // However many there are of those, they take the place of nothing that may be read.
+  await client.invoke(me, { ...keepTalks, provider_id: TALKS }, { talks: 45 });
+  await until("all of them to be listed", async () => (await call(round(project.project_id), "knowledge.list", {}) as { total: number }).total === 47);
+  const off = ["sessions:history"], found = async (road: string, input: object) => await call(round(project.project_id, off), road, input) as { hits?: { title: string }[]; cards?: { title: string }[]; pieces?: { title: string }[]; total?: number; next_cursor?: string | null };
+  const [query, search, list] = [await found("search.query", { query: "BODY" }), await found("knowledge.search", { query: "BODY" }), await found("knowledge.list", {})];
+  assert.deepEqual([query.hits, search.cards, list.pieces].map(rows => rows!.map(row => row.title)), [["OPENLEAFLET"], ["OPENLEAFLET"], ["OPENLEAFLET"]]);
+  assert.deepEqual([query.next_cursor, list.total], [null, 1]);
+  assert.deepEqual((await f.host.search!.knowledgeCatalog(project.project_id, views, "", { caller: { ...me, reads_without: off }, client })).catalog.pieces.map(piece => piece.title), ["OPENLEAFLET"]);
+  assert.deepEqual([undefined, { reads_without: off }].map(reader => f.host.search!.knowledgeTally(project.project_id, views, reader).total), [47, 1], "how many there are, as the round is told");
+  const goesOn = async (without?: readonly string[]) => heard(await f.host.actionClient(space.reference).invoke(round(space.project_id, without), { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["background_task"] }));
+  await until("what goes on to be told", async () => (await goesOn()).length);
+  assert.deepEqual(await goesOn(["sessions:history"]), []);
 });
 
 test("an issue that was handed in comes through a stop of the Host before its round was over", { timeout: 150_000 }, async t => {

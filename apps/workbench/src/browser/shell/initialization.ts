@@ -309,6 +309,7 @@ function mountHomeAndDeferred(
       headers: () => molisWorkControlHeaders(),
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
+      closeItem: (...args) => tw?.closeItem!(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
@@ -483,7 +484,7 @@ function mountAssistantAndSurfaces(
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title!),
     openPluginRecord: (plugin, id) => tw?.openPluginRecord(plugin, id),
     openItemView: (plugin, view) => tw?.setItemView!(plugin, view!),
-    closeItem: (plugin, id) => tw?.closeItem!(plugin, id),
+    closeItem: (...args) => tw?.closeItem!(...args),
     projectTitle: project.display_name,
   });
   globalThis.molisPlacement = placement;

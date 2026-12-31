@@ -296,7 +296,7 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");
   assert.ok(bar <= 0, "nothing runs out of the bar beside another page");
 
-  // Slides that went in are in: a list that cannot be read afterwards says so where the list is, and nothing offers to add them again.
+  // Slides that went in are in, also when the list cannot be read just then: the dialog closes, and nothing offers to add them again.
   await browser.setViewport(1440, 900);
   await click("[data-ppt-outline-open]");
   await click('[data-ppt-outline-mode="local"]');
@@ -304,11 +304,10 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   await frameCommand("Input.insertText", { text: "# Next steps\n- Agree the budget" });
   await evaluate("window.failList = true");
   await click("[data-ppt-outline-submit]");
-  await waitFor("!document.querySelector('[data-ppt-outline-dialog]').open && document.querySelector('.mw-empty--error')?.checkVisibility()");
+  await waitFor("!document.querySelector('[data-ppt-outline-dialog]').open");
   const added = (await stored()).slides.length;
   assert.ok(added > 7);
-  assert.equal(await evaluate("document.querySelectorAll('[data-slide-select]').length"), added);
-  await evaluate("window.failList = false");
-  await click(".mw-empty--error [data-molis-failure-step]");
-  await waitFor(`!document.querySelector('.mw-empty--error') && document.querySelector('[data-ppt-id="${presentation.id}"]')`);
+  await waitFor(`document.querySelectorAll('[data-slide-select]').length === ${added}`);
+  const count = pageTextForPacks("en", [shippedPagePack("ppt", "en")])("ppt.slides.count", { count: added });
+  await waitFor(`document.querySelector('[data-ppt-id="${presentation.id}"]').textContent.includes(${JSON.stringify(count)})`);
 });

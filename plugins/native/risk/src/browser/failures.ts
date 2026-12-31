@@ -3,14 +3,9 @@ import { codeOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RiskPage } from "./views.js";
 
 export const failureWords = (page: RiskPage, error: unknown, fallback: string) => {
-  const status = statusOf(error), code = codeOf(error);
-  return page.host.readRefusal(status ?? 0, code) || (status === 0 ? globalThis.t.text("risk.error.no-answer") : fallback);
+  return page.host.readRefusal(statusOf(error) ?? 0, codeOf(error)) || fallback;
 };
 const lostReply = (error: unknown) => statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown;
-// invokeAction uses POST even for queries. Only a lost read can be repeated without checking for a write.
-export function readFailure(error: unknown): unknown {
-  return lostReply(error) ? { recovery: "retry" } : error;
-}
 
 /** A modal makes the rest of the frame inert, including its usual recovery button. */
 export function showDialogFailure(page: RiskPage, dialog: HTMLDialogElement): void {

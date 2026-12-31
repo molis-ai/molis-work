@@ -469,6 +469,19 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
   assert.equal(await frame.evaluate("JSON.parse(document.querySelector('[data-assistant-context]').dataset.assistantContext).unsaved"), true, "the Assistant is told the page holds more than the library");
   await browser.click(entry(other));
   await frame.waitFor(shown(other));
+  // A draft is an edit of the version the person read, even when another window saved in between.
+  const mine = other.body + "\nBring water", url = library + "/materials/" + other.id;
+  await write(mine);
+  await browser.click(entry(first));
+  await frame.waitFor(shown(first));
+  const { material: peer } = await browser.web.post<{ material: Material }>(url + "/update", { title: other.title, body: "Meet at nine\n" + other.body });
+  await browser.click(entry(other));
+  await frame.waitFor(shown(peer));
+  await frame.click(edit);
+  await frame.waitFor(`${value} === ${JSON.stringify(mine)} && !document.querySelector('[data-cognia-save]').disabled`);
+  await frame.click("[data-cognia-save]");
+  await frame.waitFor(shown({ ...peer, revision: peer.revision + 1 }));
+  assert.equal((await browser.web.get<{ material: Material }>(url)).material.body, "Meet at nine\n" + mine);
   await browser.click(entry(first));
   await frame.waitFor(shown(first));
   assert.ok((await frame.evaluate<string>(reading)).includes(first.body), "the library still has the saved version");

@@ -219,6 +219,8 @@ export interface ReviewPermission {
   readonly files?: readonly (LastingAllow & { readonly capability: string; readonly slot: CommandFileSlot })[];
   /** Only downloads dependencies from the Host's package sources: the efficient workspace answers it, and it is never kept as an allow (S-22). */
   readonly download?: true;
+  /** A step on a page served from this computer (Decision 138): answered by the efficient workspace, never kept as an allow (`localPagePermission`). */
+  readonly local_page?: true;
   /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
   readonly byFolder?: true;
   /** One of the person's checks (S-42): only the allow they gave by turning it on answers it, never the efficient workspace. */
@@ -361,6 +363,14 @@ export function surfacePermission(subject: { surface: string; action: string; sc
   if (subject.surface !== "desktop") return undefined;
   return { scope: { kind: "home" }, subject: { kind: "desktop_app", bundleId: subject.scope }, effect: "external_send",
     capability: appRulesAllowed ? capability.operateSurface : "operate:surface:once" };
+}
+
+/**
+ * A step of a round on a page served from this computer, such as the one it is changing (Decision 138). It is under the same choice as the
+ * commands that serve such a page: the project's efficient workspace answers it and the cautious tier asks (S-surface-round).
+ */
+export function localPagePermission(owner: { project_id: string; plugin_id: string }): ReviewPermission {
+  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.exec("local-page"), effect: "exec", local_page: true };
 }
 
 /**

@@ -16,7 +16,7 @@ import type { codingTimelineWords } from "./timeline-words.js";
 export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "read_listed" | "output" | "output_truncated" | "output_hidden_lines"
   | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence" | "undos"> { readonly state: string; readonly at?: string | null }
 
-export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
+export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait" | "surface_wait">> {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly started_at?: string | null;
@@ -136,6 +136,12 @@ export const toldSince = ({ phase, stop_category }: Pick<ReadRun, "phase" | "sto
 export function createRoundReading(words: ReturnType<typeof codingTimelineWords>) {
   const { kindOf, toolHint, tally } = words;
   const RETRY = { "rate-limited": "coding.live.retry-limited", unavailable: "coding.live.retry-unavailable", "not-sent": "coding.live.retry-not-sent" } as const;
+  const SURFACE_WAIT = {
+    browser: { person: "coding.live.wait-browser-person", pause: "coding.live.wait-browser-pause", turn: "coding.live.wait-browser-turn" },
+    desktop: { person: "coding.live.wait-desktop-person", pause: "coding.live.wait-desktop-pause", turn: "coding.live.wait-desktop-turn" },
+  } as const;
+  /** Why a look does not go on: the person, or another task, has the page or the computer. */
+  const surfaceWait = ({ surface_wait: wait }: ReadRun) => wait && uiText.text(SURFACE_WAIT[wait.surface][wait.for]);
   const BETWEEN: Readonly<Record<string, () => string>> = { starting: () => runStateText("starting"), compacting: () => runStateText("compacting"), pausing: () => uiText.text("coding.live.pausing") };
   const REASON = { "not-authorized": "coding.reading.not-authorized", interrupted: "coding.reading.interrupted", unavailable: "coding.reading.unavailable" } as const;
   const OWN_MARK = { failed: { mark: "failed", attention: true }, "not-run": { mark: "verify", attention: true }, stale: { mark: "stale", attention: true }, passed: { mark: "done" } } as const;
@@ -199,7 +205,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       : outcome !== "failed" ? undefined : item.compaction ? compactionWords(item) : toolHint(item.error_code) || (item.failure_reason && item.failure_reason !== "declined" ? uiText.text(REASON[item.failure_reason]) : subtask ? childStepLabel(item) : undefined);
     const detail = hook && more ? shownText((hook.output ?? "").trim()) : detailOf(item, kind.key, child);
     return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: kind.icon as PluginIconName, outcome,
-      words: { name: label, doing: [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
+      words: { name: label, doing: outcome === "running" && item.name === "surface-observe" && surfaceWait(run) || [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
       ...(kind.tally === "targets" || kind.tally === "calls" ? NAMED.has(kind.key) ? {} : { tally: { key: kind.key === "other" ? `other:${item.name}` : kind.key, ...(kind.tally === "targets" && item.target ? { thing: item.target } : {}), ...(command ? { ran: true as const } : {}), say: (count: number) => tally(kind, count) } } : {}),
       ...(end !== null && didNotPass(end) ? { unpassed: endWords(end) } : {}), ...(aside ? { aside: true as const } : {}), ...(matters ? { matters: true } : {}),
       ...(change && outcome === "done" || said.has(item) ? { shown: true } : {}), ...(subtask ? { outlives: true as const } : {}), ...(item.undos?.length && !context.passive ? { undos: item.undos } : {}),

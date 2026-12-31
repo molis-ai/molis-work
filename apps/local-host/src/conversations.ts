@@ -170,10 +170,21 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
     readerOf(ports, caller);
     return { conversations: found, next_cursor: next, sources, trust: "untrusted" };
   }
-  const cursor = pageCursor(["text", "text"], me, [asks.capability_id, caller.project_id, reader, query ?? null, request.from ?? null, request.all ?? false, request.of ?? null]), after = cursor.decode(request.cursor);
+  const cursor = pageCursor(["nullableText", "nullableText", "nullableText"], me, [asks.capability_id, caller.project_id, reader, query ?? null, request.from ?? null, request.all ?? false, request.of ?? null]);
+  const after = cursor.decode(request.cursor);
+  if (after && ((after[0] === null) !== (after[1] === null) || after[0] === null && after[2] === null))
+    throw new ActionError("actions.input_invalid", "Invalid page cursor", { text_key: "common.error.invalid" });
+  const afterMolis = after?.[0] !== null && after ? { at: after[0], session_id: after[1]! } : null, molisDone = Boolean(after && !afterMolis), afterOutside = after?.[2] ?? null;
+  if (molisDone) {
+    const outside = await outsideSessions(ports, caller, query, { ...outer, after: afterOutside });
+    still(caller);
+    readerOf(ports, caller);
+    const nextOutside = outside.next && outside.next !== afterOutside ? outside.next : null;
+    return { conversations: outside.found, next_cursor: nextOutside ? cursor.encode(null, null, nextOutside) : null, sources: outside.sources, trust: "untrusted" };
+  }
   const { agents, adapter } = await ready(ports), all = await conversationsIn(ports, projects, agents, adapter), seen = await sight(ports, caller, reader, agents);
   const people = reader === "person" ? await discussionsIn(ports, caller, projects, query, new Map((await ports.partitions()).map(one => [one.project_id, one.display_name]))) : { places: [], rows: [] };
-  const rows = [...all.rows, ...people.rows].sort(newestFirst).filter(row => !seen.own.has(row.session_id) && (!of || of.has(row.session_id)) && (!after || newestFirst(row, { at: after[0], session_id: after[1] }) > 0));
+  const rows = [...all.rows, ...people.rows].sort(newestFirst).filter(row => !seen.own.has(row.session_id) && (!of || of.has(row.session_id)) && (!afterMolis || newestFirst(row, afterMolis) > 0));
   const passages = new Map<Row, readonly AgentFoundPassage[]>(), until = Date.now() + LOOK_MS;
   let next = 0, late = false;
   // One is always looked through to its end, however long that takes: the next answer goes on after it.
@@ -193,7 +204,8 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
   for (; next < rows.length && passages.size < limit; next += 1) if (stop() || !await lookThrough(rows[next]!)) { late = true; break; }
   caller.signal?.throwIfAborted();
   const whole = new Map(await Promise.all([...passages.keys()].map(async row => [row, reader === "person" ? null : await wholeOf(ports, adapter, seen.load, row)] as const)));
-  const outside = after || request.from || of && passages.size >= of.size ? undefined : await outsideSessions(ports, caller, query, { ...outer, ...(of ? { of: new Set([...of].filter(one => ![...passages.keys()].some(row => row.session_id === one))) } : {}) });
+  const wantOutside = !request.from && !(of && passages.size >= of.size) && (!after || afterOutside !== null);
+  const outside = !wantOutside ? undefined : await outsideSessions(ports, caller, query, { ...outer, after: afterOutside, ...(of ? { of: new Set([...of].filter(one => ![...passages.keys()].some(row => row.session_id === one))) } : {}) });
   // Asked once more as the answer is given: one put in 无痕, a memory forgotten or a project taken out while this looked is not told.
   const joined = await projectsFrom(ports, caller, reader, asks, request.all);
   still(caller);
@@ -208,9 +220,10 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
     return [{ conversation: row.session_id, title: seen.titleOf(row, whole.get(row)!), with: row.place.name, project_id: row.project.id, project_title: row.project.title, last_activity_at: row.at, ...(row.archived ? { archived: true as const } : {}),
       passages: shown.slice(0, PASSAGES), more: Math.max(0, shown.length - PASSAGES), ...(row.subject ? { subject: row.subject } : {}), ...(row.surface ? { surface: row.surface } : {}) }];
   });
-  const last = rows[next - 1], places = [...all.places.filter(place => joined.has(place.owner.project_id)), ...people.places];
+  const last = rows[next - 1], moreMolis = next < rows.length && last ? last : null, nextOutside = outside?.next && outside.next !== afterOutside ? outside.next : null;
+  const places = [...all.places.filter(place => joined.has(place.owner.project_id)), ...people.places];
   return { conversations: [...conversations, ...outside?.found ?? []].sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0),
-    next_cursor: next < rows.length && last ? cursor.encode(last.at, last.session_id) : null,
+    next_cursor: moreMolis ? cursor.encode(moreMolis.at, moreMolis.session_id, nextOutside) : nextOutside ? cursor.encode(null, null, nextOutside) : null,
     sources: [...lookedThrough(places, late, new Set(rows.slice(next).map(row => row.place))), ...outside?.sources ?? []], trust: "untrusted" };
 }
 
@@ -346,6 +359,7 @@ function whoseIs(ports: ConversationPorts, projects: ReadonlySet<string>, { owne
 
 export async function readConversation(ports: ConversationPorts, caller: ActionCallContext, request: ConversationReadRequest): Promise<ConversationReadResult> {
   const reader = readerOf(ports, caller);
+  if (request.all && reader !== "person") throw refused("Only the person asks for every project at once", "common.error.forbidden");
   if (request.discussion && reader !== "person") throw refused("Only the person reads discussions here", "common.error.forbidden");
   if (request.outside || request.discussion) {
     const read = await (request.outside ? readOutside : readDiscussion)(ports, caller, request);

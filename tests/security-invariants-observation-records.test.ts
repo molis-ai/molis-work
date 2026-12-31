@@ -374,6 +374,9 @@ test("S-observation-records 14: a read made by, through or for a plugin gives on
     await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { all_projects: true }), refused("observation.forbidden"), `${road} agreed to, other projects`);
   }
   await assert.rejects(service.invoke(both, observationActions.recordsQuery, {}), refused("observation.forbidden"), "one plugin's agreement is not lent to another");
+  // What the person has left alone for one piece of its work is kept from that alone (`assistant.scheduled.run`).
+  const leftAlone = handedOn({ audience: "agent", principal: { kind: "assistant" }, answers_plugins: [NOTES], reads_without: ["work-records:read"] });
+  assert.deepEqual((await service.invoke(leftAlone, observationActions.recordsQuery, {})).records.map(record => record.record_id), [own], "held, and gone without here");
   for (const read of [() => service.invoke(asPlugin(NOTES), observationActions.recordsQuery, { resolve_subjects: true }), () => service.invoke(asPlugin(NOTES), observationActions.evidenceList, { record_ids: ids })]) {
     holding.add(NOTES); whileResolving = () => { holding.delete(NOTES); };
     await assert.rejects(read(), refused("observation.forbidden"), "taken back while the read waits for an owner");

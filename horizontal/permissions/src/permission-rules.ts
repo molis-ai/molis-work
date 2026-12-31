@@ -183,6 +183,8 @@ const RULES: readonly PermissionRule[] = ([
   { name: capabilities.pluginDir(""), unset: refused, refusal: "directory_not_held", home: "answers", personToo: true },
   { name: capabilities.operateComputer, unset: refused, refusal: "computer_disabled", personToo: true, staysOff: true },
   { name: capabilities.operateBrowser, unset: ordinary, staysOff: true },
+  // Acting on a page this computer serves goes without asking until the person has every step asked again (decision 138).
+  { name: capabilities.operateLocalPage, unset: ordinary, staysOff: true },
   // Commands without a sandbox (D-28) and dictation sent to a service (120-2) are the person's informed consent, given in settings and never on a card.
   ...[capabilities.commandsWithoutSandbox, capabilities.voiceTranscription].map(name => ({ name, unset: refused, refusal: "not_agreed", personToo: true as const })),
   // Conversations in other AI tools are read by an AI only where the person opened them for the project.

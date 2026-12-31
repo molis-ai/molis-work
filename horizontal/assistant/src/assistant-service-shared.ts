@@ -167,9 +167,7 @@ export interface AssistantCaller {
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
 /** Captions are rendered in the reader's language. Only the event itself goes to a model. */
 export function pageEventText(event: import("./assistant-inputs.js").PageEvent): string {
-  return event.source === "browser-returned"
-    ? uiText.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again")
-    : uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
+  return uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
 }
 
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
@@ -253,6 +251,11 @@ export const callingWork = (context: { readonly audit_actor_id?: string }): stri
 export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {
   return work.scope.project_id;
 }
+
+/** What every call of a conversation carries of whom its answers go to besides the person: the plugin that opened it, those it did that for, and what nothing is read by there. */
+export type GivenWith = Pick<ActionCallContext, "answers_plugins" | "reads_without">;
+export const givenWith = ({ opened_by, opened_with }: Pick<StoredWork, "opened_by" | "opened_with">): GivenWith => ({
+  ...(opened_by ? { answers_plugins: [opened_by, ...(opened_with?.plugins ?? [])] } : {}), ...(opened_with?.without?.length ? { reads_without: opened_with.without } : {}) });
 
 /** Resolve actions and files through the reference bound when the Host created the work. */
 export function workReference(work: StoredWork): LocalHostProjectReference {

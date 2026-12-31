@@ -186,7 +186,7 @@ Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence 
 
 1. **Match the deliverable.** For a major interaction, try a working high-fidelity slice with realistic content first. For a narrow fix, reproduce the affected state directly. Label simulated actions and fixture data. Keep gallery-only styles, simulated data and planned APIs out of production. [Prototype kit](kit/README.md) · [Design explorations](README.md)
 2. **Check the owner.** Before changing a shared part, inspect `/__ui/catalog` in developer mode. Try `?chapter=workspace`, `?chapter=composition` and `?chapter=language#palette`. [Plugin views](../../skills/molis-plugin-dev/ui.md) use the SDK and host bridge.
-3. **Exercise the path.** Find the object, act, cancel or fail, recover, leave and return. Check relevant locales, long text, empty states, light and dark themes, density, keyboard and touch. Test where the layout actually changes, including short windows when scrolling matters. Inspect all four skins for shared materials. Use an isolated test environment. Report engineering results, sample behavior, actual product observations and personal acceptance separately.
+3. **Exercise the path.** Find the object, act, cancel or fail, recover, leave and return. Check relevant locales, long text, empty states, light and dark themes, density, keyboard and touch. Test where the layout actually changes, including short windows when scrolling matters. Inspect all five skins for shared materials. Use an isolated test environment. Report engineering results, sample behavior, actual product observations and personal acceptance separately.
 4. **Review by consequence.** For a blocking finding, identify the broken requirement or the step a person cannot complete. Separate preferences, planned work and regressions, and record stylistic preferences as suggestions.
 
 <!-- end-public-skill -->
@@ -205,7 +205,7 @@ The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and
 - **Spatial transfer.** The behavior is specified in `specs/archive/spatial-transfer/spec.md`.
 - **Touch targets.** `tests/touch-targets.e2e.test.ts` checks the 44px floor.
 - **Copy.** The product and official plugins support Chinese, English and Japanese. Product terms are in the [glossary](../system/GLOSSARY.md).
-- **Settings.** The shared sections and rows are specified in `specs/screen-polish/p5-settings.md`; check `apps/workbench/src/settings-navigation.ts` for current categories.
+- **Settings.** The shared sections and rows are specified in `specs/archive/screen-polish/p5-settings.md`; check `apps/workbench/src/settings-navigation.ts` for current categories.
 - **Shared parts.** The [design system](../../packages/design-system/README.md) owns shared styles. Production code must remain independent of catalog code.
 - **Update once.** Keep common design guidance in this file, examples on the [catalog](../../tooling/design-board/README.md), exact values in resources and business behavior in its spec. Skills describe how to find, implement and check these choices.
 

@@ -151,6 +151,14 @@ test("between two steps the line says what the round really does: writing out a 
   assert.match(line(round([step("t", "run-command", "pnpm test", "started")], { retry_wait: { until, reason: "unavailable", attempt: 1 } })), /pnpm test$/);
 });
 
+test("a look held back says who has the page or the computer, and that the round goes on by itself", () => {
+  const look = step("l", "surface-observe", "", "started"), held = (surface: "browser" | "desktop", why: "person" | "pause" | "turn") => line(round([look], { surface_wait: { surface, for: why } }));
+  const plain = line(round([look])), all = (["browser", "desktop"] as const).flatMap(surface => (["person", "pause", "turn"] as const).map(why => held(surface, why)));
+  assert.equal(new Set([plain, ...all]).size, 7);
+  assert.match(held("browser", "person"), /^浏览器在你手里，交还后/);
+  assert.equal(line(round([step("t", "run-command", "pnpm test", "started")], { surface_wait: { surface: "browser", for: "person" } })), "正在运行 pnpm test", "another step says what it does");
+});
+
 test("every word said between the steps stays, in its order; the material handed to the model is not among them", () => {
   const said = (id: string, kind: string, sequence: number, more: object = {}) => ({ turn_id: id, kind, text: id, sequence, at: null, ...more });
   const run = round([step("think", "reasoning", ""), step("a", "read", "a.ts"), step("b", "run-command", "pnpm test"), step("c", "run-command", "pnpm test")], {

@@ -40,6 +40,12 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await page.command("Page.navigate", { url: `${home.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`)}` });
     await frame.waitFor("document.querySelector('.wi-first')?.checkVisibility()");
     assert.deepEqual((await view()).rhythms, [], "nothing is on before the person says so");
+    const until = async (what: string, is: () => Promise<boolean>) => { for (const end = Date.now() + 20_000; !await is();) { assert.ok(Date.now() < end, what); await new Promise(done => setTimeout(done, 100)); } };
+    const off = (...expected: string[]) => until(`not read: ${expected}`, async () => (await view()).reads.filter(one => !one.on).map(one => one.permission).join() === expected.join());
+    await frame.click("[data-wi-read='feed:read']");
+    await frame.waitFor("document.querySelector(\"[data-wi-read='feed:read']:focus\")?.checked === false");
+    // What is not to be read is said before the first one is written.
+    await off("feed:read");
 
     // The words of the sentence open their choices and take the focus back; a press in the frame first, so that the keys reach it.
     const time = "menu:+:time", chosen = "document.querySelector('.wi-menu [aria-checked=true]:focus')";
@@ -64,6 +70,26 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.waitFor("!document.querySelector('.wi-ask')");
     assert.equal((await view()).rhythms[0]!.enabled, true);
 
+    // Said in the issue too, and it leads to where that is chosen.
+    assert.match(await read(".wi-gap"), /Not read for this one: feeds and mail/iu);
+    await frame.click(".wi-gap [data-wb-act=choose-reads]");
+    await frame.waitFor("document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']:focus\")");
+    await frame.click(".wi-fold[data-open] [data-wi-read='feed:read']");
+    await frame.waitFor("document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']\")?.checked");
+    await off();
+
+    // What is typed for one more stays through a look at the other and through Escape; only Cancel lets it go.
+    const typed = () => frame.evaluate<string>("document.querySelector('[data-wi-focus=\"+\"]')?.value ?? 'gone'"), open = "document.querySelector('.wi-fold[data-open] [data-wi-focus=\"+\"]')";
+    await frame.click("[data-wb-act=add]"); await frame.waitFor(open);
+    await frame.click("[data-wi-focus='+']"); await page.command("Input.insertText", { text: "Stalls first" });
+    await frame.click("[data-wb-act=fold]"); await frame.waitFor(`!${open}`);
+    await frame.click("[data-wb-act=add]"); await frame.waitFor(open);
+    assert.equal(await typed(), "Stalls first");
+    await frame.click("[data-wi-focus='+']"); await key("Escape"); await frame.waitFor(`!${open}`);
+    assert.equal(await typed(), "Stalls first");
+    await frame.click("[data-wb-act=add]"); await frame.waitFor(open);
+    await frame.click("[data-wb-act=add-off]"); await frame.waitFor("!document.querySelector('[data-wi-focus=\"+\"]')");
+
     // A sentence is changed where it stands. Escape leaves it as it was.
     const words = ".wi-claim .wi-words";
     await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "Never mind." });
@@ -84,8 +110,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     assert.equal(await read(words), "The venue opens at 18:15.");
     await frame.click(words);
     await key("Enter", "Enter", "\r");
-    for (const end = Date.now() + 20_000; Date.now() < end && (await view()).issues.items[0]!.opening !== "The venue opens at 18:15.";) await new Promise(done => setTimeout(done, 100));
-    assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:15.");
+    await until("the sentence to be saved", async () => (await view()).issues.items[0]!.opening === "The venue opens at 18:15.");
 
     // One written by itself waits beside what is being read.
     gate = Promise.withResolvers<void>();

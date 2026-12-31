@@ -14,3 +14,5 @@
 2026-12-19 新增归档（`3C #29` / 决定 107）：molis-work-architecture-reorganization、plugin-platform-v2、desktop-startup（`<3s` 目标已并入 `REL-1`）、catalog-consolidation（12 条审计发现已并入 `91B-3`）、craft-finish、onboarding-coverage/{role-scope-contract,role-service-design}.md、coding-plugin/（历史子稿 12 项，保留 `spec.md` 与 `next-requirements.md`）；`service-matrix.md` 与 `delegation-contract-design.md` 迁至 `docs/platform/`。
 
 2026-12-29 新增归档（已完成单 PR 规格书收口）：dataset-figure-choices（`#4572`）、earlier-attachment-positions（`#4574`）、exact-figure（`#4571`）、image-copy-result（`#4573`）、jelly-last-date（`#4570`）、jelly-repeat-change（`#4569`）、pages-reading-outline（`#4166`）、plugin-frame-text（`#4186`）、project-terminal-idle（`#4613`）；同期将中文第 39 批设计草稿 `delegation-contract-design.md` 从 `docs/platform/` 迁回 `specs/agent-approval/`。
+
+2026-12-30 新增归档（12-29 日评收口 · 用户决定 8）：screen-polish、plugin-equal-standing、computer-use、documentation-consolidation（`specs/risk-plugin` 待在途 PR `#4741` 合入后再归档）。

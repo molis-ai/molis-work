@@ -213,6 +213,7 @@ export interface RunView {
   readonly commits?: import("../../rounds.js").RoundCommits;
   /** While it goes on: a model call waiting to try again, the last lines of the running command, the calls being written. */
   readonly retry_wait?: AgentRunView["retry_wait"];
+  readonly surface_wait?: AgentRunView["surface_wait"];
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
   /** What the person's checks and hooks did in the round. */
@@ -255,8 +256,13 @@ export interface Checkpoint {
 export interface QueuedRound {
   readonly wait_id: string;
   readonly note?: string;
-  readonly waiting_for?: "reply" | "command" | "run" | "subtasks";
+  readonly waiting_for?: "reply" | "command" | "run" | "subtasks" | "tool";
   readonly after_title: string;
+  /** What the round said it waits for. */
+  readonly reason?: string;
+  /** The session of another tool it waits for, and when that was last looked at. */
+  readonly session?: { readonly surface: string; readonly id: string };
+  readonly looked_at?: string;
 }
 
 /** A session's start as the person left it: what the composer is set to. */

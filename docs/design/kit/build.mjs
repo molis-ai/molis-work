@@ -28,7 +28,6 @@ const source = dirname(fileURLToPath(import.meta.url));
 const root = resolve(source, "../../..");
 const here = targetArg ? resolve(targetArg) : source;
 if (!check) mkdirSync(here, { recursive: true });
-const pages = await import(join(root, "apps/workbench/dist/page-assets.js"));
 
 // VISUAL_FOUNDATION_STYLES already includes ON_DEMAND_HELP_{PLUGIN,SHELL}_STYLES and renderPaletteTokens() for both themes;
 // do not append duplicate copies here.
@@ -87,13 +86,16 @@ writeFileSync(join(here, "kit.css"), kitCss);
 writeFileSync(join(here, "kit.js"), kitJs);
 
 // Full-page stylesheets and standalone runtime scripts in gitignored dist/ (includes settings.css; replaces legacy top-level settings.css).
-const settings = pages.renderMolisWorkSettingsStylesheet();
 const distDir = join(here, "dist");
 mkdirSync(distDir, { recursive: true });
+const pageAssetsPath = join(root, "apps/workbench/dist/page-assets.js");
+const pages = existsSync(pageAssetsPath) ? await import(pageAssetsPath) : null;
 const distFiles = {
-  "arrival.css": pages.renderMolisWorkArrivalStylesheet(),
-  "workbench.css": pages.renderMolisWorkWorkbenchStylesheet(),
-  "settings.css": settings,
+  ...(pages ? {
+    "arrival.css": pages.renderMolisWorkArrivalStylesheet(),
+    "workbench.css": pages.renderMolisWorkWorkbenchStylesheet(),
+    "settings.css": pages.renderMolisWorkSettingsStylesheet(),
+  } : {}),
   "theme.js": THEME_BOOTSTRAP_SCRIPT,
   "sprite.js": `document.currentScript.insertAdjacentHTML("afterend", ${JSON.stringify(renderIconSprite())});`,
   "foundation.js": `${VISUAL_FOUNDATION_CLIENT_SCRIPT}\n${ARRIVAL_MOTION_CLIENT_SCRIPT}`,

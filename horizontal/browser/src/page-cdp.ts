@@ -25,11 +25,35 @@ export type PageControl = BrowserPageState["control"];
 
 export interface PageState {
   readonly projectId: string;
+  /** The conversation it belongs to; null: the person's own. */
+  readonly conversation: string | null;
   readonly host: BrowserHost;
+  /** When it was last used, by the person or a round. */
+  usedAt: number;
+  /** When the person last did something on it: a click, a key, an address. Scrolling and moving the pointer are only looking. */
+  personAt: number;
+  /** The rest of the click or key the person took it over with, which the page does not hear. */
+  takingOver: boolean;
+  /** Rounds that hold it now, whatever they are doing: looking, thinking, or waiting for the person to approve a step. */
+  rounds: number;
+  /** The sessions of the windows in it that are told fingers are used on them. */
+  readonly touched: Set<string>;
+  /** Rounds that wait for the person to leave it to them, by the plugins whose AI they are. */
+  readonly waiting: Set<{ readonly plugin_id?: string }>;
+  /** Something was typed into the document that is open. */
+  typed: boolean;
+  /** It was to be put away and was not, because something in it is half filled in. */
+  halfFilled: boolean;
+  /** The last frame Chrome sent for it while it is shown. */
+  frame: Buffer | null;
+  /** What it last looked like when a list asked; kept while it is put away. */
+  glance: Buffer | null;
   stack: Layer[];
   starting: Promise<Layer> | null;
   readonly listeners: Map<BrowserListener, { visible: boolean }>;
   viewport: BrowserViewport;
+  /** How a round has it laid out instead, whatever the size of the panel, which then shows it scaled. Null: as the person sees it. */
+  layout: (Pick<BrowserViewport, "width" | "height"> & { readonly mobile: boolean }) | null;
   /** The viewport (including DPR) last confirmed applied to the active CDP target. */
   appliedViewport: BrowserViewport;
   url: string;
@@ -44,6 +68,8 @@ export interface PageState {
   readonly downloads: Map<string, BrowserDownload>;
   control: PageControl;
   takeovers: number;
+  /** How often the page was scrolled, by the person or by a round: a place read off it before is another place now. */
+  scrolls: number;
   screencasting: string | null;
   screencastTurn: Promise<void>;
   emitQueued: boolean;
@@ -51,14 +77,16 @@ export interface PageState {
   connection: CdpConnection | null;
   /** The address to return to after the browser or the page had to be started again. */
   resumeUrl: string;
+  /** It was put away (`putAway`), which is why it has an address to return to. */
+  away: boolean;
   navigation: number;
   knownSource: boolean;
   readonly pendingSessions: Set<string>;
   readonly pendingTargets: Set<string>;
   /** Where the person last pressed. */
   pressed: Point;
-  /** The person's button is down on this session's page: a drag it begins is given to the Host. */
-  press: (Point & { readonly sessionId: string }) | null;
+  /** The button is down on this session's page: a drag it begins is given to the Host. `round`: an AI's round holds it, and nobody is told what was lifted. */
+  press: (Point & { readonly sessionId: string; readonly round?: true }) | null;
   drag: PageDrag | null;
   picture: { readonly key: string; readonly places: readonly string[]; readonly sessionId: string } | null;
   /** Files handed to a page through its chooser, by the session that took them: it may read them for as long as it is open. */
@@ -107,7 +135,7 @@ export function shortcutCommands(code: string, modifiers: number, commandMask: n
 export function pageSnapshot(page: PageState): BrowserPageState {
   const hostProblem = page.host.hostProblem;
   return {
-    project_id: page.projectId,
+    project_id: page.projectId, conversation_id: page.conversation,
     status: hostProblem && !page.stack.length ? (hostProblem.code === "browser.not_found" ? "unavailable" : "stopped") : page.status,
     url: page.url === "about:blank" ? "" : page.url,
     origin: originOf(page.url),
@@ -116,7 +144,9 @@ export function pageSnapshot(page: PageState): BrowserPageState {
     loading: page.loading,
     can_go_back: page.canGoBack,
     can_go_forward: page.canGoForward,
-    viewport: { width: (page.stack.length ? page.appliedViewport : page.viewport).width, height: (page.stack.length ? page.appliedViewport : page.viewport).height },
+    viewport: (({ width, height }) => ({ width, height }))(page.stack.length ? page.appliedViewport : laidOut(page)),
+    laid_out: page.layout ? page.layout.mobile ? "phone" : "desktop" : null,
+    awaited_by: (([waits]) => waits ? { ...waits } : null)([...page.waiting]),
     popup_depth: Math.max(0, page.stack.length - 1),
     dialog: page.dialog,
     file_chooser: page.fileChooser ? { id: page.fileChooser.id, multiple: page.fileChooser.multiple } : null,
@@ -134,14 +164,23 @@ export function emitPageState(page: PageState): void {
     page.emitQueued = false;
     const state = pageSnapshot(page);
     for (const listener of page.listeners.keys()) listener.state(state);
+    page.host.pagesChanged(page.projectId);
   });
 }
 
+/** The size the page is laid out at, now or as soon as it runs. */
+const laidOut = (page: PageState): BrowserViewport => page.layout ? { width: page.layout.width, height: page.layout.height, dpr: page.viewport.dpr } : { ...page.viewport };
+
 export async function applyViewport(page: PageState, sessionId: string): Promise<void> {
-  const next = { ...page.viewport };
+  const next = laidOut(page), mobile = page.layout?.mobile === true;
   await page.connection!.send("Emulation.setDeviceMetricsOverride", {
-    width: next.width, height: next.height, deviceScaleFactor: next.dpr, mobile: false,
+    width: next.width, height: next.height, deviceScaleFactor: next.dpr, mobile,
   }, sessionId);
+  // A page asks for a finger as well as for a width: menus that wait for a pointer to rest on them are laid out otherwise on a phone.
+  if (mobile !== page.touched.has(sessionId)) {
+    await page.connection!.send("Emulation.setTouchEmulationEnabled", { enabled: mobile }, sessionId);
+    if (mobile) page.touched.add(sessionId); else page.touched.delete(sessionId);
+  }
   if (topLayer(page)?.sessionId === sessionId || page.pendingSessions.has(sessionId)) {
     page.appliedViewport = next;
   }
@@ -160,6 +199,7 @@ function screencastStep(page: PageState, step: () => Promise<void>): Promise<voi
 }
 
 async function endScreencast(page: PageState): Promise<void> {
+  page.frame = null;
   if (!page.screencasting || !page.connection) { page.screencasting = null; return; }
   const sessionId = page.screencasting.split(":")[0]!;
   page.screencasting = null;
@@ -170,13 +210,13 @@ async function syncScreencast(page: PageState): Promise<void> {
   const top = topLayer(page);
   const wanted = !!top && [...page.listeners.values()].some(held => held.visible);
   if (!wanted) { await endScreencast(page); return; }
-  const key = `${top!.sessionId}:${page.viewport.width}x${page.viewport.height}@${page.viewport.dpr}`;
+  const { width, height, dpr } = laidOut(page), key = `${top!.sessionId}:${width}x${height}@${dpr}`;
   if (page.screencasting === key) return;
   await endScreencast(page);
   page.screencasting = key;
   await page.connection!.send("Page.startScreencast", {
     format: "jpeg", quality: 78, everyNthFrame: 1,
-    maxWidth: Math.round(page.viewport.width * page.viewport.dpr), maxHeight: Math.round(page.viewport.height * page.viewport.dpr),
+    maxWidth: Math.round(width * dpr), maxHeight: Math.round(height * dpr),
   }, top!.sessionId).catch(() => { page.screencasting = null; });
 }
 
@@ -254,7 +294,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
     cdp.on("Page.screencastFrame", (params, sessionId) => {
       if (!isTop(sessionId)) return;
       void cdp.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => undefined);
-      const jpeg = Buffer.from(String(params.data), "base64");
+      const jpeg = page.frame = Buffer.from(String(params.data), "base64");
       for (const [listener, held] of page.listeners) if (held.visible) listener.frame(jpeg);
     }),
     cdp.on("Input.dragIntercepted", (params, sessionId) => { if (mine(sessionId)) dragBegan(page, params.data as CdpParams, sessionId!); }),
@@ -265,7 +305,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
       const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
       if (!isTop(sessionId) || frame.parentId) return;
       page.navigation++;
-      page.knownSource = true;
+      page.knownSource = true; page.typed = false; page.halfFilled = false;
       // Chrome commits its own error page for an address that could not load: the address stays what was asked for.
       page.url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
       page.problem = frame.unreachableUrl
@@ -346,8 +386,9 @@ export async function startPage(page: PageState): Promise<Layer> {
   page.pendingSessions.delete(layer.sessionId);
   page.navigation++;
   page.knownSource = !page.resumeUrl;
-  page.status = "ready";
+  page.status = "ready"; page.usedAt = Date.now();
   emitPageState(page);
+  void page.host.makeRoom();
   return layer;
 }
 
@@ -410,17 +451,18 @@ function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
   // The button is up already, or another page has come over this one: nobody carries it.
   if (!held) { void dragStep(page, drag, "dragCancel", drag.from).catch(() => undefined); return; }
   page.drag = drag;
+  if (press.round) return;
   const { pictures, ...what } = liftedFrom(data, { url: page.url, title: page.title });
   page.picture = pictures ? { key: randomUUID(), places: pictures, sessionId } : null;
   if (what.text || what.link) for (const listener of page.listeners.keys()) listener.lifted?.({ ...what, ...(page.picture ? { picture: page.picture.key } : {}) });
 }
 
 /** A step of the pointer while the page's own drag is held. True when it was that drag's, and the page is to hear nothing else of it. */
-async function dragInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" }>): Promise<boolean> {
+async function dragInput(page: PageState, message: Point & { readonly event: Extract<BrowserClientMessage, { type: "mouse" }>["event"] }): Promise<boolean> {
   const { drag } = page;
   if (!drag || message.event === "down" || message.event === "wheel") return false;
-  const within = await drag.within;
-  const inside = isIn(within ?? { left: 0, top: 0, right: page.viewport.width, bottom: page.viewport.height }, message) && (!!within || !await otherSiteAt(page, drag.sessionId, message));
+  const within = await drag.within, { width, height } = laidOut(page);
+  const inside = isIn(within ?? { left: 0, top: 0, right: width, bottom: height }, message) && (!!within || !await otherSiteAt(page, drag.sessionId, message));
   if (message.event === "move") {
     if (inside) {
       if (!drag.over) await dragStep(page, drag, "dragEnter", message);
@@ -433,9 +475,38 @@ async function dragInput(page: PageState, message: Extract<BrowserClientMessage,
   return false;
 }
 
+const DRAG_STEPS = 12;
+/**
+ * A drag a round makes, from the press to letting go, on the same way as the person's: what the page lifts is carried over it and dropped at
+ * the end, and a slider or a card that only follows the pointer hears the pointer. `send` carries the round's own fences and `assertCurrent`
+ * is asked before the steps that go around it. Nothing stays held when it ends early, and a press the person made meanwhile is left alone.
+ */
+export async function dragAcross(page: PageState, from: Point, to: Point, send: (method: string, params: CdpParams) => Promise<unknown>, assertCurrent: () => void): Promise<void> {
+  await callOffDrag(page); assertCurrent();
+  const held = { ...from, sessionId: topLayer(page)!.sessionId, round: true as const };
+  const mouse = (type: "mouseMoved" | "mousePressed" | "mouseReleased", at: Point, buttons: 0 | 1) =>
+    send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+  page.pressed = from; page.press = held;
+  try {
+    await send("Input.setInterceptDrags", { enabled: true });
+    await mouse("mouseMoved", from, 0);
+    await mouse("mousePressed", from, 1);
+    for (let step = 1; step <= DRAG_STEPS; step++) {
+      const at = { x: from.x + (to.x - from.x) * step / DRAG_STEPS, y: from.y + (to.y - from.y) * step / DRAG_STEPS };
+      if (!await dragInput(page, { ...at, event: "move" })) await mouse("mouseMoved", at, 1);
+      // Chrome says that a drag has begun after the step that began it, and a page may answer a step on its next frame.
+      await new Promise(resolve => setTimeout(resolve, 20)); assertCurrent();
+    }
+    await dragInput(page, { ...to, event: "up" });
+  } finally { if (page.press === held) await callOffDrag(page); }
+  await mouse("mouseReleased", to, 0);
+}
+
 export async function dispatchPageInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void> {
   const top = topLayer(page);
   if (!top || !page.connection) return;
+  page.usedAt = Date.now();
+  if (message.type === "text" || message.type === "compose" || message.type === "key" && message.text) page.typed = true;
   const send = (method: string, params: CdpParams) => page.connection!.send(method, params, top.sessionId).catch((error: unknown) => inputFailure(error, method));
   if (message.type === "mouse") {
     if (message.event === "down" && message.button === "left") {
@@ -448,6 +519,7 @@ export async function dispatchPageInput(page: PageState, message: Extract<Browse
     try { if (await dragInput(page, message)) return; }
     catch (error) { inputFailure(error, "Input.dispatchDragEvent"); }
     finally { if (message.event === "up") await callOffDrag(page); }
+    if (message.event === "wheel") page.scrolls += 1;
     const type = { down: "mousePressed", up: "mouseReleased", move: "mouseMoved", wheel: "mouseWheel" }[message.event];
     await send("Input.dispatchMouseEvent", {
       type, x: message.x, y: message.y, button: message.button, buttons: message.buttons, clickCount: message.click_count,

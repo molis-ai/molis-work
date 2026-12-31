@@ -10,6 +10,7 @@ import { arraySchema as array, createActionDefinition, defineErrorCodes, finishC
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ISSUE_TABLES, IssueRows } from "./issue-store.js";
+import { issueTitle } from "./rhythm.js";
 import { BRIEF_KIND, BRIEF_LIMITS, ISSUE_KINDS, ISSUE_LENGTHS, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type IssueFacts, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
 /** Work Brief's own error codes, every one `work_brief.<reason>`; the kind decides the status at the Host's edge (SDK `actionHttpStatus`). */
@@ -280,9 +281,11 @@ export class BriefStore {
         if (number && !pin.withdrawn_at) fixed[number] ??= briefFixed(pin);
       }
     }
-    return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, title: str(row.title), current_version: Number(row.current_version),
+    const issue = row.issue_json === null ? undefined : parseJson<IssueFacts>(row.issue_json, undefined!);
+    // An issue is called by what it is, in the language it is read in; its row keeps no words for that.
+    return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, title: issue ? issueTitle(issue) : str(row.title), current_version: Number(row.current_version),
       revision: Number(row.version), created_at: str(row.created_at), updated_at: str(row.updated_at), fixed,
-      ...(row.issue_json === null ? {} : { issue: parseJson<IssueFacts>(row.issue_json, undefined!) }) };
+      ...(issue ? { issue } : {}) };
   }
 
   /** The partition's briefs, newest change first; its own (home) brief leads. */
@@ -307,9 +310,14 @@ export class BriefStore {
     return this.db.all(`SELECT * FROM briefs AS one WHERE scope = 'issue' AND NOT EXISTS (SELECT 1 FROM briefs AS later WHERE later.scope = 'issue'
       AND json_extract(later.issue_json, '$.rhythm_id') = json_extract(one.issue_json, '$.rhythm_id') AND (later.created_at > one.created_at OR (later.created_at = one.created_at AND later.id < one.id))) ORDER BY created_at DESC, id`).map(row => this.briefOf(row));
   }
-  /** What the newest issue of a rhythm told of, and which sources it was read from. */
-  lastIssue(rhythmId: string): { readonly brief: BriefRecord; readonly version: BriefVersion } | null {
-    const [brief] = this.issueList({ rhythm_id: rhythmId, page_size: 1 }).items, version = brief && this.version(brief, 1);
+  /**
+   * What the newest issue of a rhythm told of, and which sources it was read from. `forPlugins`: the newest that one written for these can go on from.
+   * One that was for another plugin too may have been read from less, so whatever it left out would never be told.
+   */
+  lastIssue(rhythmId: string, forPlugins?: readonly string[]): { readonly brief: BriefRecord; readonly version: BriefVersion } | null {
+    const row = this.db.get(`SELECT * FROM briefs WHERE scope = 'issue' AND json_extract(issue_json, '$.rhythm_id') = ? ${forPlugins ? "AND NOT EXISTS (SELECT 1 FROM json_each(issue_json, '$.for') AS one WHERE one.value NOT IN (SELECT value FROM json_each(?)))" : ""}
+      ORDER BY created_at DESC, id LIMIT 1`, [rhythmId, ...forPlugins ? [JSON.stringify(forPlugins)] : []]);
+    const brief = row && this.briefOf(row), version = brief && this.version(brief, 1);
     return brief && version ? { brief, version } : null;
   }
   /**
@@ -345,9 +353,9 @@ export class BriefStore {
     return row ? this.briefOf(row) : null;
   }
 
-  create(input: { brief_id: string; scope: BriefScope; title: string; issue?: IssueFacts }, at: string): BriefRecord {
+  create(input: { brief_id: string; scope: BriefScope; title?: string; issue?: IssueFacts }, at: string): BriefRecord {
     this.tx.run("INSERT INTO briefs (id, sync_id, scope, title, created_at, updated_at, issue_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title, at, at, input.issue ? JSON.stringify(input.issue) : null]);
+      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title ?? "", at, at, input.issue ? JSON.stringify(input.issue) : null]);
     return this.get(input.brief_id);
   }
 
@@ -371,7 +379,7 @@ export class BriefStore {
   append(brief: BriefRecord, expectedRevision: number, body: BriefBody, producedBy: ProducedBy, at: string, title?: string): BriefRecord {
     const version = Number(this.db.get("SELECT COALESCE(MAX(version), 0) AS top FROM brief_versions WHERE brief_id = ?", [brief.brief_id])?.top ?? 0) + 1;
     const moved = this.tx.run("UPDATE briefs SET current_version = ?, version = version + 1, updated_at = ?, title = ? WHERE id = ? AND version = ?",
-      [version, at, title ?? brief.title, brief.brief_id, expectedRevision]);
+      [version, at, brief.issue ? "" : title ?? brief.title, brief.brief_id, expectedRevision]);
     if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("Brief revision changed before append", { key: "work-brief.error.changed" }, { brief_id: brief.brief_id });
     this.tx.run("INSERT INTO brief_versions (brief_id, version, edition_id, base_version, as_of, created_at, produced_by_json, body_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [brief.brief_id, version, crypto.randomUUID(), brief.current_version || null, at, at, JSON.stringify(producedBy), JSON.stringify(body)]);
@@ -549,10 +557,10 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
 function portableIssue(raw: unknown): string {
   const facts = syncObject(parseSyncJson(raw), ["rhythm_id", "kind", "length", "from", "to", "gaps", "behind"]);
   requireBriefSync(isId(facts.rhythm_id) && (ISSUE_KINDS as readonly unknown[]).includes(facts.kind) && (ISSUE_LENGTHS as readonly unknown[]).includes(facts.length) && isStamp(facts.from) && isStamp(facts.to)
-    && (["first", "quiet", "raw"] as const).every(flag => facts[flag] === undefined || facts[flag] === true) && (facts.missed === undefined || isVersion(facts.missed)));
+    && (["first", "quiet", "raw"] as const).every(flag => facts[flag] === undefined || facts[flag] === true) && (facts.missed === undefined || isVersion(facts.missed)) && (facts.for === undefined || syncList(facts.for).every(isId)));
   for (const [list, sources] of [[facts.gaps, false], [facts.behind, true]] as const) for (const value of syncList(list)) {
     const gap = syncObject(value, ["since"]);
-    requireBriefSync(isStamp(gap.since) && (gap.permission === undefined ? isId(gap.source) && textRefProblems(gap.name, { owned: true }).length === 0 : !sources && (PRIVATE_READS as readonly unknown[]).includes(gap.permission)));
+    requireBriefSync(isStamp(gap.since) && (gap.left === undefined || gap.left === true) && (gap.permission === undefined ? isId(gap.source) && textRefProblems(gap.name, { owned: true }).length === 0 : !sources && (PRIVATE_READS as readonly unknown[]).includes(gap.permission)));
   }
   return JSON.stringify(facts);
 }

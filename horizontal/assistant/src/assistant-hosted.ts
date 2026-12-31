@@ -11,6 +11,7 @@ import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { SendIntent } from "./assistant-inputs.js";
 import { activityFailure, stateOf, stopWords } from "./assistant-present.js";
+import type { GivenWith } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { PART_ENDED, type RoundsKeeper } from "./handed-conversation.js";
 import { cameAlone, cameOf } from "@molis-ai/molis-work-service-agent-host";
@@ -27,8 +28,8 @@ export interface HostedPorts {
   round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure" | "activity">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
-/** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
-export type HoldFolder = (project: string, givenTo?: string) => SendIntent["folder"];
+/** The project's default folder, held for the round; none when the project has none the Assistant may read, or a plugin given what comes of it may not read the project's files, or they are left alone for it (decision 127). */
+export type HoldFolder = (project: string, given?: GivenWith) => SendIntent["folder"];
 
 /** The same folder for a round that only reads. */
 export const onlyRead = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => ({ ...held, folder: { ...held.folder, access: "read" }, directory: { ...held.directory, read_only: true },
@@ -50,7 +51,7 @@ interface HostedRequest {
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "scheduled_to" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "scheduled_to" | "hands_in" | "opened_with" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */
@@ -242,7 +243,7 @@ export function hostedPlace(ports: HostedPlacePorts, holdFolder: HoldFolder): Ho
   const { store, actorId } = ports, there = (workId: string) => whenThere(() => store.get(actorId, workId));
   return {
     async start({ plugin_id, request_id, title, task, materials, role, pieces_of_work, caller_tells }, project, caller) {
-      const held = holdFolder(project.project_id, plugin_id);
+      const held = holdFolder(project.project_id, { answers_plugins: [plugin_id] });
       const { work_id } = await openHostedWork(ports, { kind: "handed", surface: plugin_id, request_id, title: title.trim(), text: task, project, context: null,
         mark: { handed_by: plugin_id, ...(pieces_of_work?.length ? { handed_for: pieces_of_work } : {}), ...(caller_tells?.length ? { caller_tells } : {}) },
         materials: materials.map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),

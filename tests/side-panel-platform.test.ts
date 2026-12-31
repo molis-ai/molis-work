@@ -1019,11 +1019,13 @@ test("M10: side browser problems store structured code/details without hardcoded
         documentElement: {},
         body: { dataset: { projectId: "proj-m10", routePrefix: "/projects/proj-m10", controlToken: "tok" }, hasAttribute: () => false },
         querySelector: (sel: string) => sel === "[data-browser]" ? root : null,
+        querySelectorAll: () => [],
         addEventListener() {},
         dispatchEvent() {},
       },
       WebSocket: FakeWebSocket,
       ResizeObserver: class { observe() {} },
+      MutationObserver: class { observe() {} },
       CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
       TextEncoder,
       setTimeout: () => 0,
@@ -1040,7 +1042,7 @@ test("M10: side browser problems store structured code/details without hardcoded
 
   const baseState = {
     project_id: "proj-m10", url: "https://bad.example/", origin: "https://bad.example", title: "", secure: true,
-    loading: false, can_go_back: false, can_go_forward: false, viewport: { width: 800, height: 600 }, popup_depth: 0,
+    loading: false, can_go_back: false, can_go_forward: false, viewport: { width: 800, height: 600 }, laid_out: null, awaited_by: null, popup_depth: 0,
     dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
   };
   const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });

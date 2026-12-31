@@ -24,6 +24,7 @@ import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-del
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { createRuntimePanelSessionLinker, RuntimeProjectConnection } from "./runtime-context.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -342,8 +343,8 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
 function guardedContextCatalog(catalog: Parameters<Parameters<LocalWebCatalogRunner>[1]>[0], check: () => void): RuntimeProjectApplicationApi {
   return {
     resolveRuntimeContext: (...input) => { check(); return catalog.resolveRuntimeContext(...input); },
-    listProjects: () => { check(); return catalog.listProjects(); },
-    listPartitions: () => { check(); return catalog.listPartitions(); },
+    listProjects: () => { check(); return visibleProjects(catalog.homeDirectory, catalog.listProjects()); },
+    listPartitions: () => { check(); return visibleProjects(catalog.homeDirectory, catalog.listPartitions()); },
     bindRuntimeContext: (...input) => { check(); return catalog.bindRuntimeContext(...input); },
     unbindRuntimeContext: input => { check(); return catalog.unbindRuntimeContext(input); },
     rejectRuntimeContextSuggestion: input => { check(); return catalog.rejectRuntimeContextSuggestion(input); },

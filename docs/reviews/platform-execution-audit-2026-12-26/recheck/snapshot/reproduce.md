@@ -1,6 +1,6 @@
 # 复跑双帮手重启及提问交错
 
-> 此页复现换包前的行为版本。请从[完整归档](../recheck-4161.zip)解压脚本。换包后的运行方式与结果见[第二次复跑](../README.md#verification)。
+> 此页复现换包前的行为版本。请从 Git 历史取回 `recheck-4161.zip`（SHA-256 见[复查页](../README.md#verification)）解压脚本。换包后的运行方式与结果见[第二次复跑](../README.md#verification)。
 
 本目录的脚本仅用于隔离测试。使用 Work 专用检出，Node 24.15.0、pnpm 11.9.0。复查的 Work 行为版本为 `be77fb05e664df6655ef34c31f2485e8e3de1e46`，保持该版自带 SDK。根据仓库的 `pnpm worktree:new` 流程准备独立检出并在临时 Home 下完成离线安装和构建。
 

@@ -1,5 +1,5 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, SURFACE_HANDED_BACK, hostNote } from "../run-prompts.js";
+import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE } from "../run-prompts.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
@@ -133,6 +133,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
+    toolOf: key => state.toldSessions.get(key)?.tool,
     async projectTitle(boardId, sessionId) {
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
@@ -285,7 +286,7 @@ export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; workLifetimes: WorkLifetimes;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
-  surfaces?: { handedBack(sessionId: string): Promise<void> }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
+  activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -514,7 +515,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeChecks = onFailureClose(() => checks.close());
   checks.open();
   surfaceHost = options.surfaces ? createPrologueSurfaces(() => runtime, options.surfaces, ref => readResourceText(runtime, ref), roundNetwork.open,
-    (session, shot, assertCurrent) => keepPicture({ runtime, state, index }, session, shot, assertCurrent)) : undefined;
+    (session, shot, assertCurrent) => keepPicture({ runtime, state, index }, session, shot, assertCurrent),
+    (run, waiting) => { for (const listen of state.surfaceWaits) listen(run, waiting); }) : undefined;
   const closeSurfaces = onFailureClose(async () => {
     try { await surfaceHost?.close(); }
     catch (error) { rememberSurfaceFailures(error, surfaceFailures); throw error; }
@@ -642,13 +644,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
-    surfaces: surfaceHost ? {
-      /** The person gave the page back: the round that was using it hears so. One that ended is left alone, and nothing starts. */
-      async handedBack(sessionId: string) {
-        const run = surfaceHost!.runOf(sessionId), active = run ? state.activeRuns.get(run) : undefined;
-        if (active?.live()) await active.steer(hostNote(SURFACE_HANDED_BACK, { source: "browser-handback" }), SURFACE_HANDED_BACK, { note: { notice: "browser-returned" } });
-      },
-    } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {
       let count = 0;

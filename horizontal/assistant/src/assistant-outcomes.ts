@@ -242,8 +242,6 @@ export class AssistantOutcomes {
     if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if ((input.remember || input.later?.some(({ remember }) => remember)) && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
-    // What they write on the card goes into the round with their decision: it may act on it at once.
-    if (input.note?.trim() && review.run && !subtaskRun) this.store.personSaid(workId, review.run.run_id);
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
@@ -258,6 +256,8 @@ export class AssistantOutcomes {
     if (receipt.delivery_error) {
       throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
     }
+    // What they write on the card goes into the round with their decision, recorded only once the review response succeeded.
+    if (input.note?.trim() && review.run && !subtaskRun) this.store.personSaid(workId, review.run.run_id);
     // Going on with the next step is part of how the round runs, not something settled about the work.
     if (review.kind !== "step-continuation" && review.run) this.settled(work, review.run.run_id, [{ text: settledWords(review.document), decision: input.decision },
       ...(input.later ?? []).flatMap(({ step_id, decision }) => { const step = review.later?.find(one => one.step_id === step_id); return step ? [{ text: settledWords(step.document), decision }] : []; })]);

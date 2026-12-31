@@ -130,7 +130,8 @@ export interface AssistantLineSource {
   /** What was settled or noted in that project's conversations in the window. */
   settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
   /** The project's task table and the person's line, read as the person (every provider the person can read there). `plugin`: one stands behind whoever asks. */
-  line(projectId: string, plugin: boolean): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
+  /** Read as the person; `without`: what the call goes without (`reads_without`), and so does this. */
+  line(projectId: string, plugin: boolean, without?: readonly string[]): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
   decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void },
@@ -281,7 +282,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     // Only the Assistant's own round (the Host writes `skill_round`; no input can), in its project. What it gets is a copy to read.
     bindActionHandler(ASSISTANT_TASK_TABLE_ACTION, async (_input, caller): Promise<AssistantTaskTable> => {
       if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
-      return assistantTaskTable(await source().line(project(caller), pluginBehind(caller)));
+      return assistantTaskTable(await source().line(project(caller), pluginBehind(caller), caller.reads_without));
     }),
     // The answer is for one held effect of the caller's own work; whether that effect is still held is the review queue's to say.
     bindActionHandler(A.decide, async (input, caller) => {

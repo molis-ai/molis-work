@@ -28,6 +28,7 @@ const ACTION_TEXT = {
   "work-brief.issues.list": ["work-brief.actions.issues-list.title", "work-brief.actions.issues-list.description"],
   "work-brief.rhythms.save": ["work-brief.actions.rhythms-save.title", "work-brief.actions.rhythms-save.description"],
   "work-brief.rhythms.enabled": ["work-brief.actions.rhythms-enabled.title", "work-brief.actions.rhythms-enabled.description"],
+  "work-brief.reads.save": ["work-brief.actions.reads-save.title", "work-brief.actions.reads-save.description"],
   "work-brief.rhythms.delete": ["work-brief.actions.rhythms-delete.title", "work-brief.actions.rhythms-delete.description"],
   "work-brief.rhythms.restore": ["work-brief.actions.rhythms-restore.title", "work-brief.actions.rhythms-restore.description"],
   "work-brief.rhythms.running": ["work-brief.actions.rhythms-running.title", "work-brief.actions.rhythms-running.description"],

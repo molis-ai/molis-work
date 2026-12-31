@@ -1,5 +1,5 @@
 import {
-  ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable,
+  ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable, readsWithout,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding,
   type ActionProvider, type ActionProviderRegistration, type ActionReference,
   type ActionSchema, type ActionMetadata,
@@ -136,6 +136,7 @@ function registerActionDefinition(
     const source = sourceAvailability(context);
     if (!source.available) return source;
     if (!visibleAction(definition, provider, context)) return unavailable("actions.forbidden", "Action not visible to caller");
+    if (readsWithout(context, definition.action)) return unavailable("actions.forbidden", "The caller goes without what this action reads by");
     // The originating plugin still answers for an Agent-audience call. The Host also checks every plugin in a delegated chain (C-11).
     const asks = context.principal?.kind === "plugin" || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
     if (asks && !pluginPermits(state.effects, context, definition, provider)) {

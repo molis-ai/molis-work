@@ -31,7 +31,7 @@
     "industry-watch.skill.compare-sources.when-not-to-use": "材料がそろっていて原稿のみ書くとき（「観察記事を書く」を使用）、一部の文章だけ直すとき、目標を計画に分解するとき。",
     "industry-watch.skill.compare-sources.argument-hint": "対象の分野と期間",
     "industry-watch.skill.write-observation.name": "観察記事を書く",
-    "industry-watch.skill.write-observation.description": "出典のある資料をもとに観察記事を作成します。まず変化とその重要性を述べ、根拠を示し、事実と判断を分けたうえで、今後の注目点を挙げます。",
+    "industry-watch.skill.write-observation.description": "関心のある点に沿って業界の動きをまとめ、出典を示し、事実と情報源ごとの説明を分けて書きます。意見や順位付けは依頼があった場合に限ります。",
     "industry-watch.skill.write-observation.when-to-use": "複数の情報源から材料がそろい、週次の観察記事や業界コメントをまとめるとき。",
     "industry-watch.skill.write-observation.when-not-to-use": "まだ材料がないとき（先に「情報源の収集と比較」を使用）、文章の一部の書き換えや翻訳、会議メモの整理、自分の業務報告を書くとき。",
     "industry-watch.skill.write-observation.argument-hint": "テーマ、期間、想定読者"

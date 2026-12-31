@@ -151,7 +151,9 @@ for (const [width, height, mobile, locale, scheme] of [[1024, 768, false, "en", 
     const { evaluate, waitFor, command, sessionId } = page;
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
     await page.setViewport(width, height, mobile);
-    await waitFor(`innerWidth === ${width}`);
+    // A phone's width alone keeps the buttons compact; it is the finger that needs 44px.
+    await command("Emulation.setTouchEmulationEnabled", { enabled: mobile, maxTouchPoints: 1 }, sessionId);
+    await waitFor(`innerWidth === ${width} && matchMedia('(pointer: coarse)').matches === ${mobile}`);
     await evaluate(`show([round(1, "Update the handover, remind me at nine and send it to the customer", "The document is updated. The reminder was not set. Whether the mail went out is not certain.", { phase: "reconcile-required",
       activity: [step("doc", 10, "Update document", "completed", "d1"), step("remind", 20, "Create reminder", "failed", null, { reason: "declined" }), step("mail", 30, "Send mail", "unknown", "m1"), step("list", 40, "Update the list", "failed", "l1", { failure: { kind: "forbidden" } })],
       made: [made("d1", "Who to look for first tomorrow morning, and what to tell the customer", "updated", ["doc"], { changed: { places: 3 } })] })], [doc("d1", "Who to look for first tomorrow morning, and what to tell the customer")], "needs-check")`);

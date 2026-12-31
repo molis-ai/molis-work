@@ -69,9 +69,10 @@ export const CODING_STYLES = `
 /* The platform's card is a sheet of its own: it is not laid on a second one. */
 .coding-overlap[data-approving] { padding:0; background:none; }
 .coding-overlap h3 { margin:0; font-size:14px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
-.coding-overlap ul { margin:0; padding:0; list-style:none; color:var(--ink-soft); overflow-wrap:anywhere; }
+.coding-overlap ul { max-height:25vh; overflow:auto; margin:0; padding:0; list-style:none; color:var(--ink-soft); overflow-wrap:anywhere; }
 .coding-overlap p { margin:0; color:var(--muted); }
 .coding-overlap__actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.coding-overlap__actions button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .coding-overlap__actions[hidden] { display:none; }
 /* The end of a round: what branched off it stays, the way to branch off another comes with the pointer or the keyboard. */
 .coding-fork-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:var(--compact-h); max-width:var(--coding-reading); margin:-20px auto 12px; }

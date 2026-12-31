@@ -1,11 +1,11 @@
 {
-  "revision": "649ad5ba97fcea7aecfac02ab6425230dc041ed6",
-  "generatedAt": "2026-12-31T14:54:37Z",
+  "revision": "9f16a9010e8f42545fa6d176ef39a6a907c2f60b",
+  "generatedAt": "2026-12-31T15:09:06Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 5,
-    "next": 7,
-    "ready": 3,
+    "active": 4,
+    "next": 5,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,7 +15,6 @@
       "114-3",
       "114-4",
       "115-5",
-      "117-5",
       "118-6"
     ],
     "next": [
@@ -23,14 +22,14 @@
       "114-5",
       "114-6",
       "115-7",
-      "117-6",
-      "118-7",
-      "120-4"
+      "118-7"
     ],
     "ready": [
       "57",
       "115-12",
-      "116-5"
+      "116-5",
+      "117-6",
+      "120-4"
     ],
     "design": [],
     "check": [],
@@ -7063,19 +7062,36 @@
       "batch": "117",
       "title": "五类主动协助场景",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4721"
       ],
-      "openPrs": [
-        "4721"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4721 lane/117-5-proactive-help",
+      "who": "",
+      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "117-6": {
+      "code": "117-6",
+      "anchor": "batch-117-item-6",
+      "batch": "117",
+      "title": "首次访谈与工作记忆衔接",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7405,6 +7421,25 @@
       "parts": [],
       "who": "",
       "note": "助理、Coding 的补充回执写明加了哪一步，任务格写来自哪句话，附件写明引用或打开过没有，Goal 页列出处理过它的助理对话；未验桌面版、真机触屏与本人验收；#4030 复查修正：附件「没打开过」按整段对话算，助理与 Coding 共用一条规则；目标页不再多读对话内容",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "120-4": {
+      "code": "120-4",
+      "anchor": "batch-120-item-4",
+      "batch": "120",
+      "title": "材料触发后续任务，回查会话历史",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8853,23 +8888,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-6": {
-      "code": "117-6",
-      "anchor": "batch-117-item-6",
+    "117-7": {
+      "code": "117-7",
+      "anchor": "batch-117-item-7",
       "batch": "117",
-      "title": "首次访谈与工作记忆衔接",
+      "title": "主动发现、持续跟进与周期报告",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-5",
-      "group": "next",
+      "condition": "等 117-6",
+      "group": "proactive",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-5"
+        "117-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8912,27 +8947,6 @@
       "note": "",
       "waiting": [
         "57"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "120-4": {
-      "code": "120-4",
-      "anchor": "batch-120-item-4",
-      "batch": "120",
-      "title": "材料触发后续任务，回查会话历史",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-5",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-5"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9022,15 +9036,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-7": {
-      "code": "117-7",
-      "anchor": "batch-117-item-7",
+    "117-8": {
+      "code": "117-8",
+      "anchor": "batch-117-item-8",
       "batch": "117",
-      "title": "主动发现、持续跟进与周期报告",
+      "title": "安静准备，避免无谓通知",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-6",
+      "condition": "等 117-7",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9038,7 +9052,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "117-6"
+        "117-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9135,7 +9149,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/649ad5ba97fcea7aecfac02ab6425230dc041ed6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9f16a9010e8f42545fa6d176ef39a6a907c2f60b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9160,23 +9174,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-8": {
-      "code": "117-8",
-      "anchor": "batch-117-item-8",
+    "117-9": {
+      "code": "117-9",
+      "anchor": "batch-117-item-9",
       "batch": "117",
-      "title": "安静准备，避免无谓通知",
-      "kind": "实现",
+      "title": "个人助理整体验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-7",
-      "group": "proactive",
+      "condition": "等 117-8",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-7"
+        "117-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9225,6 +9239,28 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "89-C": {
+      "code": "89-C",
+      "anchor": "batch-89-item-3",
+      "batch": "89",
+      "title": "全目录技能评测与弱效处理",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-9、114-8",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-9",
+        "114-8"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "114-9": {
       "code": "114-9",
       "anchor": "batch-114-item-9",
@@ -9263,27 +9299,6 @@
       "note": "",
       "waiting": [
         "115-10"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "117-9": {
-      "code": "117-9",
-      "anchor": "batch-117-item-9",
-      "batch": "117",
-      "title": "个人助理整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-8",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9331,28 +9346,6 @@
       "partial": [
         "76"
       ],
-      "externalPrereqs": []
-    },
-    "89-C": {
-      "code": "89-C",
-      "anchor": "batch-89-item-3",
-      "batch": "89",
-      "title": "全目录技能评测与弱效处理",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-9、114-8",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-9",
-        "114-8"
-      ],
-      "partial": [],
       "externalPrereqs": []
     },
     "115-13": {
@@ -9410,7 +9403,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-5、117-5 等 7 项",
+      "condition": "等 116-5、117-6 等 6 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9419,7 +9412,6 @@
       "note": "",
       "waiting": [
         "116-5",
-        "117-5",
         "117-6",
         "117-7",
         "117-8",
@@ -9528,7 +9520,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 38 项",
+      "condition": "等 57、73-B 等 37 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9557,7 +9549,6 @@
         "115-14",
         "115-15",
         "116-5",
-        "117-5",
         "117-6",
         "117-7",
         "117-8",
@@ -10237,20 +10228,12 @@
       "title": "插件页面的读取按读发送：断线时说连不上并给重试，不再说「无法确认操作是否完成」"
     },
     {
-      "number": 4842,
-      "title": "团队投票测试先关闭宿主，再删除临时目录"
-    },
-    {
       "number": 4843,
       "title": "派出去的成员提问时主对话断网失败，对话不再一直等下去"
     },
     {
       "number": 4844,
       "title": "Git · 分开仓库列表和 PR 阅读，打通概览、差异与行内讨论"
-    },
-    {
-      "number": 4845,
-      "title": "精简代码评审技能，核实问题根因、反证和后续影响"
     },
     {
       "number": 4846,

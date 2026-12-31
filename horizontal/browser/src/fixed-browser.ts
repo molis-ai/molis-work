@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -97,5 +97,17 @@ const homeBrowserPrograms = (home: string) => path.join(home, "browser", "progra
 
 /** The browser the side panel and QA drive: the person's own, else the one that was fetched. */
 export const homeBrowser = (home: string): LocatedBrowser | null => locateBrowser() ?? locateFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER);
+
+/**
+ * The browser this Home drives, for a program that must not be told of this Home: the person's own is where it is; one this Home fetched is copied
+ * into `folder`, which the caller made and deletes. Null when there is none.
+ */
+export async function lendHomeBrowser(home: string, folder: string, found: LocatedBrowser | null = homeBrowser(home)): Promise<LocatedBrowser | null> {
+  const fetched = homeBrowserPrograms(home);
+  if (!found?.path.startsWith(fetched + path.sep)) return found;
+  const lent = path.join(folder, "browser-programs");
+  await fs.cp(fetched, lent, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+  return { ...found, path: path.join(lent, path.relative(fetched, found.path)) };
+}
 
 export const fetchHomeBrowser = (home: string, signal?: AbortSignal): Promise<LocatedBrowser> => fetchFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER, signal ? { signal } : {});

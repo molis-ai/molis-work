@@ -1,5 +1,5 @@
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import type { ExternalToolEntry, ExternalToolGap } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   EXTERNAL_SESSION_FILE_MAX_BYTES,
@@ -70,8 +70,10 @@ export interface SessionToolMeta {
   readonly surface: "cli" | "ide" | "desktop" | "cloud";
   readonly region: "global" | "cn" | "unspecified";
   readonly group: "connected" | "export_only" | "unsupported";
-  readonly unsupported_kind: "not_open" | "pending" | null;
-  readonly gap: string | null;
+  readonly gap: ExternalToolGap | null;
+  readonly does: "work" | "read" | "list" | null;
+  readonly tried: string | null;
+  readonly here: boolean;
   readonly can_tool_search: boolean;
   readonly export_command: string | null;
 }

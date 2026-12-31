@@ -21,15 +21,16 @@ const round = (n: number, phase: AgentRunView["phase"], turns: Array<[string, st
 
 /** A conversation as the platform has it: `rounds`, what it is asked, and the stream of the round that is on. */
 function fixture(rounds: AgentRunView[], more: Partial<AgentConversationSourcePorts> = {}, session: Partial<AgentSessionView> = {}, waits: object[] = []) {
-  const storage = new Map<string, string>(), calls: Array<[string, any]> = [], followed: Array<{ run: string; receive(view: AgentRunView): void; done(): void; left: boolean }> = [];
+  const storage = new Map<string, string>(), calls: Array<[string, any]> = [], reads = new Set<string>(), followed: Array<{ run: string; receive(view: AgentRunView): void; done(): void; left: boolean }> = [];
   const refreshers = new Set<(event: never) => unknown>();
   let refuse: unknown;
   const source = createAgentConversationSource({
     drafts: { compareAndSwap: async (key: string, expected: string | null, value: string | null) => { if ((storage.get(key) ?? null) !== expected) return false; if (value === null) storage.delete(key); else storage.set(key, value); return true; }, read: async (key: string) => storage.get(key) ?? null, write: async () => {} } as never,
     labels: {} as never, text: key => key, ...more,
     host: { onRefresh: handler => { refreshers.add(handler); return () => { refreshers.delete(handler); }; }, runs: { follow: (_session, run, receive, done) => { const one = { run: run.run_id, receive, done: () => done?.(true), left: false }; followed.push(one); return () => { one.left = true; }; } },
-      invokeAction: async (reference, input) => {
+      invokeAction: async (reference, input, options) => {
         calls.push([reference.capability_id, input]);
+        if (options?.readOnly) reads.add(reference.capability_id);
         if (refuse) throw refuse;
         switch (reference.capability_id) {
           case CONVERSATION_CALLS.session: return { session: { runtime_id: "prologue", session_id: "s" }, title: "March", runs: rounds.map(one => one.ref), latest_run: rounds.at(-1) ?? null, ...session } as never;
@@ -41,7 +42,7 @@ function fixture(rounds: AgentRunView[], more: Partial<AgentConversationSourcePo
         }
       } } });
   const view = async (): Promise<MwSubtaskConversationView> => { const result = await source.read("s", new AbortController().signal); assert.equal(result.state, "available"); return (result as { view: MwSubtaskConversationView }).view; };
-  return { source, calls, followed, refreshers, refresh() { for (const one of refreshers) one(undefined as never); }, view, rounds, refuse(error: unknown) { refuse = error; }, asked: (id: string) => calls.filter(([one]) => one === id).length };
+  return { source, calls, reads, followed, refreshers, refresh() { for (const one of refreshers) one(undefined as never); }, view, rounds, refuse(error: unknown) { refuse = error; }, asked: (id: string) => calls.filter(([one]) => one === id).length };
 }
 
 /** What a message says: a person's words are kept as they are, an AI's are drawn. */
@@ -61,6 +62,7 @@ test("what the AI changed there stands under the words with one press that takes
   assert.deepEqual(await f.source.act(view, detail!.actions![0]!, "q1", new AbortController().signal), { state: "applied" });
   assert.deepEqual(f.calls.flatMap(([id, input]) => id === agentConversationActions.undo.capability_id ? [input] : []), [{ session: { runtime_id: "prologue", session_id: "s" }, run: ref(1), undo_id: "u1" }]);
   assert.deepEqual(undos(await f.view()).map(({ actions }) => actions), [undefined]);
+  assert.deepEqual([...f.reads].sort(), [CONVERSATION_CALLS.session, CONVERSATION_CALLS.round, CONVERSATION_CALLS.waits].filter(call => f.asked(call)).sort(), "only what reads is sent as a read; taking back is not");
 });
 
 test("a conversation of the plugin's own reads as one run of messages, says each of the person's words once, and has nothing above it to go back to", async () => {

@@ -1,3 +1,4 @@
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCaller, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -99,7 +100,9 @@ export class SearchService {
     const visible = current.filter(source => before.visible.some(original => original.key === source.key));
     const allowed = visible.map(source => ({ source_key: source.key,
       readable_kinds: [...source.kinds.keys()].filter(kind => authority.canRead(source, kind, views)) }));
-    const found = this.options.index.search({ query, reader: pageCaller(access.caller), selection: [scoped, [...(input.plugins ?? [])].sort()], sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
+    const { goesWithout } = this.options, without = goesWithout && access.caller.reads_without?.length
+      ? ({ kind, object_id, project_id }: { kind: string; object_id: string; project_id: string | null }) => kind === ARTIFACT_SUBJECT_KIND && project_id !== null && goesWithout(access.caller, project_id, object_id) : undefined;
+    const found = this.options.index.search({ ...(without ? { without } : {}), query, reader: pageCaller(access.caller), selection: [scoped, [...(input.plugins ?? [])].sort()], sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
     const hits = searchHits(found.matches, visible, new Map(catalog.map(project => [project.project_id, project.title])));
     const sources = searchStatuses(this.options, all);
     const pending = sources.some(source => source.state === "indexing");

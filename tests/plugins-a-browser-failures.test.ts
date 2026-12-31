@@ -553,29 +553,32 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mount(host);
   await flush();
 
-  // The page opens on the briefs written at set times; the main brief is one step from there. Either's read fails the same way.
-  const failedRead = (index: number) => {
-    assert.equal(showCalls.length, index + 1, "a read failure renders through molisWorkRequest.show");
-    assert.equal(showCalls[index]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
-    assert.equal(typeof showCalls[index]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
-    assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[index]!.target), "the read failure is on the page before retry");
-  };
-  failedRead(0);
+  // The page opens on the briefs written at set times; the main brief is one step from there.
+  assert.equal(showCalls.length, 1, "a read failure renders through molisWorkRequest.show");
+  assert.equal(showCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+  assert.equal(typeof showCalls[0]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
+  assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[0]!.target), "the read failure is on the page before retry");
   showCalls[0]!.steps!.retry!();
   await flush();
   assert.deepEqual([lists, reads], [2, 0]);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the page");
-  root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
-  await flush();
+  const openMain = async () => {
+    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
+    await flush();
+  };
+  // A brief that cannot be read is not opened: the page stays where it was and says why.
+  await openMain();
   assert.equal(reads, 1);
-  failedRead(1);
+  assert.equal(showCalls.length, 1);
+  assert.equal(toastCalls.length, 1);
+  assert.equal(toastCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+  assert.equal(root.querySelector('[data-wb-act="refresh"]'), null, "the brief view is not opened");
 
-  // Retry succeeds and clears the failure alert.
+  // Asked again, it opens.
   mode = "ok-read";
-  showCalls[1]!.steps!.retry!();
-  await flush();
+  await openMain();
   assert.equal(reads, 2);
-  assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the brief view");
+  assert.equal(root.querySelector("[data-wb-failure]"), null);
 
   // Trigger a refresh that loses its write receipt (status 0 + ui_host.outcome_unknown / check_result).
   mode = "fail-refresh-unknown";
@@ -584,21 +587,21 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: refreshBtn, preventDefault() {} });
   await flush();
 
-  assert.equal(toastCalls.length, 1, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
+  assert.equal(toastCalls.length, 2, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
   assert.ok(refreshBtn.isConnected && !refreshBtn.disabled, "the same refresh button is available again after the failure");
-  assert.equal(toastCalls[0]!.error, outcomeUnknown);
-  assert.equal((toastCalls[0]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message must not be clobbered with work-brief.error.no-answer");
-  assert.equal((toastCalls[0]!.error as { recovery?: string }).recovery, "check_result");
-  assert.equal(typeof toastCalls[0]!.options?.steps?.check_result, "function", "check_result recovery step is wired");
+  assert.equal(toastCalls[1]!.error, outcomeUnknown);
+  assert.equal((toastCalls[1]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message is said as the platform says it");
+  assert.equal((toastCalls[1]!.error as { recovery?: string }).recovery, "check_result");
+  assert.equal(typeof toastCalls[1]!.options?.steps?.check_result, "function", "check_result recovery step is wired");
 
-  // Unreachable read (status 0, not outcome_unknown) still applies work-brief.error.no-answer.
+  // A read that got no answer is said in the platform's own words too.
   mode = "fail-read-unreachable";
-  toastCalls[0]!.options!.steps!.check_result!();
+  toastCalls[1]!.options!.steps!.check_result!();
   await flush();
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
-  assert.equal(showCalls.length, 3);
-  assert.equal((showCalls[2]!.error as Error).message, "No response received. Check your connection and try again.");
+  assert.equal(showCalls.length, 2);
+  assert.equal((showCalls[1]!.error as Error).message, "Failed to fetch");
   scope.dispose();
 });
 
@@ -901,7 +904,7 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
       allRuns: [],
       lastRun: { ref: { run_id: "run-1" }, phase: "running", frozen: { instructions: { trusted: true, files: [] } } },
       state: { sessions: [], models: [], workspaces: [] },
-      materialSelections: new Map(),
+      materialSelections: new Map(), brought: new Map(),
       characterSelections: new Map(),
       mcpSourceSelections: new Map(),
       methodSelections: new Map(),
@@ -951,13 +954,14 @@ for (const [now, pictures, chosen, went] of [["running", 0, {}, true], ["complet
   const mod = runInContext(bundleModule("plugins/native/coding/src/browser/main/composer-mount.ts"), context) as { mountCodingComposer: (page: unknown, id: string) => void };
   const run = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "builder", provider_id: "p", model_id: "m" } }), root = doc.createElement("div"), box = { refresh() {}, hold() {}, setRunning() {} };
   const s = { current: "a", sessionOnShow: true, composerDrawn: "", intent: pick.intent ?? "execute", writes: true, allRuns: [], lastRun: run("before", "completed"), state: { sessions: [], models: [], workspaces: [] }, follow: { resume() {} }, generation: 1,
-    materialSelections: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
+    materialSelections: new Map(), brought: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
     // The page reads the conversation again and finds what goes on there.
     loading: true, get reading() { s.lastRun = run("after", now); return Promise.resolve("read"); } };
   const page = { root, input: doc.createElement("textarea"), readText: (key: string) => key, q: () => root, host: { openItem() {} }, lifetime: makeScope(), s,
     refs: { composerModels: { value: () => pick.model ?? "[\"p\",\"m\"]", effort: () => pick.effort ? { reasoning_effort: pick.effort } : {}, current: () => null, sighted: () => "", summary: () => "", controls() {} }, draft: { flush: async () => {}, adapter: () => ({}), owns: () => false, sending() {}, took: async () => {} },
       inputReceipts: { open: async () => { throw Object.assign(new Error("busy"), { code: "agent.session_busy" }); }, inDoubt: () => false, settled: () => "not-sent",
-        steer: async (...given: unknown[]) => { steered.push(given.slice(0, 5)); (given[5] as () => void)(); return "sent"; } },
+        // The page runs in a realm of its own: what it hands over is compared by value.
+        steer: async (...given: unknown[]) => { steered.push(JSON.parse(JSON.stringify(given.slice(0, 5))) as unknown[]); (given[5] as () => void)(); return "sent"; } },
       commandsUi: { run: async () => {} }, mentions: async () => [], controls() {}, composer: box, nextRound() {} } };
   mod.mountCodingComposer(page, "a");
   Object.assign(page.refs, { images: { take: () => Array.from({ length: pictures }, () => ({})), waiting: () => "", notice: () => null } });

@@ -16,7 +16,7 @@ export function gitRequests(host: GitFactoryHost): Pick<GitHost, "request" | "di
   const request: GitHost["request"] = (path, method = "GET", body, signal, pressed) =>
     send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal, undefined, pressed);
   const diffState: GitHost["diffState"] = (reference, signal) =>
-    molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, signal });
+    molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, readOnly: true, signal });
   return { request, diffState };
 }
 
@@ -419,7 +419,14 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
     page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git", object: { kind: "git", id: key, title: parts.join("/") } }));
     page.host.recordSelected?.(key, changeTitle(parts));
   }
-  page.q("[data-git-title]").textContent = "";
+  const title = page.q("[data-git-title]");
+  title.textContent = "";
+  title.removeAttribute("title");
+  const fileTitle = page.q(".git-file-title");
+  if (fileTitle.contains(title) !== (selected.kind === "diff")) {
+    const heading = selected.kind === "diff" ? fileTitle : page.q(".git-path");
+    heading.insertBefore(title, heading.children[0] ?? null);
+  }
   page.q("[data-git-counts]").replaceChildren();
   page.q("[data-git-diff]").replaceChildren();
   page.q("[data-git-reading]").textContent = "";

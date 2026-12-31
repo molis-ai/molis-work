@@ -1,6 +1,7 @@
 import { renderCodingContent } from "../../page/page-content.js";
 import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { CodingPickedMaterial } from "../../materials.js";
 import { codingUsageSummary, roleNames } from "../../words.js";
 import { subagentGroups } from "../subagents.js";
 import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./results-index.js";
@@ -31,7 +32,7 @@ import { renderRuns, select } from "./select.js";
 function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
     ROLE_NAMES: roleNames(),
-    allRuns: [], answeredQuestions: new Set(), artifactRows: null, artifactTicket: 0,
+    allRuns: [], aside: null, forking: false, forkFolds: new Map(), brought: new Map(), leaveOverlap: null, answeredQuestions: new Set(), artifactRows: null, artifactTicket: 0,
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, unsettledWrite: false, answeredAfter: "", checkpointKey: "", checkpointLoading: false,
     choiceDialogs: ["workspace", "goal", "worktrees", "method", "mcp", "character"], composerDrawn: "", composerSendingSessions: new Set(),
@@ -185,7 +186,7 @@ function listenProgress(page: Page) {
   lifetime.listen(q("[data-coding-progress-form]"), "submit", event => { event.preventDefault(); void saveProgress(page); });
 }
 
-interface KnowledgePicked { readonly request_id?: string; readonly outcome?: string; readonly items?: { readonly ref: unknown; readonly title: string; readonly hint?: string }[] }
+interface KnowledgePicked { readonly request_id?: string; readonly outcome?: string; readonly items?: { readonly ref: CodingPickedMaterial["ref"]; readonly title: string; readonly hint?: string }[] }
 
 /** Materials are picked in the one picker of project materials (specs/project-knowledge PMAT-17, materials-ui-contract §3); the page holds it,
  *  this surface asks for it and keeps the whole confirmed choice, each piece by its exact reference, for the session that asked. A picker
@@ -339,7 +340,7 @@ function mountDraft(page: Page) {
     premise: id => page.refs.inputEditor.premise(id),
     confirmed: id => page.refs.inputEditor.confirmed(id),
     questions: s.questionDrafts,
-    choices: [{ character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections },
+    choices: [{ character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections }, { brought: s.brought },
       { mcp_sources: s.mcpSourceSelections }, { skills: s.methodSelections }],
   });
 }

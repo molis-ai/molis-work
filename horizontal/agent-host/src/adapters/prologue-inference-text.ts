@@ -5,6 +5,7 @@ import { checkPrologueLocalStructure, type PrologueStructuredRequest, PrologueIn
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type SelectPrompt, dispatchParts } from "../model-dispatch.js";
 import { TEXT_MATERIAL_READER } from "../run-prompts.js";
+import { agentTool } from "../tool-catalog.js";
 import { textPageForModel, roundTextReader, thinkingOffParams } from "./prologue-common.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -61,6 +62,7 @@ export type TextRunStarter = (
   prepared: {
     readonly readers: readonly DynamicTool[];
     readonly toolNames: readonly string[];
+    readonly folder?: string;
     readonly start: Parameters<Awaited<ReturnType<Runtime["sessions"]["create"]>>["startRun"]>[0];
   },
   windowTokens?: number,
@@ -187,7 +189,10 @@ async function withInferenceImages<T>(runtime: Runtime, images: readonly Prologu
   }
 }
 
-/** The only read authority for this ephemeral run is its caller's frozen set of text materials. */
+/** What an ephemeral run may do in the folder it is given: look. The runtime's own path rules hold for it as for a round (C-03). */
+const FOLDER_LOOKS: readonly string[] = ["read-file", "list", "search"].map(name => agentTool(name)!.runtime_name!);
+
+/** Reads materials only from its caller's frozen set. */
 export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMaterial[], check: () => Promise<void>, timeoutMs: number,
   budgets: AssistantBudgets, session: string, windowTokens?: number, select?: (id: string, start: number, end: number) => void, selectPrompt?: SelectPrompt, outputTokens?: number): DynamicTool {
   const pageForModel = textPageForModel(budgets, windowTokens, selectPrompt, outputTokens);
@@ -252,13 +257,13 @@ function buildTextRunStart(input: PrologueTextInput, session: Awaited<ReturnType
     select?.(TOOL_PROMPTS.readMaterial);
     readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, ctx.budgets, session.ref.id, input.window_tokens, input.pageSelection?.material, select, input.max_output_tokens));
   }
-  const toolNames = readers.map(tool => tool.registration.name);
-  // A run that reads materials already gives the model its reader tools, so its answer is checked locally (Q7, decision 99).
-  const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
+  const toolNames = [...readers.map(tool => tool.registration.name), ...(input.folder === undefined ? [] : FOLDER_LOOKS)];
+  // A run that reads anything already gives the model its reader tools, so its answer is checked locally (Q7, decision 99).
+  const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !toolNames.length });
   if (route?.kind === "tool") select?.(TOOL_PROMPTS.submitAnswer);
   const params = {
     ...(input.max_output_tokens !== undefined ? { maxOutputTokens: input.max_output_tokens } : {}),
-    ...(route && !(readers.length && route.kind === "local") ? route.params : {}),
+    ...(route && !(toolNames.length && route.kind === "local") ? route.params : {}),
     ...thinkingOffParams(input.protocol, input.thinking_off),
   };
   const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
@@ -277,11 +282,11 @@ type CollectedTextRun =
   | { readonly kind: "kept-cancelled"; readonly result: PrologueTextResult }
   | { readonly kind: "collected"; readonly collected: Awaited<ReturnType<typeof collectRun>>; readonly execution: PrologueExecutionReceipt; readonly value: string };
 
-async function collectTextRun(input: PrologueTextInput, run: Parameters<typeof collectRun>[0], readersCount: number, ctx: TextCompletionContext): Promise<CollectedTextRun> {
+async function collectTextRun(input: PrologueTextInput, run: Parameters<typeof collectRun>[0], reads: boolean, ctx: TextCompletionContext): Promise<CollectedTextRun> {
   try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
   catch (error) { await run.cancel(); throw error; }
   // Prologue limits output per turn when a ceiling is supplied; otherwise collectRun bounds only at JS string capacity.
-  const turns = readersCount ? ctx.budgets.childTurns : 1;
+  const turns = reads ? ctx.budgets.childTurns : 1;
   const maxTextChars = input.max_output_tokens !== undefined
     ? Math.min(bufferLimits.MAX_STRING_LENGTH, turns * input.max_output_tokens * TEXT_UNITS_PER_TOKEN)
     : bufferLimits.MAX_STRING_LENGTH;
@@ -293,7 +298,7 @@ async function collectTextRun(input: PrologueTextInput, run: Parameters<typeof c
       if (event.type === "text-delta") {
         streamedText += event.text;
         if (event.text) ctx.wait.answered();
-      } else if (readersCount && event.type === "tool-result") {
+      } else if (reads && event.type === "tool-result") {
         // Text before a tool request is commentary. The card comes from the answer after the last read.
         input.onProgress?.({ type: "material-read" });
         textBeforeLastRead += streamedText.length;
@@ -326,7 +331,7 @@ async function collectTextRun(input: PrologueTextInput, run: Parameters<typeof c
   if (collected.truncated) await run.cancel();
   const execution = { run_ref: collected.ref, state: collected.state ?? "cancelled", configuredModel: input.model, reportedModels: collected.reportedModels, usage: streamedUsage, attempts };
   input.onReceipt?.(execution);
-  const value = readersCount ? collected.text.slice(textBeforeLastRead) : collected.text;
+  const value = reads ? collected.text.slice(textBeforeLastRead) : collected.text;
   return { kind: "collected", collected, execution, value };
 }
 
@@ -402,7 +407,7 @@ async function settleTextRunResult(input: PrologueTextInput, route: StructuredRo
   return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
 }
 
-/** Runs one ephemeral text completion (optionally with staged images, material readers, or structured output). */
+/** Runs one ephemeral text completion (optionally with staged images, material readers, a folder to look through, or structured output). */
 export function runTextCompletion(input: PrologueTextInput, ctx: TextCompletionContext): Promise<PrologueTextResult> {
   if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
     throw inferenceRefusal("agent.inference.invalid_output_tokens", "Output token limit must be a positive integer", { key: "common.error.invalid" });
@@ -413,10 +418,10 @@ export function runTextCompletion(input: PrologueTextInput, ctx: TextCompletionC
     try {
       ctx.wait.signal.throwIfAborted();
       const { readers, toolNames, route, start } = buildTextRunStart(input, session, ctx, attachments);
-      const starting = ctx.launchRun(session, { readers, toolNames, start }, input.window_tokens);
+      const starting = ctx.launchRun(session, { readers, toolNames, start, ...(input.folder === undefined ? {} : { folder: input.folder }) }, input.window_tokens);
       forget = ctx.trackTextRun?.(session.ref.id, starting.then(run => run.ref.id, () => undefined));
       const run = await starting;
-      const collected = await collectTextRun(input, run, readers.length, ctx);
+      const collected = await collectTextRun(input, run, toolNames.length > 0, ctx);
       return await settleTextRunResult(input, route, collected, ctx);
     } finally { forget?.(); await session.archive(); }
   });

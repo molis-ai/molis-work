@@ -63,7 +63,8 @@ function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStora
     if (!values) return;
     const oldValue = values.get(key) ?? null;
     if (newValue === null) values.delete(key); else values.set(key, newValue);
-    if (area === "localStorage") window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue }));
+    // Both areas, as a browser tells the other frames of one tab: a plugin's two pages side by side share this window's storage too.
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue }));
   };
 }
 
@@ -315,8 +316,8 @@ function createChildHost(ctx: {
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
-    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), {
-      body: { reference, input }, scope, readOnly: !reference.provider_id && config.readActions?.includes(reference.capability_id),
+    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"), {
+      body: { reference, input }, scope, readOnly: options?.readOnly ?? (!reference.provider_id && config.readActions?.includes(reference.capability_id)),
     }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, readOnly: true, scope }),
     surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),
@@ -325,7 +326,7 @@ function createChildHost(ctx: {
     readRefusal: (status: number, code: unknown) => status === 403 && String(code).startsWith("actions.") ? uiText.text(code === "actions.plugin_disabled" ? "common.child.project-has-turned-plugin-off-so-can-t" : "common.child.don-t-have-permission-read-so-can-t") : "",
     api: (path: string, method: "GET" | "POST", body: unknown, fallback = uiText.text("common.child.source-operation-failed")) => call(route(path), { method, body, fallback }),
     openItem: (...args: unknown[]) => intent("openItem", args), openBeside: (...args: unknown[]) => intent("openBeside", args), openPlugin: (...args: unknown[]) => intent("openPlugin", args),
-    recordGone: (itemId: string) => intent("recordGone", [itemId]),
+    recordGone: (itemId: string) => intent("recordGone", [itemId]), closeItem: (...args: unknown[]) => intent("closeItem", args),
     recordSelected: (itemId: string, title: string) => intent("recordSelected", [itemId, title]), setTitle: (title: string) => intent("setTitle", [title]),
     navigateOwn: (path: string, options?: { readonly replace?: boolean }) => send({ type: "navigate-own", path, ...(options?.replace ? { replace: true } : {}) }),
     replaceOwnUrl: (path: string, options?: { readonly push?: boolean }) => {

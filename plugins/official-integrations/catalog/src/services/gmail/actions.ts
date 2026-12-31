@@ -8,10 +8,12 @@ import { accessFailures, cursor, definite_failures, idReceiptSchema as receipt, 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } as const;
 const ref = objectSchema({ id: str, threadId: str });
+/** Letters are the same letters here as in a feed: whoever goes without one goes without the other. */
+const MAIL = ["feed:read"];
 const search = serviceAction("gmail.message.search", {
   title: "Search Gmail", description: "Find message and thread IDs using a Gmail search query.",
   title_text: { key: "gmail.message.search" }, description_text: { key: "gmail.message.search.description" },
-  account: read, effect: "read", finds: true, result_items: { list: "items", id: "id" }, input: objectSchema({ query: str, cursor }, ["query"]),
+  account: read, effect: "read", tells_of: MAIL, finds: true, result_items: { list: "items", id: "id" }, input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(ref), next_cursor: cursor }),
 }, async ({ query }, { request, cursor }) => {
   const params = new URLSearchParams({ q: query });
@@ -28,7 +30,7 @@ const payload = objectSchema({ headers: arraySchema(objectSchema({ name: str, va
 const thread = serviceAction("gmail.thread.read", {
   title: "Read a Gmail thread", description: "Read the messages in a Gmail thread without attachments.",
   title_text: { key: "gmail.thread.read" }, description_text: { key: "gmail.thread.read.description" },
-  account: read, effect: "read", result_items: { list: "messages", id: "id", title: "subject" }, input: objectSchema({ threadId: str }),
+  account: read, effect: "read", tells_of: MAIL, result_items: { list: "messages", id: "id", title: "subject" }, input: objectSchema({ threadId: str }),
   output: objectSchema({ messages: arraySchema(objectSchema({ id: str, message_id: str, from: text, subject: text, date: text, body: text }, ["id", "from", "subject", "date", "body"])) }),
 }, async ({ threadId }, { request, refuse }) => {
   if (!/^[a-zA-Z0-9_-]+$/u.test(threadId)) return refuse("invalid");

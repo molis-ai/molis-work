@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -30,18 +31,6 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
 }
-function reply(text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 test("a round that finishes while the person is elsewhere raises one notice, once", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attention-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));

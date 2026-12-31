@@ -1,4 +1,5 @@
 import { deliverAssistantInput } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { reply } from "./fixtures/fixture-replies.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement
@@ -27,16 +28,6 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
-function reply(text: string): Response {
-  const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
   throw new Error(`not reached: ${what}`);
@@ -55,7 +46,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const modelEndpoint = await loopbackModel(t, async (_url, init) => {
     wires.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (++requests === 1) { asked.resolve(); await held.promise; }
-    return reply("好的。");
+    return reply(undefined, "好的。");
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,

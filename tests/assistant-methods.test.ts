@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { toolField } from "./fixtures/connector-assistant-model.js";
 import { observeRoundCatalog, roundCatalogResult, roundMaterialText, roundPointers } from "./fixtures/round-parts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -49,18 +50,6 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   throw new Error(`Expected ${what} not reached`);
 }
 
-function reply(text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 function methodRows(text: string) {
   return JSON.parse(text.split("\n")[1]!) as Array<Record<string, unknown>>;
 }
@@ -98,7 +87,7 @@ test("a method a Plugin offers for business work is declared with business tools
 test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant; one the person chose goes with that round only, by its SkillSelection, and its use is recorded", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
   const requests: string[] = [], calls: { name: string; input: unknown }[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const call = calls.shift();
     return call ? cogniaScriptedResponse(call) : reply();
@@ -450,7 +439,7 @@ test("BL-1002 a named method from an installed code package reaches the SDK read
   const last = "🌱 Keep the final line.\r\n末尾 $ARGUMENTS {{field}}";
   const body = "逐行核对证据。\r\n".repeat(8_000) + last;
   const calls: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const request = JSON.parse(raw) as { tools?: { name: string }[] };
     if (!request.tools?.some(tool => tool.name === "read-capability")) return reply();
@@ -509,7 +498,7 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
   const author = packageAuthor();
   let beforePage: () => Promise<void>;
   let pageId: unknown;
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     // The service can make other one-shot calls. Drive only a round with the actual capability reader.
     const request = JSON.parse(body) as { tools?: { name: string }[] };
@@ -536,7 +525,7 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
         return cogniaScriptedResponse({ name: "read-round-text", input: { id: pageId, offset: units - 90 } });
       }
     }
-    return reply("已按会议纪要方法整理完成。");
+    return reply(undefined, "已按会议纪要方法整理完成。");
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7b5d4b53-08ca-4b9b-b88c-8de9560ab7f1", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
@@ -628,7 +617,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
     action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async () => reply("好的。")));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => reply(undefined, "好的。")));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "bd7981cf-36e1-4663-b548-333a670b85cc", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
@@ -699,7 +688,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   const deliveredActions = () => JSON.parse(joinedParts("undone")).map((item: { action: ReturnType<typeof actionFor> }) => item.action);
   const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(20_001, "做") + "最后一句";
   let currentMethods: SkillCatalogEntry[] = manyMethods;
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async () => reply("收到。")));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => reply(undefined, "收到。")));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7c95414d-6246-4da7-9cfa-4fa15ff28b1e", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", context_tokens: 1_000_000 }),

@@ -92,6 +92,8 @@ test("RAC-382 S-84 molis-work plugin install installs in one step and replays cl
   const installed = await env.cli([file, env.project.project_id]);
   assert.equal(installed.code, 0, installed.stderr);
   assert.equal(json(installed.stdout).installed.plugin_id, PACKAGE_PLUGIN_ID);
+  const { "workbench.plugins.install.not-fully-separated": trust } = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+  assert.ok(trust && installed.stderr.includes(trust), "the terminal says what the install sheet says: " + installed.stderr);
   assert.equal((await env.records()).length, 1);
   const repeated = await env.cli([file, env.project.project_id]);
   assert.equal(repeated.code, 0, repeated.stderr);

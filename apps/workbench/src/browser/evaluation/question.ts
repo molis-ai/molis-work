@@ -59,6 +59,7 @@ export const SET_NAMES: Readonly<Record<EvaluationSetId, { readonly name: string
   mainline: { name: "workbench.settings-evaluation.set-mainline", about: "workbench.settings-evaluation.set-mainline-about" },
   scenes: { name: "workbench.settings-evaluation.set-scenes", about: "workbench.settings-evaluation.set-scenes-about" },
   longmemeval: { name: "workbench.settings-evaluation.set-longmemeval", about: "workbench.settings-evaluation.set-longmemeval-about" },
+  studio: { name: "workbench.settings-evaluation.set-studio", about: "workbench.settings-evaluation.set-studio-about" },
 };
 
 /** A question's title: a shipped one's in the reader's language, the person's own as they wrote it. */

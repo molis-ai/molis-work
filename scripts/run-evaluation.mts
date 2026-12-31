@@ -5,8 +5,8 @@
  *   pnpm eval:run --verify-reproducible             run twice in two fresh scratch Homes and assert identical verdicts, stages, unknowns & metrics
  *   pnpm eval:run --mode live                       run against Gemini series (`gemini-2.5-flash` by default; skips cleanly without GEMINI_API_KEY)
  *   pnpm eval:run --mode live --model gemini-2.5-pro --require-live --json <out.json>
- *   pnpm eval:run --questions all|board|report|tool|proof|documents|time|sources|surfaces|memory|matters|patterns|mainline|scenes|longmemeval|<sample IDs, comma-separated> [--times 3] [--memory off|by-day]
- *                                                   do the shipped questions as the settings page does: one round, each in a Home of its own
+ *   pnpm eval:run --questions all|board|report|tool|proof|documents|time|sources|surfaces|memory|matters|patterns|mainline|scenes|longmemeval|studio|<sample IDs, comma-separated> [--times 3] [--memory off|by-day]
+ *                                                   do the shipped questions as the settings page does: one round, each in a Home of its own; `all` leaves out `studio`
  *
  * Safety invariants:
  *   - Strictly refuses `~/.molis-work`, any directory inside it, or any directory containing it (exit 2 before touching disk).

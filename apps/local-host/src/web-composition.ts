@@ -47,7 +47,6 @@ export interface LocalWebPlatform {
   withCatalog: LocalWebCatalogRunner;
   openCatalog?(options: MolisWorkProjectCatalogOptions): Promise<MolisWorkProjectCatalog>;
   desktopRenderer: WorkbenchRendererPorts["desktop"];
-  cliAvailability(): Promise<Record<string, boolean>>;
   nativeDesktopBootstrapScript: string;
   ptyClientFilePath(): string;
 }
@@ -73,7 +72,7 @@ export function createLocalWebComposition(
   const projectPagesHttp = createLocalProjectPagesHttp({ withCatalog, renderer: workbenchRenderer, pageCsp: PAGE_CSP });
   const handleOnboarding = createLocalOnboardingHttp({
     withCatalog, renderOnboarding: workbenchRenderer.renderMolisWorkOnboarding,
-    cliAvailability: platform.cliAvailability, pageCsp: PAGE_CSP,
+    pageCsp: PAGE_CSP,
   });
   const periodicTasks = createPeriodicTasks();
   failInterruptedCliAuthorizations(home);

@@ -186,7 +186,7 @@ test("words being written for a step are still there when the AI starts that ste
     }
   });
   const { side } = await work("Write the guide."), tasks = "document.querySelector('[data-coding-tasks]')";
-  const step = "[data-coding-tasks] button[data-task=guide][data-step-change]", field = `${tasks}.querySelector('.mw-step-change__words textarea')`;
+  const step = "[data-coding-tasks] button[data-task=guide][data-step-change]", field = `${tasks}.querySelector('[data-step-words] textarea')`;
   await side.waitFor(`document.querySelector('${step}')?.textContent.includes('Write the guide')`, 30_000);
   await side.click(step, 1, "center", 30_000);
   await side.waitFor(field);
@@ -238,7 +238,7 @@ for (const narrow of [false, true]) test("a step whose reply the person stopped 
   await frame.waitFor(own, 30_000);
   assert.equal(await side.evaluate("!!document.querySelector('[data-board-go-on]')"), false);
   await side.click("[data-coding-tasks] button[data-task=guide][data-step-change]", 1, "center", 30_000);
-  const field = "document.querySelector('[data-coding-tasks] .mw-step-change__words textarea')";
+  const field = "document.querySelector('[data-coding-tasks] [data-step-words] textarea')";
   await side.waitFor(field);
   await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));area.form.requestSubmit();})()`);
   // The change is said where it was made, and the one press is still the round's own.

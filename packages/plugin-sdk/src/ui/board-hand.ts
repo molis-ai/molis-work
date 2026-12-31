@@ -1,13 +1,16 @@
 /// <reference lib="dom" />
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { renderMenu, renderMenuItem } from "./feedback.js";
+import { isCraftStill, motionCurve, motionDuration } from "../browser/floating-and-ime.js";
 import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
-import { renderButton } from "./state-ring.js";
+import { icon, renderButton } from "./state-ring.js";
 import { format, t } from "#ui-text";
 
 /**
- * The person's hand on a conversation's board (115-2A), the same on every page that shows one: pressing a step nobody has begun opens its
- * changes right under it, and a new step is written at the end of the list. Each change goes out at once and the board as followed shows
- * what came of it; nothing here keeps a copy of a step.
+ * The person's hand on a conversation's board (115-2A), the same on every page that shows one: pressing a step nobody has begun lets its
+ * words be written in its own line, with what else can change of it in quiet lines right under, and a new step is written at the end of
+ * the list. Each change goes out at once and the board as followed shows what came of it; nothing here keeps a copy of a step.
+ * The choices are menus anchored under their words: the page that draws a board installs `installAnchoredMenu` (a plugin's frame has it).
  */
 export interface BoardHand {
   /** The step whose changes are open, or `NEW_STEP` while a new one is being written. */
@@ -35,29 +38,57 @@ export interface BoardNow {
 const NEW_STEP = "+";
 const ENDED: ReadonlySet<AgentBoardTask["state"]> = /* @__PURE__ */ new Set(["done", "failed", "skipped"]);
 
-const option = (value: string, label: string, chosen: boolean, more = "") => `<option value="${escapeHtml(value)}"${chosen ? " selected" : ""}${more}>${escapeHtml(label)}</option>`;
-const choice = (part: string, label: string, options: string) =>
-  `<label class="mw-step-change__${part}"><span>${escapeHtml(label)}</span><select class="mw-select mw-select--sm" data-mw-select-skip="true" data-step-${part}>${options}</select></label>`;
+/** The field of a step's words: a plain writing surface (`data-plain-field`) in the line's own type, with no box. What sends the words is shown while they are written. */
+const FIELD = ".mw-step-words textarea";
 const words = (value: string, label: string, ok: string, attrs: Record<string, AttrValue>) =>
-  `<form class="mw-step-change__words"${renderAttrs(attrs)}><textarea class="mw-textarea" rows="1" data-fit name="words" required aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}">${escapeHtml(value)}</textarea>${renderButton({ label: ok, type: "submit", variant: "secondary", size: "sm" })}</form>`;
+  `<form class="mw-step-words"${renderAttrs(attrs)}><textarea rows="1" data-fit data-plain-field name="words" required aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}">${escapeHtml(value)}</textarea>`
+  + `<button type="submit" class="mw-step-words__send" aria-label="${escapeHtml(ok)}" title="${escapeHtml(ok)}"><kbd aria-hidden="true">↵</kbd></button></form>`;
 
-/** What can be changed of one step: its words (`writing`: as the person has them so far), what comes first, who does it, or that it is done at all. */
-export function renderStepChange(task: AgentBoardTask, tasks: readonly AgentBoardTask[], depth: number, writing = task.title): string {
+/** A menu is found by its id, and the same step can stand open on two boards of one page: each hand names its menus apart. */
+const MENUS = new WeakMap<BoardHand, string>();
+const menusOf = (hand: BoardHand) => MENUS.get(hand) ?? (MENUS.set(hand, `mw-step-${Math.random().toString(36).slice(2, 10)}`), MENUS.get(hand)!);
+/**
+ * One thing chosen of a step: what holds now, said in words, and the choices in a menu under them. What holds takes no press. The words
+ * and the menu each stand right in the step's changes under a name of their own, so a page that draws the board anew keeps both where
+ * they are (the keyboard on the words, an open menu open) and only puts what they say.
+ */
+const choice = (id: string, part: "order" | "who", label: string, now: string, choices: ReadonlyArray<readonly [value: string, label: string, chosen: boolean]>) =>
+  `<button type="button" class="mw-step-pick mw-step-pick--${part}" id="${escapeHtml(id)}-button" data-anchored-menu popovertarget="${escapeHtml(id)}" aria-controls="${escapeHtml(id)}" aria-haspopup="menu" aria-expanded="false" title="${escapeHtml(label)}">`
+  + `<span class="mw-sr-only">${escapeHtml(label)}</span><span class="mw-step-pick__now">${escapeHtml(now)}</span>${icon("chevron-down")}</button>`
+  + renderMenu({ labelledBy: `${id}-button`, className: `mw-anchored-menu mw-step-menu--${part}`, attrs: { id, popover: "auto" },
+    items: choices.map(([value, text, chosen]) => renderMenuItem({ label: text, checked: chosen, ...(chosen ? {} : { attrs: { [`data-step-${part}`]: value } }) })).join("") });
+
+/**
+ * A step's own words, where its name stood while its changes are open: written in the line, sent with Enter or the key after them. The
+ * mark after the field puts the changes away again.
+ */
+export function renderStepWords(task: AgentBoardTask, writing = task.title): string {
+  const close = t.text("common.board.change-of", { title: task.title });
+  return words(writing, t.text("common.board.words"), t.text("common.board.words-ok"), { "data-step-words": "" })
+    + `<button type="button" class="mw-task-line__more" data-step-close aria-expanded="true" aria-label="${escapeHtml(close)}" title="${escapeHtml(close)}">${icon("more")}</button>`;
+}
+
+/** What else can be changed of one step, under its line: what comes first, who does it, or that it is done at all. `hand` names its menus. */
+export function renderStepChange(task: AgentBoardTask, tasks: readonly AgentBoardTask[], depth: number, hand: BoardHand): string {
   const known = new Map(tasks.map(one => [one.id, one])), first = (task.after ?? []).flatMap(id => { const one = known.get(id); return one && one.state !== "done" ? [one] : []; });
   const parents = new Set(tasks.map(one => one.parent)), mine = task.holder?.kind === "person";
   // A followed session never ends, and a step that holds others is a heading: neither is something to come after.
   const before = tasks.filter(one => one.id !== task.id && !ENDED.has(one.state) && !parents.has(one.id) && one.holder?.kind !== "external");
-  const waits = first.length === 1 ? first[0]!.id : "";
-  const order = (first.length > 1 || waits && !before.some(one => one.id === waits) ? option("\n", t.text("common.board.order-several", { steps: format.list.text(first.map(one => one.title)) }), true, " disabled") : "")
-    + option("", t.text("common.board.order-free"), first.length === 0) + before.map(one => option(one.id, t.text("common.board.order-after", { title: one.title }), one.id === waits)).join("");
-  const who = (task.holder?.kind === "role" ? option("\n", t.text("common.board.who-role"), true, " disabled") : "")
-    + option("session", t.text("common.board.who-ai"), !mine && task.holder?.kind !== "role") + option("me", t.text("common.board.who-me"), mine);
+  const waits = first.length === 1 && before.some(one => one.id === first[0]!.id) ? first[0]!.id : "";
+  // Two it waits for, or one that is not among the choices, are said as they are: none of the choices holds then.
+  const order = first.length === 0 ? t.text("common.board.order-free") : waits ? t.text("common.board.order-after", { title: first[0]!.title })
+    : t.text("common.board.order-several", { steps: format.list.text(first.map(one => one.title)) });
+  const role = task.holder?.kind === "role", who = role ? t.text("common.board.who-role") : t.text(mine ? "common.board.who-me" : "common.board.who-ai");
+  const id = `${menusOf(hand)}-${task.id}`;
   const act = (label: string, attrs: Record<string, AttrValue>) => renderButton({ label, variant: "ghost", size: "sm", attrs });
   return `<div class="mw-step-change" data-task="${escapeHtml(task.id)}/change" data-step="${escapeHtml(task.id)}" role="group" aria-label="${escapeHtml(t.text("common.board.change-of", { title: task.title }))}"${depth ? ` style="--depth:${depth}"` : ""}>`
-    + words(writing, t.text("common.board.words"), t.text("common.board.words-ok"), { "data-step-words": "" })
-    + choice("order", t.text("common.board.order"), order) + choice("who", t.text("common.board.who"), who)
-    + (mine && !first.length ? `<input class="mw-input mw-step-change__note" type="text" name="note" data-step-note placeholder="${escapeHtml(t.text("common.board.note"))}" aria-label="${escapeHtml(t.text("common.board.note"))}">` : "")
-    + `<div class="mw-step-change__acts">${mine && !first.length ? act(t.text("common.board.done"), { "data-step-result": "succeeded" }) + act(t.text("common.board.not-done"), { "data-step-result": "failed" }) : ""}${act(t.text("common.board.remove"), { "data-step-remove": "" })}</div></div>`;
+    + choice(`${id}-order`, "order", t.text("common.board.order"), order,
+      [["", t.text("common.board.order-free"), first.length === 0], ...before.map(one => [one.id, t.text("common.board.order-after", { title: one.title }), one.id === waits] as const)])
+    + choice(`${id}-who`, "who", t.text("common.board.who"), who, [["session", t.text("common.board.who-ai"), !mine && !role], ["me", t.text("common.board.who-me"), mine]])
+    + renderButton({ label: t.text("common.board.remove"), variant: "ghost", size: "sm", icon: "trash", iconOnly: true, className: "mw-step-change__remove", attrs: { "data-step-remove": "", title: t.text("common.board.remove") } })
+    + (mine && !first.length ? `<input class="mw-step-change__note" type="text" name="note" data-plain-field data-step-note placeholder="${escapeHtml(t.text("common.board.note"))}" aria-label="${escapeHtml(t.text("common.board.note"))}">`
+      + `<div class="mw-step-change__acts">${act(t.text("common.board.done"), { "data-step-result": "succeeded" })}${act(t.text("common.board.not-done"), { "data-step-result": "failed" })}</div>` : "")
+    + "</div>";
 }
 
 /** Whether 「接着做」 has something to go on with: a step the AI can begin, and none under way. Not when all that is left waits for the person first. */
@@ -94,16 +125,19 @@ export function renderBoardSaid(hand: BoardHand, tasks: readonly AgentBoardTask[
 /** The end of the list: where a new step is written, and what became of a change that stands under no step. */
 export function renderBoardFoot(hand: BoardHand, tasks: readonly AgentBoardTask[]): string {
   const add = hand.at === NEW_STEP
-    ? `<div class="mw-step-add" data-task="${NEW_STEP}">${words(hand.words ?? "", t.text("common.board.add-words"), t.text("common.board.add-ok"), { "data-step-new": "" })}</div>`
+    ? `<div class="mw-step-add" data-task="${NEW_STEP}" data-step-writing>${words(hand.words ?? "", t.text("common.board.add-words"), t.text("common.board.add-ok"), { "data-step-new": "" })}</div>`
     : `<button type="button" class="mw-step-add" data-task="${NEW_STEP}" data-step-add>${escapeHtml(t.text("common.board.add"))}</button>`;
   return add + (saidUnder(hand, tasks) === undefined ? renderBoardSaid(hand, tasks) : "");
 }
 
-const toNewStep = (place: HTMLElement) => {
-  const area = place.querySelector<HTMLTextAreaElement>("[data-step-new] textarea");
+const toEnd = (area: HTMLTextAreaElement | null) => {
   area?.focus({ preventScroll: true });
   area?.setSelectionRange(area.value.length, area.value.length);
 };
+const toNewStep = (place: HTMLElement) => toEnd(place.querySelector<HTMLTextAreaElement>("[data-step-new] textarea"));
+/** A step just opened is written in at once. Where a touch keyboard would cover the board for it, the hand stays on the line until the words are pressed. */
+const toWords = (place: HTMLElement) => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches
+  ? place.querySelector<HTMLElement>("[data-step-close]")?.focus({ preventScroll: true }) : toEnd(place.querySelector<HTMLTextAreaElement>("[data-step-words] textarea"));
 
 /**
  * Called before the board is drawn again. While the person writes other words for a step, the step may begin, or the connection may be cut
@@ -114,7 +148,7 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
   if (hand.at === undefined || hand.busy || tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
-  const area = place.querySelector<HTMLTextAreaElement>(".mw-step-change__words textarea");
+  const area = place.querySelector<HTMLTextAreaElement>(`[data-step-words] textarea`);
   if (area && area.value.trim() && area.value !== area.defaultValue) hand.words = area.value;
   if (!tasks) return;
   if (hand.words === undefined) { delete hand.at; return; }
@@ -129,8 +163,8 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
  * person is writing in it must not be put anew for it.
  */
 export function carryFit(drawn: ParentNode, next: ParentNode): void {
-  const field = ".mw-step-change__words textarea", sized = drawn.querySelector(field)?.getAttribute("style");
-  if (sized) next.querySelector(field)?.setAttribute("style", sized);
+  const sized = drawn.querySelector(FIELD)?.getAttribute("style");
+  if (sized) next.querySelector(FIELD)?.setAttribute("style", sized);
 }
 
 /**
@@ -151,10 +185,23 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     return row instanceof HTMLElement ? row.dataset.task : undefined;
   };
   const about = (id: string | undefined) => { if (id === undefined) delete hand.on; else hand.on = id; };
-  /** `field`: what the person used. One that writes a new step is there again for the next; a choice that was not taken goes back to what holds. */
-  const send = async (change: AgentBoardChange, field?: HTMLFormElement | HTMLSelectElement) => {
-    const back = () => { if (field instanceof HTMLSelectElement) for (const one of Array.from(field.options)) one.selected = one.defaultSelected; };
-    if (hand.busy) { back(); return; }
+  /** The step whose changes are open, as drawn: how much room its line and what stands under it take. None where the page keeps still. */
+  const room = () => {
+    const row = place.querySelector<HTMLElement>(".mw-task-line[data-step]");
+    if (!row || isCraftStill()) return undefined;
+    const end = place.querySelector<HTMLElement>(".mw-step-change") ?? row;
+    return { id: row.dataset.step ?? "", height: end.getBoundingClientRect().bottom + (Number.parseFloat(getComputedStyle(end).marginBottom) || 0) - row.getBoundingClientRect().top };
+  };
+  /** What closed gives its room back the way it took it: the lines after it come up over `--dur-hover`, not at once. */
+  const giveBack = (was: ReturnType<typeof room>) => {
+    const row = was && [...place.querySelectorAll<HTMLElement>(".mw-task-line")].find(one => one.dataset.task === was.id);
+    if (!row || row.hasAttribute("data-step")) return;
+    const left = was!.height - row.getBoundingClientRect().height;
+    if (left > 1) row.animate([{ marginBottom: `${left}px` }, { marginBottom: "0px" }], { duration: motionDuration("--dur-hover", 130), easing: motionCurve() });
+  };
+  /** `field`: the words the person sent. One that writes a new step is there again for the next. A choice is drawn from the board, so one that was not taken shows what holds. */
+  const send = async (change: AgentBoardChange, field?: HTMLFormElement) => {
+    if (hand.busy) return;
     const held = place.contains(document.activeElement), left = change.kind === "remove" ? above(change.node) : undefined;
     // As the person made it: another round may be under way by the time the answer is here.
     const shown = hand.now?.round ?? "";
@@ -165,7 +212,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       const { node, told } = await does.change(change);
       // Other words make it another step, in the same place.
       if (change.kind !== "add") about(change.kind === "remove" ? left : node);
-      if (field instanceof HTMLFormElement) {
+      if (field) {
         const area = field.querySelector("textarea")!;
         area.value = "";
         globalThis.window?.molisFit?.(area);
@@ -177,14 +224,17 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       if (told) delete hand.over; else hand.over = shown;
     } catch (error) {
       refuse(error);
-      back();
       // What the person wrote is kept, whatever went wrong. Where the step had begun meanwhile it can still be asked for as a new one.
       if (change.kind === "rename") hand.words = change.title;
       if ((error as { code?: unknown }).code === "agent.board_step_started") { hand.at = NEW_STEP; about(NEW_STEP); }
     } finally {
       delete hand.busy;
+      const was = room();
       does.redraw();
+      giveBack(was);
       if (hand.at === NEW_STEP) toNewStep(place); else if (held && hand.at === undefined) land();
+      // The choice was drawn anew with what holds now: the keyboard stays on it.
+      else if (held && (change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
     }
   };
   /** The way on stays until a round runs: one that could not start is asked for again. */
@@ -202,30 +252,35 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     if (at === undefined) delete hand.at; else hand.at = at;
     delete hand.words;
     delete hand.said;
+    const was = room();
     does.redraw();
-    if (at === NEW_STEP) toNewStep(place); else if (held) land(at ?? left);
+    giveBack(was);
+    if (at === NEW_STEP) toNewStep(place);
+    else if (at !== undefined) toWords(place);
+    else if (held) land(left);
   };
   return {
     click(event: Event): boolean {
       const line = part(event, "[data-step-change]"), add = part(event, "[data-step-add]"), remove = part(event, "[data-step-remove]"), result = part(event, "[data-step-result]");
+      const order = part(event, "[data-step-order]"), who = part(event, "[data-step-who]");
       if (line) {
         move(hand.at === line.dataset.task ? undefined : line.dataset.task);
         // One that stopped on the way has a record too: the page opens it beside the changes.
         return line.dataset.stepChange !== "also";
       }
-      if (add) move(NEW_STEP);
+      // A press in a choice's menu is taken here, so the page's own listener never closes the menu: it is closed as a menu is.
+      part(event, ".mw-step-change .mw-anchored-menu [role]")?.closest<HTMLElement>(".mw-anchored-menu")?.hidePopover();
+      if (part(event, "[data-step-close]")) move(undefined);
+      else if (add) move(NEW_STEP);
       else if (remove) void send({ kind: "remove", node: stepOf(remove) });
+      else if (order) void send({ kind: "order", node: stepOf(order), after: order.dataset.stepOrder || null });
+      else if (who) void send({ kind: "assign", node: stepOf(who), to: who.dataset.stepWho === "me" ? "me" : "session" });
       else if (result) {
         const note = result.closest(".mw-step-change")?.querySelector<HTMLInputElement>("[data-step-note]")?.value ?? "";
         void send({ kind: "resolve", node: stepOf(result), state: result.dataset.stepResult === "failed" ? "failed" : "succeeded", ...(note.trim() ? { note } : {}) });
       } else if (part(event, "[data-board-go-on]")) void goOn();
-      else return Boolean(part(event, ".mw-step-change, .mw-step-add"));
+      else return Boolean(part(event, ".mw-step-change, .mw-step-add, .mw-task-line[data-step]"));
       return true;
-    },
-    choose(event: Event): void {
-      const order = part(event, "[data-step-order]") as HTMLSelectElement | null, who = part(event, "[data-step-who]") as HTMLSelectElement | null;
-      if (order) void send({ kind: "order", node: stepOf(order), after: order.value || null }, order);
-      else if (who) void send({ kind: "assign", node: stepOf(who), to: who.value === "me" ? "me" : "session" }, who);
     },
     submit(event: Event): void {
       const form = part(event, "[data-step-words], [data-step-new]") as HTMLFormElement | null, title = form?.querySelector("textarea")?.value ?? "";
@@ -235,7 +290,8 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     },
     /** Enter sends the words, Shift+Enter breaks the line, Escape puts the changes away. */
     keydown(event: KeyboardEvent): boolean {
-      const area = part(event, ".mw-step-change, .mw-step-add:not(button)");
+      // A choice's menu keeps its own keys: the arrows move in it, and Escape closes it before it closes anything else.
+      const area = part(event, ".mw-anchored-menu") ? null : part(event, ".mw-step-change, .mw-step-add:not(button), .mw-task-line[data-step]");
       if (!area) return false;
       if (event.isComposing || event.keyCode === 229) return true;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); move(undefined); }

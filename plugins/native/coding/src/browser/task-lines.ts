@@ -174,7 +174,6 @@ export function boardActions(place: HTMLElement, scope: { readonly signal: Abort
   const changes = () => boardHand(place, hand(), { change: does.change, goOn: does.goOn, redraw: does.redraw, explain: error => molisWorkRequest.text(error) });
   const fold = (line: HTMLElement) => { opened()[line.dataset.task!] = line.getAttribute("aria-expanded") !== "true"; does.redraw(); };
   const listen = (name: string, heard: (event: Event) => void) => place.addEventListener(name, heard, { signal: scope.signal });
-  listen("change", event => changes().choose(event));
   listen("submit", event => changes().submit(event));
   listen("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("button");

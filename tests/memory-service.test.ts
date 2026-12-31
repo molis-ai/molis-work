@@ -899,13 +899,13 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
 
   const exact = await memory.write(work(11), { text: typedText, said: typedText }, { originals: [typedText] });
   assert.deepEqual([exact.outcome, exact.memory!.memory_id, exact.memory!.source], ["duplicate", spaced.memory!.memory_id, "said"]);
-  assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said", text: automaticText,
+  assert.deepEqual(exact.memory!.evidence.slice(1, 3), spaced.originals.map(source => ({ kind: "said", text: automaticText,
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
   "both canonical original identities remain exact, with the words quoted");
   const changes = env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200);
   assert.ok(changes.some(change => change.memory_id === spaced.memory!.memory_id), "the ledger records the affected memory");
   assert.doesNotMatch(JSON.stringify(changes), /复购率|北极星/u, "the ledger holds neither part of the original words");
-  assert.deepEqual(exact.memory!.evidence.slice(2).map(one => [one.kind, one.text]), [["work", undefined], ["said", typedText]], "the work they were said in, and what the person typed since");
+  assert.deepEqual([exact.memory!.evidence[0], ...exact.memory!.evidence.slice(3)].map(one => [one!.kind, one!.text]), [["said", typedText], ["work", undefined]], "what the person typed since comes first, the work they were said in last");
 
   const variants = ["Use short headings", "use short headings", "Use  short headings", "Use\r\nshort headings", "Use short headings."];
   const original = await memory.write(person(), { text: variants[0]! });

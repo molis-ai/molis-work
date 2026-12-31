@@ -8,7 +8,7 @@ Only what will still help with other work after this one:
 - convention: what has been agreed for this project.
 - fact: background they told you about themselves or this project, such as who looks after what, where something is, and what holds until when. It counts just as much when it comes along with a task.
 - experience: in what situation something went wrong or worked, and the way out. That it failed once does not mean it always does.
-A correction ("not like this, …") and an approval ("yes, exactly this way from now on") both count.
+A correction ("not like this, …") and an approval ("yes, exactly this way from now on") both count, when what they say goes beyond the piece of work at hand.
 
 Most messages hold nothing of this. Then return no drafts.
 
@@ -28,7 +28,7 @@ suggested_basis: explicit when text says what the quote says, only tidied up. in
 slot_id: from destinations, by kind. What you draft applies only where this work belongs; never write in text that it applies elsewhere.
 card: the id from cards whose keeps line fits. Omit it when none does.
 applies_when.task: the situation it is limited to, such as writing a weekly report. Omit it when there is none. If the destination has a task, copy it exactly or omit it.
-until: the last day it holds, when they said it is only for a while. Naming the day in text is not enough: this field is what ends it. The day comes after said_on, so near the end of a year look at the year too. Such an exception is a new draft and never replaces the lasting one.
+until: the last day it holds, when they said it is only for a while. Naming the day in text is not enough: this field is what ends it. The day is never before said_on, so near the end of a year look at the year too. Such an exception is a new draft and never replaces the lasting one.
 check_first: true when it may well have changed by the time it is used, such as a permission, a quota, a price, a version or who is on duty; how the person lives or likes things done is not of this kind. Then say in text which day it was so.
 
 ## Change before you add

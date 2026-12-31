@@ -445,7 +445,7 @@ export function prepareMemoryExtraction(
       ...(task === undefined ? {} : { task }),
       slots: {},
     };
-    // Named for what it is, so that a slip of the pen puts a draft nowhere instead of in place of another memory.
+    // Named for which memory and which kind it is, not by a number counted out of a long list.
     const id = group.slots[slot.meta.kind!] ??= `${group.replacement ?? "new"}:${slot.meta.kind!}${task === undefined ? "" : `:${slots.size}`}`;
     slots.set(id, [...slots.get(id) ?? [], slot]);
     destinations.set(key, group);

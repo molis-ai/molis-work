@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CONVERSATIONS_READ_PERMISSION, conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
@@ -20,9 +21,9 @@ import { directCallOf } from "./fixtures/prompt-body.js";
  * up at night, and is gone with what rested on it once forgotten; a restart changes none of it. Only the model's answers are scripted.
  */
 const EVIDENCE = process.env.MOLIS_TURN_SHOTS;
-const FIRST = "以后回复先给结论", NOTICE = "以后给住户的通知都先写时间和地点", RIGHTED = "给住户的通知改成先写要他们做什么，时间放第二句", HIDDEN = "以后标题都用蓝色";
+const FIRST = "以后回复先给结论", NOTICE = "以后给住户的通知都先写时间和地点", RIGHTED = "给住户的通知改成先写要他们做什么，时间放第二句", HIDDEN = "以后标题都用蓝色", SEEN = "以后落款都写物业服务中心";
 /** What the model draws out of each message, and the card it puts it on. */
-const DRAWN: Record<string, { kind: string; card: string; over?: string }> = { [FIRST]: { kind: "preference", card: "工作方式" }, [NOTICE]: { kind: "convention", card: "通知" }, [RIGHTED]: { kind: "convention", card: "通知", over: NOTICE }, [HIDDEN]: { kind: "preference", card: "通知" } };
+const DRAWN: Record<string, { kind: string; card: string; over?: string }> = { [FIRST]: { kind: "preference", card: "工作方式" }, [NOTICE]: { kind: "convention", card: "通知" }, [RIGHTED]: { kind: "convention", card: "通知", over: NOTICE }, [HIDDEN]: { kind: "preference", card: "通知" }, [SEEN]: { kind: "convention", card: "通知" } };
 
 test("what was said once is kept, used, put right, let in and out of a space, summed up at night and forgotten, in one Home", { timeout: 300_000 }, async t => {
   const extractions: string[] = [];
@@ -37,7 +38,7 @@ test("what was said once is kept, used, put right, let in and out of a space, su
     }) });
   } });
   const { home, page } = at, here = home.project.project_id, there = home.other.project_id;
-  const own = bindActionClient(home.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  const own = bindActionClient(home.host.homeActionClient(), () => person([...MEMORY_PERMISSIONS, CONVERSATIONS_READ_PERMISSION]));
   const shot = async (name: string) => { if (!EVIDENCE) return; await new Promise(resolve => setTimeout(resolve, 400)); await mkdir(EVIDENCE, { recursive: true }); await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" })).data, "base64")); };
   const until = (expression: string) => page.wait(expression, { timeoutMs: 30_000 });
   const all = async () => (await own.invoke(memoryActions.list, {})).items, one = async (text: string) => { const found = (await all()).find(item => item.text === text); assert.ok(found, `${text}\n${JSON.stringify((await all()).map(item => item.text))}`); return found; };
@@ -96,8 +97,11 @@ test("what was said once is kept, used, put right, let in and out of a space, su
 
   // Unseen: nothing is kept of it, and it is not found later.
   await say(HIDDEN, { incognito: true });
-  await say("好");
+  await say(SEEN);
+  await soon(async () => (await all()).some(item => item.text === SEEN), "what was said after it was not kept");
   assert.ok(!extractions.includes(HIDDEN) && !(await all()).some(item => item.text === HIDDEN));
+  const found = async (query: string) => (await own.invoke(conversationActions.search, { query, all: true, from: "molis" })).conversations.length;
+  assert.deepEqual([await found("都用蓝色"), await found("时间放第二句")], [0, 1]);
 
   await memories(); await shot("walk-02-page");
   await page.click(`[data-memory-page] [data-memory-row="${(await one(RIGHTED)).memory_id}"] .memory-row__open`);
@@ -132,6 +136,7 @@ test("what was said once is kept, used, put right, let in and out of a space, su
   await own.invoke(memoryActions.takeBack, { forget_id: forgetting.forget_id });
   assert.deepEqual(await live(), both, "taken back in time, both are as they were");
   await own.invoke(memoryActions.forget, { memory_ids: [(await one(RIGHTED)).memory_id] });
+  assert.deepEqual(await live(), []);
   // No key of a service gets in, whoever writes it.
   const key = "sk-ant-api03-" + "A1b2C3d4".repeat(12);
   assert.equal((await own.invoke(memoryActions.write, { text: `模型服务的密钥是 ${key}`, kind: "convention", spaces: [here] })).outcome, "refused");
@@ -141,4 +146,5 @@ test("what was said once is kept, used, put right, let in and out of a space, su
   await home.restart();
   const again = bindActionClient(home.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   assert.deepEqual((await again.invoke(memoryActions.list, {})).items.map(item => item.text).sort(), kept);
+  assert.ok(!kept.some(text => [RIGHTED, SUM].includes(text)));
 });

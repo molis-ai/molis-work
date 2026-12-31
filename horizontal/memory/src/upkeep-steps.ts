@@ -210,7 +210,7 @@ async function loadSnapshot(
 function mergedChange(step: Step, before: UpkeepSnapshot, removed: UpkeepSnapshot) {
   const facts = factsOf({ memory_id: step.memory_id, version: before.version, text: before.text, origin: before.snapshot.origin, meta: before.snapshot.meta, tags: [], tombstoned: false, created_at_ms: 0, updated_at_ms: 0 });
   const other = factsOf({ memory_id: step.drop!.memory_id, version: removed.version, text: removed.text, origin: removed.snapshot.origin, meta: removed.snapshot.meta, tags: [], tombstoned: false, created_at_ms: 0, updated_at_ms: 0 });
-  const evidence = [...facts.evidence, ...other.evidence.filter(item => !facts.evidence.some(existing => isDeepStrictEqual(existing, item)))].slice(-6);
+  const evidence = [...facts.evidence, ...other.evidence.filter(item => !facts.evidence.some(existing => isDeepStrictEqual(existing, item)))].slice(0, 6);
   return { text: before.text, meta: toEntryMeta({ ...facts, evidence }, before.snapshot.meta) };
 }
 

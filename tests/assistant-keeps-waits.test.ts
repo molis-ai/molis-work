@@ -73,7 +73,7 @@ async function conversation(t: TestContext, script: Reply[], helper?: () => Prom
   /** The helper the conversation sent off first. */
   const helperId = async () => {
     const { work, rounds } = await read();
-    return (await agentHost.adapter("prologue").subagents!.list({ runtime_id: "prologue", session_id: work.session_id!, run_id: rounds[0]!.run_id }))[0]!.subagent_id;
+    return (await agentHost.adapter("prologue").subagents!.list({ session_id: work.session_id!, run_id: rounds[0]!.run_id }))[0]!.subagent_id;
   };
   return { f, at, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
 }

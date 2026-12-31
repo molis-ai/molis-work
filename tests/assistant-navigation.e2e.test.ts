@@ -210,6 +210,9 @@ test("a page hands over only its materials while the person's separate draft and
   const files = `Array.from(document.querySelectorAll("[data-strip-key^='file:']"), item => item.innerText)`;
   await page.waitFor(`${files}.length === 1`);
   const selected = await page.evaluate(files);
+  await page.click("[data-assistant-composer] [data-composer-add]");
+  await page.click("[data-assistant-composer] [data-composer-control=new]");
+  await page.waitFor(`${about} === "new" && ${field}.value === "" && ${files}.length === 0`);
   const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   try {
     // User activation is real. The fixture page contributes a single message via the public handover.

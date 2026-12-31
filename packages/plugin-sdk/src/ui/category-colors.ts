@@ -44,7 +44,7 @@ export function categoryPickerStyles(context: "page" | "pane" = "page"): string 
   button.mw-color-dot {
     position: relative; display: grid; place-items: center; width: 32px; height: 32px; min-width: 0; padding: 0;
     background: transparent; border: 0; border-radius: 50%; cursor: pointer;
-    &::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--category); }
+    &::before { content: ""; width: var(--mw-color-dot-size, 22px); aspect-ratio: 1; border-radius: 50%; background: var(--category); }
     &:hover::before { outline: 1px solid var(--ink-soft); outline-offset: 2px; }
     &:is([aria-pressed=true], [aria-current=true])::before { outline: 2px solid var(--ink); outline-offset: 2px; }
     &:is([aria-pressed=true], [aria-current=true])::after {

@@ -8,6 +8,7 @@ import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /** Required Feed actions name Feed as their provider, so a same-named action of another plugin is never allowed in its place. */
 import { FEED_PLUGIN_ID, INBOX_NEXT_USE_ID } from "./identity.js";
 import type { InboxBriefs } from "./content-actions.js";
+import type { InboxSlotChange } from "./judgments.js";
 import { inboxStageEntries, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, type InboxJudgment } from "./projection.js";
 export type { InboxJudgment } from "./projection.js";
 
@@ -15,6 +16,8 @@ export type { InboxJudgment } from "./projection.js";
 export const inboxErrors = defineErrorCodes("inbox", {
   entry_not_found: "not_found",
   invalid: "invalid",
+  /** What a change made has changed again since, so the change is not undone. */
+  conflict: "conflict",
 });
 
 export function isFeedMissingError(error: unknown): boolean {
@@ -337,7 +340,7 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
     subject_kinds: ["inbox_entry"], input_schema: input, output_schema: output,
     // Writing a document waits on a model through Pages and writes nothing of its own here.
     // The status change asks Feed whether the item may come back, and `services.attention` writes only from a waiting action.
-    ...(["inbox.pages.generate", "inbox.judgment.evaluate", "inbox.judgment.write", "inbox.entry.status"].includes(id) ? { scheduling: "concurrent" as const } : {}) });
+    ...(["inbox.pages.generate", "inbox.judgment.evaluate", "inbox.judgment.write", "inbox.judgment.restore", "inbox.entry.status", "inbox.entry.status.undo"].includes(id) ? { scheduling: "concurrent" as const } : {}) });
 
 /**
  * A status change refreshes its entry through the platform once the command has succeeded, so the call asks nothing of its caller after
@@ -346,6 +349,9 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 function entryRefresh<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, invalidates: ["self", "search", "home", "mainline"], result_subject: { id: "entry.entry_key" } } };
 }
+
+type ActionUndo = Pick<ActionDefinition["action"], "undo" | "nothing_to_undo">;
+const undoable = <Input, Output>(definition: ActionDefinition<Input, Output>, undo: ActionUndo): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, ...undo } });
 
 /** It answers with a document in Pages, whose number is no Inbox item's. */
 function answersWithOther<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
@@ -365,6 +371,16 @@ const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台"
       open: { type: "object", properties: { surface: text, id: text }, required: ["surface", "id"] } }, required: ["entry_key", "title", "source_label"] } },
     judgment: { type: "object", required: ["name", "enabled", "available", "reason"] }, judgments: { type: "array", items: judgmentSchema } },
     required: ["entries", "subjects", "judgments"] }, ["inbox:read", "feed:read", "evidence:read"]);
+const slotRule = { type: "object", properties: { capability_id: { type: "string", minLength: 1 }, provider_id: { type: "string", minLength: 1 } }, required: ["capability_id", "provider_id"] } as const;
+/** What a change of the slot replaced; a call that changed nothing has none. */
+const slotChange = { type: "object", properties: { revision: { type: "string", minLength: 1 }, before: { anyOf: [{ type: "null" },
+  { type: "object", properties: { rule: slotRule, enabled: { type: "boolean" }, revision: { type: "string", minLength: 1 } }, required: ["rule", "enabled", "revision"] }] } }, required: ["revision", "before"] } as const;
+const slotUndo: ActionUndo = { undo: { capability_id: "inbox.judgment.restore", input: { change: "change" } } };
+/** The entry as a status change left it: handling it again moves `handled_at`, and its owner raising it again moves `revision`. */
+const handledState = { type: "object", properties: { status: statusInput.properties.status, revision, handled_at: { type: ["string", "null"] } }, required: ["status", "revision", "handled_at"] } as const;
+export type InboxHandled = InferActionInput<typeof handledState>;
+const undoStatusInput = { type: "object", properties: { entry_key: { type: "string", minLength: 1 }, status: statusInput.properties.status, after: handledState }, required: ["entry_key", "status", "after"] } as const;
+export type InboxUndoStatusInput = InferActionInput<typeof undoStatusInput>;
 /** Where Inbox uses a judgment, for the page where rules are written. */
 const slotActions = defineJudgmentSlotActions({ use_id: INBOX_NEXT_USE_ID, subject_kinds: ["inbox_entry"] },
   { capability_id: "inbox.judgment.slots", title: "收件箱用判断的地方", description: "List where Inbox uses a judgment rule in this project and which one it uses.", permissions: ["inbox:read"] },
@@ -379,7 +395,10 @@ export const inboxActions = {
   ]),
   list: withResultItems(define<Page<InboxActionEntry> & { partial?: boolean }>()("inbox.list", "待处理事项", "List a page of Inbox items and their current versions in this project. A partial result does not cover all sources.", "query",
     { type: "object", properties: pageFields }, { ...pageSchema(entrySchema), properties: { ...pageSchema(entrySchema).properties, partial: { type: "boolean" } } }, ["inbox:read"]), { list: "items", id: "entry_key" }),
-  setStatus: entryRefresh(define<{ entry: InboxActionEntry }>()("inbox.entry.status", "更新事项状态", "Record the status for seen_revision or, if omitted, the current revision. The latest local action wins. Later source revisions can resurface the item.", "local_write", statusInput, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"])),
+  setStatus: undoable(entryRefresh(define<{ entry: InboxActionEntry } & InboxStatusChange>()("inbox.entry.status", "更新事项状态", "Record the status for seen_revision or, if omitted, the current revision. The latest local action wins. Later source revisions can resurface the item.", "local_write", statusInput, { type: "object", properties: { entry: entrySchema, before: statusInput.properties.status, after: handledState }, required: ["entry"] }, ["inbox:write", "attention:write"])),
+    { undo: { capability_id: "inbox.entry.status.undo", input: { entry_key: "entry.entry_key", status: "before", after: "after" } } }),
+  undoStatus: entryRefresh(define<{ entry: InboxActionEntry }>()("inbox.entry.status.undo", "撤销状态更新", "Undo one status change with the before and after it returned. Refused if the item was handled again or its source raised it again since.", "local_write",
+    undoStatusInput, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"])),
   pagesResults: withResultItems(define<Page<InboxPagesResult>>()("inbox.pages.results", "生成的文稿", "Lists a page of Inbox drafts and their progress. Filter by source item to see its drafts.", "query",
     { type: "object", properties: { ...pageFields, entry_keys: strings } }, pageSchema(generationSchema), ["inbox:read", "pages:read"], undefined, undefined,
     [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]), { list: "items", id: "request_id", title: "title" }),
@@ -394,33 +413,42 @@ export const inboxActions = {
   }, ["inbox:read"]),
   recommendations: define<Page<InboxJudgment>>()("inbox.judgment.recommendations", "当前下一步建议", "Page through current suggestions under the active rule and permissions. Older source revisions are marked and earlier records remain in history.", "query",
     { type: "object", properties: pageFields }, pageSchema(judgmentSchema), ["inbox:read", "feed:read"]),
-  writeJudgment: invalidateAfterCommit(define<{ function_key: string | null }>()("inbox.judgment.write", "设置下一步判断", "Bind a judgment rule or pass null to remove the binding.", "local_write", {
+  writeJudgment: undoable(invalidateAfterCommit(define<InboxJudgmentWritten>()("inbox.judgment.write", "设置下一步判断", "Bind a judgment rule or pass null to remove the binding.", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
-  }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"]), { result_subject: false }), // The rule changes, no entry does.
-  evaluateJudgment: invalidateAfterCommit(define<{ judgments: readonly JudgmentRecord[] }>()("inbox.judgment.evaluate", "判断下一步", "Run the bound rule for selected entries and save its suggestions without performing the suggested actions.", "local_write", {
+  }, { type: "object", properties: { function_key: functionKey, change: slotChange }, required: ["function_key"] }, ["inbox:write"]), { result_subject: false }), slotUndo), // The rule changes, no entry does.
+  restoreJudgment: invalidateAfterCommit(define<JudgmentSlots>()("inbox.judgment.restore", "撤销判断规则设置", "Undo one change of the rule Inbox uses with the change it returned. Refused if the rule was changed again since.", "local_write",
+    { type: "object", properties: { change: slotChange }, required: ["change"] }, slotActions.slots.action.output_schema!, ["inbox:write"]), { result_subject: false }),
+  evaluateJudgment: undoable(invalidateAfterCommit(define<{ judgments: readonly JudgmentRecord[] }>()("inbox.judgment.evaluate", "判断下一步", "Run the bound rule for selected entries and save its suggestions without performing the suggested actions.", "local_write", {
     type: "object", properties: { entry_keys: ids }, required: ["entry_keys"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read", "judgments:write"],
     // The text the judgment reads is Feed's: a client granted the judgment must be granted Feed's content action with it.
-    [{ capability_id: "feed.items.content", provider_id: FEED_PLUGIN_ID }], { cost: "metered" }), { result_subject: false }), // Several entries at once.
-  judgmentSlots: slotActions.slots, changeJudgmentSlot: slotActions.change,
+    [{ capability_id: "feed.items.content", provider_id: FEED_PLUGIN_ID }], { cost: "metered" }), { result_subject: false }), { nothing_to_undo: true }), // Several entries at once.
+  judgmentSlots: slotActions.slots,
+  changeJudgmentSlot: undoable<JudgmentSlotChange, JudgmentSlots & { change?: InboxSlotChange }>({ ...slotActions.change, action: { ...slotActions.change.action,
+    output_schema: { ...slotActions.change.action.output_schema, properties: { ...slotActions.change.action.output_schema!.properties as object, change: slotChange } } } }, slotUndo),
 } as const;
 
 export const INBOX_ACTIONS: readonly ActionDefinition[] = Object.values(inboxActions);
 export const INBOX_ACTION_PERMISSIONS = ["inbox:read", "inbox:write", "pages:read", "pages:write", "model:invoke", "functions:invoke", "feed:read", "attention:write", "judgments:write", "evidence:read"] as const;
 
+/** What a status change replaced and made; none when the entry already had the status. */
+export interface InboxStatusChange { before?: AttentionStatus; after?: InboxHandled }
+export interface InboxJudgmentWritten { function_key: string | null; change?: InboxSlotChange }
 export interface InboxActionPorts {
   listEntries(request: PageRequest): Page<InboxActionEntry> & { partial?: boolean };
   entry(key: string): InboxActionEntry | undefined;
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
-  setStatus(entryKey: string, status: AttentionStatus, seenRevision?: number): InboxActionEntry | Promise<InboxActionEntry>;
+  setStatus(entryKey: string, status: AttentionStatus, seenRevision?: number): Promise<{ entry: InboxActionEntry } & InboxStatusChange>;
+  undoStatus?(input: InboxUndoStatusInput): Promise<InboxActionEntry>;
   pagesResults?(caller: ActionCallContext): readonly InboxPagesResult[] | Promise<readonly InboxPagesResult[]>;
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
   readJudgment?(caller: ActionCallContext): InboxJudgmentState | Promise<InboxJudgmentState>;
   recommendations?(caller: ActionCallContext, entryKeys?: ReadonlySet<string>, prefetchedEntries?: ReadonlyMap<string, InboxActionEntry>): Promise<{ judgments: readonly InboxJudgment[] }>;
-  writeJudgment?(key: string | null, caller: ActionExecutionContext): { function_key: string | null } | Promise<{ function_key: string | null }>;
+  writeJudgment?(key: string | null, caller: ActionExecutionContext): InboxJudgmentWritten | Promise<InboxJudgmentWritten>;
+  restoreJudgment?(change: InboxSlotChange, caller: ActionExecutionContext): Promise<JudgmentSlots>;
   judgmentSlots?(caller: ActionCallContext): JudgmentSlots;
-  changeJudgmentSlot?(change: JudgmentSlotChange, caller: ActionExecutionContext): Promise<JudgmentSlots>;
+  changeJudgmentSlot?(change: JudgmentSlotChange, caller: ActionExecutionContext): Promise<JudgmentSlots & { change?: InboxSlotChange }>;
   /** Whether a rule is chosen and there is a model to ask it. */
   judgmentAvailability?(): ActionAvailability;
   evaluateJudgment?(entryKeys: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
@@ -486,7 +514,8 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { offers };
     }),
     bindActionHandler(inboxActions.list, input => ports.listEntries(input)),
-    bindActionHandler(inboxActions.setStatus, async input => ({ entry: await ports.setStatus(input.entry_key, input.status, input.seen_revision) })),
+    bindActionHandler(inboxActions.setStatus, input => ports.setStatus(input.entry_key, input.status, input.seen_revision)),
+    whenEnabled(inboxActions.undoStatus, async input => ({ entry: await ports.undoStatus!(input) }), !!ports.undoStatus),
     whenEnabled(inboxActions.pagesResults, async (input, caller) => {
       const rows = await ports.pagesResults!(caller);
       const keys = input.entry_keys && new Set(input.entry_keys);
@@ -496,6 +525,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
     whenEnabled(inboxActions.readJudgment, (_input, caller) => ports.readJudgment!(caller), !!ports.readJudgment),
     whenEnabled(inboxActions.recommendations, async (input, caller) => recentPage((await ports.recommendations!(caller)).judgments, input, row => row.created_at, row => row.judgment_id), !!ports.recommendations),
     whenEnabled(inboxActions.writeJudgment, (input, caller) => ports.writeJudgment!(input.function_key?.trim() || null, caller), !!ports.writeJudgment),
+    whenEnabled(inboxActions.restoreJudgment, (input, caller) => ports.restoreJudgment!(input.change, caller), !!ports.restoreJudgment),
     whenEnabled(inboxActions.evaluateJudgment, (input, caller) => ports.evaluateJudgment!(input.entry_keys, retainActionAuthority(caller, inboxActions.evaluateJudgment, caller.beforeEffect)), !!ports.evaluateJudgment, ports.judgmentAvailability),
     whenEnabled(inboxActions.judgmentSlots, (_input, caller) => ports.judgmentSlots!(caller), !!ports.judgmentSlots),
     whenEnabled(inboxActions.changeJudgmentSlot, (input, caller) => ports.changeJudgmentSlot!(input, caller), !!ports.changeJudgmentSlot),

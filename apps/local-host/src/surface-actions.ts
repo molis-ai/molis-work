@@ -176,7 +176,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
         const { layouts, control, now } = layout(caller);
         return arranged(caller, layouts.save(input, control, now));
       }),
-      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now)); }),
+      bindActionHandler(homeLayoutActions.undo, (input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now, input)); }),
       bindActionHandler(homeLayoutActions.usages, (input, caller) => {
         const home = ports.homeDirectory, manifest = home && input.plugin_id ? pluginReachDirectory(home).get(input.plugin_id)?.manifest : undefined;
         const on = manifest !== undefined && ports.readCatalog(catalog => projectPluginJudge(catalog, projectId, home)(manifest.plugin_uuid)) === true;

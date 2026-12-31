@@ -34,6 +34,9 @@ const FAILURE_KEYS = {
  */
 export const imagesBackgroundTasks = defineBackgroundTasksAction("images.background.tasks", ["image_job"], "图片生成任务", ["images:read"]);
 
+/** How long a deleted job can be brought back, with its files. */
+export const DELETED_KEPT_MS = 30 * 24 * 60 * 60_000;
+
 /** How long a generation that ended is still a row of the table. */
 export const ENDED_SHOWN_MS = 10 * 60_000;
 
@@ -122,8 +125,13 @@ export class ImagesStore {
   }
 
   referencedFiles(): Set<string> {
-    return new Set(this.db.all("SELECT images_json FROM jobs").flatMap(row =>
+    return new Set(this.db.all("SELECT images_json FROM jobs UNION ALL SELECT json_extract(job_json, '$.images_json') FROM deleted_jobs").flatMap(row =>
       (JSON.parse(String(row.images_json)) as GeneratedImage[]).map(image => image.filename)));
+  }
+
+  /** Lets go of the jobs deleted too long ago; their files are then no job's (`referencedFiles`). */
+  purgeDeleted(now = Date.now()): void {
+    this.db.run("DELETE FROM deleted_jobs WHERE deleted_at < ?", [now - DELETED_KEPT_MS]);
   }
 
   hasJobs(): boolean {
@@ -153,8 +161,8 @@ export class ImagesStore {
     return job;
   }
 
-  deleteJob(id: string, retained?: { spaceId: string; job: ImageJob; images: PortableImage[]; authorize(): void }): ImageJob {
-    const job = this.getJob(id);
+  deleteJob(id: string, retained?: { spaceId: string; job: ImageJob; images: PortableImage[]; authorize(): void }): { job: ImageJob; deleted_at: number } {
+    const job = this.getJob(id), deleted_at = Date.now();
     if (job.status === "running") throw imagesErrors.running("Cannot delete a running image job", { key: "images.error.running" });
     if (retained) {
       if (JSON.stringify(job) !== JSON.stringify(retained.job)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
@@ -164,9 +172,23 @@ export class ImagesStore {
         record: Object.fromEntries(portableColumns.map(key => [key, job[key]])), images: retained.images,
       });
     }
+    this.db.run("INSERT OR REPLACE INTO deleted_jobs (id, deleted_at, job_json) VALUES (?, ?, ?)", [id, deleted_at, JSON.stringify(this.db.get("SELECT * FROM jobs WHERE id = ?", [id]))]);
     const result = this.db.run("DELETE FROM jobs WHERE id = ? AND status != 'running'", [id]);
     if (Number(result.changes) !== 1) throw imagesErrors.running("Conditional image job deletion did not remove one row", { key: "images.error.running" });
     overviewRows(this.db).remove("background_task", id);
+    return { job, deleted_at };
+  }
+
+  /** Brings back a job as it was deleted then, unless its ID or its request is another job's by now. */
+  restoreJob(id: string, deletedAt: number): ImageJob {
+    const kept = this.db.get("SELECT job_json FROM deleted_jobs WHERE id = ? AND deleted_at = ?", [id, deletedAt]);
+    const row = kept && JSON.parse(String(kept.job_json)) as Row;
+    if (!row || this.db.get("SELECT 1 FROM jobs WHERE id = ? OR request_id = ?", [id, String(row.request_id)])) {
+      throw imagesErrors.request_conflict("The deleted job is no longer kept, or another took its place", { key: "images.error.undo-changed" });
+    }
+    const job = this.jobFromRow(row);
+    this.insert(job, String(row.input_hash));
+    this.db.run("DELETE FROM deleted_jobs WHERE id = ?", [id]);
     return job;
   }
 
@@ -199,13 +221,23 @@ export class ImagesStore {
     return job;
   }
 
-  editCopy(id: string, prompt: string): { job: ImageJob; changed: boolean } {
+  /** `before`: what it said, when the edit changed it. */
+  editCopy(id: string, prompt: string): { job: ImageJob; before?: string } {
     const job = this.getJob(id);
     if (job.status !== "saved") throw imagesErrors.invalid("Only saved image copies are editable", { key: "images.error.copy-required" });
-    if (job.prompt === prompt) return { job, changed: false };
+    if (job.prompt === prompt) return { job };
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);
-    return { job: { ...job, prompt }, changed: true };
+    return { job: { ...job, prompt }, before: job.prompt };
+  }
+
+  /** Puts a copy's earlier words back while it still says what the edit left; `unchanged` compares that. */
+  restoreCopy(id: string, prompt: string, unchanged: (job: ImageJob) => boolean): ImageJob {
+    const job = this.getJob(id);
+    if (job.status !== "saved" || !unchanged(job)) throw imagesErrors.request_conflict("The copy changed after that edit", { key: "images.error.undo-changed" });
+    this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
+    this.changedJobs?.push(id);
+    return { ...job, prompt };
   }
 
   private insert(job: ImageJob, inputHash: string): void {

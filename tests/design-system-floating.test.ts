@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { build } from "esbuild";
 import { followScroll, pinAt, placeFloating, placeOverlay, scrollShouldFollow } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 // W1-02 (context-program §18): where a floating layer goes is one thing in the design system. The Pages editor, the toolbar next to
@@ -104,4 +105,21 @@ test("W1-02: the subpath is a leaf a page bundle can take alone: no import, noth
   assert.doesNotMatch(source, /^\s*import\s/mu);
   assert.doesNotMatch(source, /\bfrom\s+["']/u);
   assert.doesNotMatch(source, /node:/u);
+});
+
+test("a browser bundle can take the same SDK exports or just the floating helper", async () => {
+  const bundle = async (names: string) => {
+    const result = await build({
+      stdin: { contents: `export ${names} from "@molis-ai/molis-work-plugin-sdk/browser"`, resolveDir: process.cwd() },
+      platform: "browser", format: "esm", bundle: true, write: false, minify: true,
+    });
+    const source = result.outputFiles[0]!.contents;
+    return { size: source.byteLength, api: await import("data:text/javascript;base64," + Buffer.from(source).toString("base64")) };
+  };
+  const standalone = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  const full = await bundle("*");
+  assert.deepEqual(Object.keys(full.api), Object.keys(standalone));
+  const floating = await bundle("{ placeFloating }");
+  assert.deepEqual(floating.api.placeFloating(anchor(), size, viewport, "below"), { left: 100, top: 328 });
+  assert.ok(floating.size < full.size / 10, "one positioning helper should not include the tool page and its schemas");
 });

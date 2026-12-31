@@ -4,7 +4,7 @@ import {
   type ActionProviderRegistration, type ActionReference, type ActionUsage, type ActionUsagesInput, type ActionView, type InferActionInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, isDirectLocalPerson, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectLocalPerson, actionReferenceOfGrant, type PermissionAnswer, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -167,23 +167,23 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
 /** Each client's decision belongs to one provider and capability, whatever its version; asked about a plugin, a client that has several is one place that uses them. */
 async function grantUsages(service: UnifiedPermissionService, { action, plugin_id }: ActionUsagesInput, caller: ActionCallContext): Promise<ActionUsage[]> {
   const provider = action ? action.provider_id : plugin_id;
-  const prefix = !provider ? capability.action("") : action ? capability.mcpAction(provider, action.capability_id) : capability.mcpAction(provider, "").slice(0, -"\"]".length);
-  const places = new Map<string, { client: string; allowed: Set<string>; refused: Set<string> }>();
+  const prefix = !provider ? capability.action("") : action ? capability.actionOf(provider, action.capability_id) : capability.actionOf(provider, "").slice(0, -"\"]".length);
+  const places = new Map<string, { client: string } & Record<PermissionAnswer, Set<string>>>();
   for (const grant of await listClientGrants(service, caller, prefix)) {
-    const target = mcpActionReference(grant.capability), client = grantClientId(grant);
+    const target = actionReferenceOfGrant(grant.capability), client = grantClientId(grant);
     if (!target || action && target.capability_id !== action.capability_id || provider && target.provider_id !== provider || grantProjectId(grant) !== caller.project_id) continue;
     const id = JSON.stringify([client, caller.project_id, target.provider_id]);
     let place = places.get(id);
-    if (!place) places.set(id, place = { client, allowed: new Set(), refused: new Set() });
-    (grant.effect === "allow" ? place.allowed : place.refused).add(target.capability_id);
+    if (!place) places.set(id, place = { client, allow: new Set(), ask: new Set(), deny: new Set() });
+    place[grant.effect].add(target.capability_id);
   }
-  // A client that may call some is a place that uses those; one that may call none is listed as turned off.
-  return [...places].map(([usage_id, { client, allowed, refused }]) => ({
-    usage_id, uses: [...allowed.size ? allowed : refused].map(id => ({ kind: "action", id })), enabled: allowed.size > 0,
+  // A client that may call some, at once or after asking, is a place that uses those; one that may call none is listed as turned off.
+  return [...places].map(([usage_id, { client, allow, ask, deny }]) => ({
+    usage_id, uses: [...allow.size || ask.size ? new Set([...allow, ...ask]) : deny].map(id => ({ kind: "action", id })), enabled: allow.size > 0 || ask.size > 0,
     title: client === "agent:prologue"
       ? readWorkbenchText("workbench.action-usages.grant.builtin-ai", caller.locale)
       : readWorkbenchText("workbench.action-usages.grant.mcp-client", caller.locale, textArgs({ client })),
-    detail: readWorkbenchText(allowed.size ? "workbench.action-usages.grant.enabled" : "workbench.action-usages.grant.disabled", caller.locale),
+    detail: readWorkbenchText(allow.size ? "workbench.action-usages.grant.enabled" : ask.size ? "workbench.authorization.answer-ask" : "workbench.action-usages.grant.disabled", caller.locale),
     href: `/settings/runtimes?${new URLSearchParams({ client, ...(caller.project_id ? { project: caller.project_id } : {}) })}`,
   }));
 }

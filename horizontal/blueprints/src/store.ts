@@ -5,7 +5,7 @@ import type { Blueprint, BlueprintPart, BlueprintSource } from "@molis-ai/molis-
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintSetup, type BlueprintSetupSaveInput, type BlueprintSetupSaveResult, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
-  type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+  type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintDraftUndo, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
@@ -244,9 +244,19 @@ export class AdoptionStore {
       }
       return {
         draft: { source: { kind: "draft", draft_id: draftId, revision }, blueprint: input.blueprint, locale },
-        ...(previous ? { previous } : {}),
+        undo: { draft_id: draftId, revision, ...(previous ? { previous } : {}) },
         ...(warnings.length ? { warnings } : {}),
       };
+    });
+  }
+
+  /** Takes one save back: what it replaced stands again, as a new revision, or the draft it made goes. */
+  restoreDraft(scope: Scope, { draft_id, revision, previous }: BlueprintDraftUndo): void {
+    this.transaction(db => {
+      const row = draftRow(db, scope, draft_id), at = [draft_id, scope.actor_id, scope.project_id] as const;
+      if (row.revision !== revision) throw blueprintsErrors.draft_changed("The draft was saved again since", { key: "common.error.conflict" });
+      if (previous) db.prepare("UPDATE blueprint_drafts SET revision=?, locale=?, blueprint_json=? WHERE draft_id=? AND actor_id=? AND project_id IS ?").run(revision + 1, previous.locale, JSON.stringify(previous.blueprint), ...at);
+      else db.prepare("DELETE FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?").run(...at);
     });
   }
 

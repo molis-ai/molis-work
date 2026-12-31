@@ -293,7 +293,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
     },
   });
   service.onRevoked((event, waitUntil) => {
-    if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
+    dispatchHomePermissionRevoked(key, event, waitUntil);
   });
   service.onChanged(changes => recordGrantChanges(directory, changes));
   standaloneHomePermissions.bind(home, { service, invalidate: () => markStale?.() });
@@ -332,8 +332,6 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked((event, waitUntil) => {
-    // Per-session `delegation:*` transitions belong to `WorkDelegationStore`'s own `onRevoked` listener, not Host-wide aborts.
-    if (event.capability.startsWith("delegation:")) return;
     const localAccess = event.capability === capability.localFiles || event.capability === capability.localNetwork;
     if (key && localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
     try {
@@ -450,17 +448,10 @@ function explicitlyDeniedService(permissions: ActionPermissionService, pluginUui
   return explicitlyDenied(permissions, pluginUuid, space, capability.service(permission), effect);
 }
 
+/** The permission service reads the Home's refusal of a service or an action together with the space's own. */
 function explicitlyDenied(permissions: ActionPermissionService, pluginUuid: string, space: string | null, denied: string, effect: EffectClass): boolean {
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  const ask = (scope: PermissionScope) => permissions.check({
-    scope,
-    subject: permissionSubjectOf(principal),
-    caller: { principal, project_id: space },
-    capability: denied,
-    effect,
-  });
-  return isExplicitDeny(ask(permissionScopeForProject(space)))
-    || (space !== null && isExplicitDeny(ask({ kind: "home" })));
+  return isExplicitDeny(permissions.check({ scope: permissionScopeForProject(space), subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: denied, effect }));
 }
 
 /**
@@ -489,7 +480,7 @@ export const asksPerson = (caller: ActionCallContext): boolean => caller.asks_pe
 export const passes = (caller: ActionCallContext, decision: PermissionDecision): boolean => decision.verdict === "allow" || decision.verdict === "prompt" && asksPerson(caller);
 
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
-type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions" | "explicit_plugin_permissions"> };
+type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "deletes" | "space" | "permissions" | "explicit_plugin_permissions"> };
 
 /**
  * The Host's answer for the originating plugin and the ones that delegated the call, used for discovery, dispatch and effects. A plugin's
@@ -570,16 +561,23 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     // runs in (enabled there, not turned off for it, holding what the action requires), never by a Home membership it cannot have (S-37, S-15).
     const agentRound = plugin !== undefined && caller.audience === "agent";
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" && !agentRound ? null : space;
+    // A deletion that can be got back is an ordinary change only to an AI that the person is there with, also where a plugin does it for that AI. A page
+    // that set it off, a plugin of its own accord and an AI nobody is there with delete as for good (S-irreversible-callers).
+    const forTheirAi = pagePlugin === undefined && (agentRound ? asksPerson(caller) : caller.delegated_audience === "agent" && caller.judgment_use === undefined);
+    const effect = definition.action.deletes && !forTheirAi ? "destructive" : definition.action.effect;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
     return judged.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${effect}\0${caller.call_id ?? ""}\0${asksPerson(caller)}\0${agentRound}`,
         () => passes(caller, permissions.check({
           scope: permissionScopeForProject(target),
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
-          effect: definition.action.effect,
+          provider_id: provider.provider_id,
+          effect,
+          // An AI's own act also goes by what the person said for every AI.
+          ...(agentRound ? { by_agent: { undoable: true } } : {}),
         })));
     });
   };

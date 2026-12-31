@@ -96,7 +96,7 @@ for (const withdrawn of ["revoked", "cancelled", null] as const) test(withdrawn 
   recording = false;
   if (withdrawn === "revoked") {
     await home.revoke(CLIENT, project.project_id, [view]);
-    const grant = (await clientGrants(home.host, CLIENT)).find(row => row.capability === capability.mcpAction(view.provider.provider_id, TARGET));
+    const grant = (await clientGrants(home.host, CLIENT)).find(row => row.capability === capability.actionOf(view.provider.provider_id, TARGET));
     assert.equal(grant?.effect, "deny", "turned off in the access settings");
   }
   if (withdrawn === "cancelled") {

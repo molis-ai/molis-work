@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject, actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import type { AttentionEntryRecord, AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryRecord, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FEED_PLUGIN_ID } from "./identity.js";
-import { createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxEntries, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
+import { createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxEntries, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxHandled, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
 import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
 import { INBOX_VIEWS, INBOX_VIEW_KEYS, inInboxView, inboxEntryReason, inboxEntrySource, inboxEntryTitle, inboxOrigin, inboxSearchText, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
-import { createInboxJudgments, readInboxJudgmentSlot, saveInboxJudgmentSlot, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
+import { createInboxJudgments, readInboxJudgmentSlot, restoreInboxJudgmentSlot, saveInboxJudgmentSlot, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
 import { inboxUiContribution } from "./ui.js";
 
 /**
@@ -182,7 +183,7 @@ export function createInboxPlugin(): PluginDefinition {
     /** The entry as Attention has it; one that is not Inbox's to show is `inbox.entry_not_found`, the code the pages and callers know. */
     const asInbox = (error: unknown): unknown =>
       error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox entry not found", { key: "inbox.error.entry-not-found" }) : error;
-    const entryOf = (entryKey: string): AttentionEntryRecord => {
+    const entryOf = (entryKey: string): PluginAttentionEntryRecord => {
       const reference = attentionEntryOfKey(entryKey);
       if (!reference) throw inboxErrors.entry_not_found("Invalid Inbox entry key", { key: "common.error.not-found" });
       try { return attention.getWaiting(reference); } catch (error) { throw asInbox(error); }
@@ -193,7 +194,16 @@ export function createInboxPlugin(): PluginDefinition {
       slot: {
         get: () => readInboxJudgmentSlot(readSlotSql),
         save: async (caller, slot) => {
-          if (await database.transaction(tx => saveInboxJudgmentSlot(sqlOf(tx), slot), { before: caller.beforeEffect })) invalidate(["self", "home"]);
+          const change = await database.transaction(tx => {
+            const sql = sqlOf(tx), before = readInboxJudgmentSlot(sql);
+            return saveInboxJudgmentSlot(sql, slot) ? { before, revision: readInboxJudgmentSlot(sql)!.revision } : null;
+          }, { before: caller.beforeEffect });
+          if (change) invalidate(["self", "home"]);
+          return change;
+        },
+        restore: async (caller, change) => {
+          await database.transaction(tx => restoreInboxJudgmentSlot(sqlOf(tx), change), { before: caller.beforeEffect });
+          invalidate(["self", "home"]);
         },
       },
       entry: entryKey => judgedEntryOf(entryOf(entryKey)),
@@ -273,6 +283,16 @@ export function createInboxPlugin(): PluginDefinition {
           choices: INBOX_VIEWS.map(value => ({ value, label: { key: INBOX_VIEW_KEYS[value] } })) }],
       } };
     });
+    /** Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so. */
+    const assertReopens = async (entry: AttentionEntryRecord, status: AttentionStatus) => {
+      if (!isActiveInboxStatus(status) || !isInboxFeedItem(entry)) return;
+      const admission = await ask<{ admissible: boolean }>(FEED.admission, { item_id: entry.subject_id })
+        .catch(error => { if (isFeedMissingError(error)) throw inboxErrors.invalid("Feed is unavailable for the reopen check", { key: "inbox.error.reopen-unavailable" }); throw error; });
+      if (!admission.admissible) throw inboxErrors.invalid("Cannot reopen an ignored Feed item", { key: "inbox.error.restore-message" });
+    };
+    const handled = ({ status, revision, handling }: PluginAttentionEntryRecord): InboxHandled => ({ status, revision, handled_at: handling?.at ?? null });
+    const handle = (entry: AttentionEntryRecord, status: AttentionStatus, seenRevision: number) =>
+      attention.setStatus({ owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id }, status, seenRevision).catch((error: unknown) => { throw asInbox(error); });
     const actions = [directoryList, ...createInboxActionHandlers({ ...judging,
       preparePages: (input, caller) => pagesForRequest().preparePages(input, caller),
       generatePages: (input, caller) => pagesForRequest().generatePages(input, caller),
@@ -281,17 +301,18 @@ export function createInboxPlugin(): PluginDefinition {
       entry: key => entryOrUndefined(() => recordOf(entryOf(key))),
       stageSubjects,
       setStatus: async (entryKey, status, seenRevision) => {
-        const entry = entryOf(entryKey);
-        // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
-        if (isActiveInboxStatus(status) && isInboxFeedItem(entry)) {
-          const admission = await ask<{ admissible: boolean }>(FEED.admission, { item_id: entry.subject_id })
-            .catch(error => { if (isFeedMissingError(error)) throw inboxErrors.invalid("Feed is unavailable for the reopen check", { key: "inbox.error.reopen-unavailable" }); throw error; });
-          if (!admission.admissible) throw inboxErrors.invalid("Cannot reopen an ignored Feed item", { key: "inbox.error.restore-message" });
-        }
+        await assertReopens(entryOf(entryKey), status);
         const current = entryOf(entryKey);
-        const saved = await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status, seenRevision ?? current.revision)
-          .catch((error: unknown) => { throw asInbox(error); });
-        return recordOf(saved);
+        const saved = await handle(current, status, seenRevision ?? current.revision);
+        return { entry: recordOf(saved), ...(current.status === status ? {} : { before: current.status, after: handled(saved) }) };
+      },
+      undoStatus: async ({ entry_key: entryKey, status, after }) => {
+        await assertReopens(entryOf(entryKey), status);
+        const current = entryOf(entryKey);
+        if (!isDeepStrictEqual(handled(current), after)) throw inboxErrors.conflict("Inbox entry changed after the change being undone", { key: "inbox.error.undo-changed" });
+        // A closed entry opens first; only an open one can be in progress.
+        if (status === "in_progress" && !isActiveInboxStatus(current.status)) await handle(current, "open", current.revision);
+        return recordOf(await handle(current, status, current.revision));
       },
     }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, judging.recommendations)];
     // The page's requests only adapt HTTP to the plugin's own actions, called as the person who made the request (their authority, not Inbox's).

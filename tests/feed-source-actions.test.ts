@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
-import { FEED_ACTION_PERMISSIONS, FeedSourceService, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, FeedSourceService, feedSourceActions as s, sourceBefore } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -211,4 +211,37 @@ test("a source added again carries on with a kept history, and is a new one afte
     assert.deepEqual([(await add()).source.source_id, (await add()).registered], [again.source.source_id, false]);
     assert.equal(events.at(-1), `${again.source.source_id}:feed_source.registered`);
   }
+});
+
+test("adding a source and changing it are undone while nothing came of them; a pull or a rule since keeps the source", async t => {
+  const home = mkdtempSync(join(tmpdir(), "feed-source-undo-")), dbPath = join(home, "project.db");
+  seedDemoBoard(dbPath, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(dbPath);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db);
+  let clock = Date.now();
+  const service = new FeedSourceService({ feed, transaction: operation => operation(), appendEvent: () => {} }, DEMO_PROJECT_ID, () => new Date(clock += 1000));
+  const add = () => service.addAccount({ service: "gmail", integration_id: "gmail", name: "Work mail" });
+  const get = (id: string) => feed.sources.get(DEMO_PROJECT_ID, id), listed = (id: string) => feed.sources.list(DEMO_PROJECT_ID).some(row => row.source_id === id);
+  const first = await add(), id = first.source.source_id;
+  assert.equal((await add()).made, undefined, "a source already here was not made by this call");
+  await service.discard(id, first.made!);
+  assert.equal(listed(id), false);
+  const added = await add();
+  const before = sourceBefore(get(id)), planned = service.configureSchedule(id, { mode: "interval", enabled: true, interval_minutes: 30 });
+  await assert.rejects(service.discard(id, added.made!), { code: "feed.revision_conflict" });
+  const undone = await service.restore(id, planned.updated_at, before);
+  assert.deepEqual([undone.schedule, undone.name], [{ mode: "manual" }, "Work mail"]);
+  await assert.rejects(service.restore(id, planned.updated_at, before), { code: "feed.revision_conflict" });
+
+  let was: ReturnType<typeof sourceBefore> | undefined;
+  const renamed = await service.update(id, { name: "Private mail" }, value => { was = value; });
+  assert.equal((await service.restore(id, renamed.updated_at, was!)).name, "Work mail");
+
+  service.delete(id, "delete_local_history");
+  const again = await add();
+  feed.outRules.create(DEMO_PROJECT_ID, { name: "Invoices", match: { source_id: again.source.source_id } });
+  feed.outRules.saveUpdate({ ...feed.outRules.list(DEMO_PROJECT_ID)[0]!, updated_at: new Date(clock + 60_000).toISOString() });
+  await assert.rejects(service.discard(again.source.source_id, again.made!), { code: "feed.revision_conflict" });
+  assert.equal(listed(again.source.source_id), true);
 });

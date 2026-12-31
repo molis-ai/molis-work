@@ -212,8 +212,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
         }
       }
     }
-    // Finish in the layout pass so our readiness attributes do not schedule another pass after the card is ready.
-    if (Number.isFinite(next)) wake = view.setTimeout(scheduleLayout, Math.ceil(next - now));
+    if (Number.isFinite(next)) wake = view.setTimeout(readiness, Math.ceil(next - now));
   };
   /**
    * What lies over an area comes and goes without the area moving, so each that shows whole is looked at while it stands there: the steady time starts

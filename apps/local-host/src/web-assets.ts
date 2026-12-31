@@ -277,7 +277,7 @@ export function createLocalWebAssets(ports: {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
     if (script) return sendNegotiatedAsset(request, response, script, "text/javascript; charset=utf-8", script !== arrivalScript);
-    if (pathname === "/assets/molis-work-workbench.css") response.once("finish", () => { for (const settle of [...awaitingStylesheet]) settle(); });
+    if (awaitingStylesheet.size && pathname === "/assets/molis-work-workbench.css") response.once("finish", () => { for (const settle of [...awaitingStylesheet]) settle(); });
     return serve(request, response, pathname);
   }
 

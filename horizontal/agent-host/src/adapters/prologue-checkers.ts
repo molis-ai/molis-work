@@ -24,7 +24,7 @@ export interface OwnedConditionChecker {
   readonly id: string;
   readonly params: Readonly<Record<string, unknown>>;
   checkParams(params: unknown): string | undefined;
-  /** Recheck ownership and current grants at registration and before and after every read. Throws to refuse. */
+  /** Recheck ownership and current grants at registration and before and after every read. Throws to refuse; `actions.conflict` where they changed while it checked, which refuses only this look. */
   authorize(scope: OwnedCheckScope, params: unknown): Promise<void>;
   read(scope: OwnedCheckScope, params: unknown, signal: AbortSignal): Promise<{
     status: "pending" | "satisfied" | "failed" | "unknown"; note?: string; source?: { ref: string };
@@ -39,6 +39,8 @@ export interface OwnedConditionChecker {
  */
 const HOST_CLOSING: ReadonlySet<unknown> = new Set(["actions.host_closed", "host.closed", "host.project_closing"]);
 const hostClosing = (error: unknown) => HOST_CLOSING.has((error as { code?: unknown } | undefined)?.code);
+/** What the owner checks changed while it checked (`actions.conflict`): it has not said no either, and is asked again at the next look. */
+const changedMeanwhile = (error: unknown) => (error as { code?: unknown } | undefined)?.code === "actions.conflict";
 
 function ownedConditionChecks(checkers: readonly OwnedConditionChecker[], owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined>) {
   const entries = new Map(checkers.map(checker => [checker.id, checker]));
@@ -53,13 +55,14 @@ function ownedConditionChecks(checkers: readonly OwnedConditionChecker[], owner:
     entries,
     async authorized(id: string, sessionId: string, params: unknown): Promise<boolean> {
       try { await entries.get(id)!.authorize(await scopeOf(sessionId), params); return true; }
-      catch { return false; }
+      // Registering reads nothing, and every look checks again: only a no keeps the wait from being registered.
+      catch (error) { return changedMeanwhile(error); }
     },
     async check(id: string, sessionId: string, params: unknown, signal: AbortSignal): Promise<CheckerResult> {
       const checker = entries.get(id)!;
       let scope: OwnedCheckScope;
       const denied: CheckerResult = { status: "unknown", refused: { code: agentErrors.collaboration_check_refused("Wait checker authorization refused", { key: "common.error.forbidden" }).code } };
-      const notAuthorized = (error: unknown): CheckerResult => { signal.throwIfAborted(); return hostClosing(error) ? { status: "unknown" } : denied; };
+      const notAuthorized = (error: unknown): CheckerResult => { signal.throwIfAborted(); return hostClosing(error) || changedMeanwhile(error) ? { status: "unknown" } : denied; };
       try { scope = await scopeOf(sessionId); await checker.authorize(scope, params); }
       catch (error) { return notAuthorized(error); }
       signal.throwIfAborted();

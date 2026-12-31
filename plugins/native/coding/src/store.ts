@@ -56,6 +56,7 @@ export const codingStoreErrors = defineErrorCodes("coding", {
   session_unknown: "not_found",
   session_duplicate: "invalid",
   session_binding_conflict: "conflict",
+  session_begun: "conflict",
   plan_conflict: "conflict",
   history_invalid: "invalid",
   history_changed: "conflict",
@@ -177,6 +178,8 @@ export function nextUpdatedAt(previous: string): string {
   const parsed = Date.parse(previous);
   return new Date(Number.isFinite(parsed) ? Math.max(Date.now(), parsed + 1) : Date.now()).toISOString();
 }
+
+export const sessionBegun = () => codingStoreErrors.session_begun("The session was used after it was made", { key: "coding.error.session-begun" });
 
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
@@ -342,6 +345,19 @@ export class CodingSessionStore {
       `, [made.session_id, source.goal_id, source.runtime_id, made.runtime_session_id, made.at, made.at]);
       if (configuration !== null) writeConfigurationIn(tx, made.session_id, configuration);
       return sessionIn(tx, projectId, made.session_id);
+    }, { before: beforeEffect }));
+  }
+
+  /** Takes back a session just made: only while its row is as it was made and nothing was written, planned or set in it. */
+  async discard(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, updatedAt: string, guard: CodingWriteGuard): Promise<void> {
+    await notifyAfterWrite(this.changed, sessionId, this.db.transaction(tx => {
+      guard(tx);
+      const record = sessionIn(tx, projectId, sessionId);
+      const kept = ["coding_inputs", "coding_held_messages", "coding_plan_versions", "coding_next_configuration", "coding_saved_history"]
+        .some(table => tx.get(`SELECT 1 FROM ${table} WHERE session_id = ?`, [sessionId]));
+      if (kept || record.updated_at !== updatedAt || record.updated_at !== record.created_at || record.runtime_session_id !== null) throw sessionBegun();
+      tx.run("DELETE FROM coding_sessions WHERE session_id = ?", [sessionId]);
+      syncOverviewRow(tx, sessionId);
     }, { before: beforeEffect }));
   }
 

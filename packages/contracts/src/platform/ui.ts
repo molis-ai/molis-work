@@ -20,7 +20,7 @@ export type { InteractionAction, InteractionBadge, InteractionCalendar, Interact
 export type { UiIconDeclaration, UiViewCreateEntry, UiViewDeclaration, UiViewIntakeEntries, UiViewToolbarActionDeclaration } from "./ui-surface-types.js";
 export type { UiSlotDescriptor } from "./ui-core-types.js";
 export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
-export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./placement-review-types.js";
+export type { ReviewOwner, ReviewReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./placement-review-types.js";
 export type { UiPageInstructionSettings, UiPageWorkspaces } from "./ui-core-types.js";
 export { UI_HOST_CLIENT_CODES } from "./ui-core-types.js";
 

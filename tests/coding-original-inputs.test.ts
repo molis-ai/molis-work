@@ -4,7 +4,7 @@ import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { STORE } from "./fixtures/memory-service-home.js";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -54,7 +54,7 @@ function commandReview(f: Environment, originalRef: AgentRunRef) {
   return new Promise<ReturnType<typeof queue.list>[number]>((resolve, reject) => {
     const timer = setTimeout(() => { clearInterval(poll); reject(new Error("The actual command review did not appear")); }, 10_000);
     const poll = setInterval(() => {
-      const review = queue.list(projectId, "pending").find(row => row.run?.run_id === originalRef.run_id && queue.hasExactPermission(row.review_id));
+      const review = queue.list(projectId, "pending").find(row => row.run?.run_id === originalRef.run_id && row.kind === "command");
       if (review) { clearInterval(poll); clearTimeout(timer); resolve(review); }
     }, 20);
   });
@@ -358,51 +358,27 @@ test("Long question drafts are paged on reask and skill redo. A parked answer re
   assert.equal(f.requests.length, count, "the consumed answer cannot be replayed");
 });
 
-test("APR-07/08/11: the protected Coding route saves a future exact command and ends it when its original session is archived", { timeout: 80_000 }, async t => {
-  let send = true;
-  const script = "require('node:fs').appendFileSync('approval.txt','approved note\\n')";
-  const f = await codingProductHost(t, (_request, _turn) => {
-    const next = send ? { name: "run-command", input: { executable: "node", argv: ["-e", script] } } : undefined;
-    send = false;
-    return cogniaScriptedResponse(next, "The note was checked.");
-  });
-  const id = await session(f), other = await session(f), projectId = f.project.project_id;
-  const at = coding + `/sessions/${id}`;
-  const startCommand = () => start(f, id, "Record the note once.", { intent: "execute", budget: { max_turns: 2 } });
-  const original = await startCommand();
-  assert.equal(original.status, 200, JSON.stringify(original.body));
-  const service = ensureSystemAgentService(f.host, f.home), queue = service.agentHost.reviews;
-  const originalRef = original.body.run.ref;
-  const review = await commandReview(f, originalRef);
-  const control = "/api/agent/reviews/permission";
-  const query = new URLSearchParams({ review_id: review.review_id, version: review.reference.version, lifetime: "work" });
-  const preview = await f.call<{ automatic: boolean; scope_version: string; storage_version: number }>(projectId, control + "?" + query);
-  assert.equal(preview.status, 200, JSON.stringify(preview.body));
-  assert.equal(preview.body.automatic, true);
-  assert.equal((await f.call(f.other.project_id, control + "?" + query)).status, 404);
-  const marker = join(f.directory, "approval.txt");
-  await assert.rejects(readFile(marker), { code: "ENOENT" });
-  const saved = await f.call(projectId, control, { review_id: review.review_id, version: review.reference.version, lifetime: "work", mode: "automatic",
-    scope_version: preview.body.scope_version, expected_version: preview.body.storage_version });
-  assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  await f.ended(originalRef);
-  await assert.rejects(readFile(marker), { code: "ENOENT" });
-  send = true;
-  const reused = await completed(f, await startCommand());
-  const decided = queue.list(projectId).filter(row => row.run?.run_id === reused.ref.run_id).map(row => queue.receipt(row.review_id));
-  assert.ok(decided.some(receipt => receipt?.source?.kind === "delegation"), JSON.stringify({ decided, events: reused.turns }));
-  assert.equal(await readFile(marker, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }), "approved note\n",
-    JSON.stringify({ decided, events: reused.turns }));
-  const store = service.agentHost.workDelegations("prologue")!;
-  const ours = (await store.list()).find(state => state.subject.kind === "work" && state.subject.work.id === originalRef.session_id)!;
-  assert.equal(ours.lifecycle, "open");
-  assert.equal((await f.call(projectId, coding + `/sessions/${other}`, { archive: true }, undefined, "PATCH")).status, 200);
-  assert.equal((await store.read(ours.subject))?.lifecycle, "open");
-  const archived = await f.call(projectId, at, { archive: true }, undefined, "PATCH");
-  assert.equal(archived.status, 200, JSON.stringify(archived.body));
-  assert.equal((await store.read(ours.subject))?.lifecycle, "ended");
-  assert.notEqual((await startCommand()).status, 200);
-  assert.equal(await readFile(marker, "utf8"), "approved note\n");
+test("S-work-lifetimes a Coding conversation put away ends its own work and no other's, and brought back it goes on", { timeout: 80_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("Checked."), { memoryExtractAside: true });
+  const id = await session(f), other = await session(f), projectId = f.project.project_id, at = coding + `/sessions/${id}`;
+  const runIn = async (session: string) => (await completed(f, await start(f, session, "Check the note."))).ref;
+  const [ours, theirs] = [await runIn(id), await runIn(other)];
+  const { agentHost } = ensureSystemAgentService(f.host, f.home), lifetimes = agentHost.workLifetimes("prologue")!;
+  const { owner } = await agentHost.adapter("prologue").readSession({ runtime_id: "prologue", session_id: ours.session_id });
+  const role_id = (await agentHost.adapter("prologue").read(ours)).frozen.role_id;
+  const lifetimeOf = (session_id: string) => lifetimes.read({ actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: session_id },
+    executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: "", role_id } });
+  const before = (await lifetimeOf(ours.session_id))!;
+  assert.equal(before.lifecycle, "open");
+  const archive = async (away: boolean) => { const { status, body } = await f.call(projectId, at, { archive: away }, undefined, "PATCH"); assert.equal(status, 200, JSON.stringify(body)); };
+  await archive(true);
+  assert.deepEqual([(await lifetimeOf(ours.session_id))?.lifecycle, (await lifetimeOf(theirs.session_id))?.lifecycle], ["ended", "open"]);
+  assert.notEqual((await start(f, id, "Check it again.")).status, 200, "what is put away starts nothing");
+  await archive(false);
+  const after = (await lifetimeOf(ours.session_id))!;
+  assert.equal(after.lifecycle, "open");
+  assert.notEqual(after.epoch, before.epoch, "nothing that held the work before it was put away writes any more");
+  await runIn(id);
 });
 
 test("Coding protected HTTP keeps the exact original separately from the assembled task and restores it from the existing attempt", { timeout: 60_000 }, async t => {

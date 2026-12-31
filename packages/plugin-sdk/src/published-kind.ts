@@ -32,8 +32,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
   const resume = defineArtifactContinueAction(type + ".continue", title, [...read, ...write], { item_kind: kind, artifact_types: [schema] });
   const actions: ActionDefinition[] = [pin, preview, compare, resume].map(definition => ({
     ...definition, action: { ...definition.action, scheduling: "concurrent",
-      ...(definition === resume ? { invalidates: ["self", "search"] as const } : {}),
-      ...(definition.operation === "command" ? { delegation: "confirmation-only" as const } : {}) },
+      ...(definition === resume ? { invalidates: ["self", "search"] as const } : {}) },
   }));
   return {
     actions,

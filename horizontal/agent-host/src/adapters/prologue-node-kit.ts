@@ -9,12 +9,12 @@ import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfacePorts, RoundSight } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
+import { LaterSteps } from "./prologue-later-steps.js";
 import type { ReplyScope } from "./prologue-reply-ids.js";
 import type { SourceLinks } from "./prologue-source-links.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
@@ -34,7 +34,7 @@ export type CredentialChannel = "model" | "mcp";
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
-   * The Host's one unified permission service (batch 113 P3b / P1-05): required; work delegations converge onto it
+   * The Host's one unified permission service (batch 113 P3b / P1-05): required; every answer an AI is asked for is its
    * (`check` / `recordActionGrant` / `revocationSignal`) with zero parallel ledger or in-memory fallback.
    */
   permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;
@@ -188,8 +188,8 @@ export interface RoundState {
   readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
     /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
     steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
-    usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    usePolicy?(id: string, assertCurrent: () => void): void;
+    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
@@ -212,6 +212,7 @@ export interface RoundState {
   readonly checkListeners: Set<CheckListener>;
   /** Steps a check of the person's wants them asked about, by run and tool call: no standing allow answers those. */
   readonly askedSteps: Set<string>;
+  readonly laterSteps: LaterSteps;
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
@@ -251,7 +252,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), askedSteps: new Set(), laterSteps: new LaterSteps(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
@@ -455,7 +456,7 @@ export interface PrologueStartInput {
   goneSources?: AgentStartExecution["goneSources"];
   keptFromAi?: AgentStartExecution["keptFromAi"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
-  delegation?: AgentStartExecution["delegation"];
+  work?: AgentStartExecution["work"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];

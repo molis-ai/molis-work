@@ -61,6 +61,7 @@ test("D-16 the callers of rule editing are the ones that could save and publish 
     "functions.authoring.get": ["user,agent,workflow,mcp,plugin", "functions:manage", "read"],
     "functions.authoring.create": ["user,agent,workflow,mcp,plugin", "functions:manage", "local_write"],
     "functions.authoring.update": ["user,agent,workflow,mcp,plugin", "functions:manage", "local_write"],
+    "functions.authoring.restore": ["user,agent,mcp", "functions:manage", "local_write"],
     "functions.authoring.preview": ["user,agent,workflow,mcp,plugin", "functions:manage,functions:invoke", "local_write"],
     "functions.authoring.delete": ["user,agent,mcp", "functions:manage", "local_write"],
     "functions.authoring.sample.add": ["user,agent,workflow,mcp", "functions:manage", "local_write"],
@@ -110,6 +111,26 @@ test("D-16 update takes a patch, and null or empty fields are refused with nothi
     await assert.rejects(invoke(action, { ...input, id: null }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
   }
   assert.deepEqual(rules.get(record.id), before);
+});
+
+test("a rule's creation, save and sample are each undone by what the command declares, and refused once it was saved again", async t => {
+  const { rules, service } = await fixture(t, "save-undo"), call = (action: ActionDefinition, input: unknown) => service.invoke(caller("user"), action, input) as Promise<{ function: JudgmentRuleRecord }>;
+  const undo = (made: ActionDefinition, target: ActionDefinition, output: unknown) => call(target, undoInput(made, target, output));
+  const created = await call(authoring.create, { primitive: "noul", name: "Fresh" }), id = created.function.id;
+  const written = await call(authoring.update, { id, patch: { instructions: "Decide", criteria } });
+  await assert.rejects(undo(authoring.create, authoring.delete, created), { code: "functions.conflict" });
+  // Back to a rule that cannot evaluate yet: an edit may not do that, the undo of the save that completed it does.
+  const undone = (await undo(authoring.update, authoring.restore, written)).function;
+  assert.deepEqual([undone.instructions, undone.name, undone.config_hash], ["", "Fresh", created.function.config_hash]);
+  const renamed = await call(authoring.update, { id, patch: { name: "Renamed" } });
+  rules.update(id, { name: "Later" });
+  await assert.rejects(undo(authoring.update, authoring.restore, renamed), { code: "functions.conflict" });
+  assert.equal(rules.get(id).name, "Later");
+  await undo(authoring.addSample, authoring.removeSample, await call(authoring.addSample, { id, input: "Example" }));
+  assert.deepEqual(rules.get(id).samples, []);
+  const other = await call(authoring.create, { primitive: "noul", name: "Other" });
+  await undo(authoring.create, authoring.delete, other);
+  assert.throws(() => rules.get(other.function.id), { code: "functions.not_found" });
 });
 
 test("D-16 a workflow does not reach delete or sample removal; a rule that is gone answers not_found to every action", async t => {

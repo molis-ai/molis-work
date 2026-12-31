@@ -6,15 +6,22 @@ import { ActionError, bindActionHandler, retainActionAuthority, type ActionAudie
 import type { FeedApplication } from "./application.js";
 import type { FeedConnectorSync } from "./connector-sync.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
-import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./page-schema.js";
+import { addAccountInput, registerInput, scheduleInput, sourceBefore as beforeSchema, sourceId as id, sourceMade, updateSourceInput, type FeedSourceBefore, type FeedSourceMade } from "./page-schema.js";
 import type { FeedSourceSyncResult } from "./source-sync-support.js";
 import { removeFeedSource } from "./source-history.js";
-import type { FeedSourceService } from "./source-service.js";
+import { sourceBefore, type FeedSourceService } from "./source-service.js";
 import { pullDueSource, type FeedDuePullOutcome } from "./source-scheduler.js";
 
 const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] }, retry_set_aside: { type: "boolean" } }, ["source_id"]);
 const source = { type: "object", properties: { source_id: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id"] };
 const sourceResult: ActionSchema = { type: "object", properties: { source }, required: ["source"] };
+const updatedSource = { type: "object", properties: { source_id: { type: "string" }, updated_at: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id", "updated_at"] };
+const changedResult: ActionSchema = { type: "object", properties: { source: updatedSource, before: beforeSchema }, required: ["source", "before"] };
+/** `made` is what adding made; a source already here has none. */
+const addedResult: ActionSchema = { type: "object", properties: { source, registered: { type: "boolean" }, made: sourceMade }, required: ["source", "registered"] };
+const undoable = <I, O>(definition: ActionDefinition<I, O>, undo: Pick<ActionDefinition["action"], "undo" | "nothing_to_undo">): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...undo } });
+const discardUndo = { undo: { capability_id: "feed.sources.discard", input: { source_id: "source.source_id", made: "made" } } } as const;
+const restoreUndo = { undo: { capability_id: "feed.sources.restore", input: { source_id: "source.source_id", updated_at: "source.updated_at", before: "before" } } } as const;
 /** Seeing which sources are fetched and how often, and stopping that. Never what came from one: that is `feed:read`. */
 export const FEED_SOURCES_PERMISSION = "feed:sources";
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
@@ -30,36 +37,39 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
     audiences, permissions, subject_kinds: ["source"], input_schema: input, output_schema: output,
     // Adding one answers with the source; every other names it. No version is told: a source goes on by its own pulls. A deleted one is no result to open.
     ...(suffix === "register" || suffix === "add_account" ? { result_subject: { id: "source.source_id" } }
-      : { input_subject: { id: "source_id" }, ...(suffix === "delete" ? { result_subject: false as const } : {}) }), ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) });
+      : { input_subject: { id: "source_id" }, ...(suffix === "delete" || suffix === "discard" ? { result_subject: false as const } : {}) }), ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) });
 };
 
-export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }
+export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean; made?: FeedSourceMade }
+export interface FeedSourceChanged { source: FeedSourceRecord; before: FeedSourceBefore }
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
-  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source: a feed by its address, a web query, or an entry of the catalog. Return the existing source if already subscribed. A new source has no items until it is fetched, and is fetched only on request until a schedule is set.", "local_write",
-    registerInput,
-    { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
-  add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "Add a source for an account-based service. Use its integration catalog ID for service. Reuse a source with the same service and name. Fetching requires the person to choose an account in source settings.", "local_write",
-    addAccountInput,
-    { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
+  register: undoable(define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source: a feed by its address, a web query, or an entry of the catalog. Return the existing source if already subscribed. A new source has no items until it is fetched, and is fetched only on request until a schedule is set.", "local_write",
+    registerInput, addedResult), discardUndo),
+  add_account: undoable(define<FeedSourceRegistered>()("add_account", "添加账号来源", "Add a source for an account-based service. Use its integration catalog ID for service. Reuse a source with the same service and name. Fetching requires the person to choose an account in source settings.", "local_write",
+    addAccountInput, addedResult), discardUndo),
+  discard: define<{ source: FeedSourceRecord }>()("discard", "撤销添加来源", "Undo adding a source with the made value that call returned. Refused if the source was fetched or changed, or got a capture rule, since.", "local_write",
+    closed({ source_id: id, made: sourceMade }), sourceResult),
   // The account is not a field of the source: it is the person's binding on the platform.
-  update: define<{ source: FeedSourceRecord }>()("update", "修改来源", "Change a source's name, description, scope or subscription URL.", "local_write",
-    updateSourceInput, sourceResult),
+  update: undoable(define<FeedSourceChanged>()("update", "修改来源", "Change a source's name, description, scope or subscription URL.", "local_write",
+    updateSourceInput, changedResult), restoreUndo),
+  restore: define<{ source: FeedSourceRecord }>()("restore", "撤销来源改动", "Undo one change of a source's settings, schedule or pause with the updated_at and before that call returned. Refused if the source was fetched or changed since.", "local_write",
+    closed({ source_id: id, updated_at: { type: "string", minLength: 1 }, before: beforeSchema }), sourceResult),
   delete: define<{ source: FeedSourceRecord; history_decision: SourceHistoryDecision }>()("delete", "删除来源",
     "Delete a source. Specify retain_history to keep downloaded items or delete_local_history to remove them from this device.", "destructive",
     closed({ source_id: id, history_decision: { enum: ["retain_history", "delete_local_history"] } }, ["source_id", "history_decision"]),
     { type: "object", properties: { source, history_decision: { type: "string" } }, required: ["source", "history_decision"] }),
-  schedule: define<{ source: FeedSourceRecord }>()("schedule", "设置拉取计划", "Set the source to manual fetching only or set an automatic interval in minutes.", "local_write",
-    scheduleInput, sourceResult),
-  enabled: define<{ source: FeedSourceRecord }>()("enabled", "暂停或恢复来源", "Pause or resume fetching from a source. Pausing keeps all items already received.", "local_write",
-    closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
+  schedule: undoable(define<FeedSourceChanged>()("schedule", "设置拉取计划", "Set the source to manual fetching only or set an automatic interval in minutes.", "local_write",
+    scheduleInput, changedResult), restoreUndo),
+  enabled: undoable(define<FeedSourceChanged>()("enabled", "暂停或恢复来源", "Pause or resume fetching from a source. Pausing keeps all items already received.", "local_write",
+    closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), changedResult), restoreUndo),
   // What the one page of things that run by themselves stops a source with. It answers nothing of the source, so it asks for no reading of Feed (U-01).
-  stop: define<{ stopped: true }>()("stop", "停下自动拉取", "Stop fetching from a source by itself. It keeps everything already received and is resumed in Feed.", "local_write",
-    closed({ source_id: id }, ["source_id"]), closed({ stopped: { const: true } }, ["stopped"]), [...SHARED, "workflow"], [FEED_SOURCES_PERMISSION]),
+  stop: undoable(define<{ stopped: true }>()("stop", "停下自动拉取", "Stop fetching from a source by itself. It keeps everything already received and is resumed in Feed.", "local_write",
+    closed({ source_id: id }, ["source_id"]), closed({ stopped: { const: true } }, ["stopped"]), [...SHARED, "workflow"], [FEED_SOURCES_PERMISSION]), { nothing_to_undo: true }),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
-  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated. A message of an account source that keeps failing to be read in is set aside and later ones still arrive; retry_set_aside also tries those again.", "local_write",
-    syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }),
+  sync: undoable(define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated. A message of an account source that keeps failing to be read in is set aside and later ones still arrive; retry_set_aside also tries those again.", "local_write",
+    syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }), { nothing_to_undo: true }),
   // Each source records its own failure, so a wake that got as far as pulling is over whatever came of it.
   wake: define<{ outcome: FeedDuePullOutcome }>()("wake", "拉取到期来源", "平台到点叫醒 Feed 时拉取这一个来源，并把它的下一次往后排", "local_write",
     closed({ source_id: id, due_at: { type: "string", minLength: 1 } }, ["source_id", "due_at"]), closed({ outcome: { enum: ["completed", "failed", "skipped"] } }, ["outcome"]), ["plugin"], ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
@@ -91,6 +101,11 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return await handle(input, retainActionAuthority(caller, definition, caller.beforeEffect));
     });
   const a = feedSourceActions;
+  /** A change made whole inside the action's own transaction. */
+  const changing = (sourceId: string, change: () => FeedSourceRecord): FeedSourceChanged => {
+    const before = sourceBefore(ports.feed().sources.get(board, sourceId));
+    return { source: change(), before };
+  };
   const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, explicitKey?: string, beforeEffect = caller.beforeEffect) => {
     const idempotencyKey = explicitKey ?? (input.idempotency_key?.trim() || crypto.randomUUID());
     const current = ports.feed().sources.get(board, input.source_id);
@@ -114,11 +129,15 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     }),
     bindWaiting(a.update, async (input, caller) => {
       const { source_id, ...patch } = input;
-      return { source: await ports.sources(caller).update(source_id, patch) };
+      let before!: FeedSourceBefore;
+      const updated = await ports.sources(caller).update(source_id, patch, was => { before = was; });
+      return { source: updated, before };
     }),
+    bindWaiting(a.discard, async (input, caller) => ({ source: await ports.sources(caller).discard(input.source_id, input.made) })),
+    bindWaiting(a.restore, async (input, caller) => ({ source: await ports.sources(caller).restore(input.source_id, input.updated_at, input.before) })),
     bindWaiting(a.delete, async (input, caller) => ({ source: await removeFeedSource(ports.sources(caller), input.source_id, input.history_decision, ports.retire), history_decision: input.history_decision })),
-    bindSource(a.schedule, (input, caller) => ({ source: ports.sources(caller).configureSchedule(input.source_id, input) })),
-    bindSource(a.enabled, (input, caller) => ({ source: ports.sources(caller).setEnabled(input.source_id, input.enabled) })),
+    bindSource(a.schedule, (input, caller) => changing(input.source_id, () => ports.sources(caller).configureSchedule(input.source_id, input))),
+    bindSource(a.enabled, (input, caller) => changing(input.source_id, () => ports.sources(caller).setEnabled(input.source_id, input.enabled))),
     bindSource(a.stop, (input, caller) => { ports.sources(caller).setEnabled(input.source_id, false); return { stopped: true as const }; }),
     bindSource(a.disconnect, (input, caller) => {
       if (!isAccountConnectorSyncKind(ports.feed().sources.get(board, input.source_id).sync_kind)) {

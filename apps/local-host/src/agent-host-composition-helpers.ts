@@ -180,7 +180,6 @@ export function hostConditionChecks(options: AgentHostCompositionOptions, agentH
       return rows.filter(row => row.realpath_verified).map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path }));
     },
     folderState,
-    holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {
       const held = studioDraft(options, project, directory);
       if (held) return held;

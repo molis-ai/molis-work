@@ -75,6 +75,8 @@ export const CODING_STYLES = `
 .coding-overlap__actions[hidden] { display:none; }
 /* The end of a round: what branched off it stays, the way to branch off another comes with the pointer or the keyboard. */
 .coding-fork-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:28px; max-width:var(--coding-reading); margin:-20px auto 12px; }
+/* An answer's list of sources leaves no room of its own under it: the line stands below it, never over it. */
+.mw-cite-sources ~ .coding-reading--after[hidden] + .coding-fork-line { margin-top:4px; }
 .coding-fork-line .mw-btn { max-width:min(100%,28ch); color:var(--muted); font-weight:var(--weight-body,400); }
 .coding-fork-line .mw-btn > [data-slot=button-label] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-fork-line .mw-btn:is(:hover,:focus-visible) { color:var(--ink); }

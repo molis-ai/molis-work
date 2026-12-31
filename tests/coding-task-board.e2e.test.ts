@@ -92,8 +92,8 @@ test("stopping the reply leaves its sub-task going and says so; the person stops
   assert.equal(await frame.evaluate(shown), false, "nothing waits while the reply is written");
   await page.wait(`document.querySelector(${JSON.stringify(CODING_STOP)})?.checkVisibility()`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector(${JSON.stringify(CODING_STOP)}).click()`);
-  await frame.waitFor(`${shown} && ${line}.querySelector('p').textContent.includes('1')`, 30_000);
-  assert.equal(await frame.evaluate(line + ".querySelectorAll('button').length"), 2);
+  // The reply may be read as stopped a moment before what waits for its sub-task is: then only stopping it is offered, until the next reading.
+  await frame.waitFor(`${shown} && ${line}.querySelector('p').textContent.includes('1') && ${line}.querySelectorAll('button').length === 2`, 30_000);
   assert.equal(await side.evaluate("!!document.querySelector('[data-coding-tasks] [data-task][data-state=running]')"), true, "the sub-task goes on");
   for (const width of [1440, 390]) {
     await page.viewport(width, 900);
@@ -286,15 +286,15 @@ async function askingConversation(t: TestContext) {
     await asked.promise;
     return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
   }, `(()=>{if(window!==window.top)return;const held={},inner=window.fetch;window.hold=what=>{let go;const gate=new Promise(done=>{go=done;});held[what]={gate,go};};window.release=what=>{held[what].go();delete held[what];};
-    const presses=new Set(),boards=new Set();window.told=0;window.reading=0;document.addEventListener('molis:side-context-command',event=>{if(event.detail.command.kind==='open')presses.add(event.detail.command.request_id);});
+    const presses=new Set();let own;window.told=0;window.reading=0;document.addEventListener('molis:side-context-command',event=>{if(event.detail.command.kind==='open')presses.add(event.detail.command.request_id);});
     document.addEventListener('molis:side-context-result',event=>{if(presses.delete(event.detail.request_id))window.told++;});
     window.fetch=async(input,init)=>{const path=String(input?.url||input);if(path.includes('?window=')){window.reading++;try{const answer=await inner(input,init);await held.read?.gate;return answer;}finally{window.reading--;}}
-      // Every stream comes on the window's one connection: a board's frames are told by the number its request was given, and only they are held.
-      const name=new Headers(init?.headers).get('x-molis-plugin-stream');if(name&&path.includes('/plugin-board-stream'))boards.add(Number(name.split(':')[1]));
+      // Every stream comes on the window's one connection, told by the number its request was given. The conversation follows its board first, the column beside it after: only the first is held.
+      const name=new Headers(init?.headers).get('x-molis-plugin-stream');if(name&&path.includes('/plugin-board-stream'))own??=Number(name.split(':')[1]);
       const answer=await inner(input,init);if(!path.includes('/plugin-streams')||!answer.headers.get('content-type')?.startsWith('text/event-stream'))return answer;
       let rest='';const coder=new TextEncoder(),decoder=new TextDecoder();
       return new Response(answer.body.pipeThrough(new TransformStream({transform(chunk,to){const frames=(rest+decoder.decode(chunk,{stream:true})).split('\\n\\n');rest=frames.pop();
-        for(const frame of frames){const put=()=>to.enqueue(coder.encode(frame+'\\n\\n'));if(held.board&&boards.has(JSON.parse(frame.slice(6)).n))void held.board.gate.then(put);else put();}}})),{status:answer.status,headers:answer.headers});};})()`);
+        for(const frame of frames){const put=()=>to.enqueue(coder.encode(frame+'\\n\\n'));if(held.board&&JSON.parse(frame.slice(6)).n===own)void held.board.gate.then(put);else put();}}})),{status:answer.status,headers:answer.headers});};})()`);
   const { side } = await opened.work("Write a reminder.");
   await side.waitFor("document.querySelector('[data-coding-tasks] button[data-task][data-state=running]')", 30_000);
   const say = (what: "hold" | "release", of: "board" | "read") => opened.page.evaluate(`window.${what}('${of}')`);

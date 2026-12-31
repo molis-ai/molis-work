@@ -1,6 +1,6 @@
 {
-  "revision": "28c1bd6dde1d48fad32f821c6ef5637586caa9aa",
-  "generatedAt": "2026-12-31T16:45:44Z",
+  "revision": "0af58683e4bc9125db7ab14adfe55b867bba942d",
+  "generatedAt": "2026-12-31T16:59:59Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 6,
@@ -9158,7 +9158,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/28c1bd6dde1d48fad32f821c6ef5637586caa9aa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0af58683e4bc9125db7ab14adfe55b867bba942d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10169,10 +10169,6 @@
       "title": "提交后仍能重开另一窗口保留的草稿，重试清理只针对原版本"
     },
     {
-      "number": 4827,
-      "title": "查找已有记录时，断线后可以直接重试"
-    },
-    {
       "number": 4830,
       "title": "逐包精简 47 · 工作台九个页面脚本复用按需读取"
     },
@@ -10215,6 +10211,14 @@
     {
       "number": 4857,
       "title": "测试：拆开最长的 assistant-pending，刷新分片预估表，整套测试少撞时限"
+    },
+    {
+      "number": 4859,
+      "title": "付费的 AI 请求没有回音时说清楚，再点沿用原请求"
+    },
+    {
+      "number": 4860,
+      "title": "成员提问正要被接走时点停止：停得下，也不为那个问题自己开新一轮"
     }
   ]
 }

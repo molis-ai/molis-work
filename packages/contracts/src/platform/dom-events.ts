@@ -55,7 +55,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The active Scheme A on-demand help card, its trigger focus return, and skippable first-visit tips.",
   },
   assistant: {
-    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/browser-handback.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
+    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/navigation.ts"],
     state: "The bottom Assistant: the Work it shows, the draft and the materials in its input, what waits on the person.",
   },
   "context-actions": {
@@ -573,11 +573,6 @@ export const DOM_EVENTS = [
     summary: "Select what the desktop shell just put on the Shelf: the list is read again and the last of item_ids is opened. A change made anywhere else reaches the Shelf as the platform's own refresh (`host.onRefresh`).",
   },
   {
-    name: "molis:side-browser-control", kind: "announcement", owner: "side-panel", on: "document",
-    detail: "{ action: takeover | handback, project_id, session_id }",
-    summary: "The person took the side panel's browser over from a Work, or handed it back; the Assistant tells the Work.",
-  },
-  {
     name: "molis:side-context-command", kind: "announcement", owner: "side-panel", on: "document",
     detail: "{ context_epoch, context: { plugin_id, pane_id, tab_id, view_id, object_ref, revision, unsaved }, command }",
     summary: "A mounted contextual side view asks its current stage owner to focus an anchor or prepare a comment. UI context carries no authority.",
@@ -589,8 +584,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:side-open", kind: "request", owner: "side-panel", on: "document", cancelable: true,
-    detail: "{ tab, view?, target?, focus?, follow? }",
-    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
+    detail: "{ tab, view?, target?, focus?, roomy?, follow? }",
+    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With roomy, for a view AI has come to work in, the column takes half the window while that block stays in front, unless the person set a width. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
   },
   {
     name: "molis:side-shown", kind: "announcement", owner: "side-panel", on: "document",

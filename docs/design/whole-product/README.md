@@ -82,8 +82,9 @@
 | 111-3a 空间、发布与引用（2026-12-17 按[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105) 重做，[做法](#space-publish)） | 个人空间排第一，第一次打开直接进去；一行随手记，后面选存到哪。个人空间看到想发的点「＋」，输入框那一行就多出一个「待发布」圆圈，点开选一次项目、一起发；项目里的引用是目录里单独一组，正文只读，先看改了什么再换，想改就另存 | `me-first` `me` `switch` `jot` `pick-pub` `pick-far` `publish` `publish-many` `publish-part` `publish-lost` `uses` `withdraw` `ref` `ref-look` `ref-copy` `ref-gone` `ref-away` `ref-bad` `library` `disk` `disk-load`；骨架：`shell` `plug` `plug-open` `plug-find` `pack-add` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` |
 | 114-2 创作台（**用户 2026-12-26 已确认**；[怎么做](#studio-114)，[源码](b-studio.js)、[清单和自绘](b-studio-uses.js)） | 把你总在手工做的一件事，变成工作台里一直在的工具，例子是报销。先摆出你现在的六步、以后剩哪两步；挑一个看法，工具就用你自己的数在右边长出来，旁边只有一行话；试用的就是真插件，满意了转正式；以后在来信、对话、提醒和交单四处碰到它。方案、试过什么、代码收在「细节」里 | `studio` `studio-now` `studio-pick` `studio-draw` `studio-seen` `studio-lack` `studio-make` `studio-self` `studio-consent` `studio-try` `studio-match` `studio-sheet` `studio-change` `studio-wall` `studio-mark` `studio-detail` `studio-code` `studio-install` `studio-in` `studio-mail` `studio-ask` `studio-due` `studio-hand` `studio-uses` `studio-edit` `studio-nofile` `studio-box` `studio-bad` `studio-resume` `studio-browser` `studio-sample` `studio-nomodel` `studio-set` |
 | 114-2B 创作台 · 做一个应用（**用户 2026-12-26 已确认**；[怎么做](#studio-114-app)，[源码](b-studio-app.js)） | 同一个入口做一整套：自己的客户系统，客户、报价、回款、今天四页连着动。先看全貌、定规矩，做好一页先用一页；改大的先说会动到哪。几个人共用的两屏标着「以后」 | `app-map` `app-draw` `app-grow` `app-early` `app-board` `app-move` `app-one` `app-quote` `app-money` `app-today` `app-run` `app-change` `app-margin` `app-ship` `app-in` `app-day` `app-ask` `app-edit` `app-team` `app-as` |
-| 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
+| 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
+| 115-4 自己验收界面（**已确认**，用户 2026-12-30，[决定 138](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-138)；[源码](b-verify-115-4.js)） | Coding 改完界面自己打开页面看，电脑、手机两种宽度各一遍，不对就修，交付时写明没试什么。一个对话一个浏览器页面，右栏跟着对话走；你自己的页面 AI 只能看。人一动手它就停，交还后重看一眼接着做。电脑只有一个，排队用。细节见 [115-4 怎么做](#verify-115-4) | `verify-run` `verify-done` `verify-take` `verify-back` `verify-mine` `verify-pages` `verify-bring` `verify-many` `verify-local` `verify-cannot` `verify-pc` `verify-pc-take` |
 | 115-5 分叉、旁问、导出（待确认；[源码](b-talk-115-5.js)） | 接着 115-1 定的分叉和 `/btw` 往下画，加上导出。分叉和旁问都在右边分屏打开，原对话留在左边照常跑；导出在「更多」菜单里换一面做完。细节见 [115-5 怎么做](#talk-115-5) | `talk-try` `fork-new` `fork-turn` `fork-both` `fork-go` `fork-alone` `btw-ask` `btw-more` `btw-look` `btw-fail` `export-pick` `export-file` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-12 外部会话持续跟进（**用户 2026-12-30 确认**；[怎么做](#follow-115-12)，[源码](b-follow-115-12.js)） | 打开一次，之后 Molis 自己去看有没有新内容，只看不回话。同一份新进展用在列表、首页、简报、「自动」、任务板和 Coding。看不看和 AI 能不能用是两个开关。Coding 等外部结果时不用模型，到了自己接着做。助理能把活交给 Codex 和 Claude Code，第一次先问，办完由助理核对。能用的工具分三档，还看不了的写明原因 | `fw-off` `fw-on` `fw-open` `fw-set` `fw-own` `fw-skip` `fw-gap` `fw-stop` `fw-home` `fw-brief` `fw-auto` `fw-wait` `fw-board` `fw-woke` `ho-at` `ho-ask` `ho-run` `ho-perm` `ho-back` `ho-queue` `ho-net` `tl` `tl-why` |
@@ -943,6 +944,26 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - **只读文件夹**只能存给自己，不能写进仓库。
 
 `放行规则` 里原来那段「你写的检查脚本」改成一行，指到 Coding 的设置。虚线框里的切换只为演示，做进产品时不带过去。
+
+<a id="verify-115-4"></a>
+
+## 115-4 怎么做（用户 2026-12-30 确认）
+
+第一屏 `verify-run` 会自己演一遍：对话和右栏同步走，它发现满员的场次还能选、手机上按钮跑出屏幕，各修一次再看一次。
+
+- **两张画面就是进度。** 对话里不逐次列点击，只放电脑和手机两张画面，下面写在看、在改还是看了几遍。发现了什么由 Coding 在回复里说。点着的画面能打开右栏看着它做。
+- **交付三样东西**：一句结论、两张画面、一句没试的。点一下画面，原地并排看改前和改后，按 Esc 收起。
+- **右栏里网页是主角。** 上面只有标题和一条地址栏，谁在用、在做什么放在最下面一行。没人在用时这一行不出现。
+- **AI 来用时右栏占半屏**（用户看了实现截图后加，原型里还是平常宽度）。它开始用浏览器或电脑，右栏自己打开并拉到窗口的一半。你拖过宽度的按你的来；关掉、换看别的，就回到平常宽度。
+- **右栏跟着正在看的对话走。** 标题旁边写这是谁的页面，点开后原处换成缩略图，看样子认页面。能去看别的对话的，点「回来」回到自己的。
+- **你自己的页面，AI 只能看。** 你开着网页问它，它看得到；要动手，它在自己的页面里打开同一个网址。
+- **打断了它才要交还。** 它正在用时你动手，算接手，对话里用橙点写「等你交还浏览器」，两边都有「交还」。它没在用时你动手，不算接手，它等你停手 10 秒再来。滚动和移动鼠标都不算。接手的第一下只算接手，不会点到页面里的东西。
+- **等你交还时不会卡着。** 这时直接说话，它就不等了，先看你说的，并写明哪一项没核对。
+- **页面多了**：超过 6 个先收起最久没用的，点它按原网址重新打开；你填了一半的不收。
+- **看不成就直说**，并给一个能解决的按钮：联网关着、没给权限、模型不看图各说各的。
+- **电脑**整台一个，等着的列在下面，能让它「先用」，也能点叉不用了。你拿着的时候点「先用」，是等你交还后它先用。
+
+115-1 原来的 `browser`（浏览器排队）一屏已删，由这一版代替。虚线框里的切换只为演示，做进产品时不带过去。
 
 <a id="talk-115-5"></a>
 

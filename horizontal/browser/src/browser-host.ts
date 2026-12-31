@@ -15,9 +15,9 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * The side panel's browser (specs/archive/side-panel D03/D04): one Chrome-family process per Home, started on first use with
- * its own profile under the Home, and one page per project. The person sees each page through its screencast and
- * drives it through CDP input; the assistant's driver (specs/archive/side-panel P5) acts on the same page, so what it does is
- * what the person watches.
+ * its own profile under the Home, and in each project one page per conversation and one of the person's own (Decision 138). The person sees
+ * each page through its screencast and drives it through CDP input; the driver of that conversation's AI (specs/archive/side-panel P5) acts on
+ * the same page, so what it does is what the person watches. Sign-ins are the profile's: every page has them.
  */
 interface BrowserHostOptions {
   readonly homeDirectory: string;
@@ -83,6 +83,11 @@ function createBrowserSearch(directory: string): BrowserSearch {
   };
 }
 
+/** Pages kept running. Each costs the machine about 75 MB before it has shown anything; one more puts away the longest unused. */
+const RUNNING_PAGES = 6;
+
+const pageKey = (projectId: string, conversation: string | null) => JSON.stringify([projectId, conversation]);
+
 export class BrowserHost {
   readonly search: BrowserSearch;
   private running: Promise<Running> | null = null;
@@ -95,6 +100,8 @@ export class BrowserHost {
   private engine: string | null = null;
   private problem: BrowserPageProblem | null = null;
   private closed = false;
+  private makingRoom: Promise<void> = Promise.resolve();
+  private readonly watchers = new Set<{ readonly projectId: string; readonly told: () => void }>();
 
   constructor(private readonly options: BrowserHostOptions) {
     const root = path.join(options.homeDirectory, "browser");
@@ -104,20 +111,50 @@ export class BrowserHost {
     this.uploadDir = path.join(root, "uploads");
   }
 
-  /** The page for a project, created on first use. Nothing starts until a page is attached or driven. */
-  page(projectId: string): BrowserPage {
-    let page = this.pages.get(projectId);
-    if (!page) this.pages.set(projectId, page = createBrowserPage(projectId, this));
+  /** The page of a conversation in a project, or with none the person's own, created on first use. Nothing starts until a page is attached or driven. */
+  page(projectId: string, conversation: string | null = null): BrowserPage {
+    const key = pageKey(projectId, conversation);
+    let page = this.pages.get(key);
+    if (!page) this.pages.set(key, page = createBrowserPage(projectId, conversation, this));
     return page;
   }
 
-  existingPage(projectId: string): BrowserPage | undefined { return this.pages.get(projectId); }
+  existingPage(projectId: string, conversation: string | null = null): BrowserPage | undefined { return this.pages.get(pageKey(projectId, conversation)); }
+
+  /** The project's pages that have been somewhere or are in use, running or put away, the last used first. */
+  pagesOf(projectId: string): readonly BrowserPage[] {
+    return [...this.pages.values()].filter(page => page.projectId === projectId && page.opened).sort((a, b) => b.usedAt - a.usedAt);
+  }
+
+  /** Hears when one of the project's pages may be another than it was: what `pagesOf` says, or how one of them stands. */
+  onPagesChanged(projectId: string, told: () => void): () => void {
+    const watcher = { projectId, told };
+    this.watchers.add(watcher);
+    return () => { this.watchers.delete(watcher); };
+  }
+  pagesChanged(projectId: string): void { for (const watcher of [...this.watchers]) if (watcher.projectId === projectId) watcher.told(); }
 
   /** Closes a page nobody needs any more. The browser goes on for the others; asked for again, it is a new page. */
-  async closePage(projectId: string): Promise<void> {
-    const page = this.pages.get(projectId);
-    this.pages.delete(projectId);
+  async closePage(projectId: string, conversation: string | null = null): Promise<void> {
+    const key = pageKey(projectId, conversation), page = this.pages.get(key);
+    this.pages.delete(key);
     await page?.close();
+    this.pagesChanged(projectId);
+  }
+
+  /**
+   * One more page is running. Past the number kept, the longest unused go until it holds again; one that may not go (`putAway`) is passed
+   * over, and when none may, there are simply more. One at a time, so that two pages starting together do not each send one away.
+   * A browser for the platform's own pages is not the person's, and whoever opens one there closes it.
+   */
+  makeRoom(): Promise<void> {
+    if (this.options.onlyOrigins) return Promise.resolve();
+    return this.makingRoom = this.makingRoom.then(async () => {
+      const running = [...this.pages.values()].filter(page => page.running).sort((a, b) => a.usedAt - b.usedAt);
+      let over = running.length - RUNNING_PAGES;
+      // The last used is the one that has just started.
+      for (const page of running.slice(0, -1)) if (over > 0 && await page.putAway()) over -= 1;
+    }).catch((error: unknown) => { hostLog.warn("browser", "put_away_failed", error); });
   }
 
   get engineName(): string | null { return this.engine; }

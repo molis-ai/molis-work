@@ -469,6 +469,11 @@ export interface AgentRuntimeAdapter {
   /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept; null where the record of one of them cannot be read. */
   sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] | null } | undefined>;
   /**
+   * The conversation a session belongs to, whoever's it is: `conversation`, the session it began in, stays the same as it goes on in fresh ones;
+   * `session_id` is the one it is in now, and `title` what it is called now. None for a session without a record of its own.
+   */
+  conversationOf?(session_id: string): Promise<{ conversation: string; session_id: string; title: string; owner: AgentSessionOwner } | undefined>;
+  /**
    * The words of one conversation of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
    * Not what the platform or another AI put before the model, nor its thinking or its tools, nor what a branch carried over. Read-only. `stop` is
    * asked between rounds: true ends the search there, and it was not looked through. `unread`: some of it could not be read, which is not the same as holding nothing.

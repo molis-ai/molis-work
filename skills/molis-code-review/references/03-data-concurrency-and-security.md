@@ -50,7 +50,7 @@
 8. **外部 AI 会话读写与控制范围**：
    - `sessions:scope:*`、`sessions:read` 与直接控制 `sessions:control` 必须分键持久化于 UPS；`sessions:control` 仅限本人面（`S-sessions-control-person`）、同一会话单写者、交接时不得预选「停原进程 vs 并行」（`S-sessions-person-decides`），撤权立即经 `onRevoked` 掐断在途读写与控制。
 9. **GUI 界面操控总开关与站点/应用「记住」授权**：
-   - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
+   - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？本机网页（`localhost`）不逐次问只给在项目可读写文件夹里干活的插件轮次，由项目的高效／谨慎档回答，本人可用 `operate:local-page` 改回逐次问；个人助理、外面的网站、局域网地址和上传照旧问（`S-surface-round`）。**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
 10. **跨时间工作委托与后台/工作流执行许可**：
     - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 定时运行约束（见[第四分册 §2.2](04-agent-os-and-working-pa.md#22-场景-skill-驱动安静准备与定时运行约束)）与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。插件自主工作流须由本人在宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发，撤权即停（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。本人停下的助理工作仅可由本人在原工作内亲手动作（`isDirectLocalPerson`）沿停前权限开新 epoch 续开，定时/插件/子任务/旧队列与已归档或撤权工作一律拒绝（`S-stopped-work-reopen`）。
 

@@ -213,6 +213,7 @@ export interface RunView {
   readonly commits?: import("../../rounds.js").RoundCommits;
   /** While it goes on: a model call waiting to try again, the last lines of the running command, the calls being written. */
   readonly retry_wait?: AgentRunView["retry_wait"];
+  readonly surface_wait?: AgentRunView["surface_wait"];
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
   /** What the person's checks and hooks did in the round. */

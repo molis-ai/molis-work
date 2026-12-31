@@ -286,7 +286,7 @@ export type AssistantRoundChange =
   | { type: "turn-delta"; turn_id: string; from: number; text: string; html: { from: number; keep: number; open: number; html: string } }
   | { type: "turns"; tail: AgentRunListTail<AgentTurnView & { html?: string }> }
   | { type: "activity-upsert"; tail: AgentRunListTail<AssistantActivity> }
-  | { type: "phase"; phase: AssistantRound["phase"]; retry_wait?: AssistantRound["retry_wait"] }
+  | { type: "phase"; phase: AssistantRound["phase"]; retry_wait?: AssistantRound["retry_wait"]; surface_wait?: AssistantRound["surface_wait"] }
   | { type: "usage"; usage: AssistantRound["usage"] };
 
 /** Sequence is connection-local. Every new connection starts with a fresh authorised

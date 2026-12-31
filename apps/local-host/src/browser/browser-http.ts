@@ -19,6 +19,7 @@ import type { HostActionClients, HostProjects } from "../project-host-ports.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
+import { type BrowserConversations, isConversationId, sendGlance, tellPages } from "./browser-pages.js";
 import type { WebCoreAttachments } from "../web-routing.js";
 
 // --- Surface registry and per-site permission decisions ---
@@ -26,7 +27,11 @@ import type { WebCoreAttachments } from "../web-routing.js";
 interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allow" | "block"; readonly at: string }
 
 interface BrowserSurfaceProvider {
-  driverFor(projectId: string): Promise<HostSurfaceDriver | null>;
+  driverFor(projectId: string, conversation: string): Promise<HostSurfaceDriver | null>;
+  /** The person's own page there, to look at; null while they have been nowhere on it. */
+  personPage?(projectId: string): HostSurfaceDriver | null;
+  /** That conversation is archived or deleted: its page closes. */
+  conversationOver?(projectId: string, conversation: string): Promise<void>;
 }
 
 const providers = new WeakMap<object, BrowserSurfaceProvider>();
@@ -59,23 +64,22 @@ export class BrowserSiteDecisions {
     return homePermissionServiceFor(this.homeDirectory);
   }
 
-  get enabled(): boolean {
-    const denies = this.service().listGrantsSync({
-      scopeKey: "home",
-      subjectKey: AI_SUBJECT,
-      capabilityPrefix: capability.operateBrowser,
-      effect: "deny",
-    });
-    return !denies.some(row => row.capability === capability.operateBrowser);
+  get enabled(): boolean { return !this.#off(capability.operateBrowser); }
+
+  setEnabled(enabled: boolean): void { this.#turn(capability.operateBrowser, enabled); }
+
+  /** Whether a round may act on pages this computer serves without asking, where its project is not cautious (Decision 138). */
+  get localPagesUnasked(): boolean { return !this.#off(capability.operateLocalPage); }
+
+  setLocalPagesUnasked(unasked: boolean): void { this.#turn(capability.operateLocalPage, unasked); }
+
+  /** A switch over every AI that is on until the person turns it off. */
+  #off(name: string): boolean {
+    return this.service().listGrantsSync({ scopeKey: "home", subjectKey: AI_SUBJECT, capabilityPrefix: name, effect: "deny" }).some(row => row.capability === name);
   }
 
-  setEnabled(enabled: boolean): void {
-    this.service().patchToggleSync(PERSON_CALLER, {
-      scope: HOME_SCOPE,
-      subjectKey: AI_SUBJECT,
-      capability: capability.operateBrowser,
-      enabled,
-    });
+  #turn(name: string, enabled: boolean): void {
+    this.service().patchToggleSync(PERSON_CALLER, { scope: HOME_SCOPE, subjectKey: AI_SUBJECT, capability: name, enabled });
   }
 
   list(): readonly SurfaceSiteDecision[] {
@@ -142,7 +146,7 @@ export interface BrowserHttpPorts extends BrowserSettingsEntry {
 const browserDoor = webEntryDoor<BrowserSettingsEntry>("browser");
 const browserWrite = { scope: "home", effect: "local_write" } as const;
 
-function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engine" | "ai" | "sites" | "all") {
+function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engine" | "ai" | "local_pages" | "sites" | "all") {
   if (section === "search_engine") {
     const search = entry.browsers().search;
     return { selected: search.selected()?.id ?? null, engines: search.choices };
@@ -150,6 +154,10 @@ function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engin
   if (section === "ai") {
     if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
     return { enabled: entry.sites.enabled };
+  }
+  if (section === "local_pages") {
+    if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
+    return { unasked: entry.sites.localPagesUnasked };
   }
   if (section === "sites") {
     if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
@@ -159,7 +167,7 @@ function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engin
   return {
     selected: search.selected()?.id ?? null,
     engines: search.choices,
-    ...(entry.sites ? { enabled: entry.sites.enabled, sites: entry.sites.list() } : {}),
+    ...(entry.sites ? { enabled: entry.sites.enabled, local_pages_unasked: entry.sites.localPagesUnasked, sites: entry.sites.list() } : {}),
   };
 }
 
@@ -175,6 +183,12 @@ function setBrowserAiEnabled(entry: BrowserSettingsEntry, enabled: boolean) {
   return { enabled: entry.sites.enabled };
 }
 
+function setLocalPagesUnasked(entry: BrowserSettingsEntry, unasked: boolean) {
+  if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
+  entry.sites.setLocalPagesUnasked(unasked);
+  return { unasked: entry.sites.localPagesUnasked };
+}
+
 function decideBrowserSite(entry: BrowserSettingsEntry, scope: string, decision: "allow" | "block" | "forget") {
   if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
   if (!SITE_ORIGIN_PATTERN.test(scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
@@ -188,8 +202,8 @@ export const browserActions = {
     scope: "home",
     effect: "read",
     title: "Read browser settings",
-    description: "Read the person's side-panel browser search engine, AI browser switch, and per-site decisions.",
-    input_schema: { type: "object", properties: { section: { enum: ["search_engine", "ai", "sites", "all"] } } },
+    description: "Read the person's side-panel browser search engine, AI browser switch, whether pages of this computer are asked about, and per-site decisions.",
+    input_schema: { type: "object", properties: { section: { enum: ["search_engine", "ai", "local_pages", "sites", "all"] } } },
   }, (entry, input, caller) => {
     requireSynchronous(caller.assert_authority_current?.());
     caller.signal?.throwIfAborted();
@@ -219,6 +233,18 @@ export const browserActions = {
     caller.signal?.throwIfAborted();
     return setBrowserAiEnabled(entry, input.enabled);
   }),
+  localPages: browserDoor.define({
+    capability_id: "browser.local_pages.set",
+    ...browserWrite,
+    title: "Set whether local pages are asked about",
+    description: "Let AI act on pages this computer serves (localhost) without asking at each step, or have every step asked. Uploads and projects set to Cautious always ask.",
+    input_schema: { type: "object", properties: { unasked: { type: "boolean" } }, required: ["unasked"] },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return setLocalPagesUnasked(entry, input.unasked);
+  }),
   decideSite: browserDoor.define({
     capability_id: "browser.sites.decide",
     ...browserWrite,
@@ -244,7 +270,7 @@ export const browserSettingsProvider = (): ActionProviderRegistration =>
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 /** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
 const MAX_NAME_BYTES = 255;
-const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|picture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
+const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|picture|glance|downloads\/([A-Za-z0-9-]{8,80}))$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
   const fail = (error: unknown) => {
@@ -252,7 +278,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     writeLocalJson(response, failed.status, failed.body);
   };
   const isSettingsRoute = url.pathname === "/api/browser/search-engine"
-    || (url.pathname === "/api/browser/ai" && Boolean(ports.sites))
+    || ((url.pathname === "/api/browser/ai" || url.pathname === "/api/browser/local-pages") && Boolean(ports.sites))
     || (url.pathname === "/api/browser/sites" && Boolean(ports.sites));
   if (isSettingsRoute) {
     const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
@@ -317,6 +343,22 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
         }
         return false;
       }
+      if (url.pathname === "/api/browser/local-pages" && ports.sites) {
+        // Whether steps on pages this computer serves go on unasked; a round under way hears it at its next step.
+        if (request.method !== "GET" && request.method !== "POST") return false;
+        assertWorkbench();
+        let result: { unasked: boolean };
+        if (request.method === "GET") result = (call ? await browserDoor.invoke(call, browserActions.read.definition, { section: "local_pages" }) : readBrowserSettings(entry, "local_pages")) as typeof result;
+        else {
+          const { unasked } = await readNativePluginJsonBody(request, 1_000);
+          assertWorkbench();
+          if (typeof unasked !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
+          result = call ? await browserDoor.invoke(call, browserActions.localPages.definition, { unasked }) : setLocalPagesUnasked(entry, unasked);
+        }
+        assertWorkbench();
+        writeNativePluginJsonResponse(response, { status: 200, body: result });
+        return true;
+      }
       if (url.pathname === "/api/browser/sites" && ports.sites) {
         // Sites AI may use without asking, or never; read and changed only by the local person.
         if (request.method === "GET") {
@@ -359,8 +401,18 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     sendLocalWebRefusal(response, browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
     return true;
   }
-  const page = ports.browsers().existingPage(projectId);
+  // The page of a conversation, named as `BrowserPageState.conversation_id` names it; without one, the person's own.
+  const conversation = url.searchParams.get("conversation");
+  if (conversation !== null && !isConversationId(conversation)) {
+    sendLocalWebRefusal(response, browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
+    return true;
+  }
+  const page = ports.browsers().existingPage(projectId, conversation);
   try {
+    if (match[2] === "glance" && request.method === "GET") {
+      await sendGlance(ports.browsers(), projectId, conversation, response);
+      return true;
+    }
     if (match[2] === "capture" && request.method === "POST") {
       if (!page) throw browserErrors.page_missing("No browser page to capture", { key: "common.error.browser-no-page" });
       json(200, { capture: await page.capture() });
@@ -437,8 +489,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
 
 interface BrowserSocketOptions {
   readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
-  /** The person gave the page back to the round of this session, which they had taken it from. */
-  readonly onHandback?: (sessionId: string) => void;
+  readonly conversations?: BrowserConversations;
 }
 
 const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
@@ -448,7 +499,6 @@ const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
 interface BrowserSocketSession {
   readonly ws: WebSocket;
   readonly browsers: () => BrowserHost;
-  readonly options: BrowserSocketOptions;
   readonly listener: BrowserListener;
   readonly isClosed: () => boolean;
   readonly authorityValid: () => boolean;
@@ -456,38 +506,28 @@ interface BrowserSocketSession {
   readonly enqueueInput: (task: () => Promise<void>) => Promise<void>;
 }
 
-/** The person uses the page while AI drives it (spec D09): the AI yields first. */
-function takeOver(page: BrowserPage): void {
-  if (page.controlMode === "assistant") page.setControl({ ...page.snapshot().control, mode: "taken-over", activity: null });
-}
-
 async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activePage: BrowserPage, message: BrowserClientMessage): Promise<void> {
-  const { ws, browsers, options, listener, isClosed, authorityValid, currentPage, enqueueInput } = session;
+  const { ws, browsers, listener, isClosed, authorityValid, currentPage, enqueueInput } = session;
   switch (message.type) {
     case "visible": activePage.setVisible(listener, !!message.visible); return;
     case "resize": await activePage.resize(message.viewport); return;
     case "navigate": {
-      takeOver(activePage);
+      activePage.personActs();
       if (message.search_engine !== undefined) browsers().search.select(message.search_engine);
       const result = await activePage.navigate(message.input);
       if (result?.query !== undefined) sendSocketMessage(ws, { type: "choose-search-engine", input: message.input, engines: browsers().search.choices });
       return;
     }
-    case "history": takeOver(activePage); await activePage.history(message.delta === 1 ? 1 : -1); return;
-    case "reload": takeOver(activePage); await activePage.reload(); return;
+    case "history": activePage.personActs(); await activePage.history(message.delta === 1 ? 1 : -1); return;
+    case "reload": activePage.personActs(); await activePage.reload(); return;
     case "stop": await activePage.stop(); return;
     case "restart": await browsers().restart(); return;
     case "popup-close": await activePage.closePopup(); return;
     case "takeover":
       activePage.setControl({ ...activePage.snapshot().control, mode: "taken-over", activity: null });
       return;
-    case "handback": {
-      if (activePage.controlMode !== "taken-over") return;
-      const { work_id } = activePage.snapshot().control;
-      activePage.setControl({ mode: "person", work_id: null, activity: null });
-      if (work_id) options.onHandback?.(work_id);
-      return;
-    }
+    // The round that waits for it hears of that itself, and looks anew (`waitsFor`).
+    case "handback": activePage.handBack(); return;
     case "mouse": case "key": case "text": case "compose": case "copy": case "lift":
       // An immediate copy follows the input that created its selection, even across async page calls.
       await enqueueInput(async () => {
@@ -502,9 +542,12 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
           if (isClosed() || currentPage() !== activePage || !authorityValid()) return;
           if (what) { sendSocketMessage(ws, { type: "lifted", held: true, ...what }); return; }
         }
-        if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
-        takeOver(activePage);
-        await activePage.input(message.type === "lift" ? message.key : message);
+        const input = message.type === "lift" ? message.key : message;
+        const looking = input.type === "mouse" && (input.event === "move" || input.event === "wheel");
+        // The person's pointer over a page AI is using is not the page's to hear. A page that is scrolled is looked at anew (`scrollCount`).
+        if (looking && (input as { event: string }).event === "move" && activePage.controlMode === "assistant") return;
+        if (!looking && activePage.personActs(input.type === "mouse" || input.type === "key" ? input.event === "down" || input.event === "up" ? input.event : "rest" : "words")) return;
+        await activePage.input(input);
       });
       return;
     case "dialog": await activePage.answerDialog(String(message.id), !!message.accept, message.prompt_text); return;
@@ -523,7 +566,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
   let authed = false, closed = false, inFlight = 0;
   let authority: ReturnType<typeof bindWebSocketAuthority>;
   let page: BrowserPage | null = null;
-  let detach: (() => void) | null = null;
+  let detach: (() => void) | null = null, untell: (() => void) | null = null, toldOf: string | null = null;
   // A slow link must not queue frames without end: at most two are in flight. A frame that comes while two are is held,
   // replacing any held before it, and goes out as soon as one is written.
   let held: Buffer | null = null;
@@ -546,7 +589,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
     copied: text => sendSocketMessage(ws, { type: "copied", text }),
     lifted: what => sendSocketMessage(ws, { type: "lifted", ...what }),
   };
-  ws.on("close", () => { closed = true; page = null; detach?.(); detach = null; });
+  ws.on("close", () => { closed = true; page = null; detach?.(); detach = null; untell?.(); untell = null; });
   // Binding the page (watch, attach) waits on the project check, and the panel sends what follows right behind it.
   let bound: Promise<void> = Promise.resolve();
   let inputTail: Promise<void> = Promise.resolve();
@@ -555,20 +598,24 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
       fail(browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
       return;
     }
-    if (closed) return;
-    if (!authority?.valid()) { ws.close(); return; }
-    if (message.type === "watch") {
-      if (page) return;
-      page = browsers().page(message.project_id);
-      detach = page.watch(listener);
+    const conversation = message.conversation_id ?? null;
+    if (conversation !== null && !isConversationId(conversation)) {
+      fail(browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
       return;
     }
-    detach?.();
-    page = browsers().page(message.project_id);
-    detach = page.attach(listener, message.viewport);
+    if (closed) return;
+    if (!authority?.valid()) { ws.close(); return; }
+    if (toldOf !== message.project_id) {
+      untell?.(); toldOf = message.project_id;
+      untell = tellPages(browsers(), options.conversations, message.project_id, told => { if (authority?.valid()) sendSocketMessage(ws, told); });
+    }
+    detach?.(); held = null;
+    page = browsers().page(message.project_id, conversation);
+    sendSocketMessage(ws, { type: "shown", view: message.view ?? 0 });
+    detach = message.type === "watch" ? page.watch(listener) : page.attach(listener, message.viewport);
   };
   const session: BrowserSocketSession = {
-    ws, browsers, options, listener,
+    ws, browsers, listener,
     isClosed: () => closed,
     authorityValid: () => Boolean(authority?.valid()),
     currentPage: () => page,
@@ -606,7 +653,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
 
 /**
  * The side panel's browser channel: screencast frames down, the person's input up. Authenticated like the terminal
- * channel — same-host origin, then the control token as the first message — and bound to one project's page.
+ * channel — same-host origin, then the control token as the first message — and bound to one page of a project: a conversation's or the person's own.
  */
 export function attachMolisWorkBrowserSocket(core: WebCoreAttachments, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
   servePageSocket(core, { path: BROWSER_SOCKET_PATH, maxPayload: BROWSER_MESSAGE_MAX_BYTES,

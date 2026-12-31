@@ -347,10 +347,10 @@ function placeSources(page: Page, block: HTMLElement, run: RunView, ordered: HTM
 
 /** The pictures it took hang after a finished round's last words and their sources; while it goes on, after all it has said and done so far. */
 function placePictures(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[]) {
-  const row = roundPictures(page, block, run);
-  if (!row) return;
+  const rows = roundPictures(page, block, run);
+  if (!rows.length) return;
   const said = isTerminalOrReconcilingAgentPhase(run.phase) ? ordered.filter(node => node.dataset.kind === "assistant" || node.classList.contains("coding-sources")).at(-1) : undefined;
-  ordered.splice(said ? ordered.indexOf(said) + 1 : ordered.length, 0, row);
+  ordered.splice(said ? ordered.indexOf(said) + 1 : ordered.length, 0, ...rows);
 }
 
 /**

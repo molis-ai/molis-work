@@ -1,6 +1,6 @@
 {
-  "revision": "f8f4cc06ac16ff07e248ae1a253e7cd722e04be5",
-  "generatedAt": "2026-12-31T18:00:32Z",
+  "revision": "9757e013faea8cc49569df69858d93e593c35401",
+  "generatedAt": "2026-12-31T18:06:17Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -7077,12 +7077,10 @@
         "4721",
         "4856"
       ],
-      "openPrs": [
-        "4856"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版 另有对应的开放 PR。",
+      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版；#4856 合入后整体审查的七处修正：打开后就看、那段对话打得开、没人理的能再提、设置页与多窗口说得准、开始办结果不明时留着对话；剩本人试用与桌面版",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9163,7 +9161,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f8f4cc06ac16ff07e248ae1a253e7cd722e04be5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9757e013faea8cc49569df69858d93e593c35401/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10170,10 +10168,6 @@
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
     },
     {
-      "number": 4853,
-      "title": "外部连接失败各说各的原因，只有登录失效才让人重新登录"
-    },
-    {
       "number": 4855,
       "title": "安装外来插件时说明：插件之间没有完全隔开"
     },
@@ -10200,6 +10194,14 @@
     {
       "number": 4865,
       "title": "「自动」任务一次授权：设任务时问清能不能推送和开 PR，到点不等人"
+    },
+    {
+      "number": 4866,
+      "title": "测试修复 · main 上 8 份固定失败查清：修好 7 份，窄窗新建事项的关闭按钮改回 28px"
+    },
+    {
+      "number": 4867,
+      "title": "首次使用行业观察时，跳过选题就留空，选了才准备首条消息"
     }
   ]
 }

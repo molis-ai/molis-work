@@ -229,7 +229,7 @@ export class IssueWriter {
     this.ports.changed(["self", "overview"]);
     try {
       const { last, without } = this.ports.read(store => ({ last: store.lastIssue(rhythm.rhythm_id, run.facts.for ?? []), without: store.issues.readsOff() }));
-      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal ? await this.joined(authority) ?? [] : [], without), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
+      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal && !run.facts.for ? await this.joined(authority) ?? [] : [], without), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
         ...(without.length ? { without } : {}), ...(run.facts.for ? { for_plugins: [...run.facts.for] } : {}),
         tell: { done: "ready", failed: "failed", open: { id: run.run_id, title: run.title } },
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };

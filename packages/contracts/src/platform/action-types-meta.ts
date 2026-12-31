@@ -94,6 +94,9 @@ type InputMatches<I, S> = [InferActionInput<S>] extends [I]
 /** A public interface and its schema are two facts, so the compiler holds them together. Returns `ActionSchema`: the literal stays out of `.d.ts`. */
 export const inputSchemaFor = <I>() => <const S extends ActionSchema>(schema: S & InputMatches<I, S>): ActionSchema => schema;
 
+/** The same action, saying what of the person's own content its answer tells of (`tells_of`). */
+export const tellsOf = <I, O>(definition: ActionDefinition<I, O>, ...permissions: readonly string[]): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, tells_of: [...new Set([...definition.action.tells_of ?? [], ...permissions])] } });
+
 type AllKeys<U> = U extends unknown ? keyof U : never;
 type ValueOf<U, K extends PropertyKey> = U extends unknown ? (K extends keyof U ? U[K] : never) : never;
 type IsRequired<U, K extends PropertyKey> = [U] extends [U extends unknown ? (K extends keyof U ? (Pick<U, K> extends Required<Pick<U, K>> ? U : never) : never) : never] ? true : false;

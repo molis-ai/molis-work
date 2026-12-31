@@ -7,10 +7,12 @@ const account = { service_id: "outlook", methods: ["oauth", "token"] } as const;
 const mail = { ...account, scopes: ["Mail.Read"] };
 const timestamp = { ...str, format: "date-time" } as const;
 const message = objectSchema({ id: str, conversationId: str, subject: text, receivedDateTime: str });
+/** Letters are the same letters here as in a feed: whoever goes without one goes without the other. */
+const MAIL = ["feed:read"];
 const search = serviceAction("outlook.message.search", {
   title: "Search Outlook mail", description: "Search Outlook mail and return message and conversation IDs. Microsoft returns up to 1,000 matches.",
   title_text: { key: "outlook.message.search" }, description_text: { key: "outlook.message.search.description" },
-  account: mail, effect: "read", finds: true, input: objectSchema({ query: str, cursor }, ["query"]),
+  account: mail, effect: "read", tells_of: MAIL, finds: true, input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
 }, async ({ query }, call) => {
   const params = graphQuery(call, { $search: JSON.stringify(query), $select: "id,conversationId,subject,receivedDateTime" });
@@ -26,7 +28,7 @@ const letter = objectSchema({ id: str, subject: text, receivedDateTime: str, fro
 const thread = serviceAction("outlook.thread.read", {
   title: "Read an Outlook conversation", description: "Read Outlook messages by conversation ID without attachments.",
   title_text: { key: "outlook.thread.read" }, description_text: { key: "outlook.thread.read.description" },
-  account: mail, effect: "read", input: objectSchema({ conversationId: str, cursor }, ["conversationId"]),
+  account: mail, effect: "read", tells_of: MAIL, input: objectSchema({ conversationId: str, cursor }, ["conversationId"]),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, subject: text, receivedDateTime: str, from: text, body: text })), next_cursor: cursor }),
 }, async ({ conversationId }, call) => {
   const params = graphQuery(call, { $filter: `conversationId eq '${conversationId.replaceAll("'", "''")}'`, $select: "id,subject,receivedDateTime,from,body" });

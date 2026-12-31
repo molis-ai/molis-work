@@ -1,13 +1,17 @@
 /** 117-4: one issue from the press to the page, with the product's Host, permissions, Assistant and Risk plugin. Only the model's answers are the test's. */
 import assert from "node:assert/strict";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, readsWithout, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
@@ -16,6 +20,9 @@ import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis
 import { runningPartitionPlatformServices } from "../apps/local-host/dist/partition-platform-services.js";
 import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
 import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { PRIVATE_READS, type PrivateRead } from "../plugins/native/work-brief/dist/model.js";
+import gmail from "../plugins/official-integrations/catalog/dist/services/gmail/actions.js";
+import outlook from "../plugins/official-integrations/catalog/dist/services/outlook/actions.js";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -186,6 +193,45 @@ test("C-11 what the person has left alone is not read for an issue, and the issu
   await w.action.invoke(issueActions.write, { rhythm_id });
   const { issues: { items: [line] }, runs } = await w.settled();
   assert.deepEqual([runs, line?.opening, line?.issue.gaps.map(gap => "permission" in gap ? gap.permission : gap.source)], [[], "The north gate is closed on Friday.", ["feed:read"]]);
+});
+
+/** Reads that are open to an Agent, of a plugin that ships with the product or a service of the platform. */
+const agentReads = (actions: readonly ActionDefinition[]) => actions.filter(one => one.operation === "query" && one.action.audiences.includes("agent"));
+test("C-11 each kind the person can leave alone is refused to every action that tells of it, by whatever permission that is read", () => {
+  const of = (plugin: string) => agentReads(shippedOwnerManifest(plugin)!.actions ?? []), named = (actions: readonly ActionDefinition[], ...ids: string[]) => ids.map(id => { const found = actions.find(one => one.capability_id === id); assert.ok(found, id); return found; });
+  const coding = of(CODING_PLUGIN_ID), mail = [gmail, outlook].flatMap(service => agentReads(service.actions.map(({ definition }) => definition as ActionDefinition)));
+  const told: Record<PrivateRead, readonly ActionDefinition[]> = {
+    // All of Coding's is of its conversations. A title is the conversation's too.
+    "sessions:history": [...coding, ...named(agentReads(Object.values(sessionsActions) as ActionDefinition[]), "sessions.list", "sessions.project_subject.read", "sessions.history.read")],
+    "workspace:read": [...named(coding, "coding.changesets.read", "coding.excerpts.read"), ...named(of(GIT_PLUGIN_ID), "git.state", "git.results", "git.operations", "git.summary"), ...named(of(DIFF_PLUGIN_ID), "diff.state")],
+    "feed:read": [...of(FEED_PLUGIN_ID), ...named(of(INBOX_PLUGIN_ID), "inbox.subject.read", "inbox.search.entries", "inbox.events"), ...named(mail, "gmail.message.search", "gmail.thread.read", "outlook.message.search", "outlook.thread.read")],
+    "connections:use": mail,
+    "work-records:read": [],
+  };
+  assert.ok(coding.length > 10);
+  for (const permission of PRIVATE_READS) for (const { capability_id, action } of told[permission]) {
+    assert.ok(readsWithout({ reads_without: [permission] }, action), `${capability_id} tells of ${permission}`);
+    assert.ok(!readsWithout({}, action));
+  }
+});
+
+test("C-11 with the project's files left alone the round is given no folder and no tool that reads one", { timeout: 120_000 }, async t => {
+  const answer: Reply = () => ({ name: "report-round", input: { changed: true, claims: [{ text: "The gate is closed." }] } }), w = await world(t, [answer, () => "Handed in.", answer, () => "Handed in."]);
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "brief-issue-folder-"))), path = `/projects/${w.project.project_id}/api/project-settings/directories`;
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await w.web.post(path, { change: "add", input: { workspace_path: folder, expected_revision: (await w.web.get<{ revision: string }>(path)).revision } });
+  const { rhythm_id } = await w.rhythm(), reads = async () => { const from = w.seen.length; await w.action.invoke(issueActions.write, { rhythm_id }); await w.settled(); return toolNames(w.seen[from]!).filter(name => ["read-file", "list", "search"].includes(name)); };
+  assert.deepEqual(await reads(), ["read-file", "list", "search"]);
+  await w.action.invoke(issueActions.read_from, { permission: "workspace:read", on: false });
+  assert.deepEqual(await reads(), []);
+});
+
+test("U-01 C-11 in the personal space, what is written for another plugin besides is read from no other project, which that one may not read itself", { timeout: 120_000 }, async t => {
+  const w = await world(t, [], "personal"), other = await w.f.project("Riverside", [TODO_PLUGIN_ID]);
+  await w.web.post("/api/settings/personal/cross-space", { join: other.project_id });
+  const round = (...answers_plugins: string[]): ActionCallContext => ({ ...w.by, audience: "agent", principal: { kind: "assistant" }, answers_plugins, skill_round: { consumer: "assistant", named: [] } });
+  const look = (caller: ActionCallContext) => w.client.invoke(caller, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["task"] }).then(() => "read", error => error.code);
+  assert.deepEqual([await look(round(WORK_BRIEF_PLUGIN_ID)), await look(round(WORK_BRIEF_PLUGIN_ID, TODO_PLUGIN_ID))], ["read", "actions.forbidden"]);
 });
 
 test("C-11 what was left alone is not read on another road either: not from the Inbox, by a search, from the work records or the list of what waits", { timeout: 120_000 }, async t => {

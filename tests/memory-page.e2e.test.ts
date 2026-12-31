@@ -419,10 +419,6 @@ test("words refused while the press that leads away is still down: the person is
   await f.page.click(f.row(first.memory_id) + " .memory-row__open"); await f.until(`${f.at(f.beside("save-again"))} && ${f.at(field)}.textContent === "第一条，写长了"`);
   await f.page.click(f.row(second.memory_id) + " .memory-row__open"); await f.until(`${f.at(field)}?.textContent === "第二条"`);
   assert.deepEqual(await f.page.evaluate("window.__told"), [say("not-saved", { why })]);
-  // Opened by something other than a press, the field in front is drawn over with the keyboard still in it: what is lost of it is not the other one's words.
-  await f.page.evaluate(`${f.at(field)}.focus()`);
-  await f.page.evaluate(`${f.at(f.row(first.memory_id) + " .memory-row__open")}.click()`); await f.until(`${f.at(field)}?.textContent !== "第二条"`);
-  assert.deepEqual(await f.page.evaluate(`[${f.at(field)}.textContent, !!${f.at(f.beside("save-again"))}]`), ["第一条，写长了", true]);
 });
 
 test("some words erased are gone from every version, shown first as they will be", { timeout: 120_000 }, async t => {

@@ -116,6 +116,8 @@
 
 `9d213431cd` 远端产物的工作台为 2,807,314 字节，插件框架为 967,689 字节，预装插件仍超出 11,597 字节。置物架和创作台的 `platformClient` 同样在框架安装语言工具和状态环观察器之后启动，构建时与预装页面共用 `molis-work-frame` 条件。检查置物架设置、列表和创作台实际打开与操作，不变更语言包归属、授权、插件清单或加载顺序。
 
+同步空项目首页和保存摆法后，`afdd04c812` 的远端工作台为 2,832,032 字节，超过原预算 4,890 字节。事项栏和保存摆法只在工作台文档中运行，使用页头已安装的语言工具，避免再打包两份文案解析和格式化实现。保留语言安装入口、独立页面及 SDK 默认行为，复验切换语言、事项分组与保存及复用摆法，按原口径核对远端产物。
+
 ## 验证命令
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。

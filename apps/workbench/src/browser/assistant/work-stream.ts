@@ -6,6 +6,7 @@ import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
   renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, runStateText, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { showAssistant } from "../assistant-shown.js";
 import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
 import { boardDoneWhenHtml } from "./board-done-when.js";
 import { withoutCardRoom } from "./card-room.js";
@@ -135,7 +136,8 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
           return;
         }
         if (!ready || session.view?.work.work_id !== id) throw new Error("Missing Assistant snapshot");
-        if (event.type === "board") {
+        if (event.type === "names") showAssistant(event.shown);
+        else if (event.type === "board") {
           if (event.board.type === "unreadable") { unreadable?.(); return; }
           const { view } = event.board;
           if (view.session_id !== conversation) return removed();

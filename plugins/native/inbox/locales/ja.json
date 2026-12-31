@@ -118,7 +118,7 @@
     "inbox.ui.update-suggestions-first-20-open-items": "未処理の先頭 20 件の提案を更新",
     "inbox.help.title": "受信箱",
     "inbox.help.what": "対応が必要な項目と次のステップの提案を確認できます。対応を終えた項目は「処理済み」に移ります。",
-    "inbox.help.example-1": "Feed やアシスタントからの項目を確認し、処理するか、無視するか、未処理のまま残すか選ぶ",
+    "inbox.help.example-1": "Feed や{assistant}からの項目を確認し、処理するか、無視するか、未処理のまま残すか選ぶ",
     "inbox.help.example-2": "「処理済み」に切り替えて、処理した項目や元の出典を見返す",
     "inbox.help.scope": "後続の操作は、あなたが明示的に選んだときだけ実行されます。提案を無視しても元の資料やソース記録は削除されません。",
     "inbox.help.advanced-summary": "自動提案と判断ルール",

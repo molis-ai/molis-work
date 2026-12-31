@@ -413,6 +413,10 @@ export function withAssistantName(provider: UiTextProvider, message: UiMessage, 
   return [...(args ?? []).filter(arg => arg.name !== ASSISTANT_SLOT), { name: ASSISTANT_SLOT, kind: "text", text }];
 }
 
+/** The same for a sentence that takes nothing else and is read outside a lookup. */
+export const fillAssistantName = (text: string, locale: string): string =>
+  text.replaceAll(`{${ASSISTANT_SLOT}}`, () => installedProvider()?.assistantName?.(locale) ?? "Assistant");
+
 export interface Word {
   readonly owner: string | null;
   readonly key: string;

@@ -101,7 +101,7 @@ const ASSISTANT_WORD = /助理|アシスタント|\bassistants?\b/iu;
 function unnamedAssistants(snapshot: TranslationSnapshot, packs: readonly { file: string; messages: Readonly<Record<string, UiMessage>> }[]): string[] {
   const generic = JSON.parse(snapshot.read(ASSISTANT_GENERIC_WORDS_FILE) ?? "{}") as Record<string, string>, said = new Set<string>(), problems: string[] = [];
   for (const { file, messages } of packs) for (const [key, message] of Object.entries(messages)) {
-    if (!(typeof message === "string" ? [message] : Object.values(message.forms)).some(text => ASSISTANT_WORD.test(text))) continue;
+    if (!(typeof message === "string" ? [message] : Object.values(message.forms)).some(text => ASSISTANT_WORD.test(text.replace(/\{[^{}]*\}/gu, "")))) continue;
     said.add(key);
     if (!generic[key]) problems.push(`${file}: ${key}: the person's own Assistant goes by the name they gave it: write {assistant}, or list the key in ${ASSISTANT_GENERIC_WORDS_FILE} with whom else it means`);
   }

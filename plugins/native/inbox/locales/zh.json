@@ -118,7 +118,7 @@
     "inbox.ui.update-suggestions-first-20-open-items": "更新前 20 条待处理事项的建议",
     "inbox.help.title": "收件箱",
     "inbox.help.what": "集中查看待处理事项和下一步建议。标记已处理后，事项会移到「已处理」。",
-    "inbox.help.example-1": "查看来自 Feed 或助理的事项，选择处理、忽略或暂时保留",
+    "inbox.help.example-1": "查看来自 Feed 或{assistant}的事项，选择处理、忽略或暂时保留",
     "inbox.help.example-2": "切到「已处理」回看处理过的条目与原文来源",
     "inbox.help.scope": "仅在你手动确认执行时才触发后续操作；忽略一条建议不会删除原始资料或来源记录。",
     "inbox.help.advanced-summary": "自动推荐与判断规则",

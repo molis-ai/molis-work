@@ -3,8 +3,10 @@ import { type AssistantShown, DEFAULT_ASSISTANT_IDENTITY } from "@molis-ai/molis
 
 /**
  * The document's Assistant, as the Host wrote it into the page (`assistant-shown.ts` of the renderer). The element is what every script of
- * the page reads, so a name given in this page is the next sentence's; what was drawn before keeps the old one until the page loads again.
+ * the page reads, so a name given in this page is the next sentence's. The conversation
+ * draws itself again on `ASSISTANT_SHOWN_EVENT`; what else was drawn before keeps the old one until the page loads again, as with a language.
  */
+export const ASSISTANT_SHOWN_EVENT = "molis-work:assistant-shown";
 const META = 'meta[name="molis-work-assistant"]';
 let read: { readonly content: string; readonly shown: AssistantShown } | undefined;
 
@@ -23,5 +25,5 @@ export function showAssistant({ name, face, picture }: AssistantShown): void {
     const next = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${symbol}</svg>`, "image/svg+xml").documentElement.firstElementChild!;
     drawn.replaceWith(document.importNode(next, true));
   }
-  document.dispatchEvent(new CustomEvent("molis-work:assistant-shown"));
+  document.dispatchEvent(new CustomEvent(ASSISTANT_SHOWN_EVENT));
 }

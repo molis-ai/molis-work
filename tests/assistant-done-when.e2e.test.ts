@@ -28,7 +28,7 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   await evaluate(SETUP);
   await setViewport(1440, 860);
   const field = "#info-done-when-words", type = async (text: string) => { await evaluate(`one("${field}").focus(); one("${field}").select()`); await command("Input.insertText", { text }, sessionId); };
-  await evaluate(`answers["/api/assistant/send"] = {}; board(1, steps("done", "running"))`);
+  await evaluate(`answers["/api/assistant/send"] = { work: sample.work, outcome: "started" }; board(1, steps("done", "running"))`);
   await click('[data-record-tab="info"]');
   await waitFor(`one("${field}").checkVisibility()`);
   assert.equal(await evaluate(`one("${field}").placeholder`), "办到什么样算完，可以不写");

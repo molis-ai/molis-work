@@ -31,7 +31,6 @@
     "risk.empty.body": "记录潜在风险，按影响程度与发生可能性掌握全局。",
     "risk.empty.title": "还没有风险",
     "risk.error.failed": "操作未能完成，请稍后重试。",
-    "risk.error.no-answer": "未收到响应，请检查网络连接后重试。",
     "risk.error.verify": "没有收到保存结果，请先核对更改是否已生效。",
     "risk.error.link-unreadable": "要关联的内容已不存在，或当前无法读取。",
     "risk.error.link-self": "风险不能关联自身。",

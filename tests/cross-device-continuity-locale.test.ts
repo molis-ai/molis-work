@@ -16,6 +16,13 @@ test("a Japanese continuation page localizes pairing errors, preview and receipt
     await page.command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
     await page.command("Page.navigate", { url: server.origin + "/continuity" });
     await page.wait("document.querySelector('#login')?.hidden === false");
+    await page.viewport(390, 844);
+    for (const touch of [false, true]) {
+      await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+      await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('#refresh, #login-form button[type=submit]')].map(el =>
+        [el.offsetHeight, ${touch} ? el.clientHeight : el.offsetHeight])`), Array(2).fill([touch ? 44 : 28, 28]));
+    }
     await page.fill("#code", "invalid-code");
     await page.fill("#name", words["demo-member"]);
     await page.click("#login-form button[type=submit]");

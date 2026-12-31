@@ -7,7 +7,7 @@ import { RELOAD_IN_PLACE_KEY, workbenchLanguageAssetTag } from "../language-asse
 import type { InlinePageText } from "../language-resource.js";
 import type {} from "./account-transition.js";
 import { installLanguageText } from "./appearance-view.js";
-import { confirmUnsavedLeave, pageConfirm, pagePrompt } from "./page-dialog.js";
+import { confirmUnsavedLeave, desktopQuit, pageConfirm, pagePrompt } from "./page-dialog.js";
 import type {} from "./plugin-frame/types.js";
 
 type Preference = UiLanguageTag | "system";
@@ -19,6 +19,7 @@ export type NativeDocumentLanguage = Omit<UiFrameLanguage, "intl">;
 
 declare global {
   var molisWorkRequest: UiRequest;
+  var molisWorkQuit: ReturnType<typeof desktopQuit> | undefined;
   var molisWorkPageConfirm: typeof pageConfirm;
   var molisWorkPagePrompt: typeof pagePrompt;
   var molisWorkInstallSettingsText: ((root: HTMLElement, page: Document) => void) | undefined;
@@ -256,6 +257,7 @@ function documentLanguage(initial: LanguageAsset) {
   const text = installLanguageText(tag, packsFor(initial.pack, inline), intlLocale(initial.catalog));
   globalThis.molisWorkPageConfirm = pageConfirm;
   globalThis.molisWorkPagePrompt = pagePrompt;
+  if (window.parent === window && (globalThis as { molisWorkNativeDesktop?: boolean }).molisWorkNativeDesktop) globalThis.molisWorkQuit = desktopQuit();
   const reselect = () => text.select(packsFor(initial.pack, [...inline, ...[...settingsText.values()].flat()], surface.packs()));
   const surface = surfaceTextState(() => molisWorkRequest, () => tag, reselect);
   globalThis.molisWorkInstallSettingsText = (root, page) => { settingsText.set(root, viewPacks(page)); reselect(); };
@@ -293,7 +295,7 @@ function documentLanguage(initial: LanguageAsset) {
   /** Keep input locked until navigation. A refused leave or failed save gives the page back. */
   async function leave(ask: boolean): Promise<boolean> {
     const transition = globalThis.molisWorkAccountTransition;
-    if (transition?.preparing) return false;
+    if (transition?.preparing || transition?.quitting) return false;
     const focus = document.activeElement;
     // Panes and plugin frames save their drafts and report what they would lose; none of them is asked about an account.
     const go = await confirmUnsavedLeave({

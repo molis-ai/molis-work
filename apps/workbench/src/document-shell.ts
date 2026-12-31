@@ -59,6 +59,7 @@ export interface MolisWorkWebView {
   team_composer_drafts?: true;
   workbench_space?: "local" | "personal" | "team";
   first_run?: import("./project-home.js").FirstRunCard;
+  home_rows?: boolean;
   plugin_stages?: readonly string[];
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];
   plugin_stage_views?: Readonly<Record<string, PreparedStageView | null>>;

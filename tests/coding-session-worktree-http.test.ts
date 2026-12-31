@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
-import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunRef, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { closeCodingProject, codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
@@ -30,7 +30,14 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
   let owned: Array<typeof tree & { problem?: string }> = [tree];
   const starts: AgentStartRequest[] = [], sessions: unknown[] = [], listed: unknown[] = [], integrations: Array<[string, unknown]> = [];
   // The session's rounds as the Host froze them: where each one ran.
-  const ran: Array<{ ref: { session_id: string; run_id: string }; execution: { kind: "folder"; workspace_id: string } | { kind: "worktree"; worktree_id: string } }> = [];
+  const view = (ref: AgentRunRef, { role_id, directory }: AgentStartRequest) => ({
+    ref, phase: "completed", turns: [],
+    activity: role_id === "builder" ? [{ name: "write", activity_kind: "file-change", target: "note.txt", state: "completed" }] : [],
+    frozen: { role_id, text_materials: [], directory,
+      directories: { directories_revision: "directories-1", default: "main", read_write: ["main"], read: ["notes"],
+        execution: directory?.canonical_path === tree.canonical_path ? { kind: "worktree", worktree_id: tree.worktree_id } : { kind: "folder", workspace_id: "main" } } },
+  });
+  const ran: ReturnType<typeof view>[] = [];
   const note = { path: ["note.txt"], target: "added", selectable: true, revision: "1", before_text: null, after_text: "写在独立工作树里\n" };
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), (definition, input) => {
     if (definition.capability_id === gitActions.integrationRead.capability_id || definition.capability_id === gitActions.integrationPrepare.capability_id) {
@@ -46,19 +53,19 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return folders([output, notes]) as Output;
-      if (definition.capability_id === agent.availableRoles.capability_id) return ["reader"].map(role_id => ({ role_id, available: true })) as Output;
+      if (definition.capability_id === agent.availableRoles.capability_id) return ["reader", "builder"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.createSession.capability_id) { sessions.push(structuredClone((args as unknown[])[1])); return { runtime_id: "prologue", session_id: "sdk" } as Output; }
       if (definition.capability_id === agent.startRun.capability_id) {
         const started = structuredClone((args as unknown[])[1]) as AgentStartRequest, ref = { session_id: "sdk", run_id: `run-${starts.length + 1}` };
         starts.push(started);
-        ran.push({ ref, execution: started.directory?.canonical_path === tree.canonical_path ? { kind: "worktree", worktree_id: tree.worktree_id } : { kind: "folder", workspace_id: "main" } });
+        ran.push(view(ref, started));
         return { ref } as Output;
       }
-      if (definition.capability_id === agent.readSession.capability_id) return { runs: ran.map(round => round.ref) } as Output;
+      if (definition.capability_id === agent.readSession.capability_id) return { runs: ran.map(round => round.ref), latest_run: ran.at(-1) ?? null } as Output;
       if (definition.capability_id === agent.readRun.capability_id) {
-        const asked = (args as unknown[])[1] as { run_id: string }, round = ran.find(entry => entry.ref.run_id === asked.run_id)!;
-        return { ref: round.ref, frozen: { directories: { directories_revision: "directories-1", default: "main", read_write: ["main"], read: ["notes"], execution: round.execution } } } as Output;
+        const asked = (args as unknown[])[1] as AgentRunRef;
+        return ran.find(entry => entry.ref.run_id === asked.run_id) as Output;
       }
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
@@ -118,7 +125,20 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal((await start()).status, 200); assert.equal(where(2), output.canonical_path);
     assert.equal((await integration(tree.worktree_id)).status, 200);
     assert.deepEqual(integrations.at(-1), [gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }]);
+    // A check uses that turn's folder. The next selection is neither silently used nor changed.
+    const chosen = { worktree_id: tree.worktree_id };
+    for (const inTree of [false, true]) {
+      const original = inTree ? chosen : {};
+      assert.equal((await start({ ...original, task: "更新 note.txt", intent: "execute" })).status, 200);
+      const before: number = starts.length, inspect = { task: undefined, intent: "execute", read_check: "project", continued_from: ran.at(-1)!.ref };
+      assert.equal(starts.at(-1)!.role_id, "builder");
+      const wrong = await start(inTree ? inspect : { ...inspect, ...chosen });
+      assert.deepEqual([wrong.status, wrong.body.text_key, starts.length], [400, inTree ? "coding.round.card.check-worktree" : "coding.round.card.check-folder", before]);
+      assert.equal((await start({ ...inspect, ...original })).status, 200);
+      assert.deepEqual([where(before), starts[before]!.role_id], [inTree ? tree.canonical_path : output.canonical_path, "reader"]);
+    }
+    assert.deepEqual((await request()).body.configuration, back);
     // CODING-WORKTREE-04: a read-only folder stays read-only; the Host refuses the round there (tests/security-invariants-directory-read-only.test.ts).
-    assert.deepEqual(sessions, [{ title: "独立工作树" }]);
+    assert.deepEqual(sessions, [{ title: "独立工作树", session_item: "app" }]);
   } finally { await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID); }
 });

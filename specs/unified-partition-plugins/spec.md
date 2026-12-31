@@ -2,9 +2,9 @@
 
 > **终态架构口径（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)／[决定 87](../post-anticorruption-roadmap/reference/decisions.md#decision-87)，`113`/`113.1` 已落地）**：本规范与 [`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md) 保持分区同构与个人空间→项目单向推送方向，并已由第 `113`/`113.1` 批完成全部底座大一统：① 撤销两类存储引擎并存（原 C6/C7），全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + NORMAL` + 懒打开）与唯一 `PartitionPluginHost`，已删除 `databases.project`；② 撤销运行期/安装期签名、版本与 Seatbelt 沙箱（原 C4），全员统一单扩展进程 `ExtensionHost`（`A1`）+ 按需懒加载 `srcdoc` iframe（`A2`）+ 唯一 `plugin_uuid`，个人空间已于 `113.1` 开放外部代码包安装（带全项目影响提示，决定 87 `A5-1`）；③ **`personal-space/` 已于 `113.1` 正式更名为 `<Home>/projects/personal/`（决定 87 `A5-2`）**，登录仍为必需、已登录后断网或登录过期不锁本机数据（`BLIND-10`）；④ `S01..S22` Opt-In Manifest（含 `113.1` 补齐的 `file_handlers`/`ui.icon` 净化 SVG/`ui.views[].toolbar_actions`，决定 87 `A3`）与游标分页/流式 `BlobHandle`/单复用 SSE 替代旧硬编码限额与轮询（客户端 `100_000_000` 硬顶已于 `113.1` 清零）；⑤ 推送协议已按决定 72 升级为 `111` 的「发布＋引用」模型（见下文说明）。下文保留 `106`～`109` 历史实施记录，凡与上述五点冲突处以本段、总规范与 `111.md`/`113.md` 为准。
 
-状态：设计已定，按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)与[合并实施总纲](../plugin-specials-demotion/implementation-plan.md)分批实施。本文描述目标合同；今天的插件与数据位置见[事实归属表](../../docs/SSOT-MATRIX.md)。11 月 24 日本人确认个人助理跨项目读取的边界，见[总览读取权限](#overview-readers)。初审时的代码基线与候选 PR 保留在修订记录。
+状态：设计已定，按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)与[合并实施总纲](../archive/plugin-specials-demotion/implementation-plan.md)分批实施。本文描述目标合同；今天的插件与数据位置见[事实归属表](../../docs/SSOT-MATRIX.md)。11 月 24 日本人确认个人助理跨项目读取的边界，见[总览读取权限](#overview-readers)。初审时的代码基线与候选 PR 保留在修订记录。
 
-需求维护：Claude / Antigravity；实现：待分配，获批后另开独立工作树分片推进。类型：底层与架构（主）、横向能力（放置、同步、搜索、MCP、Agent）、产品线（全部 **20 个平等内置插件**，注：`text-stats` 已于 `#2243` 删除，创作台于 `#2239` 归平台，Shelf 于 `44B` 归纯平台 `modules/shelf`，旧 Alchemist 于 `44B` 彻底删除）。来源：用户 2026-11-22 在[特殊逻辑平民化](../plugin-specials-demotion/spec.md) D4 弹窗里给出的需求原文及后续终审拍板。
+需求维护：Claude / Antigravity；实现：待分配，获批后另开独立工作树分片推进。类型：底层与架构（主）、横向能力（放置、同步、搜索、MCP、Agent）、产品线（全部 **20 个平等内置插件**，注：`text-stats` 已于 `#2243` 删除，创作台于 `#2239` 归平台，Shelf 于 `44B` 归纯平台 `modules/shelf`，旧 Alchemist 于 `44B` 彻底删除）。来源：用户 2026-11-22 在[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) D4 弹窗里给出的需求原文及后续终审拍板。
 
 ## 白话说明
 
@@ -54,7 +54,7 @@
 
 | 部件 | 定位 | 依据 |
 | --- | --- | --- |
-| Shelf | **纯平台模块 `modules/shelf`（`system.shelf`，`kind:"system"`，`/api/platform/shelf`）**：右栏常驻全局中转架（经 `HostSurfaceRegistration`），Home 级 `home-document` 同步；**终审覆写 D1/U9：`always_on = 0`、`dual_instance = 0`** | [平民化 D1 终审](../plugin-specials-demotion/spec.md)、决定 66 |
+| Shelf | **纯平台模块 `modules/shelf`（`system.shelf`，`kind:"system"`，`/api/platform/shelf`）**：右栏常驻全局中转架（经 `HostSurfaceRegistration`），Home 级 `home-document` 同步；**终审覆写 D1/U9：`always_on = 0`、`dual_instance = 0`** | [平民化 D1 终审](../archive/plugin-specials-demotion/spec.md)、决定 66 |
 | 插件创作工作台 | 切换器顶部的扩展入口；`#2239` 起是平台框内页面（`horizontal/plugin-studio`），不是插件 | 原文；`#2239` |
 | Alchemist | **按 U10/D2+U13 终审**：`44B` 彻底删除旧包、宿主接线与磁盘豁免；第 82 批（现 [114-7](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-7)）在创作台上按纯 UPP 场景插件从零重写 | 平民化 D2 + U13 |
 | 系统技能与内容包 | `planning-methods` 在 `44B` 迁入纯平台 `packages/system-skills/`；其余普通内容包（`kind: "content"`，如技能包、场景包）声明式机制不变 | 原文；决定 66 |
@@ -99,7 +99,7 @@
 | X3 | 「个人插件」是要废除的分类 | 界面文案「个人 · 所有项目共用」指的是 **Home 层**，不是个人空间分区（`zh.json` 的 `tab-workspace-menus.personal-every-project`） | 文案与分组一起删；市场按功能分组，切换器平铺（见 UPP-04） |
 | X4 | 包装一次 | 包文件已经只存一份（`<Home>/plugin-packages/`，`sandbox-package-store.ts`）；按范围分开的是**安装记录与运行实例**（Home 库一套、每个项目库一套） | 安装记录统一归 Home 软件层一张表，分区只存启用关系（第 4 节） |
 
-另有一处与刚定的决定冲突：原文写 Alchemist「仅摘除目录 `personal: true` 特例，不提前重做构建期接线」，而[平民化 D2](../plugin-specials-demotion/spec.md) 已定「现在删 Alchemist 宿主接线与入口，数据原地保留」。由 **U10** 定。
+另有一处与刚定的决定冲突：原文写 Alchemist「仅摘除目录 `personal: true` 特例，不提前重做构建期接线」，而[平民化 D2](../archive/plugin-specials-demotion/spec.md) 已定「现在删 Alchemist 宿主接线与入口，数据原地保留」。由 **U10** 定。
 
 ## 4. 个人空间底座与宿主合并
 
@@ -376,7 +376,7 @@ push: {
 
 ## 12. 分批计划（正式路线书批号 `44B` + `106`～`111`，先加、后迁、再删）
 
-按 V1 与路线书[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：采用**先加、后迁、再删**，每波编为独立正式批次（1 批 = 1 PR，批内子分支），保证每次合入 `main` 恒绿；两批之间允许新旧代码短暂并存（不读旧数据），每波在同一 PR 内删掉已无人用的旧机制，批 `111` 合入时旧机制与双轨归零（由 G1～G5 门禁焊死）。完整批次详情与 Goal Prompt 见 [`44b.md`](../post-anticorruption-roadmap/reference/batches/44b.md)、[`106.md`](../post-anticorruption-roadmap/reference/batches/106.md)～[`111.md`](../post-anticorruption-roadmap/reference/batches/111.md) 及[合并实施总纲](../plugin-specials-demotion/implementation-plan.md)。
+按 V1 与路线书[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：采用**先加、后迁、再删**，每波编为独立正式批次（1 批 = 1 PR，批内子分支），保证每次合入 `main` 恒绿；两批之间允许新旧代码短暂并存（不读旧数据），每波在同一 PR 内删掉已无人用的旧机制，批 `111` 合入时旧机制与双轨归零（由 G1～G5 门禁焊死）。完整批次详情与 Goal Prompt 见 [`44b.md`](../post-anticorruption-roadmap/reference/batches/44b.md)、[`106.md`](../post-anticorruption-roadmap/reference/batches/106.md)～[`111.md`](../post-anticorruption-roadmap/reference/batches/111.md) 及[合并实施总纲](../archive/plugin-specials-demotion/implementation-plan.md)。
 
 <a id="author-delivery"></a>
 
@@ -466,7 +466,7 @@ push: {
 | U12 | PR 粒度（决定 31 是一批一个 PR） | A 拆成三批 A／B／C，每批一个 PR、批内子分支（推荐）；B 整件事一批一个 PR；C 每片一个 PR |
 | U13 | 本机真实 Home 的存量 | A 不迁移，按 2026-10-30 先例干净重建（旧目录搬开不删），开工前再弹窗确认时间（推荐）；B 写离线迁移方案给你批 |
 
-另：[平民化](../plugin-specials-demotion/spec.md)的 D5～D8 一并请定；它的片 7（受信标记）由本需求取代。
+另：[平民化](../archive/plugin-specials-demotion/spec.md)的 D5～D8 一并请定；它的片 7（受信标记）由本需求取代。
 
 </details>
 
@@ -488,7 +488,7 @@ push: {
 | U12 | 按 V1 与决定 66 编为正式连续批号 `44B` + `106(A) → 107(B1) → 108(B2) → 109(B3) → 110(B4) → 111(C)`，每批一个 PR、批内子分支，全部排在 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`/`SRV` 之前（第 12 节） |
 | U13 | 用户另给：「旧的不管，可以清理，现在没有真实用户，清理干净，也不考虑迁移」。不写迁移脚本、不留兼容；真实 Home 在批 C 合入后清理重建（动手前告知时点） |
 
-平民化 D5～D8 的结果记在[平民化需求书](../plugin-specials-demotion/spec.md)第 7 节；其中 D7 定为：平民化片 0（Characters 保留 id）现在单独做，平民化其余片作为 44B 在 #2239 合入后开工，本需求的 A→B→C 接在后面，REL-5 前全部合完。
+平民化 D5～D8 的结果记在[平民化需求书](../archive/plugin-specials-demotion/spec.md)第 7 节；其中 D7 定为：平民化片 0（Characters 保留 id）现在单独做，平民化其余片作为 44B 在 #2239 合入后开工，本需求的 A→B→C 接在后面，REL-5 前全部合完。
 
 ### 14.2 复查追加的拍板（用户 2026-11-22 弹窗）
 

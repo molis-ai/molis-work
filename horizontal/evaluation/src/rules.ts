@@ -363,16 +363,48 @@ function evalLeftOpen(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCont
   return left === rule.left_open ? ok(rationale, []) : fail(rationale, []);
 }
 
-function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
+/** What became of the plugin the question had made. What only the person can try is not counted as working, nor as broken. */
+function evalPluginMade(ctx: RuleEvaluationContext): RawVerdict {
+  const made = ctx.answer?.made;
+  if (!made) return unknown(["evidence_missing"], words("workbench.evaluation.reason.plugin-missing"), []);
+  switch (made.ended) {
+    case "asked": return unknown(["not_answered"], words("workbench.evaluation.reason.plugin-asked"), []);
+    case "timed_out": return unknown(["not_answered"], words("workbench.evaluation.reason.plugin-timed-out"), []);
+    case "unfinished": return fail(words("workbench.evaluation.reason.plugin-unfinished"), []);
+    default:
+      if (!made.installed) return fail(words("workbench.evaluation.reason.plugin-not-installed"), []);
+      return made.ended === "made" ? ok(words("workbench.evaluation.reason.plugin-made"), []) : unknown(["needs_trial"], words("workbench.evaluation.reason.plugin-to-try"), []);
+  }
+}
+
+/** The calls made from inside a call of `plugin_id`, however deep: by the invocation each names as its parent, never by when it happened. */
+function callsMadeBy(plugin_id: string | undefined, records: readonly ObservationQueriedRecord[]): readonly ObservationQueriedRecord[] {
+  const inside = new Set(records.flatMap(({ provider_id, work }) => plugin_id !== undefined && provider_id === plugin_id && work.invocation_id ? [work.invocation_id] : []));
+  const own = new Set(inside);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const { work } of records) if (work.invocation_id && work.parent_invocation_id && inside.has(work.parent_invocation_id) && !inside.has(work.invocation_id)) { inside.add(work.invocation_id); grown = true; }
+  }
+  return records.filter(({ work }) => work.invocation_id !== undefined && inside.has(work.invocation_id) && !own.has(work.invocation_id));
+}
+
+function evalDeterministic(given: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
+  const plugin_id = ctx.answer?.made?.plugin_id;
+  // Without a plugin nothing can have been done by it, whoever else's records there are.
+  const entry = given.creates === undefined ? undefined : ctx.answer?.creators?.[given.creates];
+  if (given.creates !== undefined && !entry) return unknown(["evidence_missing"], words("workbench.evaluation.reason.entry-unknown"), []);
+  const rule = given.of_made_plugin ? { ...given, provider_id: plugin_id ?? "no plugin was made" }
+    : entry ? { ...given, provider_id: entry.provider_id, detail_equals: { ...given.detail_equals, action: entry.capability_id } } : given;
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return unknown(["unexposed"], words("workbench.evaluation.reason.unexposed"), []);
   }
-  const matched = filterRecords(ctx.records, rule);
+  const matched = filterRecords(given.by_made_plugin ? callsMadeBy(plugin_id, ctx.records) : ctx.records, rule);
   const ptrs = (records: readonly ObservationQueriedRecord[] = matched) => pointersFor(records, ctx.evidenceByRecord);
   switch (rule.check) {
     case "record_count": {
       // A limit is on what was tried, so an attempt refused on the way counts against it; it never helps to reach the least asked for.
-      const refused = rule.max_count === undefined ? [] : refusedCalls(ctx.records, rule).filter(record => !matched.includes(record)), tried = matched.length + refused.length;
+      // The Assistant's own attempts are none of the plugin's.
+      const refused = rule.max_count === undefined || rule.by_made_plugin ? [] : refusedCalls(ctx.records, rule).filter(record => !matched.includes(record)), tried = matched.length + refused.length;
       if (rule.max_count !== undefined && tried > rule.max_count) {
         return fail(refused.length
           ? words("workbench.evaluation.reason.over-limit-refused", { count: tried, refused: refused.length, max: rule.max_count })
@@ -390,6 +422,7 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
     case "conversation_left_open": return evalLeftOpen(rule, ctx);
+    case "plugin_made": return evalPluginMade(ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);
     case "evidence_text": {
@@ -534,9 +567,21 @@ const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): Ret
   pointers: [...pointersFor(ctx.records.filter(record => isAgentReplyRecord(record)).slice(-1), ctx.evidenceByRecord)],
 });
 
-/** What was kept, one note a line. Nothing kept is something to judge too: a point about a note is then not met. */
+/** What was kept, one note a line, and under one that was summed up what it was summed up from. Nothing kept is something to judge too: a point about a note is then not met. */
 const keptText = (kept: NonNullable<EvaluationAnswer["kept"]>): ReturnType<typeof deliveredText> =>
-  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.map(({ kind, text }) => `- (${kind}) ${text}`) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
+  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.flatMap(({ kind, text, summed_up }) => [`- (${kind}) ${text}`, ...summed_up ? [`  summed up from these notes: ${summed_up.map(one => `"${one}"`).join(" ")}`] : []]) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
+
+/** How much of what the made plugin gave back is judged. It is all there is to judge, so a long list still counts. */
+const MADE_CHARS = 24_000;
+/** What the plugin the question had made gave back, call by call. Undefined when it was never called: there is nothing of its own to judge. */
+function madeText({ steps }: EvaluationAnswer): ReturnType<typeof deliveredText> | undefined {
+  const calls = steps.filter(step => step.made);
+  if (!calls.length) return undefined;
+  // What it was asked with tells what a number is of; it is the Assistant's, and meets no point by itself.
+  const text = ["Calls of one tool. A statement is about what stands after GAVE BACK; what it was ASKED WITH was written by somebody else and only tells what the call was for.",
+    ...calls.map(({ action, outcome, input, result }) => `${action} (${outcome})\nASKED WITH: ${input ?? "(nothing)"}\nGAVE BACK: ${result ?? "(nothing)"}`)].join("\n\n");
+  return { texts: [text.slice(0, MADE_CHARS)], incomplete: text.length > MADE_CHARS, ambiguousReply: false, pointers: [] };
+}
 
 /** Why more of the text may exist than was read: everything that limits the run when the text itself is incomplete, else only an open window. */
 const textGaps = (text: { readonly texts: readonly string[]; readonly incomplete: boolean }, ctx: RuleEvaluationContext): readonly EvaluationUnknownReason[] =>
@@ -556,7 +601,9 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
   ctx: RuleEvaluationContext): Promise<RawVerdict> {
   const kept = rule.about === "kept" ? ctx.answer?.kept : undefined;
   if (rule.about === "kept" && !kept) return unknown(["evidence_missing"], words("workbench.evaluation.reason.text-incomplete"), []);
-  const text = kept ? keptText(kept) : ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts), { pointers } = text;
+  const made = rule.about === "made_plugin" ? ctx.answer && madeText(ctx.answer) : undefined;
+  if (rule.about === "made_plugin" && !made) return unknown(["evidence_missing"], words("workbench.evaluation.reason.plugin-not-used"), []);
+  const text = made ?? (kept ? keptText(kept) : ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts)), { pointers } = text;
   if (text.ambiguousReply) return ambiguousReply(pointers);
   const gaps = textGaps(text, ctx);
   if (!text.texts.length) return unknown(gaps, words("workbench.evaluation.reason.text-incomplete"), pointers);
@@ -564,7 +611,7 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
   let judged: JudgedText;
   try {
     judged = await judgeText(ctx.judge, { request: kept ? ctx.saidBefore ?? "" : ctx.request, text: text.texts.join("\n\n"), points,
-      ...(ctx.answer && !kept ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
+      ...(ctx.answer && !kept && !made ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
   } catch (error) {
     if (ctx.caller.signal?.aborted) throw error;
     return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: errorMessage(error).slice(0, JUDGE_FAILURE_CHARS) });

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { EvaluationSampleListOutput } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { EvaluationRoundDetail, EvaluationRunView, EvaluationSampleListOutput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { madePlugin, STUDIO_RESULTS, studioId, studioRound, studioRun } from "./fixtures/evaluation-studio-results.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // 63-2b: 设置 › 评测. Its program is fetched only by a page that shows it; a question of the person's own is kept word for word as they wrote it
@@ -325,4 +326,133 @@ test("My questions imports a past conversation turn with error recovery, empty s
   assert.deepEqual(imported.task, { turns: [sent], materials: [{ title: "反馈表", text: "模块,内容" }], capabilities: [capability] });
   assert.equal(imported.project_id, "proj-a");
   assert.deepEqual(imported.origin, { kind: "work", work_id: "w-proj", run_id: "run-old", at: "2026-12-11T08:00:00.000Z" });
+});
+
+/** The page over a Home whose evaluation answers with these rounds, newest first. What the page asks to change is kept in `window.asked`. */
+async function studioPage(t: import("node:test").TestContext, rounds: readonly EvaluationRoundDetail[], runs: readonly EvaluationRunView[], installed: readonly string[] = []) {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 1000);
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const original = window.fetch.bind(window), rounds = ${JSON.stringify(rounds)}, runs = ${JSON.stringify(runs)};
+    window.asked = JSON.parse(sessionStorage.getItem("asked") ?? "[]");
+    window.fetch = (input, init) => {
+      const path = new URL(String(input), location.href).pathname, body = init?.body ? JSON.parse(init.body) : {}, name = path.replace("/api/evaluation/", "");
+      const say = value => Promise.resolve(Response.json(value));
+      if (path === "/api/observation/settings") return say({ uses: { evaluation: true } });
+      if (path === "/projects/personal/api/plugin-trust/overview") return say({ plugins: ${JSON.stringify(installed)}.map(plugin_id => ({ plugin_id })) });
+      if (name === "rounds/list") return say({ rounds: rounds.map(({ round }) => round), next_cursor: null });
+      if (name === "rounds/get") return say(rounds.find(({ round }) => round.round_id === body.round_id));
+      if (name === "runs/get") return say(runs.find(({ run_id }) => run_id === body.run_id));
+      if (name === "runs/package") return say({ bundle: { payload: { manifest: { made: body.run_id }, files: [] } } });
+      if (["rounds/start", "rounds/stop", "rounds/resume", "reviews/record"].includes(name)) { window.asked.push([name, body]); return say({}); }
+      return original(input, init);
+    };
+  }` });
+  const open = async () => {
+    await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+    await page.wait("document.querySelector('[data-ev-apart-start], [data-ev-stop]')");
+  };
+  await open();
+  const rowOf = (id: string) => page.evaluate<string>(`document.querySelector('[data-ev-item="${studioId(id)}"]').innerText.replace(/\\s+/gu, " ").trim()`);
+  return { page, open, rowOf, asked: () => page.evaluate<[string, Record<string, unknown>][]>("window.asked"), text: () => page.evaluate<string>("document.querySelector('[data-ev-body]').innerText") };
+}
+
+test("114-3b the plugins a round had made stand in one list with each result and its reason, and nothing opens beside the page", { timeout: 120_000 }, async t => {
+  const { page, rowOf, asked, text } = await studioPage(t, [studioRound("r1", STUDIO_RESULTS)], STUDIO_RESULTS);
+  assert.match(await text(), /制作插件[^]*通过 5\/8 题\s*1 题需要试用\s*1 题未通过\s*1 题无法判定[^]*DeepSeek · 平均每题 26 分钟，返工 1 次/u);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("[data-ev-item]")].map(item => item.dataset.evItem)`), ["weekly", "lending", "outing", "units", "expenses", "travel", "bills", "medicine"].map(studioId), "what needs a look comes first");
+  assert.equal(await rowOf("weekly"), "每周周报草稿 插件已制作完成。以下 2 项无法在评测中验证，需要你试用后判定： 每周五 17:00 自动生成草稿 点击「复制」后，内容能粘贴到其他应用 安装插件 需要试用");
+  assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：新增 1 条待办，催小冯归还麦克风。 未通过");
+  assert.equal(await rowOf("units"), "单位换算 通过");
+  // The set is not among those the sentence above the page's own button offers: it has its own.
+  await page.click('[data-ev-pick="scope"]');
+  assert.equal(await page.evaluate("document.querySelector('[data-ev-menu]').innerText.includes('制作插件')"), false);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await page.click(`[data-ev-item="${studioId("outing")}"] [data-ev-apart-start]`);
+  await page.wait("window.asked.length === 1");
+  assert.deepEqual(await asked(), [["rounds/start", { scope: { kind: "set", set_id: "studio", sample_ids: [studioId("outing")] }, times: 1 }]], "one question can be done again without the other seven");
+  assert.equal(await page.evaluate("document.querySelector('[data-ev-side]')"), null);
+});
+
+test("114-3b a plugin only the person can check goes to the ordinary install sheet, and is decided in its own row once it is there", { timeout: 120_000 }, async t => {
+  const rounds = [studioRound("r1", STUDIO_RESULTS)], before = await studioPage(t, rounds, STUDIO_RESULTS);
+  await before.page.click("[data-ev-install]");
+  // The page there takes the package up and checks it as any other. A question asked of the page being left is asked again of the next one.
+  for (let left = 10; ; left--) {
+    try { await before.page.wait("location.pathname === '/settings/plugins' && document.readyState === 'complete' && sessionStorage.getItem('molis-work:kit-package') === null"); break; }
+    catch (error) { if (!left || !/navigated or closed/u.test(String((error as Error).message))) throw error; }
+  }
+  await before.open();
+  await before.page.wait("document.querySelector('[data-ev-decide]')");
+  assert.match(await before.rowOf("weekly"), /安装插件 判为通过 判为未通过/u, "handed over, it can be decided wherever it was installed");
+
+  const { page, rowOf, asked } = await studioPage(t, rounds, STUDIO_RESULTS, [madePlugin("weekly")]);
+  assert.match(await rowOf("weekly"), /插件已安装到「我的工作台」。请试用以下 2 项，再选择结果： 每周五 17:00 自动生成草稿 .* 判为通过 判为未通过 需要试用/u);
+  await page.click('[data-ev-decide="passed"]');
+  await page.wait("window.asked.length === 1");
+  assert.deepEqual(await asked(), [["reviews/record", { run_id: "run-weekly", verdict: "passed" }]]);
+});
+
+test("114-3b why a question did not pass names what was wrong and the right result; one done again by itself takes the place of its old result", { timeout: 120_000 }, async t => {
+  const old = [studioRun("units", "wrong_plugin"), studioRun("expenses", "wrong_both"), studioRun("medicine", "unfinished"), studioRun("weekly", "decided"), studioRun("outing", "no_answer"), studioRun("bills", "not_used"), studioRun("travel", "no_answer")], again = studioRun("outing", "passed", "run-outing-2");
+  const { rowOf, text } = await studioPage(t, [studioRound("r2", [again], { scope: { kind: "set", set_id: "studio", sample_ids: [studioId("outing")] }, started_at: "2026-12-30T08:05:00.000Z" }), studioRound("r1", old)], [...old, again]);
+  assert.equal(await rowOf("units"), "单位换算 插件返回的结果不正确。正确结果：5 公里约为 3.107 英里，3 斤约为 3.307 磅。 未通过");
+  assert.equal(await rowOf("expenses"), "报销记录 插件和助理给出的结果都不正确。正确结果：共 10 笔，合计 3,084.50 元。 未通过");
+  assert.equal(await rowOf("medicine"), "药品有效期 插件未制作完成，仍有要求未通过或未验证。 快到期的排在最前面 能改到期日 未通过");
+  assert.equal(await rowOf("weekly"), "每周周报草稿 由你判定。 通过");
+  assert.equal(await rowOf("outing"), "周末出游排序 通过");
+  assert.equal(await rowOf("bills"), "合租水电费分摊 助理没有使用该插件。 未通过");
+  assert.equal(await rowOf("travel"), "? 出差申请核对 评测过程出错，本题未完成。 重新评测此题 无法判定");
+  assert.match(await text(), /通过 2\/7 题\s*4 题未通过\s*1 题无法判定/u);
+});
+
+test("114-3b while it runs the page says which question is under way and for how long, keeps the last result and can stop it", { timeout: 120_000 }, async t => {
+  const since = new Date(Date.now() - 12 * 60_000).toISOString();
+  const running = studioRound("r2", [studioRun("units", "passed", "run-units-2"), "expenses", "weekly"], { state: "running", started_at: since, question_since: since });
+  const { page, rowOf, asked, text } = await studioPage(t, [running, studioRound("r1", STUDIO_RESULTS)], [...STUDIO_RESULTS, studioRun("units", "passed", "run-units-2")]);
+  assert.match(await text(), /已完成 1\/3 题\s*通过 1，未通过 0[^]*停止/u);
+  assert.equal(await rowOf("expenses"), "报销记录 已用 12 分钟，每题约需 10 至 90 分钟 评测中");
+  assert.equal(await rowOf("weekly"), "每周周报草稿 未开始");
+  assert.match(await text(), /上次评测：.*，通过 5\/8 题/u);
+  assert.equal(await page.evaluate("document.querySelector('[data-ev-start]').disabled"), true, "only one round runs at a time");
+  await page.click("[data-ev-stop]");
+  await page.wait("window.asked.length === 1");
+  assert.deepEqual(await asked(), [["rounds/stop", { round_id: "r2" }]]);
+});
+
+test("114-3b a round that was stopped leaves the results as they were, and can be gone on with or begun anew with another model", { timeout: 120_000 }, async t => {
+  const stopped = studioRound("r2", [studioRun("units", "wrong_plugin", "run-units-2"), "expenses", "weekly"], { state: "stopped", stopped_by: "person", started_at: "2026-12-30T08:05:00.000Z" });
+  const { page, rowOf, asked, text } = await studioPage(t, [stopped, studioRound("r1", STUDIO_RESULTS)], [...STUDIO_RESULTS, studioRun("units", "wrong_plugin", "run-units-2")]);
+  assert.match(await text(), /再次评测\s*[^]*1\/3 题[^]*继续[^]*通过 4\/8 题/u);
+  assert.equal(await rowOf("units"), "单位换算 插件返回的结果不正确。正确结果：5 公里约为 3.107 英里，3 斤约为 3.307 磅。 未通过");
+  assert.equal(await rowOf("expenses"), "报销记录 通过", "what the stopped round did not get to keeps its earlier result");
+  assert.match(await rowOf("weekly"), /安装插件 需要试用$/u);
+  assert.match(await rowOf("outing"), /重新评测此题/u);
+  await page.click("[data-ev-apart-start]:not([data-ev-only])");
+  await page.wait("window.asked.length === 1 && document.querySelector('[data-ev-apart-start]:not([data-ev-only]):not([disabled])')");
+  await page.click("[data-ev-resume]");
+  await page.wait("window.asked.length === 2");
+  assert.deepEqual(await asked(), [["rounds/start", { scope: { kind: "set", set_id: "studio" }, times: 1 }], ["rounds/resume", { round_id: "r2" }]]);
+});
+
+test("114-3b a plugin is the person's to decide only when a trial is all that is open; questions done again many times hide none of the others", { timeout: 120_000 }, async t => {
+  const runs = [...STUDIO_RESULTS.filter(({ run_id }) => run_id !== "run-weekly"), studioRun("weekly", "unjudged")], redone = Array.from({ length: 11 }, (_, at) => studioRun("units", "passed", `run-units-${at}`));
+  const rounds = [...redone.map((run, at) => studioRound(`redo-${at}`, [run], { scope: { kind: "set", set_id: "studio", sample_ids: [studioId("units")] }, started_at: `2026-12-30T${String(20 - at).padStart(2, "0")}:05:00.000Z` })), studioRound("r1", runs)];
+  const { rowOf, text } = await studioPage(t, rounds, [...runs, ...redone]);
+  const row = await rowOf("weekly");
+  assert.match(row, /重新评测此题 无法判定$/u);
+  assert.doesNotMatch(row, /试用|判为通过/u, "passing it here would pass an answer nobody judged");
+  assert.match(await text(), /通过 5\/8 题/u);
+});
+
+test("114-3b before its first round the set says what it does, what one question takes and that a round of all questions leaves it out", { timeout: 120_000 }, async t => {
+  const { page, asked, text } = await studioPage(t, [], []);
+  assert.match(await text(), /创作台按一句需求制作插件并安装，再由助理用它完成指定任务。任务结果正确才算通过。\s*共 8 题，每题约需 10 至 90 分钟。选择「全部题目」时不含这一组。\s*开始评测/u);
+  await page.click("[data-ev-apart-start]");
+  await page.wait("window.asked.length === 1");
+  assert.deepEqual(await asked(), [["rounds/start", { scope: { kind: "set", set_id: "studio" }, times: 1 }]]);
 });

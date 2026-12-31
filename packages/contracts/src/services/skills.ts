@@ -7,7 +7,7 @@ import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../mod
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 
 /*
- * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
+ * Making a Skill better (specs/archive/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
  * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
  * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
  * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a
@@ -173,6 +173,8 @@ export interface SkillCatalogEntry {
   when_not_to_use?: string;
   applies_to: SkillAppliesTo;
   user_invocable: boolean;
+  /** The Assistant may take it up with nobody asking (`AgentSkillDeclaration.proactive`). */
+  proactive?: true | "habit";
   argument_hint?: string;
   /** Declared, not granted. */
   tools: string[];
@@ -562,7 +564,7 @@ export const SKILL_SCENE_BINDING_SCHEMA = object({ scene: SKILL_ENTRY_SCHEMA, sc
 
 export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   ref: SKILL_SELECTION_SCHEMA, name: text, description: text, when_to_use: text, when_not_to_use: text, applies_to: appliesTo,
-  user_invocable: { type: "boolean" }, argument_hint: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
+  user_invocable: { type: "boolean" }, proactive: { enum: [true, "habit"] }, argument_hint: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
   connector_categories: { type: "array", items: text }, runs_scripts: { type: "boolean" }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   pack: object({ plugin_id: text, title: text, publisher_label: text, authored_here: { const: true }, scope },
     ["plugin_id", "title", "publisher_label", "scope"]),

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CharacterChange } from "@molis-ai/molis-work-contracts/modules/characters";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CHARACTERS_ACTIONS, charactersActions as c } from "@molis-ai/molis-work-module-characters";
+import { CHARACTERS_ACTIONS, charactersActions as c, originalUsagesAction } from "@molis-ai/molis-work-module-characters";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
@@ -23,9 +23,9 @@ test("Character management is redeemed by the project Runtime and bound to the p
   const client = host.actionClient(ref), bound = bindActionClient(client, () => owner);
   try {
     const directory = (await client.discover(owner)).filter(row => row.provider.provider_id === "system.characters");
-    // The person's directory lists every Characters action offered to the person; the role list and the resolution answer plugins
+    // The person's directory lists every Characters action offered to the person, and what their own roles use, which the Home answers; the role list and the resolution answer plugins
     // too (role-service-design §5), `characters.execution` the person only.
-    assert.deepEqual(directory.map(row => row.capability_id).sort(), CHARACTERS_ACTIONS.filter(row => row.action.audiences.includes("user")).map(row => row.capability_id).sort());
+    assert.deepEqual(directory.map(row => row.capability_id).sort(), [...CHARACTERS_ACTIONS, originalUsagesAction].filter(row => row.action.audiences.includes("user")).map(row => row.capability_id).sort());
     assert.ok(directory.some(row => row.capability_id === c.rolesList.capability_id), "the person reads the roles, as the Assistant's picker does");
     assert.ok(c.rolesList.action.audiences.includes("plugin") && c.resolve.action.audiences.includes("plugin"));
     assert.ok(!c.execution.action.audiences.includes("plugin"), "the launch details stay the person's");

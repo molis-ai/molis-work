@@ -70,7 +70,7 @@ The minimal real evaluation command for an isolated Home is `pnpm eval:run` (`ts
 ```text
 apps/                        Product entries and composition-root boundaries
 packages/                    Foundation packages; public contracts are declared by the exports of contracts' package.json
-server/                      Fact modules for chat and continuation, counted as Modules
+server/                      Cloud Rust server library and D1 migrations (sync, team IM, team access, realtime rooms, team AI, managed AI gateway); local chat and continuation live in `modules/local-collab/`
 modules/                     Owners of business facts; for current packages and future target paths see SSOT-MATRIX §5
 horizontal/                  Horizontal runtime services and platform product services (memory, placement, search, project knowledge)
 plugins/                     Preinstalled plugins; the list comes from the registry
@@ -120,9 +120,9 @@ tests/uninstall.test.ts      Regressions for keeping user data, strong confirmat
 PRODUCT.md                   Product definition
 docs/design/DESIGN.md        Unified UI design guide
 docs/SSOT-MATRIX.md          The authoritative index of architecture, package status and migration owners
-docs/system/                 Layers, dependencies, migration and the list of oversized units
+docs/system/                 Layers, dependencies, boundaries, call chains, glossary, home data and repository hygiene
 docs/modules/                Fact owners and API boundaries; includes future targets and concept documents for what has moved into plugins. It does not map one to one to the existing Module packages; SSOT-MATRIX rules
-docs/horizontal/             Technical boundaries of each service under `horizontal/` (for Memory and Placement see each package's README)
+docs/horizontal/             Technical boundaries of services under `horizontal/` (services without a dedicated file here, such as Appearance, Blueprints, Code Intelligence, Mainline, Permissions, Plugin Studio, Prompts and Surfaces, document their boundaries in each package's README)
 docs/platform/               Plugin, Storage, Exchange and UI platform mechanisms
 specs/archive/molis-work-architecture-reorganization/spec.md
                              The full confirmed Contract of this reorganization
@@ -181,7 +181,7 @@ Follow [decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 
 - **Warm worktree**: `pnpm worktree:new <lane>` (supports `--from <ref>` for stacked branches, `--filter <pkg>` for a first-round prebuild, and reuse of the offline dependency / safe build cache).
 - **T0 · Coding loop (2–10 s, no global `machine-slot`)**: a single-package build `pnpm --filter <package> run build` (or `tsc --noEmit`) + a single-file unit test `node --test <file>` (or `node scripts/run-tests.mjs` to run 1–3 explicit non-browser unit test files). Unit tests of a new plugin or module use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` by default (zero unrelated built-in plugins).
-- **T1 · Before opening a PR with the final change (run once, 2–3 min)**: `pnpm t1`, which runs in order `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `pnpm secrets:check` and `pnpm typecheck:tests`.
+- **T1 · Before opening a PR with the final change (run once, 2–3 min)**: `pnpm t1`, which runs in order `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `node scripts/check-spec-coverage.mjs --strict-refs`, `pnpm boundary:check`, `pnpm lint:ci`, `pnpm secrets:check` and `pnpm typecheck:tests`.
 - **Efficiency self-check (`pnpm dev:efficiency`)**: in the middle of a session (about every 30 minutes / 25 tool calls, or after 2 failures in a row) run `--hours 4` to check the 6 red lights and correct course at once. At the T1 handoff run `--hours 24`. Weekly or at a phase gate run `--hours 168` to keep non-development idle time at `< 30%`.
 - **T2 · Full `full-suite` (CI only; not run for everyday PRs)**: run in CI only for the nightly `main`, phase gates (`57`/`76`/`90`) and core engine package swaps (`packages/storage`/`packages/kernel`/`@prologue/sdk`). **Do not run the full suite locally.**
 
@@ -192,7 +192,7 @@ Follow [decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
 node --test tests/goal-events-state.test.ts
 
-# T1 · Final handoff (run only once before the PR): build, affected-tests, health:check, boundary:check, lint:ci, secrets:check, typecheck:tests
+# T1 · Final handoff (run only once before the PR): build, affected-tests, health:check, check-spec-coverage --strict-refs, boundary:check, lint:ci, secrets:check, typecheck:tests
 pnpm t1
 pnpm dev:efficiency --hours 24
 

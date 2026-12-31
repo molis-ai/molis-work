@@ -92,7 +92,7 @@ const checkRow = objectSchema({ id: str, kind: { type: "string", enum: ["run", "
   /** The GitHub Actions job this check is, which can be run again; null for a check another service made. */
   job_id: nullableSchema(count) });
 const detail = {
-  ...summary, viewer: str, body: text, head_repository: optional,
+  ...summary, viewer: str, body: text, head_repository: optional, labels: arraySchema(str),
   /** The ways this repository lets a pull request be merged, the account's usual one first. */
   merge_methods: arraySchema({ type: "string", enum: ["merge", "squash", "rebase"] }),
   additions: count, deletions: count,
@@ -104,7 +104,7 @@ const detail = {
 } as const;
 
 const READ = `query PullRead($owner:String!,$repository:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$repository){pullRequest(number:$number){${SUMMARY}
- body headRepository{nameWithOwner} baseRepository{viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed} additions deletions changedFiles files(first:100){nodes{path additions deletions changeType}}
+ body labels(first:100){nodes{name}} headRepository{nameWithOwner} baseRepository{viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed} additions deletions changedFiles files(first:100){nodes{path additions deletions changeType}}
  reviewRequests(first:20){nodes{requestedReviewer{__typename ...on User{login} ...on Bot{login} ...on Mannequin{login} ...on Team{name}}}}
  latestReviews(first:20){nodes{state author{login} commit{oid}}}
  commits(last:50){totalCount nodes{commit{oid messageHeadline committedDate signature{isValid} deployments(last:5){nodes{environment latestStatus{state environmentUrl}}}}}}
@@ -155,6 +155,7 @@ export const pullRead = serviceAction("github.pull.read", {
   return { ...summarized(pull, contexts, unreadable(data, "statusCheckRollup")), viewer, body: said(pull, "body") ?? "", head_repository: said(pull, "headRepository", "nameWithOwner"), merge_methods: mergeMethods(pull),
     additions: number(pull, "additions"), deletions: number(pull, "deletions"), files_total: number(pull, "changedFiles"),
     files: rows(pull, "files").map(file => ({ path: said(file, "path") ?? "?", change: lower(file, "changeType"), additions: number(file, "additions"), deletions: number(file, "deletions") })),
+    labels: rows(pull, "labels").flatMap(label => said(label, "name") ?? []),
     reviewers: [...asked, ...answered.filter(one => !asked.some(row => row.name === one.name))],
     commits_total: number(pull, "commits", "totalCount"),
     commits: commits.map(row => ({ sha: said(row, "commit", "oid") ?? "?", title: said(row, "commit", "messageHeadline") ?? "", at: said(row, "commit", "committedDate") ?? "?",

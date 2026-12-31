@@ -409,7 +409,7 @@ test("S-studio-sandbox-contained: session.continue resuming an autonomous turn n
   const autonomousReached = Promise.withResolvers<void>(), holdAutonomous = Promise.withResolvers<void>(), qaDone = Promise.withResolvers<void>();
   let resumedToolResult = "", freshSaved = false;
   t.after(() => { qaDone.resolve(); holdAutonomous.resolve(); });
-  const saveReq = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement, expected: "Verified" }] });
+  const saveReq = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement, expected: "Verified" }] });
   const leadTurns: Array<Parameters<typeof studioWorld>[1][string] extends Array<infer T> | undefined ? T : never> = [
     () => saveReq("It counts"),
     () => openStep("check"),

@@ -513,9 +513,15 @@ const atFoot = "innerHeight - bounds(capsule).bottom < 30";
 const send = "[data-assistant-composer] [data-composer-send]";
 
 async function project(page: SendBrowser) {
+  // On a wide empty Home the centered input has no bar keys (decision 147). Open the sheet from the narrow bar, then maximize at desktop width.
+  await page.setViewport(760, 960);
   await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
   await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
   await page.evaluate(talkHelpers);
+  if (!await page.evaluate("shown('[data-assistant-panel]')")) await page.click(".work-expand");
+  await page.waitFor("shown('[data-assistant-panel]')");
+  await page.setViewport(1440, 960);
+  await page.waitFor("shown('[data-assistant-expand]') && !document.body.hasAttribute('data-home-start')");
 }
 async function maximize(page: SendBrowser) {
   if (!await page.evaluate("shown('[data-assistant-expand]')")) await page.click(".work-expand");

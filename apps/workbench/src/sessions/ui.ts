@@ -202,6 +202,15 @@ const SESSIONS_BODY_STYLES = `
 .sessions-scope-group h3{margin:0;font-size:13px;font-weight:var(--weight-title);color:var(--ink)}
 .sessions-tool-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line);min-width:0}
 .sessions-tool-row:last-child{border-bottom:0}
+.sessions-tools-fold,.sessions-gap-row{border-bottom:1px solid var(--line);min-width:0}
+.sessions-tools-fold:last-child,.sessions-gap-row:last-child{border-bottom:0}
+.sessions-tools-fold>summary,.sessions-gap-row>summary{padding:10px 12px;font-size:13px;color:var(--muted);cursor:pointer}
+.sessions-gap-row>summary>strong{font-weight:var(--weight-control);color:var(--ink);overflow-wrap:anywhere}
+.sessions-tools-fold[open]>summary{border-bottom:1px solid var(--line)}
+.sessions-gap-row>p{margin:0;padding-inline:12px;font-size:13px;line-height:1.6;color:var(--ink-soft)}
+.sessions-gap-row>p:last-child{padding-bottom:12px;color:var(--muted)}
+.sessions-tool-export{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sessions-tool-export code{font:12px/18px var(--font-mono);overflow-wrap:anywhere}
 .sessions-tool-main{display:flex;align-items:flex-start;gap:10px;flex:1 1 200px;min-width:0}
 @container plugin-stage (min-width:861px){
   .sessions-layout[data-handoff-open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,372px)}
@@ -212,6 +221,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-handoff h2{margin:0;font-size:15px;font-weight:var(--weight-title);outline:none}
 .sessions-handoff-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 20px 14px}
 .sessions-handoff footer{display:grid;flex:none;gap:12px;padding:12px 20px 18px}
+.sessions-handoff footer:empty{display:none}
 .sessions-handoff h3{margin:18px 0 8px;font-size:12px;font-weight:var(--weight-control);color:var(--muted)}
 .sessions-handoff-form h3:first-child{margin-top:4px}
 .sessions-handoff-to{display:flex;flex-wrap:wrap;gap:6px}
@@ -238,6 +248,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-handoff-task{margin:4px 0 0;font-weight:var(--weight-control);white-space:pre-wrap;overflow-wrap:anywhere}
 .sessions-handoff-steps{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .sessions-handoff-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.sessions-handoff-body>.sessions-handoff-actions{margin-top:12px}
 .sessions-handoff-waiting{display:grid;gap:12px;margin:12px 0 8px}
 .sessions-handoff-waiting i{height:10px;border-radius:5px;background:var(--wash)}
 .sessions-handoff-waiting i:nth-child(1){width:86%}

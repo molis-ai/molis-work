@@ -11,7 +11,7 @@ import { agentPrompt, bodiesOf, declarationsOf } from "./agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
 import { systemTextOf } from "./prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./recording-text-model.js";
-import type { TestContext } from "node:test";
+import type { CleanupScope } from "./ordered-cleanup.js";
 
 export const CODER = "e55dc738-7398-4f4e-b097-8b5e031a354c";
 export const CODER_ROLE = "maker";
@@ -31,7 +31,7 @@ export function coderPlugin(uuid = CODER, name = "Coder"): PluginDefinition {
 }
 
 /** What it was given, and what its model does: real rounds of the product's, of which only the model's answers are said here. */
-export async function coder(t: TestContext, { home, host, withCatalog }: { readonly home: string; readonly host: Parameters<typeof ensureSystemAgentService>[0]; readonly withCatalog: Parameters<typeof recordingTextModel>[3] }) {
+export async function coder(t: CleanupScope, { home, host, withCatalog }: { readonly home: string; readonly host: Parameters<typeof ensureSystemAgentService>[0]; readonly withCatalog: Parameters<typeof recordingTextModel>[3] }) {
   const system = ensureSystemAgentService(host, home), given: AgentWorkAsked[] = [];
   await system.ready;
   const adapter = system.agentHost.adapter("prologue"), world = { given, /** It takes no work now. */ refuses: false, end, ask, answer, rounds, stopped, forget };

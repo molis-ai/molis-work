@@ -336,7 +336,7 @@ function libraryServices(options: {
   const { home, declaration, business, writer, reader, manifest, authorize, instance } = options;
   let closed = false;
   try {
-    const triggers = manifest && business ? pluginSyncTriggers(writer as ReplicaDatabase, pluginSyncDatabaseDeclaration(manifest, business), manifest, business.schema) : new Map<string, string>();
+    const triggers = manifest && business ? pluginSyncTriggers(writer as ReplicaDatabase, declaration, manifest, business.schema) : new Map<string, string>();
     if (manifest && business) bindPluginSyncProject(writer as ReplicaDatabase, pluginSyncLibraryManifest(manifest, business), options.partitionId);
     const record = manifest && business ? pluginSyncBusinessRecord(manifest, business) : undefined;
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();

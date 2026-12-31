@@ -242,7 +242,7 @@ const STRIP_MENUS = `(async () => {
     // A field in a group (＋'s search, 07-S2) answers to the whole group, its label: that box is its target.
     const size = (el) => { const box = (el.closest(".mw-input-group") || el).getBoundingClientRect(), swatch = (el.dataset.tabMenuAction || "").startsWith("color-");
       return { label: el.dataset.tabMenuAction || el.dataset.layoutSplit || el.dataset.layoutAction || el.tagName.toLowerCase(), w: Math.round(box.width), h: Math.round(box.height),
-        dot: swatch ? Math.round(parseFloat(getComputedStyle(el, "::before").width)) : undefined }; };
+        dot: swatch ? parseFloat(getComputedStyle(el, "::before").width) : undefined }; };
     const isRow = (el) => el.matches("[data-layout-split], [data-layout-action], [data-tab-menu-action]:not([data-tab-menu-action^=color-])");
     return { shown, missing: present.filter(selector => !controls.some(el => el.matches(selector))), rows: controls.filter(isRow).map(el => Math.round(el.getBoundingClientRect().height)), parts: controls.filter(el => !isRow(el)).map(size) };
   };
@@ -601,9 +601,9 @@ function windowsOf(browser: Browser) {
     await evaluate(`document.querySelector("[data-bar-you]").click()`);
     await waitFor("!document.querySelector('#mw-account-menu').hidden");
     await settle();
-    return evaluate<{ label: string; primary: boolean; shown: boolean; w: number; h: number }>(`(() => {
+    return evaluate<{ label: string; primary: boolean; shown: boolean; w: number; h: number; face: number }>(`(() => {
       const button = document.querySelector("#mw-account-menu [data-personal-action=login]"), box = button.getBoundingClientRect();
-      return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height) };
+      return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height), face: button.clientHeight };
     })()`);
   };
   /** The menus the strip opens (open plugin, layout, a tab, a tab group) and the opened Assistant panel's tab bar. */
@@ -724,6 +724,16 @@ export function testTouchTargets() {
       "a tablet · 1024: the expired menu shows 重新登录 as its primary button");
     assert.ok(Math.min(renew.w, renew.h) >= 44, `a tablet · 1024: 重新登录 is a 44px target (${renew.w}×${renew.h})`);
 
+    assert.equal(renew.face, 28, "the renewed login action is drawn inside its tablet touch target");
+
+    // The login action replaces a menu row. Its size must follow the pointer even in a phone-sized desktop window.
+    await w.open(390, 844, "", "true");
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: false }, browser.sessionId);
+    await w.waitFor("!matchMedia('(pointer: coarse)').matches");
+    const mouseRenew = await w.expiredLogin();
+    assert.deepEqual([mouseRenew.shown, mouseRenew.primary, mouseRenew.h], [true, true, 28]);
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, browser.sessionId);
+
     // The strip's own menus (open a plugin, the layout, a tab, a tab group) are lists too: their rows, the group's name input and its colour
     // swatches are 44px targets on a phone and on a tablet, the swatches drawn small inside their target.
     for (const [name, width, height] of [["a phone", 390, 844], ["a narrow phone", 360, 740], ["a tablet", 1024, 768]] as const) {
@@ -735,8 +745,10 @@ export function testTouchTargets() {
         assert.deepEqual(report.rows.filter(row => row < 44), [], `${name} · ${width}: every row of ${menu} is 44px tall (${report.rows})`);
         assert.deepEqual(report.parts.filter(part => Math.min(part.w, part.h) < 44).map(part => `${part.label} ${part.w}×${part.h}`), [], `${name} · ${width}: and what sits in ${menu} is a 44px target`);
       }
-      assert.ok(menus["a tab group's menu"].parts.filter(part => part.label.startsWith("color-")).length >= 8, `${name} · ${width}: the group's menu offers its colours`);
-      assert.deepEqual([...new Set(menus["a tab group's menu"].parts.filter(part => part.label.startsWith("color-")).map(part => part.dot))], [22], `${name} · ${width}: and each is drawn as a 22px dot inside its target`);
+      // The tab group menu draws smaller dots than the shared colour picker (settings-directory, SDIR-15).
+      const swatches = menus["a tab group's menu"].parts.filter(part => part.label.startsWith("color-"));
+      assert.ok(swatches.length >= 8, `${name} · ${width}: the group's menu offers its colours`);
+      for (const swatch of swatches) assert.equal(swatch.dot, 18, `${name} · ${width}: ${swatch.label} inside its touch target`);
     }
 
     // A menu a plugin page opens (the specimen board shows `mw-menu` as the pages use it) has 44px items on a phone and on a tablet.

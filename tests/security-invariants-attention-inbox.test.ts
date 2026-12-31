@@ -576,7 +576,7 @@ async function ownLibraryOwner(t: TestContext) {
   await grantPartitionFixture(served.host, space, owner.id, owner.permissions);
   const client = served.host.actionClient(space.reference), caller = person(owner.permissions, space.project_id);
   const run = <Input, Output>(action: ActionDefinition<Input, Output>, input: Input) => client.invoke(caller, action, input) as Promise<Output>;
-  const listed = async (input: { waiting?: boolean; page_size?: number; cursor?: string } = {}) => run(owner.list, input);
+  const listed = async (input: { waiting?: boolean; active?: boolean; page_size?: number; cursor?: string } = {}) => run(owner.list, input);
   return { ...served, space, owner, run, listed };
 }
 
@@ -593,10 +593,12 @@ test("RAC-807 an owner's own library: what it raises is read from there, the per
   const settled = await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: raised.entry.entry_id, status: "done", seen_revision: 1 });
   assert.deepEqual([settled.status, settled.owner_status, settled.revision, settled.handling?.seen_revision], ["done", "open", 1, 1]);
   assert.equal((await f.listed({ waiting: true })).items[0]?.status, "done");
+  assert.deepEqual((await f.listed({ waiting: true, active: true })).items, [], "what the person handled is left out where only what still waits is asked for");
   // The owner raises it again: its next revision is the state in effect over the earlier handling.
   assert.equal((await f.run(f.owner.reraise, { entry_id: raised.entry.entry_id, status: "open" })).revision, 2);
   const again = (await f.listed({ waiting: true })).items[0];
   assert.deepEqual([again?.status, again?.revision, again?.handling?.seen_revision], ["open", 2, 1]);
+  assert.deepEqual((await f.listed({ waiting: true, active: true })).items, [again]);
 });
 
 /** What the platform reads of the partition's Attention, from outside every owner: the overview's and the Inbox's one read. */

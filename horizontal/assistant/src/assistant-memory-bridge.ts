@@ -13,6 +13,7 @@ import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { answersPlugin } from "./assistant-hosted.js";
+import { carriedIn, rememberingOf } from "./assistant-remembering.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -22,7 +23,6 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { sessionGone, PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
 import { typedMemorySources, memorySourceIdentity } from "./assistant-inputs.js";
-
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput">; delegations: Pick<AssistantDelegations, "parentOf"> };
 
@@ -86,9 +86,6 @@ export class AssistantMemoryBridge {
     }
   }
 
-  /** The Runtime conversation the work is carried in now: its own, or its plugin's once a round of it began there. */
-  private conversationOf({ executor, session_id }: StoredWork): string | undefined { return executor.kind === "plugin" ? executor.runtime_session_id : session_id ?? undefined; }
-
   /** 无痕 of a work, as its conversation has it, and before there is one as it will. */
   remembering(work: StoredWork): MemoryConversation | undefined {
     const state = this.rememberingState(work);
@@ -97,8 +94,7 @@ export class AssistantMemoryBridge {
 
   /** As it goes along when another conversation carries the work on: with when 无痕 was last turned off, since what was said before goes along too. */
   rememberingState(work: StoredWork): MemoryConversationState | undefined {
-    const memory = work.reply_target ? undefined : this.ports.memory?.(), id = this.conversationOf(work);
-    return memory && (work.remembering ?? (id ? memory.conversationState(this.actorId, id) : { incognito: false, no_earlier: false }));
+    return rememberingOf(work, this.ports.memory?.(), this.actorId);
   }
 
   /** The person's choice, kept on the conversation that carries the work, and until there is one with the work. */
@@ -111,7 +107,7 @@ export class AssistantMemoryBridge {
   }
 
   keepRemembering(workId: string, next: MemoryConversationState): void {
-    const id = this.conversationOf(this.store.get(this.actorId, workId));
+    const id = carriedIn(this.store.get(this.actorId, workId));
     if (id) this.memory().saveConversation({ actor_id: this.actorId, project_id: null, consumer: "ui", person: true }, id, next);
     this.store.update(this.actorId, workId, null, { remembering: id ? undefined : next }, false);
   }
@@ -139,6 +135,8 @@ export class AssistantMemoryBridge {
    * Settled once as the round is prepared, so its materials can say what is off; the Agent Host asks for the same while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
    */
   async memoryForRound(work: StoredWork, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
+    // What is written for other plugins as well is given none of the person's memories (decision 137), whoever speaks there later.
+    if (work.opened_with?.plugins?.length) return null;
     const prepared = this.chosenMemory.get(work.work_id);
     if (prepared !== undefined) return prepared ? structuredClone(prepared) : null;
     const memory = this.ports.memory?.();
@@ -185,7 +183,7 @@ export class AssistantMemoryBridge {
     if (!memory) return { changes: [] };
     const caller = this.memoryCaller(null, null, true), own = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
     // What a plugin that carries the work draws from the person's words there names its conversation, not this work.
-    const carried = work.executor.kind === "plugin" ? this.conversationOf(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, since: work.created_at, limit: 20 }) : [];
+    const carried = work.executor.kind === "plugin" ? carriedIn(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, since: work.created_at, limit: 20 }) : [];
     const changes = [...new Map([...own, ...there].map(one => [one.change_id, one])).values()].sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0).slice(0, 20);
     if (!facts.size && !changes.length) return { changes: [] };
     const listed = await memory.list(caller).catch(() => null), items = new Map((listed?.items ?? []).map(item => [item.memory_id, item]));
@@ -453,12 +451,12 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
 }
 
 /** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
-export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string } {
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string; renamed?: true } {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkIn(db, actorId, workId);
     const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
-    return { title: work.title, ...(work.remembering ? { remembering: work.remembering } : {}), ...(session_id ? { session_id } : {}) };
+    return { title: work.title, ...(work.renamed ? { renamed: true as const } : {}), ...(work.remembering ? { remembering: work.remembering } : {}), ...(session_id ? { session_id } : {}) };
   } finally { db.close(); }
 }
 

@@ -2,13 +2,13 @@ import { characterIdOf, characterRefKey, stableRefOf, type CharacterChoiceRef, t
 import type { AssistantNameable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentErrors } from "../errors.js";
 import { handoutChanged } from "./parts.js";
-import type { DispatchTaker } from "./port.js";
+import type { DispatchTaker, OutsideTool } from "./port.js";
 
 /** `works`: the plugin that brings it takes work, so a part given to it is done there. */
 export interface DispatchRole { readonly ref: CharacterChoiceRef; readonly title: string; readonly character_id: string; readonly works?: DispatchTaker }
 
 /** Who takes work in the space, as a list of roles is read for the conversations of one plugin (its own roles work with it). */
-export interface RolePlaces { readonly plugin_id: string; readonly takers: readonly DispatchTaker[] }
+export interface RolePlaces { readonly plugin_id: string; readonly takers: readonly DispatchTaker[]; /** The other AI tools on this computer that take work there. */ readonly tools?: readonly OutsideTool[] }
 
 /**
  * The roles of the space a catalog was read for, whether or not each can be chosen now: its members, or outside a project the person's own,
@@ -27,12 +27,16 @@ export function catalogueRoles(catalog: CharacterRoleCatalog, places?: RolePlace
     }))];
 }
 
+/** The place of another AI tool on this computer among the roles a round may hand work to. */
+export const outsideRole = (tool: string): string => `tool:${tool}`;
+export const toolOfRole = (role: string | null | undefined): string | undefined => role?.startsWith("tool:") ? role.slice("tool:".length) : undefined;
+
 /** Whether a name the person picked (`AssistantNamed.id`) means this role: the role itself, or the plugin it is a way of. */
 export const namesRole = (named: string, role: string | null): boolean => role !== null && (role === named || role.startsWith(`${named}/`));
 
 /**
  * Whom the person can name (@): the roles a round is told it may hand out to, with a plugin that takes work as one name for all its ways, and one
- * that can take none now with the reason. `takers` were asked for that (`why`).
+ * that can take none now with the reason, and the other AI tools on this computer. `takers` were asked for that (`why`).
  */
 export function nameableRoles(catalog: CharacterRoleCatalog | null, places: RolePlaces): AssistantNameable[] {
   const rows = catalog ? catalogueRoles(catalog, places).filter(row => row.available) : [];
@@ -40,7 +44,7 @@ export function nameableRoles(catalog: CharacterRoleCatalog | null, places: Role
     const id = `plugin:${plugin_id}`;
     if (plugin_id === places.plugin_id || !idle && !rows.some(({ role }) => namesRole(id, characterRefKey(role.ref)))) return [];
     return [{ id, title, plugin: true, ...(idle ? { problem: idle.problem } : {}) }];
-  }), ...rows.flatMap(({ role: { ref, title, works } }) => works ? [] : [{ id: characterRefKey(ref), title }])];
+  }), ...rows.flatMap(({ role: { ref, title, works } }) => works ? [] : [{ id: characterRefKey(ref), title }]), ...(places.tools ?? []).map(({ tool, title }) => ({ id: outsideRole(tool), title, tool: true as const }))];
 }
 
 /** One exact id of the current catalogue. A title never stands in for it, and one that cannot be chosen is refused, never replaced. */

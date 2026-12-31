@@ -64,7 +64,7 @@ export const diffActions = {
   state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
     title: "读取差异对比", title_text: { key: "diff.cap.state.title" },
     description: "Read a saved comparison or the selected inputs, including version numbers, source and availability. For a coding turn, review gives the selected proposal’s decision and execution outcome at the time it was saved. This does not read live files.", description_text: { key: "diff.cap.state.description" },
-    permissions: ["artifact:read"],
+    permissions: ["artifact:read"], tells_of: ["workspace:read"],
   }, stateInput, object({ view, sources: { type: "array", items: source } }, ["view"])),
   compare: define<TextDiff>()("compare", { ...base,
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },

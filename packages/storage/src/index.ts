@@ -166,6 +166,8 @@ export {
   withHeldHomeSqlite,
   type HomeSqliteOpenOptions,
   type ReleasedHomes,
+  databaseStamp,
+  fileStamp,
   type SqliteBaseline,
   type SqliteSchemaObject,
 } from "./sqlite-baseline.js";

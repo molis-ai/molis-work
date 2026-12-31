@@ -2,7 +2,7 @@ import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json"
 import { readFileSync } from "node:fs";
 import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { UI_FORMAT_VERSIONS, type UiLocalePack, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
-import { catalogFigure, resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
+import { catalogFigure, catalogStage, resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { BASELINE_SKIN, BASELINE_SPEC, renderCollapsible, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import {
   createTextReader, escapeHtml, format, icon, parseSkinFile, renderButton, renderChoice, renderHelpButton, renderHelpContent,
@@ -66,9 +66,9 @@ export function renderFoundationSection(explicitSay?: CatalogSay): string {
   const replay = renderButton({ variant: "secondary", size: "sm", label: say("workbench.catalog-board.wb.fn-replay"), attrs: { "data-catalog-replay": "" } });
   const latest = renderButton({ variant: "secondary", label: say("workbench.catalog-board.wb.fn-new-msg"), attrs: { "data-catalog-latest": "", hidden: true } });
   const follow = escapeHtml(say("workbench.catalog-board.wb.fn-cap-follow"));
-  const stream = (blur: number, caption: string) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>
+  const stream = (blur: number, caption: string) => catalogFigure(caption, `
     <div class="mw-catalog-stream" data-catalog-stream="${blur}"></div>
-    <div class="mw-catalog-row">${replay}<label class="mw-catalog-row"><input type="checkbox" data-catalog-stream-slow>${say("workbench.catalog-board.wb.fn-slow")}</label></div></figure>`;
+    <div class="mw-catalog-row">${replay}<label class="mw-catalog-row"><input type="checkbox" data-catalog-stream-slow>${say("workbench.catalog-board.wb.fn-slow")}</label></div>`);
   const lines = Array.from({ length: 14 }, (_, index) => say("workbench.catalog-board.wb.fn-fit-line", { n: index + 1 })).join("&#10;");
   return `<section class="mw-catalog__section" id="foundation" data-primitive="foundation"><h2>${t("workbench.primitive-catalog.foundation")}</h2>
     <div class="mw-catalog__specimens">
@@ -264,8 +264,8 @@ export const RETURN_TRIP_SECTION_STYLES = ".mw-return-board__states{display:grid
  * at the settings document's 760px measure. The names and states are the product's own words; nothing here is stored.
  */
 const text = t.text;
-const settingsRowFigure = (caption: string, body: string) =>
-  `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(text(caption))}</figcaption><div class="mw-settings-board">${body}</div></figure>`;
+const settingsStage = catalogStage("mw-settings-board");
+const settingsRowFigure = (caption: string, body: string) => settingsStage(text(caption), body);
 const select = (label: string, options: readonly string[]) =>
   renderSelect({ attrs: { "aria-label": text(label) }, optionsHtml: options.map(option => `<option>${escapeHtml(option)}</option>`).join("") });
 

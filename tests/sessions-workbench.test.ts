@@ -185,12 +185,14 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
     assert.equal(meta.group, group, meta.id);
     assert.deepEqual(meta.session_feature, EXTERNAL_TOOLS.find(tool => tool.id === meta.id)?.session_feature, meta.id);
     assert.equal(meta.export_command !== null, exportsByCommand, `${meta.id}: an export command exactly when the tool exports by command`);
-    assert.equal(meta.unsupported_kind !== null, group === "unsupported", `${meta.id}: only unsupported tools say why`);
+    assert.equal(meta.does !== null, group === "connected", `${meta.id}: only a connected tool says what is done with its sessions`);
+    if (group === "unsupported") assert.ok(meta.gap, `${meta.id}: one that cannot be read says why`);
+    assert.equal(meta.tried, EXTERNAL_TOOLS.find(tool => tool.id === meta.id)?.tried?.versions.join(" · ") ?? null, `${meta.id}: tried only where the register names a version`);
   }
   for (const group of ["connected", "export_only", "unsupported"]) assert.ok(scope0.tool_meta.some((m) => m.group === group), `${group} is not empty`);
-  const unsupported = scope0.tool_meta.filter((m) => m.group === "unsupported");
-  assert.ok(unsupported.some((m) => m.unsupported_kind === "not_open"));
-  assert.ok(unsupported.some((m) => m.unsupported_kind === "pending"));
+  const does = (kind: string) => scope0.tool_meta.filter((m) => m.does === kind).map((m) => m.id);
+  assert.deepEqual(does("work"), ["codex", "claude-code"], "work goes only to a tool with a driver that sends and stops");
+  assert.deepEqual(does("list"), ["droid"], "one whose sessions cannot be read says so");
   assert.equal(scope0.tool_meta.find((m) => m.id === "droid")?.can_tool_search, true);
 
   // 2. Enable `claude-code` across `all` directories via POST /api/sessions/scope -> readiness moves to `open_project_ai_read`, then `ready` once permitted.

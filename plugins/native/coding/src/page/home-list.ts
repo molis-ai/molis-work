@@ -1,12 +1,14 @@
 import { escapeHtml, icon, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { underWay, waitsOnPerson, type CodingSessionState } from "../projection.js";
-import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor, type CodingWay } from "../words.js";
+import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor, type CodingForkOrigin, type CodingWay } from "../words.js";
 
 /** A conversation as the front page lists it: what the page's first data has of it, and what the state read adds. */
 export interface HomeSession {
   readonly session_id: string;
   readonly title: string;
   readonly untitled?: boolean;
+  /** It branched off another conversation of the project (`words.ts`). */
+  readonly forked_from?: CodingForkOrigin | null;
   readonly state: string;
   readonly updated_at: string;
   readonly goal_id?: string | null;
@@ -36,12 +38,14 @@ function facts(session: HomeSession, all: readonly HomeSession[]): string[] {
   if (session.archived) return [];
   if (session.unstarted) return [uiText.text("coding.home.unsent")];
   // Two under way for one goal may be doing the same thing twice.
+  const from = session.forked_from && all.find(other => other.session_id === session.forked_from!.session_id);
   const twin = session.goal_id && going(session) ? all.find(other => other !== session && other.goal_id === session.goal_id && underWay(other.state)) : undefined;
   const { steps } = session, state = session.checkpoint_busy ? uiText.text("coding.session.rewind-pending")
     : ["running", "done", "idle"].includes(session.state) ? "" : sessionLabel(session.state as CodingSessionState);
   return [session.priority ? uiText.text("coding.session.priority") : "", state,
     steps?.mine ? uiText.text("coding.steps.mine", { count: steps.mine }) : "", steps?.subtasks ? uiText.text("coding.steps.subtasks", { count: steps.subtasks }) : "", steps?.unowned ? uiText.text("coding.steps.unowned", { count: steps.unowned }) : "",
-    session.background_unreadable ? uiText.text("coding.session.background-unreadable") : "", twin ? uiText.text("coding.session.twin", { title: sessionTitleFor(twin) }) : session.goal_title ?? ""].filter(Boolean);
+    session.background_unreadable ? uiText.text("coding.session.background-unreadable") : "", twin ? uiText.text("coding.session.twin", { title: sessionTitleFor(twin) }) : session.goal_title ?? "",
+    from ? uiText.text("coding.fork.from", { title: sessionTitleFor(from) }) : ""].filter(Boolean);
 }
 
 const row = (session: HomeSession, _at: number, all: readonly HomeSession[]): RailRow => {

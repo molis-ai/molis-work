@@ -17,6 +17,7 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
+import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ExternalSessionFollowView, ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 
 let sharedSessionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
@@ -419,7 +420,7 @@ test("SRB-19: after failing to locate an older hit, the next hit and a return to
 
 test("SRB-19: two sources remain readable through a timeout, a single-source retry, path search and split view", { timeout: 120_000 }, async t => {
   const calls: string[] = [];
-  const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { run: async entry => {
+  const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { version: async () => "1.0", run: async entry => {
     // Reading Claude Code also asks it which sessions are open; that answer is not what this case is about.
     if (entry === "claude-code") return { exit_code: 0, stderr: "", stdout: "[]" };
     calls.push(entry);
@@ -634,7 +635,9 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   })()`);
   const approval = `${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]')`;
   const reviewId = `${card}.dataset.agentReviewItem`;
-  let firstId: string;
+  const under = (at: { x: number; y: number }) => evaluate<string | null>(`document.elementFromPoint(${at.x}, ${at.y})?.closest('[data-deck-choice]')?.dataset.deckChoice ?? null`);
+  const centerOf = (node: string) => evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  let firstId: string, beforeHistory: { x: number; y: number };
   try {
     await say("ask twice");
     await waitFor("window.historyHeld && document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
@@ -642,10 +645,14 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
     assert.equal(await evaluate(`document.activeElement === ${approval}`), true);
     firstId = await evaluate<string>(reviewId);
     assert.ok(firstId);
+    beforeHistory = await centerOf(approval);
+    assert.equal(await under(beforeHistory), "approve");
   } finally { await evaluate("window.releaseHistory()"); }
   await waitFor(`!window.askSlot.isConnected && ${said("ask twice")} === 1`);
   assert.equal(await evaluate(reviewId), firstId);
   assert.equal(await evaluate(`document.activeElement === ${approval}`), true, "reading new history keeps the first answer focused");
+  assert.equal(await under(beforeHistory), "approve", "reading new history keeps the first answer in place under the pointer");
+  assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll('[data-session-asks] [data-deck-card]')].map(item => item.innerText.includes('echo 1') ? '1' : item.innerText.includes('echo 2') ? '2' : '?')`), ["1", "2"], "session asks stay in arrival order");
   const cards = () => evaluate<number>("document.querySelectorAll('[data-session-asks] [data-deck-card]').length");
   for (const key of ["Enter", "1", "Enter", "1"]) {
     for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key, code: key === "1" ? "Digit1" : "Enter", windowsVirtualKeyCode: key === "1" ? 49 : 13, ...(type === "keyDown" ? { text: key === "1" ? "1" : "\r" } : {}) }, sessionId);
@@ -660,8 +667,7 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   // Nor does the pointer: as the first goes, the second stands where it was, and pressing on answers nothing.
   await say("ask twice");
   await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
-  const under = (at: { x: number; y: number }) => evaluate<string | null>(`document.elementFromPoint(${at.x}, ${at.y})?.closest('[data-deck-choice]')?.dataset.deckChoice ?? null`);
-  const place = await evaluate<{ x: number; y: number }>(`(() => { const box = ${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  const place = await centerOf(approval);
   const click = async () => { for (const type of ["mousePressed", "mouseReleased"]) await harness.command("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 }, sessionId); };
   assert.equal(await under(place), "approve");
   await click();
@@ -736,6 +742,59 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   assert.equal(await evaluate("document.querySelector('.sessions-detail-title').textContent.includes('Fix contrast')"), true);
   await press("open");
   await waitFor("[...document.querySelectorAll('.mw-transcript [data-who=you]')].some(turn => turn.checkVisibility() && turn.textContent.includes('Check the light theme too'))");
+});
+
+test("a handoff cannot be started while it is not known whether one stands: neither before the first read nor after a start whose answer was lost", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx;
+  await writeFile(path.join(userHome, "thread.json"), JSON.stringify({ id: "01a29bf4-c37c-7920-a60f-c403add62498", cwd: alphaDir, items: [] }));
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "codex"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "linked_projects" } })) } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("[...document.querySelectorAll('[data-session-key]')].some(row => row.textContent.includes('Fix contrast'))");
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.__away = ["/api/sessions/handoff"]; window.__asked = {}; window.__begun = 0;
+    window.fetch = async (input, init) => {
+      const at = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+      if (at.endsWith("/api/sessions/handoff/begin")) { window.__begun++; await original(input, init); window.__away = ["/api/sessions/handoff"]; throw new TypeError("Failed to fetch"); }
+      const away = window.__away.find(one => at.endsWith(one));
+      if (!away) return original(input, init);
+      window.__asked[away] = (window.__asked[away] ?? 0) + 1;
+      throw new TypeError("Failed to fetch");
+    };
+  })()`);
+  const pane = (selector: string) => `document.querySelector('[data-sessions-handoff] ${selector}')`;
+  const again = async () => { await waitFor(`${pane("[data-handoff=load]")}?.checkVisibility()`); await evaluate(`${pane("[data-handoff=load]")}.click()`); };
+  const held = () => evaluate(`({ said: ${pane("[data-handoff-body]")}.innerText.includes('交接信息读取失败'), form: Boolean(${pane("[data-handoff-task]")}), start: Boolean(${pane("[data-handoff^=begin]")}) })`);
+  await evaluate("[...document.querySelectorAll('[data-session-key]')].find(row => row.textContent.includes('Fix contrast')).click()");
+  await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  await waitFor(`${pane("[data-handoff=load]")}?.checkVisibility()`);
+  assert.deepEqual(await held(), { said: true, form: false, start: false });
+  // The record can be read but not who may take the work: the Assistant is not put in their place.
+  await evaluate("window.__away = ['/api/assistant/names']");
+  await again();
+  await waitFor("window.__asked['/api/assistant/names'] > 0");
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.deepEqual(await held(), { said: true, form: false, start: false });
+  await evaluate("window.__away = []");
+  await again();
+  await waitFor(`${pane("[data-handoff-task]")} && !${pane(".sessions-handoff-waiting")}`);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-handoff]').contains(document.activeElement)"), true, "the keyboard stays in the column");
+
+  await evaluate(`${pane("[data-handoff=\"to:tool:codex\"]")}.click()`);
+  await evaluate(`(() => { const box = ${pane("[data-handoff-task]")}; box.value = 'Check the light theme too'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const start = pane("[data-handoff^=begin].mw-btn--primary:not(:disabled)");
+  await waitFor(`${start}?.checkVisibility()`);
+  await evaluate(`${start}.click()`);
+  await waitFor(`${pane("[data-handoff=load]")}?.checkVisibility()`);
+  assert.deepEqual(await held(), { said: true, form: false, start: false });
+  await evaluate("window.__away = []");
+  await again();
+  await waitFor("document.querySelector('[data-sessions-handoff]').innerText.includes('Codex 已接收')");
+  assert.equal(await evaluate("window.__begun"), 1);
 });
 
 test("coming back while the service cannot be reached keeps the list, the record and the handoff being written; a refusal clears them", { timeout: 120_000 }, async t => {
@@ -840,7 +899,7 @@ for (const change of ["scope", "query", "retry"] as const) {
     : `QEA-30 QEA-31: a real late Droid search receipt cannot survive ${change} change`;
   test(scenario, { timeout: 120_000 }, async t => {
     let searches = 0;
-    const ctx = await setupSessionsBrowser(t, { ports: { commands: { run: async (entry, argv) => {
+    const ctx = await setupSessionsBrowser(t, { ports: { commands: { version: async () => "1.0", run: async (entry, argv) => {
       if (entry === "droid" && argv.includes("private body phrase")) searches++;
       return { exit_code: 0, stderr: "",
         stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) };
@@ -1097,16 +1156,21 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"]:not([hidden]) [data-sessions-body] .sessions-first'))");
 
   assert.deepEqual(await evaluate(sessionPrograms), ["/assets/platform/sessions.js"]);
-  // Open Read Scope Sheet, inspect 3 groups (10 / 2 / 38), enable claude-code & droid across all directories, save.
+  // Open Read Scope Sheet: every connected tool can be allowed, and each other one says why it cannot be read. Enable claude-code & droid across all directories, save.
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-allow=\"claude-code\"]'))");
-  const groups = await evaluate<{ connected: number; text: string }>(`(() => {
+  const groups = await evaluate<{ connected: number; gaps: number; silent: number; opencode: string; qoder: string; droid: string; grok: string }>(`(() => {
     const panel = document.querySelector('[data-sessions-scope-panel="tools"]');
-    return { connected: panel.querySelectorAll('[data-scope-tool]').length, text: panel.textContent || '' };
+    const row = id => panel.querySelector('[data-scope-tool="' + id + '"]')?.textContent || '';
+    return { connected: panel.querySelectorAll('[data-scope-tool]').length, gaps: panel.querySelectorAll('[data-scope-gap]').length, silent: [...panel.querySelectorAll('[data-scope-gap] > p')].filter(p => !p.textContent.trim()).length,
+      opencode: row('opencode'), qoder: row('qoder'), droid: row('droid'), grok: panel.querySelector('[data-scope-gap="grok-build"]')?.textContent || '' };
   })()`);
-  assert.equal(groups.connected, 10);
-  assert.match(groups.text, /Grok Build/u);
-  assert.match(groups.text, /Amp/u);
+  const connected = EXTERNAL_TOOLS.filter(tool => tool.session_adapter).length;
+  assert.deepEqual([groups.connected, groups.gaps, groups.silent], [connected, EXTERNAL_TOOLS.length - connected, 0]);
+  assert.match(groups.opencode, /测过 2\.7\.0 · 1\.19\.6/u);
+  assert.match(groups.qoder, /没在电脑上测过/u);
+  assert.match(groups.droid, /只能列出/u);
+  assert.match(groups.grok, /grok export/u);
 
   await evaluate(`(() => {
     document.querySelector('input[name="sessions-dir-mode"][value="all"]').click();

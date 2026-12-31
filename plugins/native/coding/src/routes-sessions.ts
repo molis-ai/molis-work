@@ -15,7 +15,7 @@ import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessio
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
-import { inspectCodingEnvironment } from "./git-actions.js";
+import { canSeparate, inspectCodingEnvironment } from "./git-actions.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -307,6 +307,7 @@ const ROUTES: RouteMaker[] = [
       const inputPatch=codingInputPatch(body), held=codingHeldChange(body.held);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
       if (materials && busy.has(record.session_id)) throw codingSessionErrors.materials_busy("Cannot change materials during submission or delivery", { key: "coding.server.materials-busy" });
+      const brought = body.brought === undefined ? undefined : materialSelection(body.brought);
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
       const picked = body.character === undefined ? undefined : characterSelection(body.character);
       // Keep the checked role reference and its title. The Host reads current content when the next round begins.
@@ -330,6 +331,7 @@ const ROUTES: RouteMaker[] = [
       if (budget === null) context.services!.storage!.delete(`budget:${record.session_id}`);
       else if (budget !== undefined) context.services!.storage!.set(`budget:${record.session_id}`, JSON.stringify(budget));
       if (materials) context.services!.storage!.set(`materials:${record.session_id}`, JSON.stringify(materials));
+      if (brought) context.services!.storage!.set(`brought:${record.session_id}`, JSON.stringify(brought));
       return {
         session,
         input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
@@ -346,14 +348,12 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request), role_then = roleAsKept(context, record.session_id);
-        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from
-          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
-          || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
-          || body.executor_material !== undefined || body.resume_answer !== undefined))
+        if (body.read_check !== undefined && (!body.continued_from || ["reask", "plan_revision", "plan_version_uuid",
+          "continue_plan_of", "task", "material_notice_offsets", "wait_for", "executor_material", "resume_answer", "board_go_on", "images"].some(key => body[key] !== undefined)))
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "reask", "board_go_on", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "reask", "board_go_on", "read_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
@@ -398,7 +398,7 @@ const ROUTES: RouteMaker[] = [
           const materials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
           await checkPicks(context, materials, codingActionControl(beforeWrite));
           const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
-            : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
+            : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title, session_item: record.session_id }]);
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
           const { wait_for: _dropped, ...sent } = body;
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as
@@ -427,7 +427,7 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       checkRoundNotices(body);
       const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite);
-      return { overlaps };
+      return { overlaps, ...(overlaps.length ? { separable: await canSeparate(a.context.services?.actions, String(body.workspace_id), codingActionControl(beforeWrite)) } : {}) };
     });
   },
   // A parked session: start it now (the wait is taken up by the person), give the wait up, or stop the sub-tasks left going.
@@ -638,7 +638,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
   const lines = [`Status: ${record.state}${intent ? `; next turn mode: ${intent}` : ""}`, summary];
   // A copied session keeps its historical requests and answers even before it has a local runtime binding.
-  for (const run of codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, 3).runs) {
+  for (const run of (await codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, undefined, 3)).runs) {
     lines.push("", ...run.turns.filter(turn => (turn.kind === "user" || turn.kind === "assistant") && turn.text).map(turn => turn.text));
   }
   if (record.runtime_session_id) {

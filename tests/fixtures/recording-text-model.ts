@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import type { TestContext } from "node:test";
+import type { CleanupScope } from "./ordered-cleanup.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -16,7 +16,7 @@ export interface ModelWire { system?: unknown; tools?: unknown; messages: Array<
  * the register, the Host's system text, the data) and answers each with `answer(request)`.
  */
 type Answer = string | Response | AsyncIterable<string>;
-export async function recordingTextModel(t: TestContext, home: string, answer: (request: ModelWire) => Answer | Promise<Answer>, withCatalog = withMolisWorkProjectCatalog) {
+export async function recordingTextModel(t: CleanupScope, home: string, answer: (request: ModelWire) => Answer | Promise<Answer>, withCatalog = withMolisWorkProjectCatalog) {
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   const requests: ModelWire[] = [];
   const model = createServer(async (request, response) => {

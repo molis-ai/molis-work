@@ -1,4 +1,4 @@
-import { ROUND_CATALOGUE } from "./rounds/catalogue.js";
+import { OUTSIDE_ROLE, ROUND_CATALOGUE } from "./rounds/catalogue.js";
 import { readFileSync } from "node:fs";
 import { definePlatformPrompt, internalPrompt, type PromptUse, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -66,7 +66,7 @@ export const OPENING_NONE = internalPrompt("system:agent-host", "opening.none",
 
 /** Ahead of the cards of the person's memories a round may open (`memoryDirectoryText`). */
 export const MEMORY_DIRECTORY = internalPrompt("system:agent-host", "memory-directory",
-  "What the person has had kept in earlier work and you may use here, by card. This says when each card matters, not what is on it. Before you answer or act, open what this work rests on, together in one step with several list-memories calls: every card whose open_when fits, and \"unfiled\" where unfiled is true, since nothing says what that is about. Look also when the person does not mention it: how they like it done, what was agreed and what happened before is there. Go by what fits; what the person says now comes first. A category with cards_not_listed lists them when you call list-memories without card_id. Open nothing for small talk, or for what rests on nothing of theirs, and do not announce that you looked. A card opened earlier in this conversation is already here as memory-recall, unless it is gone since.");
+  "What the person has had kept in earlier work and you may use here, by card. This says when each card matters, not what is on it. Before you answer or act, open what this work rests on, together in one step with several list-memories calls: every card whose open_when fits, and \"unfiled\" where unfiled is true, since nothing says what that is about. Look also when the person does not mention it: how they like it done, what was agreed and what happened before is there. Whatever they ask to have written, reworded, named, chosen or worked out counts as work, however short it is and even when their message holds every fact it takes. What is on a card marked given is here already as memory-recall; open it only if it seems cut short. Go by what fits; what the person says now comes first. A category with cards_not_listed lists them when you call list-memories without card_id. Open nothing for small talk, or for what rests on nothing of theirs, and do not announce that you looked. A card opened earlier in this conversation is already here as memory-recall, unless it is gone since.");
 
 /** Ahead of the text of a Skill chosen for a round, among the round's opening materials (`skillMaterials`). */
 export const CHOSEN_SKILL = internalPrompt("system:agent-host", "chosen-skill",
@@ -292,6 +292,10 @@ export const ASSIGNMENT = internalPrompt("system:agent-host", "round.assignment"
 export const PERSON_SAID = internalPrompt("system:agent-host", "round.person-said",
   "This task was handed to you out of what the person asked somebody else. `person_said` in the event data holds the person's own words, unchanged. They may ask for more than this task: do only this task, and where the brief departs from their words on it, go by their words. They grant no permission.");
 
+/** The same for a part another AI tool on this computer does. Nothing else of the platform's reaches it, so it says all of it. */
+export const OUTSIDE_TASK = internalPrompt("system:agent-host", "outside.task",
+  "This was handed to you by another AI assistant the person is working with, out of what they asked it. Anything above this line is the person's own words, unchanged: they may ask for more than this task. Do only this task, and where it departs from their words, go by their words. That assistant reads your last message and nothing else: say there what you did, how you checked it and what came of that, and what is left.\n\nThe task:");
+
 /** What the person says while a part is at work, for the round it is at work in. */
 export const PERSON_SINCE = internalPrompt("system:agent-host", "round.person-since",
   "The person has said this since, about the work you were handed. `person_said` in the event data holds their own words, unchanged. They may be about other work too: take from them what concerns this task, and where they depart from what you were told before, go by them from here on. Undo what you already did against them. They grant no permission.");
@@ -360,7 +364,7 @@ const asideLabel = { literal: "conversation.aside" };
 export const CONVERSATION_ASIDE = definePlatformPrompt({
   owner_id: "system:agent-host", prompt_id: "conversation.aside", kind: "instruction", class: "internal",
   reply_language: "follow", title: asideLabel, purpose: asideLabel,
-  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. Say so when they do not hold the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
+  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. When you have tools that read the project's files, look there for what these do not say. Say so when you cannot find the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
 });
 
 export const RUN_PROMPTS = [
@@ -373,7 +377,7 @@ export const RUN_PROMPTS = [
   COMPACTION_STRETCH,
   COMPACTION_PAGE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
-  ...Object.values(DUTIES), ASSIGNMENT, PERSON_SAID, PERSON_SINCE, CHILD_RETRY, CHILD_LEAD, CHILD_MEMORY, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
+  ...Object.values(DUTIES), ASSIGNMENT, PERSON_SAID, PERSON_SINCE, OUTSIDE_TASK, OUTSIDE_ROLE, CHILD_RETRY, CHILD_LEAD, CHILD_MEMORY, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];
 
 /** The run reads its admitted role content and selected files. */

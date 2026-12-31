@@ -103,7 +103,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   const visibleRows = await frame.evaluate<string[]>(`[...document.querySelector('${at}').children]
     .filter(node => node.checkVisibility() && node.getBoundingClientRect().height > 0)
     .map(node => node.dataset.kind ?? Object.keys(node.dataset)[0])`);
-  assert.deepEqual(visibleRows, ["user", "codingGiven", "codingProcess", "assistant", "codingAfter"], "top to bottom");
+  assert.deepEqual(visibleRows, ["user", "codingGiven", "codingProcess", "assistant", "codingAfter", "codingForkLine"], "top to bottom");
   await shot(conversation, "round-1440");
 
   assert.match(said, /未通过 · 退出码 2/);
@@ -173,6 +173,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);
   const outcome = `[data-coding-outcome="${ref.run_id}"]`;
   await frame.waitFor(`document.querySelector('${outcome}')?.checkVisibility()`, 30_000);
+  assert.deepEqual(await frame.evaluate(`Array.from(document.querySelector('${outcome}').querySelectorAll('[data-coding-change-open], [data-coding-report-open]'), b => b.getBoundingClientRect().height)`), [28, 28]);
   assert.match(await frame.evaluate<string>(words(outcome + " .coding-outcome-given")), /说明\.md.*附录\.md/);
   await frame.click(outcome + " [data-coding-outcome-round]", 1, "center", 30_000);
   await frame.waitFor(`document.activeElement===document.querySelector('${at}')`, 30_000);

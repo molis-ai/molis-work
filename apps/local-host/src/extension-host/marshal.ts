@@ -51,7 +51,7 @@ export type ToWorker = CallMessage;
 /** Host → ExtensionHost process. */
 export type ToExtensionHost =
   /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root, `zone` the time zone it tells local time in. */
-  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly zone: string; readonly textProvider?: unknown; readonly proxy?: string }
+  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly zone: string; readonly textProvider?: unknown; readonly proxy?: string; readonly traced?: boolean }
   | { readonly t: "unload"; readonly plugin: string }
   | { readonly t: "to_worker"; readonly plugin: string; readonly message: ToWorker };
 
@@ -65,6 +65,8 @@ export type FromExtensionHost =
 /** What a plugin's worker is given at start. */
 export interface WorkerStart {
   readonly entry: string;
+  /** Errors that leave it say where in `entry` they were thrown: for whoever is writing the plugin, never for an installed one. */
+  readonly traced?: boolean;
   /** The Host's UI text provider encoded as Host function refs, installed before importing the plugin's entry. */
   readonly textProvider?: unknown;
   /** The worker's mailslot: every Host message reaches the worker here, so it can take one while it is blocked. */
@@ -276,6 +278,53 @@ export interface SentError {
   /** A Host error the plugin's side was given and hands back unchanged (`platformErrorsAs`); never one the plugin made. */
   readonly platform_ref?: string;
   readonly execution?: unknown;
+  readonly frames?: unknown;
+}
+
+/** One line of an error's stack in the plugin's own entry file; no other file is ever named. */
+export interface PluginFrame { readonly name?: string; readonly line: number; readonly column: number }
+const MAX_FRAMES = 12, MAX_FRAME_NAME = 120;
+
+/** The entry file (its `file:` address) whose lines this side's errors name; unset, they name none. */
+let tracedEntry: string | undefined;
+export function traceErrorsIn(entry: string): void { tracedEntry = entry; }
+
+/**
+ * Where a call of this side was made, taken as it is made: when it is refused later, the error is built from a message, with none of the
+ * caller's lines on its stack. Undefined where nothing is traced.
+ */
+export const callSite = (): Error | undefined => tracedEntry === undefined ? undefined : new Error("asked here");
+const askedFrom = new WeakMap<Error, Error>();
+export function askedAt(error: unknown, site: Error | undefined): unknown {
+  if (site && error instanceof Error) askedFrom.set(error, site);
+  return error;
+}
+
+function framesIn(entry: string, error: Error): PluginFrame[] {
+  let stack: unknown;
+  try { stack = error.stack; } catch { return []; }
+  if (typeof stack !== "string") return [];
+  return stack.split("\n").flatMap(text => {
+    const at = text.indexOf(`${entry}:`), place = at < 0 ? null : /^(\d+):(\d+)\)?$/u.exec(text.slice(at + entry.length + 1).trim());
+    if (!place) return [];
+    const name = text.slice(0, at).trim().replace(/^at /u, "").replace(/\($/u, "").trim().slice(0, MAX_FRAME_NAME);
+    return [{ ...(name ? { name } : {}), line: Number(place[1]), column: Number(place[2]) }];
+  }).slice(0, MAX_FRAMES);
+}
+
+const received = new WeakMap<Error, readonly PluginFrame[]>();
+/** Where in the plugin a received error, or what it was made from, was thrown; empty when its worker was not asked to say. */
+export function pluginFramesOf(error: unknown): readonly PluginFrame[] {
+  for (let one = error, depth = 0; one instanceof Error && depth < 5; one = one.cause, depth++) { const frames = received.get(one); if (frames) return frames; }
+  return [];
+}
+/** The plugin's side wrote them: only what has the shape is kept. */
+function keepFrames<E extends Error>(error: E, sent: unknown): E {
+  if (!Array.isArray(sent)) return error;
+  const frames = sent.slice(0, MAX_FRAMES).flatMap((one: Partial<PluginFrame> | null): PluginFrame[] => Number.isSafeInteger(one?.line) && Number.isSafeInteger(one?.column)
+    ? [{ ...(typeof one!.name === "string" ? { name: one!.name.slice(0, MAX_FRAME_NAME) } : {}), line: one!.line!, column: one!.column! }] : []);
+  if (frames.length) received.set(error, frames);
+  return error;
 }
 
 /**
@@ -597,11 +646,15 @@ export function decode(value: unknown, stub: (ref: number, async: boolean, asks?
 
 const isSentError = (value: unknown): value is SentError => typeof value === "object" && value !== null && (value as Record<string, unknown>)[ERROR] === true;
 
-/** An error as data: its name, message and the structured fields an `ActionError` carries. No stack: it names files of the other side. */
-export function sendError(error: unknown, scope?: unknown): SentError {
+/**
+ * An error as data: its name, message and the structured fields an `ActionError` carries. No stack: it names files of the other side.
+ * A plugin that is being written also says where in its own entry file it was thrown (`traceErrorsIn`), and nothing of any other file.
+ */
+export function sendError(error: unknown, scope?: unknown, entry: string | undefined = tracedEntry): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
   const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown; execution?: unknown };
-  const ref = platformRefs.get(source) ?? issueRef?.(source, scope);
+  const ref = platformRefs.get(source) ?? issueRef?.(source, scope), thrown = entry === undefined ? [] : framesIn(entry, source);
+  const site = thrown.length ? undefined : askedFrom.get(source), frames = entry !== undefined && site ? framesIn(entry, site) : thrown;
   return {
     [ERROR]: true, name: source.name, message: source.message,
     ...(callbackIds.has(source) ? { callback_id: callbackIds.get(source) } : {}),
@@ -613,6 +666,7 @@ export function sendError(error: unknown, scope?: unknown): SentError {
     ...(typeof fields.recovery === "string" ? { recovery: fields.recovery } : {}),
     ...(fields.code === "plugin.model_failed" && fields.execution !== undefined ? { execution: safeData(fields.execution) } : {}),
     ...(ref ? { platform_ref: ref } : {}),
+    ...(frames.length ? { frames } : {}),
   };
 }
 
@@ -631,8 +685,9 @@ let coded: (sent: SentError) => Error = sent => {
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }
 export function receiveError(sent: SentError, scope?: unknown): Error {
   const original = typeof sent.platform_ref === "string" ? resolveRef?.(sent.platform_ref, sent, scope) : undefined;
-  if (original) return original;
+  if (original) return keepFrames(original, sent.frames);
   const error = sent.code !== undefined ? coded(sent) : Object.assign(new Error(sent.message), { name: sent.name });
+  keepFrames(error, sent.frames);
   if (sent.callback_id !== undefined) callbackIds.set(error, sent.callback_id);
   // Only the side that carries refs keeps one; the Host resolves its own or finds nothing.
   if (typeof sent.platform_ref === "string" && !resolveRef) {

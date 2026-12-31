@@ -176,6 +176,11 @@ test("a plain interval goes on by itself past the times the Host was off for, wh
   assert.equal(due.repeat(owner, "source", { ...interval })?.due_at, "2026-12-15T06:40:00.000Z", "said again at a start, it is not moved back");
   await at("2026-12-15T06:45:00.000Z");
   assert.deepEqual([woken.at(-1), due.next()], ["2026-12-15T06:40:00.000Z", "2026-12-15T07:10:00.000Z"], "within the grace it runs");
+  // The same gap leaves one source exactly ten minutes late, and several ticks of a faster one.
+  due.repeat(owner, "fast", { ...interval, every_minutes: 2 });
+  await at("2026-12-15T07:50:00.000Z");
+  assert.deepEqual(woken.slice(2).sort(), ["2026-12-15T07:40:00.000Z", "2026-12-15T07:50:00.000Z"]);
+  assert.equal(due.next(), "2026-12-15T07:52:00.000Z");
   for (const every_minutes of [0, 1.5, -5]) assert.throws(() => due.repeat(owner, "bad", { every_minutes, from: interval.from }), { code: "actions.input_invalid" });
 });
 
@@ -450,6 +455,41 @@ test("R-46 a repeat that was due before the hold and could not be woken goes on 
     now = new Date("2026-12-24T11:11:00.000Z");
     const { due: ready, expired } = due.dueNow();
     assert.deepEqual([ready, expired.map(({ due_at }) => due_at), due.readyAt(owner, "hourly"), due.readyAt(owner, "daily")], [[], [first, first], until, "2026-12-25T11:00:00.000Z"]);
+    now = new Date("2026-12-25T00:05:00.000Z");
+    due.hold("personal", "2026-12-25T01:03:00.000Z");
+    now = new Date("2026-12-25T01:04:00.000Z");
+    const resumed = due.dueNow();
+    assert.deepEqual([resumed.due, resumed.expired.map(e => e.due_at), due.readyAt(owner, "hourly")],
+      [[], [until], "2026-12-25T02:00:00.000Z"], "the 01:00 tick inside the hold stays skipped after the hold ends");
+    now = new Date("2026-12-25T03:01:00.000Z");
+    due.hold("personal", "2026-12-25T04:00:00.000Z");
+    assert.deepEqual(due.dueNow().due, [], "a gap from 02:00 cannot create a 03:00 wake during another hold");
+    assert.equal(due.readyAt(owner, "hourly"), "2026-12-25T04:00:00.000Z");
+  } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("R-46 a watch waits for the end of the hold, also of an object of the plugin's own; one that only waits for the end of what goes on is heard of at once", () => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-hold-watch-"));
+  let now = new Date("2026-12-24T10:00:00.000Z");
+  const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });
+  try {
+    const until = "2026-12-25T00:00:00.000Z", ends = { plugin_uuid: owner.plugin_id, kind: "round", id: "a" }, own = { ...ends, id: "b" }, theirs = { plugin_uuid: "0a5e1f3c-7d2b-4c1a-9e8f-3b6d5c4a2f10", kind: "thing", id: "c" }, times = { quiet_ms: 1_000, most_ms: 60_000 };
+    due.watch(owner, "ends", { subject: ends, ...times, under_way: true }); due.watch(owner, "own", { subject: own, ...times }); due.watch(owner, "theirs", { subject: theirs, ...times });
+    assert.throws(() => due.watch(owner, "theirs", { subject: theirs, ...times, under_way: true }), { code: "actions.input_invalid" }, "what another plugin does was not begun by this one");
+    const change = () => { for (const subject of [ends, own, theirs]) due.changed("personal", subject); }, ready = () => ["ends", "own", "theirs"].map(key => due.readyAt(owner, key));
+    change();
+    due.hold("personal", until);
+    assert.deepEqual(ready(), ["2026-12-24T10:00:01.000Z", until, until], "what had changed before the hold");
+    now = new Date("2026-12-24T10:00:02.000Z");
+    assert.deepEqual(due.dueNow().due.map(({ entry_key }) => entry_key), ["ends"]);
+    change();
+    assert.deepEqual([ready()[0] !== until, ...ready().slice(1)], [true, until, until], "and what changes during it");
+    // Said again otherwise, it is another watch; let go of, nothing of it stays.
+    due.watch(owner, "ends", { subject: ends, ...times }); due.changed("personal", ends);
+    assert.equal(due.readyAt(owner, "ends"), until);
+    due.watch(owner, "ends", { subject: ends, ...times, under_way: true }); due.cancel(owner, "ends");
+    due.watch(owner, "ends", { subject: ends, ...times }); due.changed("personal", ends);
+    assert.equal(due.readyAt(owner, "ends"), until);
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

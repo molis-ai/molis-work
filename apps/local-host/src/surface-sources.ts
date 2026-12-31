@@ -2,10 +2,9 @@ import { actionSubjectKey as subjectKey, ActionError, READ_ONLY_EFFECTS, bindAct
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { isPluginRaised } from "@molis-ai/molis-work-plugin-runtime";
-import { actionErrorKind, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionReferenceOf, readsInside } from "@molis-ai/molis-work-plugin-sdk";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { matchingActions } from "./local-host-project-line.js";
-import { isSafeSurfaceReader } from "./surface-home-display.js";
 import type { projectSurfaceContext } from "./surface-project-read.js";
 
 export interface SurfaceSources {
@@ -46,7 +45,7 @@ export function projectSurfaceSources(project: ReturnType<typeof projectSurfaceC
         const found = new Map<string, ImExcerptOrigin>(), jobs: { subject: ActionSubject; reader: ActionView }[] = [];
         for (const subject of new Map(subjects.map(subject => [subjectKey(subject), subject])).values()) {
           const reader = views && findSubjectReader(views, subject.kind), key = subjectKey(subject);
-          if (reader?.found === "one" && isSafeSurfaceReader(reader.view)) { found.set(key, { state: "unread" }); jobs.push({ subject, reader: reader.view }); }
+          if (reader?.found === "one" && readsInside(reader.view)) { found.set(key, { state: "unread" }); jobs.push({ subject, reader: reader.view }); }
           // A reader the person has switched off is still where these words could be looked up: only a kind that nobody reads has nowhere.
           else if (metadata.some(({ action }) => isSubjectReader(action) && action.subject_kinds.includes(subject.kind))) found.set(key, { state: views ? "gone" : "unread" });
           else found.set(key, { state: "none" });

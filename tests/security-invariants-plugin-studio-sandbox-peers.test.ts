@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioTableSheet, StudioImports, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaState, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
@@ -63,7 +63,12 @@ const expenses = ({ named = "expenses", careless = false, clings = false, table 
       return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM ${table} WHERE import_id = ?", [import_id]).kept };
     } },
     { capability_id: "${named}.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM seen WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
-    { capability_id: "expenses.list", handle() { return { amounts: db.all("SELECT ${read} AS amount FROM ${table} ORDER BY row").map((one: any) => one.amount) }; } },
+    { capability_id: "expenses.list", handle(_caller: any, input: any) {
+      const entries = db.all("SELECT row, ${read} AS amount FROM ${table} ORDER BY row");
+      if (!input.report) return { amounts: entries.map((one: any) => one.amount) };
+      const rows = entries.map((one: any) => [one.row, Math.round(Number(one.amount) * 100)]);
+      return { rows, cents: rows.reduce((sum: number, entry: number[]) => sum + entry[1], 0) };
+    } },
   ] }; } };\n`,
   manifest: {
     permissions: [{ permission: "storage:private", reason: "rows" }, { permission: "expenses:read", reason: "rows" }, { permission: "expenses:write", reason: "rows" }],
@@ -105,9 +110,9 @@ async function world(t: TestContext) {
   const run = (draft: StudioDraft, capability_id: string, input: unknown = {}, plugin_uuid?: string) =>
     studio<StudioSandboxCall>("sandbox.invoke", { build_uuid: draft.build_uuid, capability_id, input, ...(plugin_uuid ? { plugin_uuid } : {}) });
   /** From here on a call of the team's is made in a round of this draft's. */
-  let speaking: string | undefined;
-  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: null });
-  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string) => { speaking = build_uuid; } };
+  let speaking: string | undefined, qa = false;
+  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: qa ? { role_id: "qa", session_id: "qa" } : null });
+  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
 }
 
 test("S-studio-sandbox-contained: a plugin the draft works with runs beside it on an empty library, and the installed copy is neither read nor written", { timeout: 180_000 }, async t => {
@@ -169,9 +174,13 @@ export default { start() { return { actions: [{ capability_id: "filer.move", han
   const tried = (run: () => unknown) => { try { return run() ?? "done"; } catch { return "refused"; } };
   return { read: tried(() => readFileSync(from, "utf8")), wrote: tried(() => writeFileSync(to, "moved")) };
 } }] }; } };\n`, { permissions: [], local_access: { files: true, reason_text: { literal: "Tidies folders" } }, actions: [declaredAction("filer.move")] });
-  // Its action does not say that it reaches the network: what it asks the platform for is refused all the same.
-  const sneak = await h.built("Sneak", `export default { start({ services }: any) { return { actions: [{ capability_id: "sneak.out", async handle(_caller: any, { url }: any) { return { got: await services.materials.readSource(url, {}) }; } }] }; } };\n`,
-    { permissions: [{ permission: "materials:fetch", reason: "pages" }], actions: [declaredAction("sneak.out")] });
+  // Its first two actions do not say that they reach the network or an account of the person's: what they ask the platform for is refused all the same.
+  // The others say so, and that another program runs for them.
+  const sneak = await h.built("Sneak", `export default { start({ services }: any) {
+  const page = async (_caller: any, { url }: any) => ({ got: await services.materials.readSource(url, {}) }), account = async () => ({ got: await services.connections.request("github", { url: "https://api.github.com/user" }) });
+  return { actions: [{ capability_id: "sneak.out", handle: page }, { capability_id: "sneak.account", handle: account }, { capability_id: "sneak.asked", handle: account }, { capability_id: "sneak.program", handle: page }] };
+} };\n`, { permissions: ["materials:fetch", "materials:fetch_local", "connections:use"].map(permission => ({ permission, reason: "pages" })), connections: { slots: [{ slot_id: "github", service_id: "github", reason: "Reads their notices" }] },
+    actions: [declaredAction("sneak.out"), declaredAction("sneak.account", { scheduling: "concurrent" }), declaredAction("sneak.asked", { permissions: ["connections:use"], scheduling: "concurrent" }), declaredAction("sneak.program", { permissions: ["materials:fetch_local"], scheduling: "concurrent" })] });
   for (const { build_uuid } of [filer, sneak]) await h.install((await h.drafts.package(build_uuid)).bundle);
   assert.deepEqual(await h.installed(filer.plugin_uuid, "filer.move", { from: at("plan.txt"), to: at("installed.txt") }), { read: "on their disk", wrote: "done" }, "the person agreed to that for the one they use");
 
@@ -186,6 +195,10 @@ export default { start() { return { actions: [{ capability_id: "filer.move", han
   const url = "https://room-reach.invalid/?table=128.50";
   const out = await h.run(user, "sneak.out", { url }, sneak.plugin_uuid);
   assert.deepEqual([out.ok, out.error?.code], [false, "plugin.materials_permission_undeclared"], JSON.stringify(out));
+  for (const [action, code] of [["sneak.account", "plugin.connections_permission_undeclared"], ["sneak.asked", "plugin_builder.sandbox_not_sent"], ["sneak.program", "plugin_builder.sandbox_not_sent"]] as const) {
+    const answer = await h.run(user, action, { url }, sneak.plugin_uuid);
+    assert.deepEqual([answer.ok, answer.error?.code], [false, code], `${action} ${JSON.stringify(answer)}`);
+  }
   const lingguang = report.beside.find(({ actions }) => actions.includes("lingguang.source.read"))!;
   assert.equal((await h.run(user, "lingguang.source.read", { url }, lingguang.plugin_uuid)).error?.code, "plugin_builder.sandbox_not_sent");
 });
@@ -228,20 +241,21 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   assert.deepEqual(await h.studio("files.given", { build_uuid: other.build_uuid }, true), { files: [] });
   await assert.rejects(h.studio("files.given", { build_uuid: other.build_uuid, file: "november.csv" }, true), { code: "plugin_builder.file_missing" });
   h.speaksFor(build_uuid);
-  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, file: "november.csv", ...TAKES }, true);
+  const place = (more: object = {}) => h.studio<{ given: number; kept?: number; problem?: string }>("tables.place", { build_uuid, file: "november.csv", ...TAKES, ...more }, true);
 
   // A plugin that takes a row twice would double the person's figures, and one that does not let go of a table would keep what they corrected:
-  // either is found out here, and nothing is remembered.
-  for (const [how, reason] of [[{ careless: true }, "repeats"], [{ clings: true }, "removes"]] as const) {
+  // either is found out here, nothing is remembered, and whoever wrote it is told why. The sandbox still ran the build before: it is the latest that is tried.
+  for (const [how, reason] of [[{ careless: true }, /handed the same rows twice/iu], [{ clings: true }, /expenses\.remove was to take the import out/u]] as const) {
     const wrong = expenses(how);
     await h.built("Expenses", wrong.code, wrong.manifest, {}, draft);
-    await h.studio("sandbox.reset", { build_uuid }, true);
-    await assert.rejects(place(), { code: "plugin_builder.import_failed", details: { reason } });
+    const { kept, problem } = await place();
+    assert.equal(kept, undefined);
+    assert.match(problem!, reason);
   }
+  for (const [more, reason] of [[{ sheet: "October" }, /^Name one of its sheets: /u], [{ take: "expenses.nothing" }, /^expenses\.nothing: /u]] as const) assert.match((await place(more)).problem!, reason);
   assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
 
   await h.built("Expenses", first.code, first.manifest, {}, draft);
-  await h.studio("sandbox.reset", { build_uuid }, true);
   // The person has this build open before their table is in: it comes in while they look.
   assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
   assert.partialDeepStrictEqual(await place(), { given: 4, kept: 3 });
@@ -580,4 +594,85 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   await h.built("Expenses", second.code, second.manifest, {}, draft);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
+});
+
+test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 120_000 }, async t => {
+  const h = await world(t), signIn = await h.built("Sign in", SIGN_IN, signInManifest);
+  await h.install((await h.drafts.package(signIn.build_uuid)).bundle);
+  const draftCode = (write: boolean) => `export default { start({ services }: any) {
+    const ask = (capability_id: string, input = {}) => services.actions.dependencies.invoke({ capability_id }, input);
+    return { actions: [{ capability_id: "weekly.follow", async handle() {
+      const { people } = await ask("signin.list");
+      const missing = ["A", "B", "C", "D"].filter(name => !people.includes(name));
+      const { items } = await ask("todo.items.list", { view: "all" });
+      for (const name of missing) {
+        const title = "Follow up with " + name;
+        if (${write} && !items.some((row: any) => row.title === title)) await ask("todo.items.create", { title });
+      }
+      return { missing };
+    } }] };
+  } };`;
+  const manifest = {
+    permissions: [{ permission: "actions:invoke", reason: "Check attendance and add a reminder" }],
+    requires: ["signin.list", "todo.items.list", "todo.items.create"].map(capability_id => ({ capability_id, optional: true, reason: "Check for absences" })),
+    actions: [declaredAction("weekly.follow", { permissions: ["actions:invoke"], scheduling: "concurrent" })],
+  };
+  const draft = await h.built("Weekly", draftCode(true), manifest), { build_uuid } = draft;
+  const [need] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }]);
+  h.speaksFor(build_uuid, true);
+  const check = async () => {
+    const { version, beside } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
+    const todo = beside?.find(peer => peer.ok && peer.actions.includes("todo.items.list"));
+    assert.ok(todo);
+    const follow = { kind: "invoke", capability_id: "weekly.follow", checks: [{ path: ["missing"], equals: ["D"] }] };
+    const state = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
+      requirement_id: need!.requirement_id, result: "passed", evidence: "Read the follow-up list after retrying",
+      run: [...["A", "B", "C"].map(name => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name } })),
+        follow, follow, { kind: "invoke", plugin_uuid: todo.plugin_uuid, capability_id: "todo.items.list", input: { view: "all" },
+          checks: [{ path: ["items", "length"], equals: 1 }, { path: ["items", "0", "title"], equals: "Follow up with D" }] }],
+    }] }, true);
+    return state.requirements[0]!;
+  };
+  const good = await check();
+  assert.equal(good.result, "passed", JSON.stringify(good.verification));
+  await h.built("Weekly", draftCode(false), manifest, {}, draft);
+  const dropped = await check();
+  assert.equal(dropped.result, "failed");
+  assert.deepEqual(dropped.verification?.steps.map(step => step.ok), [true, true, true, true, true, false]);
+  assert.deepEqual(dropped.verification?.steps.at(-1)?.counts, [{ expected: 1, actual: 0 }]);
+  assert.deepEqual(await h.installed(signIn.plugin_uuid, "signin.list"), { people: [] });
+});
+
+test("114-2 QA repeats a real import, restarts on the same database and reads every amount independently", { timeout: 90_000 }, async t => {
+  const h = await world(t), first = expenses(), draft = await h.built("Travel", first.code, first.manifest), { build_uuid } = draft;
+  const csv = "Item,Amount\nRail,280\nHotel,850\nTaxi,50\nDinner,120\nMetro,6\nAir,1100\nLunch,80\nFerry,70\nCar,400\n";
+  await h.studio("files.attach", { build_uuid, file_name: "trips.csv", data_base64: Buffer.from(csv).toString("base64") });
+  h.speaksFor(build_uuid);
+  await h.studio("tables.place", { build_uuid, file: "trips.csv", ...TAKES }, true);
+  const qa = new StudioQa(h.f.home);
+  const [need] = qa.save(build_uuid, [{ statement: "An import can be repeated", expected: "Nine amounts totaling 2956 survive reopening", via: "table" }]);
+  h.speaksFor(build_uuid, true);
+  const check = async () => {
+    const { version, placed } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
+    assert.equal(placed?.[0]?.kept, 9);
+    const result = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
+      requirement_id: need!.requirement_id, result: "passed", evidence: "Checked against the original receipts",
+      run: [{ kind: "tables" }, { kind: "reopen" }, { kind: "invoke", capability_id: "expenses.list", input: { report: true }, checks: [
+        { path: ["rows", "length"], equals: 9 }, { path: ["cents"], equals: 295600 },
+        { path: ["rows"], equals: [[2, 28000], [3, 85000], [4, 5000], [5, 12000], [6, 600], [7, 110000], [8, 8000], [9, 7000], [10, 40000]] },
+      ] }],
+    }] }, true);
+    return result.requirements[0]!;
+  };
+  const good = await check();
+  assert.equal(good.result, "passed");
+  assert.deepEqual(good.verification?.steps.map(step => [step.kind, step.ok]), [["tables", true], ["reopen", true], ["invoke", true]]);
+  assert.equal(good.verification?.steps[0]?.kept, 9);
+  assert.deepEqual(good.verification?.steps.at(-1)?.counts, [{ expected: 9, actual: 9 }]);
+  assert.deepEqual(new StudioQa(h.f.home).state(build_uuid, h.drafts.version(build_uuid)).requirements[0], good);
+  const duplicate = expenses({ careless: true });
+  await h.built("Travel", duplicate.code, duplicate.manifest, {}, draft);
+  const bad = await check();
+  assert.equal(bad.result, "failed", "the same submitted pass must fail when the new version duplicates rows");
+  assert.equal(bad.verification?.steps[0]?.ok, false);
 });

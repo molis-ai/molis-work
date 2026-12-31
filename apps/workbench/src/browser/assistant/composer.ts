@@ -141,8 +141,8 @@ export function createComposer(options: Options) {
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     // The first words in a project with nothing in it yet say what it is for: they go with the method that sets a space up, unless the person
     // brought something of their own to work on or named a method themselves.
-    if (begins && !list.length) { const setup = await catalog.named(ASSISTANT_PLUGIN_ID, "space-setup"); if (setup) list.push(setup); }
-    const folder = folders.current(), asked = { workspace_id: folder?.workspace_id, hand_to: namedIn(sent.text), projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials: list, ...(before ? { before } : {}) };
+    const initialMethod = begins && !list.length ? () => catalog.named(ASSISTANT_PLUGIN_ID, "space-setup") : undefined;
+    const folder = folders.current(), asked = { workspace_id: folder?.workspace_id, hand_to: namedIn(sent.text), projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials: list, initialMethod, before };
     return sender.post(sent.text.trim(), asked).then(res => {
       if (res.consumed) {
         folders.take(folder);

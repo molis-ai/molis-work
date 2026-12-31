@@ -8,7 +8,7 @@ import {
   type ArrangementProposeInput, type ArrangementScene, type ArrangementState, type ArrangementTargetKind,
 } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { assertCurrent } from "./adopt.js";
-import { AdoptionStore, pluginsOpened, type SceneSnapshot } from "./store.js";
+import { AdoptionStore, firstTaskOf, pluginsOpened, type SceneSnapshot } from "./store.js";
 
 /** One arrangement as its owner keeps it, read again on every call. */
 export interface ArrangementRecord {
@@ -47,10 +47,11 @@ const said = (literal: string) => ({ literal });
 const words = (ref: Blueprint["title"]) => "literal" in ref ? ref.literal : ref.fallback ?? ref.key;
 
 function sceneRow({ source, blueprint }: SceneSnapshot, used: ReadonlySet<string>): ArrangementScene {
+  const { first_task } = firstTaskOf(blueprint);
   const of = <K extends BlueprintPart["proposal"]["kind"]>(kind: K) => blueprint.parts.flatMap(({ proposal }) =>
     proposal.kind === kind && !("put_away" in proposal) ? [proposal as Extract<BlueprintPart["proposal"], { kind: K }>] : []);
   return { source, title: words(blueprint.title), ...(blueprint.purpose && { work: words(blueprint.purpose.work) }), plugins: of("plugin").map(part => words(part.name)),
-    roles: of("role").map(part => words(part.template.title)), ...(blueprint.example_task && { first_task: words(blueprint.example_task.input) }),
+    roles: of("role").map(part => words(part.template.title)), ...(first_task && { first_task: words(first_task) }),
     ...(used.has(sceneIdOf(source)) && { in_use: true }) };
 }
 

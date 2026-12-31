@@ -10,14 +10,17 @@ import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studi
 // Batch 114-1: the creation assistant hands parts to the members a task needs, QA's records decide when the team may stop, and a draft
 // runs nothing until the person comes back to it. What is refused is in tests/security-invariants-plugin-studio-team.test.ts.
 
+const add = [{ kind: "invoke", capability_id: "book.add", checks: [{ path: ["added"], equals: true }] }];
+const read = [{ kind: "invoke", capability_id: "book.read", checks: [{ path: ["read"], equals: true }] }];
+
 /** The version the last build answered with, as this round was told it. */
 const versionIn = (body: StudioBody): string => [...saidIn(body).matchAll(/latest working build: ([0-9a-f]{16})|version\\*":\s*\\*"([0-9a-f]{16})/gu)].map(([, told, built]) => told ?? built!).at(-1)!;
 
-test("114-1 B1 from one message to verified: only the members the task needs, what fails goes back and is checked again, and nobody is asked to approve", { timeout: 120_000 }, async t => {
+test("114-1 B1 from one message to verified with the one model there is: nobody chooses it, only the members the task needs are at work, what fails goes back and is checked again, and nobody is asked to approve", { timeout: 120_000 }, async t => {
   let draft = "";
-  const requirements = [{ statement: "Books can be added", expected: "A new book is in the list" }, { statement: "Books can be marked read", expected: "The book shows as read" }];
+  const requirements = [{ via: "action", statement: "Books can be added", expected: "A new book is in the list" }, { via: "action", statement: "Books can be marked read", expected: "The book shows as read" }];
   const record = (second: "passed" | "failed"): StudioTurn => body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [
-    { requirement_id: "r1", result: "passed", evidence: "Added a book and listed it." }, { requirement_id: "r2", result: second, evidence: "Marked one read and listed it." }] });
+    { requirement_id: "r1", result: "passed", run: add, evidence: "Added a book and listed it." }, { requirement_id: "r2", result: second, ...(second === "passed" ? { run: read } : {}), evidence: "Marked one read and listed it." }] });
   const world = await studioWorld(t, {
     lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements }), () => openStep("server"), () => handTo("backend", "Write the actions"), () => "Handed out.",
       finish, finish, () => openStep("check"), () => handTo("qa", "Verify r1 and r2"), () => "QA is on it.",
@@ -29,6 +32,7 @@ test("114-1 B1 from one message to verified: only the members the task needs, wh
   await world.send(draft, "Make me a reading list I can tick off");
   await world.until(async () => (await world.goal(draft))?.state === "met", 60_000);
   assert.deepEqual([...new Set(world.calls.map(call => call.who))].sort(), ["backend", "lead", "qa"], "a plugin with actions alone needs no design and no front end");
+  assert.deepEqual([...new Set(world.calls.map(({ body }) => body.model))], ["default-model"]);
   assert.deepEqual(world.asked, [], "writing in the draft, building and testing it are never asked about");
   assert.deepEqual((await world.qa(draft)).requirements.map(({ requirement_id, result }) => [requirement_id, result]), [["r1", "passed"], ["r2", "passed"]]);
   assert.equal((await world.goal(draft))?.description, "Make me a reading list I can tick off");
@@ -44,12 +48,12 @@ test("114-1 B1 from one message to verified: only the members the task needs, wh
   assert.match(backend, /## Development standards/u);
 });
 
-test("114-1 B14 what QA did not record is not done, a new build needs a new check, and an earlier pass counts only by QA's own word", { timeout: 90_000 }, async t => {
+test("114-1 what QA did not record is not done, a new build needs a new check, and only unchanged backend checks with prior execution can be reused", { timeout: 90_000 }, async t => {
   let draft = "", first = "";
   const world = await studioWorld(t, {
-    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "A", expected: "a" }, { statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
-      () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", look, () => file("src/index.ts", STUDIO_SERVER), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("again"), () => handTo("qa", "Verify what changed"), () => "Handed out."],
-    qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: first = versionIn(body), findings: [{ requirement_id: "r1", result: "passed", evidence: "Saw a." }] }), () => "r1 passes.",
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "A", expected: "a" }, { via: "action", statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
+      () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", () => ({ name: "read", input: { path: "src/client.ts" } }), () => file("src/client.ts", "export default function mount() {}"), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("again"), () => handTo("qa", "Verify what changed"), () => "Handed out."],
+    qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: first = versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Saw a." }] }), () => "r1 passes.",
       body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", evidence: "Unchanged since.", carried_from: first }, { requirement_id: "r2", result: "unverifiable", evidence: "Needs a real account." }] }), () => "r2 cannot be checked here."],
   });
   draft = (await world.draft("Two things")).build_uuid;
@@ -63,7 +67,7 @@ test("114-1 B14 what QA did not record is not done, a new build needs a new chec
   assert.notEqual((await world.goal(draft))?.state, "met", "what cannot be verified is never called done");
 });
 
-test("114-1 B12 a turn the restart cut off goes on from where it stopped, on the person's own message", { timeout: 90_000 }, async t => {
+test("114-1 a turn the restart cut off goes on from where it stopped, on the person's own message", { timeout: 90_000 }, async t => {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const world = await studioWorld(t, { lead: [() => file("notes.txt", "started"), async () => { await held; return "too late"; }, () => "Went on."] });
@@ -78,6 +82,25 @@ test("114-1 B12 a turn the restart cut off goes on from where it stopped, on the
   const last = world.calls.at(-1)!;
   assert.match(saidIn(last.body), /Make it please/u);
   assert.equal(world.calls.length, 3);
+});
+
+test("114-1 B12 what the person says after the work was cut off, failed or was stopped begins the next turn at the first try", { timeout: 90_000 }, async t => {
+  const never = Promise.withResolvers<string>(), hangs: StudioTurn = () => never.promise;
+  const world = await studioWorld(t, { "Cut/lead": [hangs, () => "Blue."], "Failed/lead": [() => { throw new Error("no answer"); }, () => "Blue."], "Stopped/lead": [hangs, () => "Blue."] });
+  t.after(() => never.resolve("too late"));
+  const over = (build_uuid: string) => world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at, 60_000);
+  const ends: Record<string, (build_uuid: string, run_id: string) => Promise<unknown>> = {
+    Failed: over, Stopped: async (build_uuid, run_id) => { await world.call("session.control", { build_uuid, run_id, control: { kind: "stop" } }); await over(build_uuid); }, Cut: () => world.restart(),
+  };
+  for (const [title, end] of Object.entries(ends)) {
+    const { build_uuid } = await world.draft(title), { run_id } = await world.send(build_uuid, "Make it please"), mine = () => world.calls.filter(({ draft }) => draft === title);
+    await world.until(() => mine().length);
+    await end(build_uuid, run_id);
+    const next = await world.send(build_uuid, "Make it blue");
+    assert.notEqual(next.run_id, run_id, title);
+    await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
+    assert.match(saidIn(mine().at(-1)!.body), /Make it blue/u, title);
+  }
 });
 
 test("114-1 a helper that waited for its turn when the Home closed starts once the person goes on with the draft", { timeout: 90_000 }, async t => {

@@ -15,7 +15,7 @@ import { restorePrologueRun, readCommandEnds } from "./prologue-run-store.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import { createPrologueWaits, createWorkGraphs, registerWorkSteps, roundsTogether } from "./prologue-work-graphs.js";
 import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState, readResource, readResourceText, createRoundState } from "./prologue-node-kit.js";
-import { claimsRun, type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
+import { type SessionIndex, claimsRun, type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
 import { acquirePrologueStorageOwner } from "./prologue-common.js";
 import { TOOL_PROMPTS, toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import { unconstrainedTextQuestions, answerPending, questionReader } from "./prologue-questions.js";
@@ -28,6 +28,7 @@ import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
+import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
 import { createChecksDesk } from "../checks/desk.js";
@@ -143,8 +144,21 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       return handout && calledBy(handout)?.run_id;
     },
     lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
-    async givenUp(sessionId, at) {
-      if (await index.read(sessionId)) await index.update(sessionId, saved => { const last = saved.attempts.filter(attempt => attempt.run_id && !attempt.refused).at(-1); if (last) last.given_up = at; });
+    async givenUp(sessionId, at, let_go) {
+      let last: Pick<SessionIndex["attempts"][number], "run_id" | "given_up" | "let_go"> | undefined;
+      if (await index.read(sessionId)) await index.update(sessionId, saved => {
+        const attempt = saved.attempts.filter(one => one.run_id && !one.refused).at(-1);
+        if (attempt) { last = { ...attempt }; attempt.given_up = at; if (let_go) attempt.let_go = let_go; }
+      });
+      return async () => {
+        if (last) await index.update(sessionId, saved => {
+          const attempt = saved.attempts.find(one => one.run_id === last!.run_id);
+          // Given up once more since: that stands.
+          if (attempt?.given_up !== at) return;
+          if (last!.given_up === undefined) delete attempt.given_up; else attempt.given_up = last!.given_up;
+          if (last!.let_go === undefined) delete attempt.let_go; else attempt.let_go = last!.let_go;
+        });
+      };
     },
     endParts: async (...part) => await boards.endParts(...part) > 0,
   }, starts, roundsTogether(runtime, index.handouts));
@@ -455,7 +469,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
-    async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id }; },
+    async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id, let_go: attempts.flatMap(one => one.let_go ? [one.let_go.wait_id] : []) }; },
     async (id, run) => { const saved = await index.read(id); return !!saved && claimsRun(saved, run); });
   const closeStarts = onFailureClose(() => starts.close());
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
@@ -500,6 +514,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
   roundChecks.register(runtime);
+  if (options.folderAlone) registerFolderAlone({ runtime, index, state, alone: options.folderAlone });
   runtime.hooks.register({ id: "molis-network", event: "tool-before", blocking: true, handler: context => roundNetwork.toolVerdict(context) });
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
@@ -643,6 +658,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
+    networkOpen: (session_id: string) => roundNetwork.open(session_id), onNetworkClosed: (heard: () => Promise<void>) => roundNetwork.onClosed(heard),
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {

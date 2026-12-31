@@ -197,7 +197,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-picker[data-inline] .wf-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }
   ${W} .wf-columns--flow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }
   ${W} .wf-pop .wf-columns--flow { grid-template-columns: minmax(0, 1fr); }
-  ${W} .wf-say-it { display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 6px 0 2px; padding: 0 10px; border: 0; border-radius: var(--radius-item, 8px); background: none; color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer; }
+  ${W} .wf-say-it { display: flex; align-items: center; gap: 8px; min-height: var(--compact-h); margin: 6px 0 2px; padding: 0 10px; border: 0; border-radius: var(--radius-item, 8px); background: none; color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer; }
   ${W} .wf-say-it > svg { width: 15px; height: 15px; }
   ${W} .wf-say-it:hover { background: var(--nav-hover); color: var(--ink); }
   ${W} .wf-away { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0 10px 8px; color: var(--muted); font-size: 13px; line-height: 1.7; }

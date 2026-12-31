@@ -24,6 +24,7 @@ export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.so
 /** The one thing a row says beside its words, when there is something to say. */
 export function tagOf(row: MemoryBoardRow): string {
   if (row.always) return say("workbench.memory-page.every-time");
+  if (row.pattern) return say("workbench.memory-page.pattern-tag");
   if (row.expires_at) return untilText(row.expires_at);
   if (row.check_first) return say("workbench.memory-page.check-first");
   if (row.character) return say("workbench.memory-page.only-for", { name: row.character.title });
@@ -45,14 +46,19 @@ export const cardPath = ({ card, category }: { card: MemoryCard; category: Memor
 export const onCards = (row: Pick<MemoryBoardRow, "cards">, cards: ReturnType<typeof cardsById>) => row.cards.flatMap(id => cards.get(id) ?? []);
 
 const STATE_REASONS: Record<string, string> = { person: "workbench.memory-page.away-person", assistant: "workbench.memory-page.away-assistant", expired: "workbench.memory-page.away-expired",
-  "basis-gone": "workbench.memory-page.away-basis" };
+  "basis-gone": "workbench.memory-page.away-basis", overturned: "workbench.memory-page.away-overturned" };
 /** Why one was put away. */
 export const awayWords = (row: Pick<MemoryBoardRow, "state_reason">) => say(STATE_REASONS[row.state_reason ?? ""] ?? "workbench.memory-page.away-person");
 /** Past its day. It is given another day before anything else is done with it. */
 export const isOver = (row: Pick<MemoryBoardRow, "expires_at">) => !!row.expires_at && Date.parse(row.expires_at) <= Date.now();
-/** Active, non-expired, non-leaving memories marked "use every time" across the board. */
-export const activeAlwaysCount = (rows: readonly MemoryBoardRow[], leaving: (id: string) => unknown): number =>
-  rows.filter(row => row.state === "active" && row.always && !leaving(row.memory_id) && !isOver(row)).length;
+/** Whether a card it is on is always given, itself marked or not. */
+export const byItsCard = (board: MemoryBoard | undefined): ((row: Pick<MemoryBoardRow, "cards">) => boolean) => {
+  const given = new Set(board?.categories.flatMap(category => category.cards.flatMap(card => card.always ? [card.card_id] : [])));
+  return row => row.cards.some(id => given.has(id));
+};
+/** Active, non-expired, non-leaving memories used every time across the board: marked, or on a card that is. */
+export const activeAlwaysCount = (rows: readonly MemoryBoardRow[], leaving: (id: string) => unknown, board: MemoryBoard | undefined, given = byItsCard(board)): number =>
+  rows.filter(row => row.state === "active" && (row.always || given(row)) && !leaving(row.memory_id) && !isOver(row)).length;
 
 type Original = Pick<MemoryBoardRow, "text" | "version" | "state" | "expires_at">;
 

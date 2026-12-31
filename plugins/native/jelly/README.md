@@ -37,16 +37,18 @@ Each partition has one database (`database.jelly_database` version 1, Clean v1, 
 
 ## Actions
 
-Core and search together make 24 actions. All input types are derived from the schema (`InferActionInput`), and handlers do not write `input as`:
+The Manifest (`src/manifest.ts`) declares 41 actions in total. All input types are derived from the schema (`InferActionInput`), and handlers do not write `input as`:
 
-- **20 core actions** (`src/actions.ts`), all with names starting with `jelly.`:
-  - `calendar.list` reads the events in a range by page and attaches the categories on the first page. `item.get` reads one event. In the notes read group, `note.days` lists the days that have notes by page, `note.list` lists note summaries by page and can filter by date and text, and `note.get` reads the body.
-  - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`, and `entries.change` (several at once: done, moved or deleted, in one transaction)
+- **23 core actions** (`src/actions.ts`), all with names starting with `jelly.`:
+  - Reads: `calendar.list` reads the events in a range by page and attaches the categories on the first page. `item.get` reads one event. In the notes read group, `note.days` lists the days that have notes by page, `note.list` lists note summaries by page and can filter by date and text, and `note.get` reads the body.
+  - Events & series: `item.create`, `item.update`, `item.delete`, `item.repeat`, `series.create`, `series.update`, `series.delete`, `series.stop`, `series.resume`, and `entries.change` (several at once: done, moved or deleted, in one transaction)
   - Categories: `category.save`, `category.delete`
   - Notes: `note.save`, `note.delete`, `note.create` (words the person wrote or selected, kept as given on a day; it returns a single-use token) and `note.discard` (takes back a new note that is unchanged). The two are for the person only: a passage selected on another page, or a sentence written to be filed, can be kept this way and undone.
   - Undo: `restore`, `item.discard` (undo a create)
-- **The other 4 actions**: `jelly.search.entries` provided by search, the two object reads `jelly.item.subject.read` and `jelly.note.subject.read`, and `jelly.fragment.offers`, which offers a selected passage a place in today's notes without a model.
-- **Content station**: `jelly.content.*` (`src/actions.ts`) receives plain-text or Markdown notes handed over from elsewhere, for example Lingguang's "Make a Jelly note".
+- **4 search, reader and fragment actions**: `jelly.search.entries`, the two object readers `jelly.item.subject.read` and `jelly.note.subject.read`, and `jelly.fragment.offers`, which offers a selected passage a place in today's notes without a model.
+- **3 work-line and presentation actions**: `jelly.presentation.values`, `jelly.events`, and `jelly.work-item.create`.
+- **3 content-station actions**: `jelly.content.list`, `jelly.content.read`, and `jelly.content.receive` (`src/actions.ts`), receiving plain-text or Markdown notes handed over from elsewhere (for example Lingguang's "Make a Jelly note").
+- **8 publication actions**: `jelly.note.{pin,preview,compare,continue}` and `jelly.item.{pin,preview,compare,continue}` (from `jellyPublications` in `src/store.ts`).
 
 `calendar.list`, `note.days` and `note.list` accept `cursor` and `page_size`. The first request may omit both, and a page has 100 rows by default. The caller keeps the original filters, passes the returned `next_cursor` to the next request, takes the content of the page from `items`, and stops when `next_cursor` is `null`. The calendar and the month dots read through the whole current date range. The note list has a "Show more notes" button, and the calendar side panel takes only the most recently edited note of the selected date. The search index keeps the `limit`, `entries` and `collection_revision` of the public search contract, and the workflow content station returns the selectable notes by page under the public contract.
 
@@ -80,7 +82,7 @@ The `event_window_days` of recurring events and the expansion of occurrences sha
   - Saving a note or a category is not refused by the version read; it merges as described in the previous item. Field-wise changes to events and every kind of delete are not refused by the version read either. Only when the conditional write fails inside the same transaction (another process just wrote, C-12) does it fail with `jelly.conflict`. The undo `jelly.restore` touches only rows that were not changed otherwise, and `jelly.item.discard` must also carry the one-time `creation_token` of that very create (`jelly_creations`).
   - Failures all use `jelly.<reason>` from `jellyErrors`, and only four kinds exist: `invalid`, `conflict`, `not_found`, `corrupt`.
   - It runs per partition (the `registration` factory in `src/registration.ts` with `create`, `package_name` and `factory_export`; the page entry is the `workbench` export of the same file): each partition that enables Jelly has one instance and one database, which never read each other. The actions are all project-scoped, and the partition comes from the call context.
-  - The write entries are the 12 command actions above, plus `jelly.content.receive` of the content station and the row-by-row writes of sync. Each one completes in one transaction, and the overview rows of an event go in the same transaction.
+  - The write entries are the command actions above, plus `jelly.content.receive` of the content station and the row-by-row writes of sync. Each one completes in one transaction, and the overview rows of an event go in the same transaction.
 - The page (`src/browser/`) has two tabs:
   - "Calendar": three views, month, week and list. On the right are the selected day's events, a one-line quick add and that day's notes.
   - "Notes": a list plus an editor. A note with text opens in reading mode first.

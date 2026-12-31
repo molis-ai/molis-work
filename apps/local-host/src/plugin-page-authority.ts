@@ -29,6 +29,7 @@ import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { PageActionRequest } from "./plugin-actions-client.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-installation.js";
+import { SharedPageStreams } from "./plugin-shared-streams.js";
 import { projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 export { installedPageRelease };
 
@@ -281,6 +282,9 @@ export function resolveOpenView(manifest: PluginManifest, selected: PageSelectio
   return view ? { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } : undefined;
 }
 
+/** The plugin's own actions that only read, for the page's requests. Presentation only: the action handler still resolves and checks the actual provider. */
+export const pageReadActions = (manifest: PluginManifest): string[] => (manifest.actions ?? []).filter(item => item.action.effect === "read").map(item => item.capability_id);
+
 function pageTextSources(id: string, page: Page): PageTextSource[] {
   return [{
     id, manifest: page.activation.manifest, reader: page.activation.instance ? pluginTextReader(page.activation.instance) : null,
@@ -335,6 +339,8 @@ export function retainHostPluginPages(home: string) {
 
 export class PluginPageAuthority {
   readonly events = new ShellEvents();
+  /** What the open pages of a window follow, over one connection of that window (plugin-shared-streams.ts). */
+  readonly streams = new SharedPageStreams();
   private readonly owners = new Map<Activation, RefreshOwner & { lifetime: AbortController; generation: string }>();
   private readonly activations = new Set<Activation>();
   private readonly pages = new Map<string, Page>();
@@ -382,7 +388,7 @@ export class PluginPageAuthority {
     };
   }
 
-  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; realtime?: true; team_drafts?: true; refresh: PageRefreshScope } {
+  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; realtime?: true; team_drafts?: true; read_actions: string[]; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
     const matches = selected ? candidates.filter(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
@@ -401,7 +407,7 @@ export class PluginPageAuthority {
     if (!owner) throw new ActionError("actions.unavailable", "Plugin page limit reached", { text_key: "workbench.plugin-page.error.too-many" });
     const refreshOwner = this.owners.get(activation)!;
     this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? { realtime: true as const } : {}), ...(this.teamDrafts ? { team_drafts: true as const } : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
+    return { page_id: id, read_actions: pageReadActions(manifest), ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? { realtime: true as const } : {}), ...(this.teamDrafts ? { team_drafts: true as const } : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
       ...(view ? { view } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
@@ -629,6 +635,14 @@ export class PluginPageAuthority {
   }
 }
 
+/** A page's grant past the request that showed it (`held`): checked before every frame, given back with `release`. */
+export interface HeldPluginPage {
+  readonly actor_id: string; readonly install_id: string; readonly plugin_id: string; readonly project_id: string | null;
+  readonly signal: AbortSignal;
+  beforeEffect(): Promise<void>;
+  release(): void;
+}
+
 /** Only the transport guard can populate this association; request JSON and copied headers cannot fabricate it. */
 export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
@@ -646,6 +660,18 @@ export function pluginPageRequest(request: IncomingMessage) {
     async beforeEffect(fallbackScope?: () => Promise<void>) {
       await (authority.page.assertScope ? authority.page.assertScope() : fallbackScope?.());
       authority.check();
+    },
+    /**
+     * For a stream carried on the window's shared connection, which goes on after the request that asked for it was answered: the page's own checks
+     * for as long as the page is open, and the same end as a request's when it closes, loses its grant or the person is another one.
+     */
+    held(): HeldPluginPage {
+      authority.check();
+      const { page, pageCurrent } = authority, own = new AbortController(), { activation } = page;
+      page.requests.add(own);
+      return { actor_id: activation.actor_id, install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, project_id: page.project_id, signal: own.signal,
+        async beforeEffect() { await page.assertScope?.(); own.signal.throwIfAborted(); pageCurrent(); },
+        release() { own.abort(); page.requests.delete(own); } };
     },
     /** The installed activation routing uses, even when a Home page is drawn inside a project. */
     installedRoute() {

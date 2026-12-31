@@ -71,7 +71,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     preparationAbort?.abort(); preparationAbort = null;
     current = null; preparing = null; revision++; rejectWaiting();
   };
-  const resume = () => { settle(); transition.resume(); };
+  const resume = () => { settle(); if (!transition.quitting) transition.resume(); };
   const cancel = (): Promise<void> => {
     if (cancellation) return cancellation;
     const id = current?.id; rejectWaiting();
@@ -93,6 +93,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     const controller = preparationAbort = new AbortController();
     void (async () => {
       try {
+        if (transition.quitting) { await cancel(); return; }
         ownWait = value.id;
         const ready = await prepare(controller.signal, value.intent).finally(() => { if (ownWait === value.id) ownWait = null; });
         if (!ready) { if (current?.id === value.id) await cancel(); return; }
@@ -182,7 +183,7 @@ export function accountFrameCohort(prepare: (signal: AbortSignal, intent: Accoun
     const attach = () => window.parent.molisWorkAccountTransition!.page(frame as HTMLElement, async purpose => {
       // The window loads again in the same account (a language change): this carrier saves its views' drafts and tells the top
       // window what typed text it would lose; the top window asks once, and nothing here speaks of an account.
-      if (purpose === "reload") return prepareOutcome(await transition.prepare("reload")).unkept || editedInputs(document) || declaredUnsaved(document);
+      if (purpose === "reload" || purpose === "quit") return prepareOutcome(await transition.prepare(purpose)).unkept || editedInputs(document) || declaredUnsaved(document);
       if (!await prepare(controller.signal, purpose)) throw new Error(globalThis.t.text("workbench.personal-account.cancelled"));
     }, () => { closed = true; unwatch?.(); controller.abort(); return transition.invalidate(); }, () => { controller.abort(); controller = new AbortController(); transition.resume(); });
     detach = attach();

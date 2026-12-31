@@ -79,10 +79,10 @@ const BROWSER_BUNDLES = [
   factory("browser/arrival/chooser", "startChooser", "dist/chooser-client.js"),
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/search.ts"], outfile: "dist/chooser-search.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/publishing/entry.ts"], outfile: "dist/publishing.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/make.ts"], outfile: "dist/make.js" },
+  { ...DEFAULT_BROWSER, ...mountedRings, entryPoints: ["src/browser/contextual/make.ts"], outfile: "dist/make.js" },
   { ...DEFAULT_BROWSER, ...workbenchTools, entryPoints: ["src/browser/setup-save.ts"], outfile: "dist/setup-save.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/carry.ts"], outfile: "dist/carry.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/side-tools/discussion/note.ts"], outfile: "dist/note.js" },
+  { ...DEFAULT_BROWSER, ...mountedRings, entryPoints: ["src/browser/contextual/carry.ts"], outfile: "dist/carry.js" },
+  { ...DEFAULT_BROWSER, ...mountedRings, entryPoints: ["src/browser/side-tools/discussion/note.ts"], outfile: "dist/note.js" },
   ...["skin", "bar", "specimen"].map(file => ({
     ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
   })),

@@ -758,6 +758,31 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   visit(source);
   return names;
 }
+const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
+/** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
+const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statements.some(node => {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    if (!node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier) || node.moduleSpecifier.text !== SDK_UI) return false;
+    const names = ts.isExportDeclaration(node) ? node.exportClause : node.importClause?.namedBindings;
+    return !!names && (ts.isNamedImports(names) || ts.isNamedExports(names))
+      && [...names.elements].some(item => item.name.text === name && SDK_TRANSLATORS.has(item.propertyName?.text ?? item.name.text));
+  }
+  return ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name: own, type }) => nameOf(own) === name && !!type
+    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal) && SDK_TRANSLATORS.has(type.indexType.literal.text));
+});
+/** The names under which a file has the SDK's translator from a neighbour instead of from the SDK. */
+function handedOnTranslators(source: ts.SourceFile, readModule?: ReadModule) {
+  const names: string[] = [];
+  for (const node of readModule ? source.statements : []) {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteralLike(node.moduleSpecifier) || !node.moduleSpecifier.text.startsWith(".")) continue;
+    const bindings = node.importClause?.namedBindings;
+    for (const { name } of bindings && ts.isNamedImports(bindings) ? bindings.elements : []) {
+      const from = importedName(source, name.text, readModule!);
+      if (from && isSdkTranslator(from.source, from.name)) names.push(name.text);
+    }
+  }
+  return names;
+}
 export const title = (node: ts.Node, source: ts.SourceFile) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 const testCall = (name: string | null) => /^(?:globalThis\.)?(?:L|LF|LFor)$/u.test(name ?? "");
 const escapeRegExp = (text: string) => text.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
@@ -781,6 +806,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
         && node.importClause.namedBindings.elements.some(item => item.name.text === "readText"));
     if (!bindsReadText) imports.add("readText");
     for (const name of declaredTranslators(source, readModule)) imports.add(name);
+    for (const name of handedOnTranslators(source, readModule)) imports.add(name);
   }
   const result: TranslationFileScan = { file, calls: [], dynamic: [], retired: [], mentions: new Set(), scripts: 0, scriptWrappers: new Map(),
     imports: source.statements.flatMap(node => (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier

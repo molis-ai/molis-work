@@ -10,6 +10,7 @@
 - `AssistantStore`: the conversations and all that is kept under them, in the Home block `home` ([HOME-DATA.md](../system/HOME-DATA.md)).
 - `assistantRoundActions`: which actions a round sees, and the checks each of them passes when it runs.
 - The Assistant's own actions for plugins and the work line, and its registered prompts (`horizontal/assistant/prompts`).
+- Whether the person goes on with a conversation (`goes_on`, 122-4): the call that names a new conversation answers it, and the person or the Assistant's own round can change it since (`assistant.conversation.set-finished`, `assistant.conversation.finish`). While it holds, the conversation stays on their line after a reply (`WorkEvent.left_open`), without a notification and without counting as something that waits.
 
 ## Does not own
 

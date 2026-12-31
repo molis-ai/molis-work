@@ -135,7 +135,7 @@ export async function readPersonPath(client: Client, putOffs: WorkPathInput["put
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [actionSubjectKey(one.subject), one.item_id]));
   const matters = plugin ? { ...whole, orders: [] } : whole, names = await namesInOrder(client, matters);
   return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(actionSubjectKey(subject)),
-    nameOf: id => names.get(id),
+    nameOf: id => names.get(id), finished: read.counts?.done ?? [],
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => isCalendarDate(value) ? value : localDate(new Date(value)) }) };
 }
 
@@ -145,6 +145,9 @@ const JOIN = { type: "object", properties: { item_id: { ...id, title: "Work item
 const LEAVE = { type: "object", required: ["work_id", "item_id", "created"], properties: { work_id: id, item_id: id, created: { type: "boolean" } } } as const;
 const NOTE = { type: "object", required: ["text"], properties: { text: { ...words, title: "Note", description: "One sentence, from the person’s side." } } } as const;
 const UNNOTE = { type: "object", required: ["work_id", "note_id"], properties: { work_id: id, note_id: id } } as const;
+const finished = { type: "boolean", title: "Finished", description: "False keeps it among their work after a reply, for the person to go on with." } as const;
+const FINISH = { type: "object", required: ["finished"], properties: { finished } } as const;
+const SET_FINISHED = { type: "object", required: ["work_id", "finished"], properties: { work_id: id, finished } } as const;
 const PUT_OFF = { type: "object", required: ["kind", "id", "title", "until"], properties: { kind: id, id, title: { ...words, title: "What to put off", description: "Its title on the line, exactly as assistant.background.read gives it." },
   until: { type: "string", format: "date-time", title: "Until" } } } as const;
 const action = <O>() => <const S extends ActionSchema>(capability: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, audiences: ("user" | "agent")[], undo?: ActionDefinition["action"]["undo"]) => own({
@@ -179,6 +182,13 @@ export const ASSISTANT_WORK_LINE_ACTIONS = {
     NOTE, { type: "object", properties: { work_id: id, note_id: id }, required: ["work_id", "note_id"] }, ["agent"], { capability_id: "assistant.work-line.unnote", input: { work_id: "work_id", note_id: "note_id" } }),
   unnote: action<{ removed: boolean }>()("assistant.work-line.unnote", "Take a note off the work line",
     "Remove a note you made with assistant.work-line.note. What the person answered or approved cannot be removed.", UNNOTE, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }, ["user", "agent"]),
+  finish: action<{ work_id: string; finished: boolean; before: boolean }>()("assistant.conversation.finish", "Mark this conversation finished or not",
+    "Say whether the person is finished with what this conversation is about. Not finished, it stays among their work after a reply; finished, it goes to what is done. Use it when they say so themselves, or when a question has turned into work they will go on with.",
+    FINISH, { type: "object", properties: { work_id: id, finished: { type: "boolean" }, before: { type: "boolean" } }, required: ["work_id", "finished", "before"] }, ["agent"],
+    { capability_id: "assistant.conversation.set-finished", input: { work_id: "work_id", finished: "before" } }),
+  setFinished: action<{ work_id: string; finished: boolean }>()("assistant.conversation.set-finished", "Set whether a conversation is finished",
+    "Undo assistant.conversation.finish with the values it returned. The person’s own page uses it to finish a conversation or to keep it among their work.",
+    SET_FINISHED, { type: "object", properties: { work_id: id, finished: { type: "boolean" } }, required: ["work_id", "finished"] }, ["user", "agent"]),
   putOff: action<{ until: string }>()("assistant.work-line.put-off", "Put something off",
     "Put one thing that waits for the person off to a later time, when they ask for it. It comes back then, or earlier if it changes. The person confirms each time. Nothing is answered or stopped.",
     PUT_OFF, { type: "object", properties: { until: { type: "string" } }, required: ["until"] }, ["agent"]),
@@ -186,7 +196,7 @@ export const ASSISTANT_WORK_LINE_ACTIONS = {
 
 /** What these need of the Assistant service: its conversations, the person's own actions there, and what is put off. */
 export interface AssistantWorkLineSource {
-  store: Pick<AssistantStore, "get" | "list" | "notePath" | "dropPathNote" | "recordCreatedWorkItem" | "clearCreatedWorkItem">;
+  store: Pick<AssistantStore, "get" | "list" | "notePath" | "dropPathNote" | "recordCreatedWorkItem" | "clearCreatedWorkItem" | "update">;
   actorId: string;
   now(): Date;
   person(work: StoredWork, signal?: AbortSignal): Promise<Client>;
@@ -210,6 +220,11 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
     const { store, actorId } = source(), work = caller.audience === "user" ? store.get(actorId, workId) : calling(caller);
     if (work.work_id !== workId || workPartition(work) !== caller.project_id) throw assistantErrors.not_found("Work missing or inaccessible", { key: "workbench.assistant.error.work-inaccessible" });
     return work;
+  };
+  /** It is no new word in the conversation: where it stands among the others stays as it was. */
+  const keepFinished = ({ work_id, goes_on }: StoredWork, finished: boolean) => {
+    if (goes_on !== !finished) source().store.update(source().actorId, work_id, null, { goes_on: !finished, finished_at: finished ? source().now().toISOString() : undefined }, false);
+    return { work_id, finished };
   };
   const beforeWrite = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); assertCallerCurrent(caller); };
   const C = ASSISTANT_CONVERSATION_ACTIONS;
@@ -276,6 +291,16 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
       const work = mine(caller, work_id);
       await beforeWrite(caller);
       return { removed: source().store.dropPathNote(work.work_id, note_id) };
+    }),
+    bindActionHandler(A.finish, async ({ finished }, caller) => {
+      const work = calling(caller), before = work.goes_on !== true;
+      await beforeWrite(caller);
+      return { ...keepFinished(work, finished), before };
+    }),
+    bindActionHandler(A.setFinished, async ({ work_id, finished }, caller) => {
+      const work = mine(caller, work_id);
+      await beforeWrite(caller);
+      return keepFinished(work, finished);
     }),
     bindActionHandler(A.putOff, async ({ kind, id, title, until }, caller) => {
       const work = calling(caller), projectId = workPartition(work), { putOffs, now } = source();

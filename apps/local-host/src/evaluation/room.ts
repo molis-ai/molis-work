@@ -5,6 +5,8 @@ import {
 import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView, AgentScheduleCapability, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { mainlineActions, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
@@ -21,6 +23,7 @@ import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
+import { hostWorkTitler } from "../work-titles.js";
 import { evaluationHostErrors, recordedCapabilityErrors, recordedFailure } from "./host.js";
 
 /** The person's model as their Host resolved it for one question: the provider's own settings, the one model to use and its key. Never written down. */
@@ -205,8 +208,20 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items;
     const named = new Map(task.setup?.length || task.before ? (await memoriesNow()).map(item => [item.memory_id, item.text]) : []);
 
+    // A question about what becomes of the conversation has it named as in the App: that call says whether the person goes on with it. The others go without.
+    const looksAtIt = sample.expectations.some(one => one.source === "deterministic" && one.rule.check === "conversation_left_open"), titler = hostWorkTitler(home, () => heldTextGeneration(home, model));
+    let naming: ReturnType<typeof titler> | undefined;
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
-      projectTitle: async () => PROJECT_NAME });
+      projectTitle: async () => PROJECT_NAME, ...(looksAtIt ? { workTitle: (...asked: Parameters<typeof titler>) => naming = titler(...asked) } : {}) });
+    /** As the person's own line has it. Under way or waiting for them it is on the line in any case: then what was said of it when it was named. */
+    const leftOpen = async (work_id: string): Promise<boolean | undefined> => {
+      const said = (await naming?.catch(() => null))?.goes_on;
+      // What was said is written down right after.
+      await new Promise(resolve => setImmediate(resolve));
+      const { events } = await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), mainlineActions.line, workLineWindow()) as WorkLineReadResult;
+      const stands = events.find(event => event.subject.id === work_id && !event.along_the_way)?.left_open;
+      return stands === true || said !== undefined ? stands ?? said : undefined;
+    };
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
       for (const review of reviews) {
@@ -282,7 +297,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}));
       if (ended === "timed_out" || ended === "failed") break;
     }
-    const took_ms = Date.now() - asked;
+    const took_ms = Date.now() - asked, left_open = looksAtIt ? await leftOpen(work_id!) : undefined;
     const view = await service.read(work_id!), session_id = view.work.session_id, last = view.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
@@ -295,7 +310,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), took_ms, ...stopped },
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), ...(left_open === undefined ? {} : { left_open }), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

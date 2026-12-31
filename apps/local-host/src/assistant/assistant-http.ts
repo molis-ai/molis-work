@@ -28,6 +28,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { conversationActions, CONVERSATIONS_FOUND_MAX, CONVERSATIONS_PROVIDER_ID, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, subtaskOfSegment, type AssistantControl, type AssistantSubtaskCommand, type AssistantSubtaskRef, type AssistantSubtaskReview, type AssistantPageCardInput, type AssistantSendInput, assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -87,6 +88,8 @@ export interface AssistantHttpPorts {
   agentReady: () => Promise<void>;
   projectTitle(projectId: string): Promise<string | null>;
   projectReference(projectId: string): Promise<LocalHostProjectReference>;
+  /** Names a new conversation where the Home has no model of its own to do it: an evaluation question's. Absent: the Home's. */
+  workTitle?: AssistantServicePorts["workTitle"];
 }
 
 /**
@@ -201,7 +204,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
-    lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: hostWorkTitler(ports.homeDirectory),
+    lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: ports.workTitle ?? hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
     host: async () => { await ports.agentReady(); return ports.agentHost; },
@@ -348,7 +351,18 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
   const putOffs = (projectId: string) => store.notices.all.putOffs().filter(one => one.partition_id === projectId);
   const lineActions = assistantLineRegistration(() => assistantLineSource(store, async (projectId, plugin, reads_without) => readPersonPath(freshPersonClient(await ports.projectReference(projectId), reads_without?.length ? { reads_without } : {}), putOffs(projectId), new Date(), plugin), service, WEB_ACTOR,
-    () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; }));
+    () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; },
+    // Asked as the round that asks, so what it may not be shown, or whether it may be shown anything from before, is decided where a search decides it. The latest of them where there are more than one answer holds.
+    async (projectId, sessions, caller) => {
+      try {
+        const { conversations } = await ports.localHost.actionClient(await ports.projectReference(projectId)).invoke({ ...caller, query_only: true }, { ...conversationActions.search, provider_id: CONVERSATIONS_PROVIDER_ID }, { of: sessions.slice(0, CONVERSATIONS_FOUND_MAX), from: "molis" }) as ConversationSearchResult;
+        return new Map(conversations.map(one => [one.conversation, one.title]));
+      } catch (error) {
+        caller.signal?.throwIfAborted();
+        if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.service_unavailable")) return new Map();
+        throw error;
+      }
+    }));
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),

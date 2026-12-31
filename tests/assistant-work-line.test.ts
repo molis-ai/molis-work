@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, AssistantStore, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -25,7 +25,9 @@ async function rigged(t: import("node:test").TestContext, background?: Backgroun
   const putOff: Array<{ project_id: string; object_id: string; mark: string; until: string }> = [];
   const source: AssistantWorkLineSource = { store, actorId: PERSON, now: () => new Date("2026-12-24T02:00:00.000Z"), person: async () => person as never, putOffs: () => putOff, putOff: (project_id, one) => { putOff.push({ project_id, ...one }); } };
   // The Assistant's own provider beside the Host's mainline: the person's client reads a conversation through it, as in the App.
-  const registration = assistantWorkLineRegistration(() => source), own = new ActionService();
+  const work_line = assistantWorkLineRegistration(() => source), events = assistantLineRegistration(() => ({ works: async (id: string) => store.list(PERSON).filter(work => work.scope.project_id === id).map(work => ({ work, state: "completed" as const })), settled: () => [], incognito: () => false }) as unknown as AssistantLineSource);
+  const isEvents = ({ capability_id }: { capability_id: string }) => capability_id === ASSISTANT_LINE_ACTIONS.events.capability_id;
+  const registration = { definitions: [...work_line.definitions, ...events.definitions.filter(isEvents)], handlers: [...work_line.handlers, ...events.handlers.filter(isEvents)] }, own = new ActionService();
   own.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
   rig.host.actionRegistry().registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
   const caller = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: PERSON, project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -208,10 +210,55 @@ test("a note is one of the Assistant's and can be taken back; what the person se
   assert.deepEqual(f.store.pathSince(PERSON, "2026-12-24T02:02:00.000Z"), []);
 });
 
+test("122-4 whether a conversation is finished is the person's to say, or its own round's for them; it is taken back as it was and moves nothing", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("订场地"), other = f.work("写通知"), me = f.round(work.session_id!), goes = () => f.store.get(PERSON, work.work_id).goes_on;
+  type Finished = { work_id: string; finished: boolean; before: boolean };
+  const stood = f.store.list(PERSON).map(one => one.work_id);
+  assert.deepEqual(await f.call<Finished>("finish", { finished: false }, me), { work_id: work.work_id, finished: false, before: true }, "nobody had said so");
+  const ended = await f.call<Finished>("finish", { finished: true }, me);
+  assert.deepEqual([ended.before, goes()], [false, false]);
+  await f.call("setFinished", { work_id: ended.work_id, finished: ended.before }, f.caller());
+  assert.deepEqual([goes(), f.store.list(PERSON).map(one => one.work_id)], [true, stood], "taken back, and no newer among the conversations than it was");
+  await assert.rejects(f.call("setFinished", { work_id: other.work_id, finished: true }, me), { code: "assistant.not_found" }, "a round speaks for its own conversation");
+  await assert.rejects(f.call("setFinished", { work_id: work.work_id, finished: true }, f.caller({ project_id: f.elsewhere })), { code: "assistant.not_found" });
+});
+
+test("122-4 a conversation left open rests by itself only while it is in no work item: in one, in two or in one that is complete it is that item's, and taken out it is back; a plugin leaves nothing open so", { timeout: 90_000 }, async t => {
+  const background = backgroundPlugin(() => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "编辑", icon: "code" }, tasks: [] }));
+  background.state.events = () => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" }, events: [{ event_id: "e1", subject: { kind: "homebg_item", id: "i1" }, title: "插件自己的", summary: "", content: "", facts: [], category: "personal",
+    placement: "occurred", occurred_at: "2026-12-24T01:00:00.000Z", needs_attention: false, open: null, left_open: true }] });
+  const f = await rigged(t, background), work = f.work("找场地");
+  const item = async (name: string) => (await f.person.invoke(mainlineItemActions.create, { name }) as { item: { item_id: string } }).item.item_id;
+  const path = async () => (await readPersonPath(f.person as never, [], f.source.now())).path, resting = async () => (await path()).resting.map(step => step.subject.id);
+  assert.deepEqual(await resting(), [], "nobody said it goes on");
+  assert.deepEqual((await path()).done.filter(event => event.subject.kind === "homebg_item").map(event => [event.title, event.left_open]), [["插件自己的", undefined]], "a plugin's object has its own way to be done");
+  await f.call("setFinished", { work_id: work.work_id, finished: false }, f.caller());
+  assert.deepEqual(await resting(), [work.work_id]);
+  const one = await item("读书会"), two = await item("开放日"), target = (id: string) => ({ subject: conversation(work), target: { kind: WORK_ITEM_KIND, id } });
+  await f.person.invoke(mainlineItemActions.holdsBind, target(one));
+  assert.deepEqual(await resting(), [], "the item rests");
+  await f.person.invoke(mainlineItemActions.holdsBind, target(two));
+  assert.deepEqual(await resting(), [], "in two of them it has no row of its own either");
+  await f.person.invoke(mainlineItemActions.holdsRelease, target(two));
+  await f.person.invoke(mainlineItemActions.complete, { item_id: one, completed: true });
+  assert.deepEqual(await resting(), [], "with the item done, so is what was in it");
+  await f.person.invoke(mainlineItemActions.remove, { item_id: one });
+  assert.deepEqual(await resting(), [work.work_id], "off the line, the item holds nothing");
+  // One opened in an item from the start belongs to it by the conversation's own word, and goes the same way.
+  const three = await item("茶话会"), inside = f.work("借茶具", { work_item_id: three });
+  await f.call("setFinished", { work_id: inside.work_id, finished: false }, f.caller());
+  await f.call("setFinished", { work_id: work.work_id, finished: true }, f.caller());
+  assert.deepEqual(await resting(), []);
+  await f.person.invoke(mainlineItemActions.complete, { item_id: three, completed: true });
+  assert.deepEqual(await resting(), []);
+  await f.person.invoke(mainlineItemActions.remove, { item_id: three });
+  assert.deepEqual(await resting(), [inside.work_id]);
+});
+
 test("S-notification-source putting something off waits for the person each time; joining an item and a note say how they are undone", () => {
   const offered = Object.values(ASSISTANT_WORK_LINE_ACTIONS).map(definition => ({ ...definition, provider: { provider_id: definition.provider_id }, availability: { available: true } }) as unknown as ActionView);
   const direct = offered.filter(view => directEligible(view, offered, new Set())).map(view => view.capability_id);
-  assert.deepEqual(direct, ["assistant.work-item.join", "assistant.work-line.note"]);
+  assert.deepEqual(direct, ["assistant.work-item.join", "assistant.work-line.note", "assistant.conversation.finish"]);
 });
 
 test("S-notification-source only what waits for the person now is put off, to a later time, under the title they confirmed", { timeout: 90_000 }, async t => {
@@ -248,7 +295,7 @@ test("what the person answered is kept in the words they were asked in and their
 
 test("122-3 the Assistant is told which day is only a plan, so it calls nothing late for having passed one", () => {
   const step = { key: "k", subject: { kind: "todo_item", id: "a" }, title: "写稿", asks: [] }, day = "2026-12-28";
-  const { now, ahead } = lineOrder({ done: [], idle: [], now: [{ ...step, reason: { code: "due", at: day, planned: true } }, { ...step, reason: { code: "due", at: day } }], ahead: [{ ...step, way: { code: "dated", at: day }, event: { planned: true } as never }, { ...step, way: { code: "dated", at: day } }] });
+  const { now, ahead } = lineOrder({ done: [], idle: [], resting: [], now: [{ ...step, reason: { code: "due", at: day, planned: true } }, { ...step, reason: { code: "due", at: day } }], ahead: [{ ...step, way: { code: "dated", at: day }, event: { planned: true } as never }, { ...step, way: { code: "dated", at: day } }] });
   assert.deepEqual([...now, ...ahead].map(one => [one.day, one.planned]), [[day, true], [day, undefined], [day, true], [day, undefined]]);
 });
 

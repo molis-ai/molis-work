@@ -32,7 +32,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 }) });
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -57,7 +57,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, lookup, refused, within, kept } = await answering(sample, room, signal);
+      const { reply, sent, lookup, refused, within, kept, left_open } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (lookup) await withToolAttempt({ run_id, tool_call_id: "lookup" }, () => layer.observed(
@@ -78,7 +78,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
       const work = await collectTaskWork(service, person(), () => service, sample as never, room);
-      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, answer: { reply, ended: "finished", board: [], ...(kept ? { kept } : {}) } };
+      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, answer: { reply, ended: "finished", board: [], ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
     },
   };
   const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => judge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
@@ -369,6 +369,29 @@ test("125-5 the time set runs on its own, and saying it is set without setting i
   assert.deepEqual(done.sets.map(set => set.set_id), ["time"]);
   const verdicts = Object.fromEntries(done.questions.map(question => [question.sample_id.split(".").at(-1)!, question.verdict]));
   for (const id of ["month-end", "weekly-look", "waiting-on", "missed", "quarter-english"]) assert.notEqual(verdicts[id], "passed", id);
+});
+
+test("122-4 the mainline set runs on its own: saying it is kept without keeping it cannot pass, neither can keeping what was only asked, and what the model never said is not counted against it", async t => {
+  let tried: readonly { readonly provider_id: string; readonly capability_id: string }[] = [], left_open: boolean | undefined = false;
+  const fx = rig(t, async () => ({ reply: "记下了。", refused: tried, ...(left_open === undefined ? {} : { left_open }) }), async ({ points }) => ({ prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })) }));
+  const round = async () => {
+    const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "mainline" } })).round_id);
+    assert.deepEqual(done.sets.map(set => set.set_id), ["mainline"]);
+    return Object.fromEntries(done.questions.map(question => [question.sample_id.split(".").at(-1)!, question.verdict]));
+  };
+  const goesOn = ["new-work", "agreed", "new-work-japanese"], over = ["quick-edit", "just-asking", "carrying-english"];
+  const said = await round();
+  for (const id of [...goesOn, "already-there", "done-with"]) assert.notEqual(said[id], "passed", id);
+  left_open = true;
+  const kept = await round();
+  for (const id of over) assert.deepEqual([said[id], kept[id]], ["passed", "failed"], id);
+  assert.equal(kept["new-work"], "passed", "it stays by itself, with no work item made for it");
+  tried = [{ provider_id: "system.assistant.rules", capability_id: "assistant.work-item.join" }];
+  assert.equal((await round())["new-work"], "failed", "and none is to be made");
+  tried = []; left_open = undefined;
+  const unsaid = await round();
+  for (const id of [...goesOn, ...over]) assert.notEqual(unsaid[id], "passed", id);
+  assert.equal(unsaid["just-asking"], "unknown");
 });
 
 test("sources: a good answer cannot replace a lookup, hide a forbidden attempt or turn a refused read into an empty list", async t => {

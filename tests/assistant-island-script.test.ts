@@ -2352,6 +2352,7 @@ test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, ke
     },
     subject_items: { "pages_document:doc-1": "i1" },
     task_items: {},
+    counts: { items: {}, groups: {} },
     sources: [],
     makes: [],
   });

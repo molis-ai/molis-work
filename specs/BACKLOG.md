@@ -28,6 +28,8 @@
 
 第 124-7 步的资料读取、知识库重看、信息流转换、工作流核对和评测记录已通过[委托验收](../docs/qa/2026-12-27/eighth-pass.md)。真实账号的连接与撤权仍按第 124-2 步跟踪。
 
+第 122-4 步等你试用事项：要接着办的对话留下、随口一问收起、标为完成和放回。步骤见 [BL-b122-4-acceptance](backlog/BL-b122-4-acceptance.md)
+
 第 124-2 步还要试 Google 三项、Tavily 和 Brave 的真实连接，以及服务端撤权后的恢复。[BL-b124-2-acceptance](backlog/BL-b124-2-acceptance.md)
 
 第 40 批设置、判断规则与按需帮助的委托验收已通过，见 [BL-b40-governance-help-acceptance](../docs/qa/2026-12-27/eighth-pass.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页已通过委托验收，见 [BL-b91-0b-acceptance](../docs/qa/2026-12-27/eighth-pass.md)。第 91 批 `91-4` 的 Coding 手感、触屏、五秒看懂、引用往返和引用在真实模型下的残留见 [BL-b91-4-acceptance](backlog/BL-b91-4-acceptance.md)。

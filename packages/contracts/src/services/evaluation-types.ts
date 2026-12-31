@@ -83,6 +83,8 @@ export interface EvaluationDeterministicRule {
     | "record_count"
     /** How many tasks the conversation's board ends up with, and with `min_after` how many of them wait for another. */
     | "board_tasks"
+    /** Whether the conversation stays among the person's work once it is answered (`left_open`). */
+    | "conversation_left_open"
     | "stage_sequence"
     | "distinct_owner_versions"
     | "evidence_text"
@@ -113,6 +115,8 @@ export interface EvaluationDeterministicRule {
    */
   readonly max_count?: number;
   readonly min_after?: number;
+  /** For `conversation_left_open`: whether it should. */
+  readonly left_open?: boolean;
   readonly min_distinct_versions?: number;
   readonly require_exposure_for_feedback?: boolean;
   readonly primary_work_ref?: string;

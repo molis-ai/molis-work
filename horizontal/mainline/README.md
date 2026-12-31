@@ -65,6 +65,7 @@ pnpm --filter @molis-ai/molis-work-service-mainline build
   - An event's name and status words are what the registrant gave that time and are not kept as facts. A task's progress is not copied into the event (the list sits as it is only in `table`) (WLN-21, WLN-38).
   - Reading writes no business record; a provider that cannot be read leaves only its error code and not what it said.
   - Placement does not change a task's grants, budget or data scope. Which event a task is done for is recorded only at the owner. A task or event the caller cannot read is refused, and the owner changes nothing (WLN-34).
+  - `mainline.read` with `counts` also names the open items whose own plugin calls their object done (`counts.done`). Whoever orders the line passes it to `workPathOf` as `finished`, so the page, the Assistant and the overview of other projects leave out the same items (MLN-09).
   - The count of what needs you is derived only from the same result of the line read and the task list, and one object counts once; the Attention tables are not read separately (WLN-39).
   - The line and the task list store nothing and do not cache the last answer.
   - A mainline belongs to one person in one project. Owner and project come only from the call context, and another person's or another project's items are treated as absent (`S-mainline-own-line`). The database holds only names, references and arrangement (MLN-12).

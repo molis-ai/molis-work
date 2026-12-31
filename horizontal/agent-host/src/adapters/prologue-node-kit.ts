@@ -50,6 +50,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * model and origin. Absent, or no price for that model: only a provider's own cost is kept, never a guess.
    */
   modelPrice?(target: { readonly protocol: string; readonly model: string; readonly origin: string }): import("@molis-ai/molis-work-contracts/services/models").ModelPrice | undefined;
+  /** What an approval card calls a platform action whose contract names no words of its own. Absent, or none known: the title it is registered with, which is for the model. */
+  actionTitle?(view: Omit<import("@molis-ai/molis-work-contracts/platform/actions").ActionView, "availability">): import("@molis-ai/molis-work-contracts/platform/ui").TextRef | undefined;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**

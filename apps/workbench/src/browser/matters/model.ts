@@ -15,6 +15,8 @@ import { type Linked, linkView, namesIn } from "./relations.js";
 
 export { placeOf, titleOf };
 export const EARLIER = 3;
+/** How many of the conversations left open stand on the page before the person asks for the rest. */
+const LEFT_OPEN = 5;
 
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
 export interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
@@ -40,14 +42,21 @@ function progressState(event: WorkLineEvent): string {
   return t.text("workbench.mainline.section-next");
 }
 
+/** The line with what the person said a moment ago of its conversations (`said`), which goes once the line says it too. */
+export function asSaid(line: ReturnType<MattersLine["read"]>, said: Map<string, boolean>): ReturnType<MattersLine["read"]> {
+  if (!said.size) return line;
+  for (const [id, open] of said) if (!line.events.some(event => event.id === id && event.left_open === !open)) said.delete(id);
+  return said.size ? { ...line, events: line.events.map(event => said.has(event.id) ? { ...event, left_open: said.get(event.id)! } : event) } : line;
+}
+
 /** The line of matters from what this window has read: the same rule the service runs for the Assistant. */
 export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLine["read"]>, now = new Date()): WorkPath {
   // A matter whose own plugin says it is done has nothing left to begin, and what waits for it has its turn.
   const path = workPathOf({ events: line.events, tasks: line.tasks, mainline: view.mainline, nameOf: id => itemName(view, id),
-    itemOf: subject => matterOf(view, subject),
+    itemOf: subject => matterOf(view, subject), finished: view.counts.done ?? [],
     completes: new Set(view.sources.filter(source => source.complete).map(source => source.kind)), putOffs: line.putOffs, now: now.toISOString(),
     dayOf: at => isCalendarDate(at) ? at : localDate(new Date(at)) });
-  return { ...path, idle: path.idle.filter(id => !view.resolved[id]?.presentation?.done && (view.resolved[id]?.state ?? "ok") === "ok") };
+  return { ...path, idle: path.idle.filter(id => (view.resolved[id]?.state ?? "ok") === "ok") };
 }
 
 export function whyOf(step: WorkPathNow, matter: string | undefined, view: MainlineViewResponse): string {
@@ -85,6 +94,7 @@ export type Arranged = "group" | "who" | "state";
 function standing(path: WorkPath, view: MainlineViewResponse): Map<string, Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }> {
   const found = new Map<string, Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }>();
   const put = (id: string | undefined, value: Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }) => { if (id && !found.has(id)) found.set(id, value); };
+  const done = { state: "done", note: "", meta: t.text("workbench.mainline.section-done"), who: "" } as const;
   for (const step of path.now) { const own = ownReason(step.reason); put(step.item_id, { state: "you", note: titleOf(step), meta: own && "at" in own ? dayWords(own.at) : "", who: own && "who" in own ? own.who : "" }); }
   for (const { way, item_id } of path.ahead) if (way.code === "after") put(item_id, { state: "", note: waitsWords(view, item_id, way.first), meta: "", who: "" });
   // A dated one stands with its day; what its owner says of it is that day once more.
@@ -92,6 +102,7 @@ function standing(path: WorkPath, view: MainlineViewResponse): Map<string, Pick<
     if (step.way.code === "running") put(step.item_id, { state: "running", note: step.title, meta: step.way.who, who: step.way.who });
     else put(step.item_id, { state: "", note: step.way.code === "dated" ? "" : step.event?.summary ?? "", meta: "at" in step.way && step.way.at ? dayWords(step.way.at) : "", who: "" });
   }
+  for (const id of view.counts.done ?? []) put(id, done);
   return found;
 }
 
@@ -105,7 +116,7 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
   const join = (groups: MatterGroupView[]): MatterGroupView[] => { const pair = pairing(ui.linked, view, [...groups.flatMap(group => group.rows.map(({ id }) => id)), ...ui.after ?? []]); return groups.map(group => ({ ...group, rows: group.rows.map(one => { const its = pair(one.id); return { ...one, ...its, ...(saysOrder(view, its) ? { note: "" } : {}) }; }) })); };
   if (by === "group") return join(view.mainline.groups.map(group => ({ id: group.group_id, name: groupDisplayName(group), own: true, editing: ui.editing === group.group_id, rows: group.items.map(entry => row(entry.item_id, entry.pinned)) })));
   const all = view.mainline.groups.flatMap(group => group.items), buckets = new Map<string, MatterRowView[]>();
-  const me = t.text("workbench.matters.me"), states = { you: t.text("workbench.mainline.section-you"), running: t.text("workbench.mainline.section-now"), "": t.text("workbench.matters.not-moving") };
+  const me = t.text("workbench.matters.me"), states = { you: t.text("workbench.mainline.section-you"), running: t.text("workbench.mainline.section-now"), "": t.text("workbench.matters.not-moving"), done: t.text("workbench.mainline.section-done") };
   if (by === "state") for (const name of Object.values(states)) buckets.set(name, []);
   for (const entry of all) {
     const name = by === "who" ? stands.get(entry.item_id)?.who || me : states[stands.get(entry.item_id)?.state ?? ""];
@@ -200,6 +211,8 @@ export interface PathProjectionInput {
   readonly later?: string;
   detail(id: string, hasStep: boolean, foldable: boolean): string;
   readonly earlierOpen: boolean;
+  /** Every conversation left open is shown, not only the latest. */
+  readonly restingOpen?: boolean;
   readonly open: string;
   readonly settled: readonly SettledStep[];
   pluginTitle(surface: string): string;
@@ -307,7 +320,7 @@ export function buildPathView(input: PathProjectionInput): PathView {
   return {
     earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => {
       const id = matterOf(view, event.subject);
-      return { key: event.id, ...(id && view.resolved[id]?.state === "ok" ? { itemId: id } : {}), when: dayWords(event.occurred_at), title: event.title };
+      return { key: event.id, ...(id && view.resolved[id]?.state === "ok" ? { itemId: id } : {}), when: dayWords(event.occurred_at), title: event.title, ...(event.left_open === false && !id ? { back: true as const } : {}) };
     }).reverse(),
     earlierMore: !earlierOpen && read.done.length > EARLIER,
     settled: settled.map(({ undo, ...row }) => ({ ...row, undo: Boolean(undo) })),
@@ -315,7 +328,8 @@ export function buildPathView(input: PathProjectionInput): PathView {
     next,
     clear: clearWords(read, view),
     ahead: [...ahead, ...besides.map(one => ({ key: one.key, title: one.title, when: t.text("workbench.matters.not-moving"), ...paired(idOf(one), one.title), ...input.away?.row(one.key) }))],
-    resting: resting(still[0]!),
+    resting: [...resting(still[0]!), ...read.resting.slice(0, input.restingOpen ? undefined : LEFT_OPEN).map(({ key, title, event }) => ({ key, title, note: event?.summary ?? "", left: true as const }))],
+    restingMore: input.restingOpen ? 0 : Math.max(0, read.resting.length - LEFT_OPEN),
     idle: resting(still[1]!),
   };
 }

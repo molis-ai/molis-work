@@ -10,7 +10,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  mainlineActions, mainlineItemActions,
+  mainlineActions, mainlineItemActions, WORK_ITEM_KIND,
   type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
@@ -23,7 +23,7 @@ import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-ma
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
+import { ASSISTANT_WORK_LINE_ACTIONS, matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
 import { convertTargets } from "./placement-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
@@ -221,7 +221,8 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
       const desc = await client.invoke(placementActions.describe, { object: { kind: item.source.kind, id: item.source.id, project_id: projectId } });
       if (desc.state === "ok") {
         for (const link of desc.associations) {
-          if (link.target.kind === "object" || link.target.kind === "attached") {
+          // Its object may still lie in it, from when it was a lightweight one: a matter is nothing in itself.
+          if ((link.target.kind === "object" || link.target.kind === "attached") && !(link.target.object.kind === WORK_ITEM_KIND && link.target.object.id === itemId)) {
             pushUnique({ kind: link.target.object.kind, id: link.target.object.id }, "association");
           }
         }
@@ -316,6 +317,7 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/candidates", mainlineItemActions.holdsCandidates as ActionDefinition],
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
   ["elsewhere/read", elsewhereActions.read as ActionDefinition],
+  ["conversations/finish", ASSISTANT_WORK_LINE_ACTIONS.setFinished as ActionDefinition],
   ["relations/find", relationActions.find as ActionDefinition],
   ["relations/decide", relationActions.decide as ActionDefinition],
   ["relations/undo", relationActions.undo as ActionDefinition],

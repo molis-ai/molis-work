@@ -6,6 +6,7 @@ import test from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { CODING } from "./fixtures/coding-part.js";
+import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openDetails, putInput, readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { foldConversation } from "./fixtures/workbench-bar.js";
@@ -15,8 +16,9 @@ import { foldConversation } from "./fixtures/workbench-bar.js";
  * the line like anyone else's, leads to the conversation, is answered from the line, and what it made is in the matter afterwards.
  */
 test("a matter handed to the Assistant: what it asks stands on the line and opens its conversation, the answer is kept, and the document it made is in the matter", { timeout: 120_000 }, async t => {
-  const page = await sendBrowser(t, true, ["pages"], { script: [
-    { name: "change-capability", input: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID, input: { title: "餐厅对比", markdown: "三家都能坐 12 人。" } } }, { text: "对比写好了，三家都能坐 12 人。" }] });
+  const behavior: IssueModelBehavior = { script: [
+    { name: "change-capability", input: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID, input: { title: "餐厅对比", markdown: "三家都能坐 12 人。" } } }, { text: "对比写好了，三家都能坐 12 人。" }] };
+  const page = await sendBrowser(t, true, ["pages"], behavior);
   if (!page) return;
   const { evaluate, waitFor, click, navigate, command, sessionId, projectId } = page;
   const shot = async (name: string) => {
@@ -111,6 +113,14 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
   await waitFor(`document.querySelector('[data-assistant-composer] .mw-composer__input').value === ${JSON.stringify(draft)}`);
   await waitFor(inTray);
+
+  // What it asks to do to the matter itself is asked in the person's language: a platform action's registered name is for the model.
+  behavior.script!.push({ name: "change-capability", input: { capability_id: "mainline.items.complete", provider_id: "system.mainline", input: { item_id: item.item_id, completed: true } } }, { text: "收好了。" });
+  const again = await evaluate<{ error?: string }>(`fetch("/projects/${projectId}/api/assistant/send", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ text: "这件办完了，收起来", request_id: crypto.randomUUID(), scope: ${JSON.stringify(projectId)}, work_id: ${JSON.stringify(work_id)} }) }).then(answer => answer.json())`);
+  assert.equal(again.error, undefined);
+  const { reviews: [asked] } = await waitWork(page, work_id, view => view.reviews.length > 0);
+  assert.match(JSON.stringify(asked), new RegExp(zh("workbench.capability-library.system-mainline--mainline-items-complete.title")));
+  assert.doesNotMatch(JSON.stringify(asked!.summary), /Complete or reopen/);
 });
 
 test("MLN-33 what Coding asks while it works for the Assistant stands on the page once", { timeout: 120_000 }, async t => {

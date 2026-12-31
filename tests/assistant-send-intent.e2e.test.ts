@@ -17,7 +17,7 @@ import { untilPasses } from "./fixtures/until-passes.js";
 const chrome = sharedGoalChrome();
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 
-test("CUI-18: the first message cannot acquire the next attachment while its method loads", { timeout: 90_000 }, async t => {
+for (const retry of [false, true]) test(`CUI-18: first message keeps its original materials and setup method (${retry ? "retry" : "new attachment"})`, { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
   const barrier = await sendBarrier(browser, [
     { urlPattern: "*/api/assistant/methods", requestStage: "Response" },
@@ -31,14 +31,25 @@ test("CUI-18: the first message cannot acquire the next attachment while its met
     assert.ok(methods.request.url.endsWith("/methods"));
     await putInput(browser, "准备  周报");
     await browser.click("[data-assistant-composer] [data-composer-send]");
-    await putInput(browser, "再看这份", "第二条的材料");
     const next = `[...document.querySelectorAll("[data-strip-key^='file:']")].some(item => item.innerText.includes("第二条的材料"))`;
-    await browser.waitFor(next);
+    if (!retry) { await putInput(browser, "再看这份", "第二条的材料"); await browser.waitFor(next); }
     await barrier.release(methods);
     const first = await barrier.next();
     const body = JSON.parse(first.request.postData!) as AssistantSendInput;
     assert.equal(body.text, "准备  周报");
     assert.deepEqual(body.materials?.map(item => item.method?.kind === "skill" && item.method.ref.skill_id), ["space-setup"]);
+    if (retry) {
+      await barrier.drop(first);
+      const check = "[data-assistant-composer] [data-composer-status-action=check]";
+      await browser.waitFor(`document.querySelector('${check}')`); await browser.click(check);
+      await browser.waitFor(`!document.querySelector('${check}') && document.querySelector('[data-assistant-composer] textarea').value === '准备  周报'`);
+      await browser.click("[data-assistant-composer] [data-composer-send]");
+      const again = await barrier.next();
+      assert.deepEqual(JSON.parse(again.request.postData!), body);
+      await barrier.release(again);
+      await browser.waitFor(CURRENT_WORK);
+      return;
+    }
     await barrier.release(first);
     await browser.waitFor(`${CURRENT_WORK} && !document.querySelector('[data-assistant-composer] .mw-composer[data-state=sending]')`);
     assert.equal(await browser.evaluate(next), true);

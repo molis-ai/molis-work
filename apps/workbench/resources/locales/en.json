@@ -3220,8 +3220,8 @@
     "workbench.settings-evaluation.apart-try-installed": {
       "plural_arg": "count",
       "forms": {
-        "one": "The plugin is installed in My Workbench. Try this requirement, then choose a result:",
-        "other": "The plugin is installed in My Workbench. Try these {count} requirements, then choose a result:"
+        "one": "The plugin is installed in My Workbench. Try the {count} requirement below, then choose a result:",
+        "other": "The plugin is installed in My Workbench. Try the {count} requirements below, then choose a result:"
       }
     },
     "workbench.settings-evaluation.apart-install": "Install plugin",

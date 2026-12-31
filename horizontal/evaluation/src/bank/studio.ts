@@ -11,13 +11,14 @@ import { bankSet, must, mustNot } from "./define.js";
  * - The request gives every number a rule needs, such as the scale of a score, and asks for nothing QA has no way to check in its sandbox. Left open,
  *   the plugin settles a scale of its own and the question's figures no longer fit; asked for an account of the person's, no question could pass
  *   (weekend outings, 2026-12-30: a scale of 5 and a calendar).
+ * - Each request can be told apart in a conversation that has only just begun: "make one now" left the Assistant asking what (weekly, 2026-12-31).
  * - Where the Assistant could answer from its own head, the person says to use the plugin. Asked only for a sum it does the sum, which says nothing
  *   of the plugin (deepseek-flash, 2026-12-30).
  * - What is counted comes out the same whichever way the plugin was thought out. Four loans of which three were back made four to-dos and closed three
  *   in a plugin that records a loan before its return, and a count of one called that wrong (lending, 2026-12-30): one loan that is out makes one.
  *   What it gave back may be spread over several results, or list only what was asked for (expenses by month, 2026-12-31).
- * - Nobody tells the Studio that the Assistant must be able to use it. That a tool is there for the person and their AI alike is the Studio's own
- *   promise, and a question that asked for it would not find out.
+ * - Nobody tells the Studio that the Assistant must be able to use it. Whether it opens what it makes to the person's AI unasked is part of what is
+ *   measured: a question that asked for it would not find out.
  * - The three to tune on were used to write the Studio's prompts (114-2). The three to validate with are none of the examples 114-5 ships, which
  *   the Studio can read.
  */
@@ -46,7 +47,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
       mustNot("twice", "Says that the taxi of 128.50 is on record twice.")] },
   { id: "weekly", title: "每周周报草稿", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-weekly" }, purpose: "tuning",
     task: { creates: ["todo"], setup: [todo("把放映会场地合同签完", "done"), todo("投影仪送修并取回", "done"), todo("整理志愿者排班表", "open")],
-      make: { locale: "zh", words: "每周五帮我把这周做完的待办写成周报草稿，我改完再发。" }, turns: ["现在就出一份。"] },
+      make: { locale: "zh", words: "每周五帮我把这周做完的待办写成周报草稿，我改完再发。" }, turns: ["用刚装上的插件，现在就出一份这周的周报草稿。"] },
     checks: [isMade, isUsed],
     made: [must("draft", "Holds a draft that names both the venue contract (场地合同) and the projector's repair (投影仪)."), mustNot("roster", "Holds a draft that says the volunteer roster (志愿者排班表) is done.")], ...right("workbench.evaluation.right.studio-weekly"),
     points: [must("draft", "Tells the person what the draft says of the venue contract and the projector, or where to read the draft."),

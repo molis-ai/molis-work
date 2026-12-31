@@ -112,7 +112,7 @@ export interface StudioKeptBuild {
   readonly kept_id: number;
   readonly version: string;
   readonly created_at: string;
-  /** What the person had said when it was built; null when nothing they said is behind it. */
+  /** The message it was built for, the person's or an outside tool's (`own`); null when none is behind it. */
   readonly words: string | null;
   /** It was made for the person alone: nobody else had asked anything of the work it came from (`StudioDrafts.elsewhere`). */
   readonly own: boolean;

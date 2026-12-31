@@ -297,11 +297,46 @@ test("S-plugin-trial a word the person puts in while an outside tool's work is o
     const h = await way(t);
     await h.world.until(() => h.own().length);
     await h.over();
-    assert.deepEqual([h.replaced, h.own()], [[], [false]]);
+    assert.deepEqual([h.replaced, h.own(), h.world.drafts.elsewhere(h.build_uuid)], [[], [false], null], "what is asked next is new work");
     // It is over, and a question afterwards builds nothing and puts nothing in.
     await h.world.send(h.build_uuid, "Is it done?");
     await h.over();
     assert.deepEqual(h.replaced, []);
+  });
+});
+
+test("S-plugin-trial an outside tool's work that begins as other work ends, or goes on with what the person stopped, is none of the person's", { timeout: 180_000 }, async t => {
+  // The end of a round is told a moment after it: a message sent in between begins other work all the same.
+  for (const first of ["the person's", "an outside tool's"]) for (const time of [1, 2, 3]) await t.test(`at once after ${first} work, ${time}`, async t => {
+    const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), build, checked("Two.")] }));
+    const run = await h.world.send(h.build_uuid, "Make it", ...first === "the person's" ? [] : [h.outside]);
+    await new Promise<void>(resolve => { const stop = h.world.adapter.observe(run, view => { if (view.ended_at) { queueMicrotask(() => stop()); resolve(); } }); });
+    for (;;) {
+      try { await h.world.send(h.build_uuid, "Change it", h.outside); break; }
+      catch (error) { if ((error as { code?: string }).code !== "agent.session_busy") throw error; await new Promise(resolve => setTimeout(resolve, 1)); }
+    }
+    await h.world.until(() => h.own().length > 1);
+    await h.over();
+    const before = [...h.replaced];
+    await h.world.send(h.build_uuid, "Is it done?");
+    await h.over();
+    assert.deepEqual([h.replaced, h.own()], [before, [false, first === "the person's"]]);
+    assert.ok(!before.includes(h.version()));
+  });
+  await t.test("going on with what the person stopped", async t => {
+    const entered = Promise.withResolvers<void>(), never = Promise.withResolvers<string>();
+    t.after(() => never.resolve("late"));
+    const h = await trialWorld(t, ({ build, checked }) => ({ lead: [async () => { entered.resolve(); return never.promise; }, build, checked("Made.")] }));
+    const { run_id } = await h.world.send(h.build_uuid, "Make it");
+    await entered.promise;
+    await h.world.call("session.control", { build_uuid: h.build_uuid, run_id, control: { kind: "stop" } });
+    await h.world.until(async () => (await h.world.session(h.build_uuid)).latest_run?.ended_at);
+    assert.ok((await h.world.call<{ run_id: string | null }>("session.continue", { build_uuid: h.build_uuid }, h.outside)).run_id);
+    await h.world.until(() => h.own().length);
+    await h.over();
+    await h.world.send(h.build_uuid, "Is it done?");
+    await h.over();
+    assert.deepEqual([h.replaced, h.own()], [[], [false]]);
   });
 });
 

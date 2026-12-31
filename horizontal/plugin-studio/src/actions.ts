@@ -679,6 +679,14 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       else if (isDirectPerson(caller)) renews(buildId, caller);
     };
   };
+  /** Begins work or goes on with it. For anybody but the person it is marked as theirs first (`StudioDrafts.elsewhere`); what could not begin leaves it as it was. */
+  const asked = async <T>(buildId: string, caller: ActionExecutionContext, begin: (finished: () => void) => Promise<T>): Promise<T> => {
+    if (isDirectPerson(caller)) return begin(whenDone(buildId, caller));
+    const before = drafts.elsewhere(buildId);
+    drafts.askElsewhere(buildId, randomUUID());
+    try { return await begin(whenDone(buildId, caller)); }
+    catch (error) { drafts.askElsewhere(buildId, before); throw error; }
+  };
   const bound = [
     defineAction(pluginStudioActions.create, async (caller, input) => {
       const guard = callGuard(caller);
@@ -809,11 +817,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       // Read under the draft before anything is sent: one it does not have, or that cannot be read, sends nothing.
       const files = await Promise.all((input.attachments ?? []).map(ref => attachments().read(item.build_uuid, ref as MaterialRef, caller.signal)));
       await caller.beforeEffect();
-      const person = isDirectPerson(caller), before = drafts.elsewhere(item.build_uuid);
-      if (!person) drafts.askElsewhere(item.build_uuid, randomUUID());
-      const started = await port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, ...(input.request_id === undefined ? {} : { request_id: input.request_id }), files, person, ...callOf(caller), finished: whenDone(item.build_uuid, caller) })
-        // A message that starts nothing leaves the work as it was.
-        .catch((error: unknown) => { if (!person) drafts.askElsewhere(item.build_uuid, before); throw error; });
+      const started = await asked(item.build_uuid, caller, finished => port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, ...(input.request_id === undefined ? {} : { request_id: input.request_id }), files, person: isDirectPerson(caller), ...callOf(caller), finished }));
       try { await caller.beforeEffect(); }
       catch (error) {
         await port.control(started, { kind: "cancel" }).catch(() => undefined);
@@ -846,7 +850,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!sessionId) throw studioErrors.draft_missing("Draft has no builder session", { key: "workbench.plugin-studio.error.no-conversation" }, { build_uuid: item.build_uuid });
       const port = agent();
       await caller.beforeEffect();
-      const started = await port.resume(workOn(item), sessionId, { ...callOf(caller), finished: whenDone(item.build_uuid, caller) });
+      const started = await asked(item.build_uuid, caller, finished => port.resume(workOn(item), sessionId, { ...callOf(caller), finished }));
       if (started.run_id) {
         try { await caller.beforeEffect(); }
         catch (error) {

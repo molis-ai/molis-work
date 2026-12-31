@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
+import { webWords } from "../apps/workbench/src/browser/contextual/carry-web.js";
 import type { MakeToolbar, ToolbarView } from "../apps/workbench/src/browser/contextual/view.ts";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
@@ -945,26 +946,27 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   const word = { request_id: "r1", fragment: { object: { kind: "feed_item", id: "f1", title: "周报" }, granularity: "word" as const, targets: [{ kind: "text_range" as const, text: " 转化率 " }] } };
   assert.deepEqual(prepareSearchFragmentOffers(word).map(offer => offer.input), [{ query: "转化率" }]);
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
-  const [spark] = prepareLingguangFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1", title: "留存分析" }, granularity: "blocks",
-    targets: [{ kind: "text_range", text: "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。" }, { kind: "text_range", text: "竞品普遍提供十四天试用。" }] } });
+  const words = "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\r\n\r\n  竞品普遍提供十四天试用。";
+  const page = webWords({ title: "留存分析", url: "https://example.com/retention" }, words);
+  const [spark] = prepareLingguangFragmentOffers(fragmentOffersInput(page, "r2"));
   const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
   assert.equal(input.request_id, "r2");
   assert.ok(input.title.length <= 40 && input.title.startsWith("新手引导"));
-  assert.equal(input.body, "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\n竞品普遍提供十四天试用。", "body stays verbatim without appending 出自：...");
-  assert.deepEqual(input.source, { kind: "pages_document", id: "d1", title: "留存分析" });
+  assert.equal(input.body, words, "body stays verbatim without appending 出自：...");
+  assert.deepEqual(input.source, { kind: "web_page", id: "https://example.com/retention", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
   assert.match(spark!.summary!, /Save to Lingguang:/);
 });
 
 for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => withPageText(locale, ["lingguang", "todo"], async () => {
   const page = selectionPage(t, { kind: "pages_document", id: "d1", title: "Spec" });
-  const words = "Follow up on launch checklist  \n\n  Attach the price list";
+  const words = "Follow up on launch checklist  \r\n\n  Attach the price list";
   page.select(words);
   await page.tick(120);
   const fragment = fragmentOffersInput(page.requests[0]!.body.focus, "loc-1");
   const [spark] = prepareLingguangFragmentOffers(fragment);
   const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
-  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; reason?: string; input: { notes: string; sources: { excerpt: string }[] } }> };
+  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
   const [todo] = todoResult.offers;
   assert.ok(spark && todo);
   assert.equal((spark.input as { body: string }).body, words);
@@ -975,7 +977,7 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep 
     assert.doesNotMatch(spark.summary ?? "", /[\u4e00-\u9fff]/, "English Lingguang offer summary has no hardcoded Chinese");
     assert.doesNotMatch(todo.title, /[\u4e00-\u9fff]/, "English Todo offer title has no hardcoded Chinese");
     assert.doesNotMatch(todo.summary ?? "", /[\u4e00-\u9fff]/, "English Todo offer summary has no hardcoded Chinese");
-    assert.doesNotMatch(todo.reason ?? "", /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
+    assert.doesNotMatch(todo.input.sources[0]!.reason, /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
   }
   assert.ok(spark.summary!.includes("Follow up"));
   assert.ok(todo.summary!.includes("Spec"));

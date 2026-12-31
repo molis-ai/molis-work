@@ -8558,6 +8558,7 @@
     "workbench.kit.last-used": "上次使用：{at}",
     "workbench.kit.location": "所在位置",
     "workbench.kit.overview-skills": "查看全部技能",
+    "workbench.kit.overview-roles": "查看全部角色",
     "workbench.kit.overview-prompts": "查看全部提示词",
     "workbench.kit.overview-tools": "查看全部工具",
     "workbench.kit.overview-mcp": "查看全部 MCP",

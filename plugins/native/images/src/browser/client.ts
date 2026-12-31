@@ -85,7 +85,8 @@ async function submit(page: ImagesPage): Promise<void> {
   page.syncGenerate();
   page.say("");
   try {
-    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body, undefined, s.pending.request_id);
+    // Asked again with the same `request_id`, Images answers with the job it made. The Host would refuse a key it has already served.
+    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.pending = null;
     s.jobId = payload.job.id;
@@ -99,8 +100,9 @@ async function submit(page: ImagesPage): Promise<void> {
     const check = () => {
       if (currentContext === page.projectId()) void loadJobs(page).catch(() => undefined);
     };
-    page.showFailure(error, stepOf(error) === "check_result" ? uiText.text("images.compose.unconfirmed") : uiText.text("images.error.request"),
-      undefined, { check_result: check });
+    // Only this page knows that pressing again asks for the same picture, so its sentence takes the place of the general one.
+    if (stepOf(error) === "check_result") (error as Error).message = uiText.text("images.compose.unconfirmed");
+    page.showFailure(error, undefined, undefined, { check_result: check });
     check();
   } finally {
     if (page.life.alive && currentContext === page.projectId()) {

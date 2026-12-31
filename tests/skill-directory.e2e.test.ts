@@ -631,6 +631,38 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 SDIR-17 a skill wall becom
   await page.click(batch);
   await page.wait(`!!document.querySelector('${projectKit} [data-kit-act=batch-export]:disabled')`);
   await page.click(projectKit + " .kit-loadout [data-kit-act=batch]");
+  // SDIR-17 The project reader returns to the selected category, even though the page is called Skills.
+  for (const [kind, key] of [["role", "workbench.kit.overview-roles"], ["prompt", "workbench.kit.overview-prompts"]] as const) {
+    await resize(1440);
+    await switchKind(kind);
+    const row = projectKit + " .kit-row";
+    const id = await page.evaluate(`document.querySelector('${row}').dataset.kitV`);
+    await page.click(row);
+    const overview = projectKit + " .kit-overview";
+    const label = await page.evaluate(`t.text('${key}')`);
+    assert.equal(await page.evaluate(`document.querySelector('${overview}').getAttribute('aria-label')`), label);
+    const point = await page.evaluate<{ x: number; y: number }>(`(() => {
+      const box = document.querySelector('${overview}').getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    await page.wait(`document.querySelector('.craft-tip[data-shown]')?.textContent === t.text('${key}')`);
+    await capture("project-" + kind);
+    await resize(390);
+    const back = projectKit + " [data-list-up]";
+    assert.ok(await page.evaluate(`(() => {
+      const button = document.querySelector('${back}');
+      const name = document.querySelector('${projectKit} [data-kit-kind] option:checked').text;
+      return button.checkVisibility() && button.innerText.trim() === name
+        && button.getAttribute('aria-label') === t.text('workbench.kit.back-to-entry', { name });
+    })()`), kind);
+    if (kind === "role") await resize(1440);
+    await page.click(kind === "role" ? overview : back);
+    await page.wait(`document.activeElement.matches('${row}')`);
+    assert.equal(await page.evaluate("document.activeElement.dataset.kitV"), id);
+    assert.equal(await page.evaluate(`document.querySelector('${projectKit} [data-kit-kind]').value`), kind);
+  }
+  await switchKind("skill");
   await page.click("[data-directory-toggle]");
   await page.wait("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=kit][aria-current=page]')?.checkVisibility()");
   await capture("nav-project");

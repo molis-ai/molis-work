@@ -85,11 +85,11 @@ export function talkView(host: TalkHost): Step {
     const { questions } = pending, answered = questions.some(question => given(host.replies.get(question.index)));
     // What the Assistant makes of it is the headline. One that runs on is read as the paragraph it is.
     const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length });
-    const leave = say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
+    const leave = journey.pick ? "" : say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
     return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), long ? why : leave,
       `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure),
       ...(packs ? { right: otherWays(host) } : {}),
-      actions: primary(say(answered ? "workbench.arrange.talk.done" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
+      actions: primary(say(answered ? "workbench.arrange.talk.done" : journey.pick ? "workbench.arrange.talk.skip" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
   }
   if (host.waiting() || !round) return { id: "talk", view: "thinking", left: before + spoken(esc(say(page.decide ? "workbench.arrange.talk.deciding" : "workbench.arrange.talk.thinking")) + thinking, say("workbench.arrange.talk.soon")),
     actions: page.decide ? "" : secondary(say("workbench.arrange.talk.skip"), "decide") };

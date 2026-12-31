@@ -215,6 +215,9 @@ test("118-2 a scene a package carries cannot put a plugin away", () => {
 test("118-3 a ready-made scene is proposed as the package it is, adopted as that scene, and not offered again while the space holds it", async t => {
   const all = await served(t), round = await roundOf(all, all.work), listed = (await call(round, tools.scenes, {})).scenes;
   const [ready] = listed.filter(one => one.source.kind === "package");
+  const watch = listed.find(one => sceneIdOf(one.source) === "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23")!;
+  assert.equal(watch.first_task, undefined, "the Assistant also sees no default task for this scene");
+  assert.ok(listed.some(one => one.first_task), "other scenes still offer their starting request");
   assert.ok(ready?.source.kind === "package" && !ready.in_use);
   const id = ready.source.plugin_id, said = { understanding: "想写点东西", title: "我的小刊", first_task: "列三个选题" };
   const own = await call(round, tools.propose, { ...said, plugins: [pages] });

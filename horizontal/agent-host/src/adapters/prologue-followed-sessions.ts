@@ -1,6 +1,7 @@
 import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentFollowedNews, AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isPartStep } from "../dispatch/parts.js";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -10,23 +11,26 @@ type State = ReturnType<Runtime["boards"]["get"]>["nodes"][number]["state"];
 const CELL: Record<AgentFollowedState, State> = { running: "running", waiting: "blocked", held: "ready", unknown: "needs-reconciliation" };
 
 /** The board lets a cell move only along its own lines, so some of these pass through another state on the way. */
-function towards(from: State, to: State): State {
+export function towards(from: State, to: State): State {
   if (to === "cancelled" || from === "waiting") return to;
   if (from === "running") return to === "ready" ? "waiting" : to;
   return from === "ready" ? "running" : "ready";
 }
 
-const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
+export const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 
 export type ToldSessions = ReadonlyMap<string, AgentFollowedSession & AgentFollowedNews>;
 
-/** The tasks that stand for sessions of other tools (115-6). The cell is the only record that a session is on a board. */
+/**
+ * The tasks that stand for sessions of other tools the person follows (115-6). The cell is the only record that a session is on a board. A step
+ * that was handed to a tool is held by its session just so, and is none of these: it ends with what was handed out (`prologue-outside-steps.ts`).
+ */
 export function followedSessionsPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore, told: Map<string, AgentFollowedSession & AgentFollowedNews>, changed: () => void): AgentFollowedSessionsCapability {
   const queue = createKeyedQueue();
   /** A session's changes land in the order they were told. */
   const inTurn = <T>({ session_key }: AgentFollowedSession, work: () => Promise<T>): Promise<T> => queue.run(session_key, work);
   /** The task on the conversation's board, and the one the project's board mirrors it with. */
-  const cells = (session: AgentFollowedSession) => runtime.boards.assignedTo(followedRef(session)).flatMap(({ ref, nodes }) => nodes.map(node => ({ ref, id: node.id })));
+  const cells = (session: AgentFollowedSession) => runtime.boards.assignedTo(followedRef(session)).flatMap(({ ref, nodes }) => nodes.flatMap(node => isPartStep(node.id) ? [] : [{ ref, id: node.id }]));
   const move = async (ref: ExactRef<"task-board">, id: string, to: State, note: string) => {
     for (let tries = 0;;) {
       const board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === id);
@@ -46,7 +50,7 @@ export function followedSessionsPort(runtime: Runtime, boards: ConversationBoard
   };
   return {
     list: async () => runtime.boards.refs().filter(ref => boards.owner(ref.id)?.kind === "conversation").flatMap(ref => runtime.boards.get(ref).nodes.flatMap(node => {
-      const session = ENDED_CELL.includes(node.state) ? undefined : followedOf(node);
+      const session = ENDED_CELL.includes(node.state) || isPartStep(node.id) ? undefined : followedOf(node);
       return session ? [session] : [];
     })),
     async find(session) {

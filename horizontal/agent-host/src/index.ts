@@ -23,13 +23,15 @@ export { eachRound, givenIn, letChosen, openPart, openThere, permitWork, replyIn
 export { endLeftGoing } from "./dispatch/left-going.js";
 export { askedNow, tellsOf } from "./dispatch/port.js";
 export type { KeepUp, PartKeeper } from "./dispatch/kept.js";
+export { followFolders } from "./dispatch/folders.js";
+export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
-export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow } from "./dispatch/port.js";
+export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
 export { callerTells, helpersAtWork } from "./dispatch/news.js";
 export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
-export { catalogueRoles, nameableRoles, namesRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
+export { catalogueRoles, nameableRoles, namesRole, outsideRole, toolOfRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
 export { DispatchSlots } from "./dispatch/slots.js";
 export { pluginReferenceKinds, projectReferenceKinds, type DeclaredReference } from "./plugin-reference-kinds.js";
 export { drawReviewDocument, drawReviewWords } from "./review-plugin-words.js";

@@ -8,6 +8,7 @@ import type { Dispatches } from "./dispatch.js";
 import { openThere, standingThere, standsAt, takenState } from "./hand-over.js";
 import { callerTells, newsHere, newsOfPart } from "./news.js";
 import { calledBy, handoutChanged, handoutOf, nextOf, openSteps, partSteps, standsAs, unstartedOf, workOfRound, worksFor } from "./parts.js";
+import type { OutsideParts } from "./outside.js";
 import type { DispatchConversation, DispatchScene, DispatchTakers, HandedBackNow } from "./port.js";
 
 export const RUNTIME = "prologue";
@@ -35,6 +36,7 @@ export interface PluginDispatchPorts {
   readonly limits: DispatchScene["limits"];
   /** The other plugins of the space that take work (dispatch/hand-over.ts). */
   readonly takers?: DispatchTakers;
+  readonly outside?: OutsideParts;
   /** Throws once the installation is stopped, removed or no longer granted (C-09). */
   assertActive(): void;
   /** Throws while the person does not let the plugin start rounds (`action:agent.run.start`): asked in the step that hands one of a part's over, as for the plugin's own. */

@@ -1,20 +1,21 @@
 import type { Runtime } from "@prologue/sdk";
-import type { AgentBoardTaskState, AgentFollowedSession } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentOutsideHolder } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardTaskState } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Node = ReturnType<Runtime["boards"]["get"]>["nodes"][number];
 
-const PREFIX = "external-session:";
+const PREFIX = "external-session:", WAITING = "waiting.";
 
 /**
- * Who holds the cell of a followed session: that session, which the runtime does not know. Held by someone, the cell is no
- * round's to take up, report on or hand over; the runtime finds it again by this holder.
+ * Who holds the cell of a session of another tool, be that one the person follows or one a part is done in: that session, which the runtime does
+ * not know. Held by someone, the cell is no round's to take up, report on or hand over; the runtime finds it again by this holder.
  */
-export const followedRef = ({ entry_id, session_key }: AgentFollowedSession) => ({ kind: "session" as const, id: `${PREFIX}${entry_id}:${session_key}`, revision: 1 });
+export const followedRef = ({ entry_id, session_key, waiting }: AgentOutsideHolder) => ({ kind: "session" as const, id: `${PREFIX}${entry_id}:${waiting ? WAITING : ""}${session_key}`, revision: 1 });
 
-export function followedOf({ assignee }: Pick<Node, "assignee">): AgentFollowedSession | undefined {
+export function followedOf({ assignee }: Pick<Node, "assignee">): AgentOutsideHolder | undefined {
   if (assignee?.kind !== "session" || !assignee.id.startsWith(PREFIX)) return undefined;
-  const [entry_id, session_key] = assignee.id.slice(PREFIX.length).split(":");
-  return { entry_id: entry_id!, session_key: session_key! };
+  const [entry_id, key] = assignee.id.slice(PREFIX.length).split(":") as [string, string];
+  return key.startsWith(WAITING) ? { entry_id, session_key: key.slice(WAITING.length), waiting: true } : { entry_id, session_key: key };
 }
 
 /** Where a followed session stands, from its cell; nothing once it is followed no more. */

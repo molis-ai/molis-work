@@ -14,6 +14,9 @@ export interface DispatchSlotsPorts {
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
 }
 
+/** A round at work in a folder: whose conversation it is in. */
+export interface RoundThere { readonly session_id: string; readonly plugin_id: string }
+
 /** In one of these a round gave its turn up and waits, for the person or whoever paused it. */
 const PARKED: ReadonlySet<AgentRunPhase> = new Set(["paused", "awaiting-input", "awaiting-review"]);
 type Wake = { grant(): void; withdraw?(): void; sealedByRuntime?: boolean; owner?: object; accepted?: number };
@@ -29,9 +32,11 @@ export class DispatchSlots {
   readonly #runs = new Map<string, { id: string; phase: AgentRunPhase }>();
   readonly #waiting = new Map<string, Wake>();
   readonly #resuming = new Map<string, Promise<void>>();
-  /** Where each has to be alone (`AgentHandout.alone_in`), and who is there now: from its place in line until its step is over (`leave`), also between its rounds and while it waits for the person, as what it changed so far stands half done. */
-  readonly #alone = new Map<string, string>();
+  /** Where each has to be alone (`AgentHandout.alone_in`), and who is there now: from its place in line until its step is over (`leave`), also between its rounds and while it waits for the person, as what it changed so far stands half done. `rounds`: no round may be at work there either, whoever's it is. */
+  readonly #alone = new Map<string, { readonly place: string; readonly rounds: boolean }>();
   readonly #there = new Map<string, string>();
+  /** The rounds at work where files are changed, by the place: what the runtime cannot hold back begins only once none is. */
+  readonly #at = new Map<string, Map<string, RoundThere>>();
   readonly #off: () => void;
   #closed = false;
 
@@ -40,13 +45,31 @@ export class DispatchSlots {
   }
 
   /** `there`: its step was begun before the Host started. */
-  alone(id: string, place: string, there = false): void {
-    this.#alone.set(id, place);
+  alone(id: string, place: string, { there = false, rounds = false }: { readonly there?: boolean; readonly rounds?: boolean } = {}): void {
+    this.#alone.set(id, { place, rounds });
     if (there && !this.#there.has(place)) this.#there.set(place, id);
   }
 
+  /** A round begins to change files there, or is over, or waits for an answer. */
+  arrives(place: string, run: string, who: RoundThere): void {
+    const at = this.#at.get(place) ?? new Map<string, RoundThere>();
+    this.#at.set(place, at.set(run, who));
+  }
+  departs(place: string, run: string): void {
+    const at = this.#at.get(place);
+    if (!at?.delete(run)) return;
+    if (!at.size) this.#at.delete(place);
+    this.#fill();
+  }
+
+  /** The part that has a place to itself, of those no round may be beside. */
+  aloneAt(place: string): string | undefined {
+    const id = this.#there.get(place);
+    return id !== undefined && this.#alone.get(id)?.rounds ? id : undefined;
+  }
+
   leave(id: string): void {
-    const place = this.#alone.get(id);
+    const place = this.#alone.get(id)?.place;
     this.#alone.delete(id);
     if (place === undefined || this.#there.get(place) !== id) return;
     this.#there.delete(place);
@@ -55,14 +78,19 @@ export class DispatchSlots {
 
   /** The one at work where this one has to be alone, if another is. */
   behind(id: string): string | undefined {
-    const place = this.#alone.get(id), other = place === undefined ? undefined : this.#there.get(place);
+    const place = this.#alone.get(id)?.place, other = place === undefined ? undefined : this.#there.get(place);
     return other === id ? undefined : other;
   }
-  #taken(id: string): boolean { return this.behind(id) !== undefined; }
+  /** The round that is at work there, where this one may be beside none. */
+  behindRound(id: string): RoundThere | undefined {
+    const at = this.#alone.get(id);
+    return at?.rounds ? this.#at.get(at.place)?.values().next().value : undefined;
+  }
+  #taken(id: string): boolean { return this.behind(id) !== undefined || this.behindRound(id) !== undefined; }
 
   #begins(id: string): void {
     this.#active.add(id);
-    const place = this.#alone.get(id);
+    const place = this.#alone.get(id)?.place;
     if (place !== undefined) this.#there.set(place, id);
   }
 
@@ -188,6 +216,7 @@ export class DispatchSlots {
     this.#waiting.clear();
     this.#alone.clear();
     this.#there.clear();
+    this.#at.clear();
     this.#active.clear();
     this.#runs.clear();
   }

@@ -576,7 +576,7 @@ export interface AssistantWorkView {
   /** Whom the person named with their last words and nothing was given to, once all that came of those words is over. */
   not_handed?: readonly AssistantNamed[];
   /** Only steps observed on this parent's board and still held by the delegated session. */
-  delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; /** Who does it, where that is not the Assistant itself: the plugin it went to, or the role it was given to. */ by?: { readonly title: string; readonly plugin?: true }; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
+  delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; /** Who does it, where that is not the Assistant itself: the plugin it went to, or the role it was given to. */ by?: { readonly title: string; readonly plugin?: true; /** Another AI tool on this computer, and the session it works in once there is one: that is where the part is seen, as no work here is it. */ readonly tool?: { readonly entry_id: string; readonly session_key?: string } }; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
   /** Changes still running at their owner when a round stopped or ran out of time, and what the owner finally did. */
@@ -632,14 +632,15 @@ export function folderQuestion(questions?: readonly import("./agent-interaction.
 }
 
 /**
- * Somebody the person named with @ for one message, by the name they saw. `id`: a role's, as the roles directory has it, or `plugin:<uuid>` for a
- * plugin that takes work; which of its ways is meant their words say. It lets nothing happen by itself (S-agent-handover).
+ * Somebody the person named with @ for one message, by the name they saw. `id`: a role's, as the roles directory has it, `plugin:<uuid>` for a
+ * plugin that takes work, whose ways their words choose between, or `tool:<entry>` for another AI tool on this computer. It lets nothing happen by itself (S-agent-handover).
  */
 export interface AssistantNamed { id: string; title: string }
 
-/** One row of what @ offers: a role that works here, or a plugin that takes work, each once. */
+/** One row of what @ offers: a role that works here, a plugin that takes work or a tool on this computer, each once. */
 export interface AssistantNameable extends AssistantNamed {
   plugin?: true;
+  tool?: true;
   /** Why it can take nothing now, in words. It can still be named: the Assistant says so and offers a way on. */
   problem?: string;
 }

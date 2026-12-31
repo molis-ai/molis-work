@@ -7,7 +7,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { onDemandTextMaterial, unreadMaterial, UNREAD_NOW, planTextMaterial, type AgentActionClient, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { catalogueRoles, type RolePlaces } from "../dispatch/roles.js";
+import { catalogueRoles, outsideRole, type RolePlaces } from "../dispatch/roles.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 
 /**
@@ -155,12 +155,14 @@ export function roundMethods(skills: readonly SkillCatalogEntry[], listed: (entr
 /**
  * Who this round may hand a part of its work to: the roles of the space that can take it now, each by the id `delegate-work` takes. The
  * same list for every Agent (dispatch/roles.ts). `works`: where such a part is done, here or in the plugin of that name; `folders`: the ones
- * it may be done in there, when there is more than one. `only`: the one plugin this round may hand work to.
+ * it may be done in there, when there is more than one. The other AI tools on this computer come last (`tool`). `only`: the one plugin this round may hand work to.
  */
 export function roundRoles({ catalog, places }: { readonly catalog?: CharacterRoleCatalog | null; readonly places?: RolePlaces } = {}, only?: string): AgentTextMaterial | undefined {
   const rows = (catalog ? catalogueRoles(catalog, places) : []).filter(({ available, role }) => available && (only === undefined || role.works?.plugin_id === only));
-  return rows.length ? roundDirectory("roles", JSON.stringify(rows.map(({ role: { ref, title, works }, purpose, changes_files, read_only }) => ({ id: characterRefKey(ref), title, ...(purpose ? { purpose } : {}), ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}), works: works ? works.title : "here",
-    ...(works && works.folders.length > 1 ? { folders: works.folders.map(folder => folder.name) } : {}) })))) : undefined;
+  const tools = only === undefined ? places?.tools ?? [] : [];
+  return rows.length || tools.length ? roundDirectory("roles", JSON.stringify([...rows.map(({ role: { ref, title, works }, purpose, changes_files, read_only }) => ({ id: characterRefKey(ref), title, ...(purpose ? { purpose } : {}), ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}), works: works ? works.title : "here",
+    ...(works && works.folders.length > 1 ? { folders: works.folders.map(folder => folder.name) } : {}) })),
+    ...tools.map(({ tool, title, folders }) => ({ id: outsideRole(tool), title, tool: true, changes_files: true, ...(folders.length > 1 ? { folders: folders.map(folder => folder.name) } : {}) }))])) : undefined;
 }
 
 export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalogue",

@@ -28,6 +28,7 @@ import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
+import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
 import { createChecksDesk } from "../checks/desk.js";
@@ -500,6 +501,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
   roundChecks.register(runtime);
+  if (options.folderAlone) registerFolderAlone({ runtime, index, state, alone: options.folderAlone });
   runtime.hooks.register({ id: "molis-network", event: "tool-before", blocking: true, handler: context => roundNetwork.toolVerdict(context) });
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
@@ -643,6 +645,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
+    networkOpen: (session_id: string) => roundNetwork.open(session_id),
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {

@@ -15,6 +15,11 @@ export function permissionScopeForProject(projectId: string | null | undefined):
   return projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
 }
 
+/** Whom an Agent hands a part of its work to: another plugin, or another AI tool on this computer (`external-tools.ts`), by the name the person knows it by. */
+export type HandsTo = { readonly plugin_id: string; readonly tool?: never; readonly title: string } | { readonly tool: string; readonly plugin_id?: never; readonly title: string };
+/** What a lasting yes to it is kept under (`capability.handWork`). No plugin's UUID reads like a tool's. */
+export const handsToKey = (to: Pick<HandsTo, "plugin_id" | "tool">): string => to.tool === undefined ? to.plugin_id! : `tool:${to.tool}`;
+
 /** The stable string key of a scope: what is stored, what `onRevoked` carries, and the opaque scope the Prologue permission port is given. */
 export type PermissionScopeKey = "home" | `partition:${string}`;
 
@@ -468,11 +473,11 @@ export const capability = {
    */
   renewTrial: "plugin:renew-trial",
   /**
-   * The AI of one plugin (or the Assistant) may hand parts of its work to another plugin (115-2A 2A-3): the person's 「以后都行」 on the card that
-   * asks, a lasting allow in that project under the plugin that hands out. It is looked at right before each hand-out; withdrawn, the next one
-   * asks again and what was handed over goes on. Without it every hand-out asks (S-agent-handover).
+   * The AI of one plugin (or the Assistant) may hand parts of its work to another plugin (115-2A 2A-3) or to another AI tool on this computer (115-12),
+   * each named by `handsToKey`: the person's 「以后都行」 on the card that asks, a lasting allow in that project under the plugin that hands out. It is
+   * looked at right before each hand-out; withdrawn, the next one asks again and what was handed over goes on. Without it every hand-out asks (S-agent-handover).
    */
-  handWork: (pluginUuid: string) => `hand:${pluginUuid}` as const,
+  handWork: (to: string) => `hand:${to}` as const,
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   /**
    * The person's switch for the Assistant to publish from the personal space into one project (batch 111-1 §4): a lasting allow under
@@ -494,7 +499,7 @@ export const capability = {
 
 /**
  * What is asked for again before each use, so taking it back refuses the next one and stops no turn: using the side panel (each look and act),
- * handing work to another plugin, and who may use the person's memories or open one card of them (`capability.memoryUse`, `memoryCard`, before
+ * handing work to another plugin or tool, and who may use the person's memories or open one card of them (`capability.memoryUse`, `memoryCard`, before
  * each memory is handed over).
  */
 export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateLocalPage || name === capability.operateComputer

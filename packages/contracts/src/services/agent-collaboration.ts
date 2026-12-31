@@ -214,12 +214,12 @@ export interface AgentCollaborationPort {
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
   boards?: AgentConversationBoardPort;
   /**
-   * Ask the person, in the review queue, whether a part of a round under way may go to another plugin, or into which folder there: the round
+   * Ask the person, in the review queue, whether a part of a round under way may go to another plugin or tool, or into which folder there: the round
    * waits for them like at any approval. Their yes with the folder they chose, or undefined for a no, a stopped round or a closed queue. A no
    * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
    * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
    */
-  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true }):
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: import("../platform/permissions.js").HandsTo; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true }):
     Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
@@ -284,6 +284,20 @@ export interface AgentHandoutPending {
   looks?: true;
 }
 
+/** A part another AI tool on this computer does, in a session of its own (`AgentHandout.outside`). */
+export interface AgentOutsidePart {
+  /** The tool, by its entry in the external tool registry, and its name then. */
+  readonly tool: string;
+  readonly title: string;
+  readonly workspace_id: string;
+  /** The session it works in, once the tool has made it: that one alone may be told more or stopped from here. */
+  readonly session_key?: string;
+  /** Per step, the message it was started with, written down before the tool is started or told: a step that has one is never sent a second time. */
+  readonly sent?: Readonly<Record<string, string>>;
+  /** Why the last step of it that did not get done did not, for the person to read. `began`: the tool was at work by then, and what it changed is there. */
+  readonly failed?: { readonly node_id: string; readonly reason: AgentUnstartedReason; readonly began?: true };
+}
+
 /** What a conversation handed to another one, kept with the conversation that did (`SessionIndex.handed_out`). */
 export interface AgentHandout {
   /** The step it was handed out as, on that conversation's board. Following it up adds steps named after this one. */
@@ -316,10 +330,12 @@ export interface AgentHandout {
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;
-  /** It works in another plugin, and the person let it go there this one time: following it up needs no other yes. */
+  /** It works in another plugin or tool, and the person let it go there this one time: following it up needs no other yes. */
   let_once?: true;
-  /** It changes files in another plugin: that plugin and the folder, where one part at a time is at work. */
+  /** It changes files: the folder, where one at a time is at work, whoever does it. */
   alone_in?: string;
+  /** Another tool does it. No conversation here is the part then, and `part_id` names it alone. */
+  outside?: AgentOutsidePart;
   pending?: AgentHandoutPending;
   /** This step of it ended before anything ran on it, and not by the person: whoever handed it out withdrew it, or it could not be started (`failure`: why, for the person to read). */
   unstarted?: { node_id: string; failure?: AgentUnstartedReason };
@@ -378,6 +394,9 @@ export interface AgentHandoutSession {
     /** Whose work it is (`AgentStartExecution.pieces_of_work`). */ readonly pieces_of_work?: readonly import("../platform/actions.js").PieceOfWork[] }[];
 }
 
+/** A session another tool keeps, as the holder of a step: by the key Sessions knows it by, or, before the tool has made it, by the part's own id (`waiting`). */
+export interface AgentOutsideHolder { readonly entry_id: string; readonly session_key: string; readonly waiting?: true }
+
 /** The durable record of what conversations handed out. Reads are synchronous over what `load` brought in: a guard asks in the tick it writes in. */
 export interface AgentHandoutsPort {
   load(session_id: string): Promise<void>;
@@ -407,6 +426,8 @@ export interface AgentHandoutsPort {
   pick(session_id: string, chosen: import("./agent-host-start.js").AgentChosenNow): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
   parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
+  /** Every part another tool has that is not over, by the conversation that handed it out, which is loaded, whether or not its plugin runs. */
+  outside(): Promise<ReadonlyArray<{ readonly giver: string; readonly board: string; readonly handout: AgentHandout & { readonly outside: AgentOutsidePart } }>>;
   /** Every part another plugin took that is not over, by the two conversations, which are loaded, and its first step, whether or not either plugin runs. */
   taken(): Promise<ReadonlyArray<{ readonly giver: string; readonly part: string; readonly node_id: string }>>;
 }
@@ -435,7 +456,12 @@ export interface AgentConversationBoardPort {
    * the last wait's result, or while the step waits on a wait its round armed. When the wait cannot be armed after the
    * step was added, the step is ended again (`cancelled`), the one above waits again for what it waited for, and the error is thrown.
    */
-  add(input: { taskboard_id: string; node_id: string; session_id: string; title: string; under?: string | null; wait_reason?: string }): Promise<void>;
+  add(input: { taskboard_id: string; node_id: string; /** `AgentOutsideHolder`: a tool's session holds it, which the runtime does not know: only `outside` moves it. */ session_id: string | AgentOutsideHolder; title: string; under?: string | null; wait_reason?: string }): Promise<void>;
+  /**
+   * What became of a step a tool's session holds: under way (`by`: in the session it has now), `blocked` while the tool asks the person something, or over as that ended. `person`: whose doing a stop was.
+   * A step that is over, or that somebody else has by now, is left as it is, and answers false.
+   */
+  outside(input: { taskboard_id: string; node_id: string; to: "running" | "blocked" | "succeeded" | "failed" | "cancelled"; note: string; by?: AgentOutsideHolder; person?: string }): Promise<boolean>;
   read(taskboard_id: string): Promise<AgentBoardCell[]>;
   /** The step the latest round of this session stands on, or left under way; none for a round that took up no step. */
   standing(taskboard_id: string, session_id: string): string | undefined;

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExactRef, Runtime } from "@prologue/sdk";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView, AgentFollowedNews, AgentFollowedSession } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -57,6 +58,9 @@ function addedIn(board: Board, node: Node): AgentBoardTask["added_in"] {
   return listed ? { run_id: run, model_call_id: modelCall } : undefined;
 }
 
+/** A task that stands for a session the person follows, and not for a part handed to a tool, which is under way and over like any part. */
+const pinned = (node: Node) => followedOf(node) !== undefined && !isPartStep(node.id);
+
 /** A subtask's title: its key is its parent's name, a dot, then the title it was opened with. */
 export const subtaskTitle = (child: { readonly key: string }) => child.key.slice(child.key.indexOf(".") + 1);
 
@@ -69,7 +73,10 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     if (!who) return undefined;
     // A step that waits for one is that session's to go on with, as far as the person sees.
     const awaited = awaitedSessionOf(runtime, board.ref.id, node), followed = followedOf(node) ?? (awaited === undefined ? undefined : told.get(awaited));
-    if (followed) return { kind: "external", ...followed, ...told.get(followed.session_key), open: { surface: EXTERNAL_SESSION_SURFACE, id: followed.session_key } };
+    if (followed) {
+      const { entry_id, session_key } = followed, name = externalTool(entry_id)?.display_name, news = told.get(session_key);
+      return { kind: "external", ...(news ?? { entry_id, session_key, ...(name ? { tool: name } : {}) }), ...("waiting" in followed && followed.waiting ? {} : { open: { surface: EXTERNAL_SESSION_SURFACE, id: session_key } }) };
+    }
     if (who.kind === "human") return { kind: "person", actor_id: who.id };
     if (who.kind === "character") return { kind: "role", character_id: who.id };
     const other = others.get(who.id);
@@ -101,7 +108,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
   };
   // A step the person reworded is shown as the one that stands in its place, never beside it, unless it was taken up again.
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
-  const shown = boardOrder(board).filter(node => node !== root && !(node.state === "cancelled" && replaced.has(node.id)) && !neverStood(board, node) && (!followedOf(node) || followedState(node)));
+  const shown = boardOrder(board).filter(node => node !== root && !(node.state === "cancelled" && replaced.has(node.id)) && !neverStood(board, node) && (!pinned(node) || followedState(node)));
   const tasks = shown.map((node): AgentBoardTask => {
     const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = latestOf(node), holder = holderOf(node);
     const from = handedOver(node, board.ref.id) && sessionOf(node.from!.board);
@@ -122,7 +129,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const added = addedIn(board, node);
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : addedByPerson(node) ? "person" : "host",
-      state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : write === "unknown" ? "checking" : stopped || write ? "held" : stateOf(node),
+      state: pinned(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : write === "unknown" ? "checking" : stopped || write ? "held" : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(job ? { job, holder: { kind: "job" as const, plugin_id: job.action.provider_id } } : holder ? { holder } : {}),

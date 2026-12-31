@@ -4,6 +4,7 @@ import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-w
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
+import type { OutsideParts } from "./outside.js";
 import type { DispatchRole } from "./roles.js";
 import type { DispatchSlots } from "./slots.js";
 
@@ -11,7 +12,8 @@ import type { DispatchSlots } from "./slots.js";
  * A conversation hands a part of its work to another conversation of the same scene. The platform owns the hand-out: the step on the board,
  * the permissions it stands on, the queue, what comes back and what is asked. A scene (whoever has the conversations) only says what its
  * conversations are, and opens and runs them. A part whose role works in another plugin is a conversation of that plugin's, reached only by
- * what that plugin takes work with (`DispatchTakers`); everything else about it is the same.
+ * what that plugin takes work with (`DispatchTakers`); everything else about it is the same. What another AI tool on this computer does is no
+ * conversation here at all (`OutsideParts`), but is handed out, asked for, waited for and brought back the same way.
  */
 
 /** What the materials a round opens with say of the endings and questions behind them, by receipt. `returned`: its own helpers that ask while it waits for a part. */
@@ -60,6 +62,44 @@ export interface DispatchTaker {
   readonly folder: string | null;
   /** Of one that can take no work now, where that was asked for (`why`): its ways as its Manifest has them, and the reason in words for the person. */
   readonly idle?: { readonly roles: DispatchTaker["roles"]; readonly problem: string };
+}
+
+/** Another AI tool on this computer that work can be handed to, as it is now: the person has it, lets Molis read its sessions, and Molis can start it. */
+export interface OutsideTool {
+  /** Its entry in the external tool registry, and its name. */
+  readonly tool: string;
+  readonly plugin_id?: never;
+  readonly title: string;
+  /** The project's folders its AI may change, where the tool's sessions may be read. */
+  readonly folders: DispatchTaker["folders"];
+  readonly folder: string | null;
+}
+
+/** How a run of a tool ended: it was through, it was stopped, or it could not go on, and why. */
+export type OutsideEnd = { readonly as: "done" | "stopped" } | { readonly as: "failed"; readonly why: unknown };
+export interface OutsideMessage { readonly message_id: string; readonly text: string }
+
+/**
+ * The other AI tools on this computer, over the service that keeps their sessions (apps/local-host `outside-tools.ts`). Work goes to one in a session
+ * that is made for it, under the person's own account and that tool's own settings, and never into a session the person has there.
+ */
+export interface OutsideTools {
+  /** Read anew each time. */
+  list(space: string): Promise<readonly OutsideTool[]>;
+  /** The check that the tool may still be started in this folder, or its session told more: asked in the tick something is sent to it. */
+  standing(space: string, at: { readonly tool: string; readonly workspace_id: string }): Promise<() => void>;
+  /** Starts the tool on a session of its own. `made` hears its key before anything is sent to it. Resolves once the tool has the message. */
+  begin(space: string, at: { readonly tool: string; readonly workspace_id: string }, given: OutsideMessage & { readonly title: string }, made: (session_key: string) => Promise<void>, assertCurrent: () => void): Promise<{ readonly over: Promise<OutsideEnd> }>;
+  /** Goes on in the session it has: its next turn, or, while it is at work, what is added to this one. */
+  more(space: string, session_key: string, given: OutsideMessage, assertCurrent: () => void): Promise<{ readonly over: Promise<OutsideEnd> }>;
+  /** Ends its turn and what that started. Nothing happens to one that is not at work. */
+  stop(session_key: string): Promise<void>;
+  /** Whether it asks the person something now. */
+  asks(session_key: string): boolean;
+  /** Hear each time where one of its sessions stands changed. */
+  watch(changed: (session_key: string) => void): () => void;
+  /** By the tool's own record: what it said last after that message, and whether it was through with it. */
+  read(space: string, session_key: string, message_id: string): Promise<{ readonly text?: string; readonly over: boolean }>;
 }
 
 /** Where a part is to be done in another plugin. */
@@ -122,6 +162,8 @@ export interface DispatchScene {
   /** Whose conversations these are: the plugin, or the Assistant, the person lets hand work to another. */
   readonly plugin_id: string;
   readonly takers?: DispatchTakers;
+  /** The parts the other AI tools on this computer do, for the whole Home; absent, none can be handed to one from here. */
+  readonly outside?: OutsideParts;
   readonly slots: DispatchSlots;
   readonly host: () => Promise<AgentHost>;
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };

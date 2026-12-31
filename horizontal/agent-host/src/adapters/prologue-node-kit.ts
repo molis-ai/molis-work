@@ -43,6 +43,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
    */
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
+  /** Whether another AI tool on this computer has that folder of a project to itself now (`dispatch/outside.ts`). */
+  folderAlone?(workspace_id: string): boolean;
   /** SDK configuration is fixed when the Home starts its runtime. */
   budgets?: AssistantBudgets;
   /**

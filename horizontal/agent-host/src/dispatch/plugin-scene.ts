@@ -63,7 +63,7 @@ export type { OwnCall, OwnControl, OwnTold, PluginDispatchPorts };
 function buildDispatchScene(state: PluginSceneState): DispatchScene {
   const { host, ports, adapter, boards } = state, { owner } = ports, { handouts } = boards;
   return {
-    plugin_id: owner.plugin_id, ...(ports.takers ? { takers: ports.takers } : {}),
+    plugin_id: owner.plugin_id, ...(ports.takers ? { takers: ports.takers } : {}), ...(ports.outside ? { outside: ports.outside } : {}),
     slots: ports.slots, failures: ports.failures, limits: ports.limits, host: async () => host,
     conversation: id => conversationOf(state, id),
     parentOf: part => { const id = part.handed_on && handouts.conversationOf(part.handed_on); return id ? conversationOf(state, id) : undefined; },

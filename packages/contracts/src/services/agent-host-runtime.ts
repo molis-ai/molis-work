@@ -40,7 +40,7 @@ export type AgentBoardHolder =
   | { readonly kind: "person"; readonly actor_id: string }
   /** Background work of a plugin's action (`background_job`): the plugin does it, no session and no round. */
   | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
-  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession & Partial<AgentFollowedNews>);
+  | ({ readonly kind: "external"; /** Where the session is shown; none while a part waits for its turn and there is no session yet. */ readonly open?: { readonly surface: string; readonly id: string } } & AgentFollowedSession & Partial<AgentFollowedNews>);
 
 /** The current attempt at a task: the session and round doing it. What was done is read when a person opens the task (`AgentBoardStepWork`). */
 export interface AgentBoardAttempt {
@@ -438,6 +438,8 @@ export interface AgentRuntimeAdapter {
    * Absent, commands have no sandbox to run in.
    */
   commandSandbox?(): boolean;
+  /** Whether a conversation's work may reach the network now, by the person's switches for its project and for itself. Asked in the tick something would go out. Absent, nothing may that only this could keep in. */
+  networkOpen?(session_id: string): boolean;
   /**
    * The person's informed decision to let commands run while this computer has no working system sandbox (D-28, 65-0), handed to the
    * Runtime's Host as it changes: it applies to the commands that follow, and withdrawing it stops the commands still running without

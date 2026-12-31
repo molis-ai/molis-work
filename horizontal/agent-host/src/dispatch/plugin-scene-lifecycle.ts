@@ -367,6 +367,7 @@ export async function endSessionParts(state: PluginSceneState, session: string, 
   await state.boards.handouts.load(session);
   const of = conversationOf(state, session);
   if (!of?.board || of.handed_on) return;
+  await state.dispatches.scene.outside?.stopAll(session, control, state.ports.owner.actor_id, rounds);
   const all = state.dispatches.returns.parts(state.boards, of), parts = rounds ? all.filter(({ part, handout }) => { const at = worksForPart(state, part, handout); return at && rounds.some(round => round.run_id === at.run_id); }) : all;
   if (!parts.length) return;
   if (parts.length === all.length) await inHandoutEffect(state.adapter, control, () => state.boards.hold({ taskboard_id: of.board!, note: "The user put this conversation away" }));

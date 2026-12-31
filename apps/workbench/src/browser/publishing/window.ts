@@ -7,9 +7,10 @@ import type {
   PushWithdrawResult,
 } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { SearchReferenceCandidate, SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
+import type { SearchReferenceCandidate } from "@molis-ai/molis-work-contracts/services/search";
 import { escapeHtml, icon, listArg, renderButton, renderCheckbox, renderSkeleton, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginTitles } from "../../client-directory.js";
+import { searchReferences } from "../reference-search.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { PublishingFlow } from "./personal.js";
 import { latestRead, sameSubject, type PublishSubject, type PublishingHost, type PublishingRequest, type ToPublish, type ToPublishItem } from "./ports.js";
@@ -289,7 +290,7 @@ async function findPublishCandidates(root: HTMLElement, m: PublishModel, query: 
   if (!query.trim()) return;
   await new Promise((resolve) => setTimeout(resolve, 160));
   if (m.finding !== request) return;
-  const answer = await molisWorkRequest<SearchReferencesResponse>(m.host.route("/api/search/references"), { body: { kinds: m.host.kinds(), query, limit: 20 }, readOnly: true })
+  const answer = await searchReferences(m.host.route, { kinds: m.host.kinds(), query, limit: 20 })
     .then(({ candidates }) => ({ found: candidates }), (problem: unknown) => ({ found: null, problem }));
   if (m.finding !== request) return;
   m.finding = { query, ...answer };

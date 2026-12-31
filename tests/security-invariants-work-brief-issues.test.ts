@@ -4,12 +4,12 @@ import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
-import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
@@ -27,7 +27,7 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
   for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) { const value = await read(); if (value) return value; }
   throw new Error(`Never came: ${what}`);
 }
-async function world(t: TestContext, script: Reply[], space: "project" | "personal" = "project") {
+async function world(t: TestContext, script: Reply[], space: "project" | "personal" = "project", fixtures: PluginDefinition[] = []) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "brief-issue-host-"))), seen: ModelWire[] = [];
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
@@ -35,7 +35,7 @@ async function world(t: TestContext, script: Reply[], space: "project" | "person
     const next = await script.shift()?.(body) ?? "Done.";
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
-  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined }), project = space === "personal" ? await f.personal([WORK_BRIEF_PLUGIN_ID]) : await f.project("Screening", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
+  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined, ...(fixtures.length ? { pluginFixtures: { project: fixtures } } : {}) }), project = space === "personal" ? await f.personal([WORK_BRIEF_PLUGIN_ID]) : await f.project("Screening", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
   const by = person([...WORK_BRIEF_WRITE, ...RISK_WRITE, "agent:run", "notifications:write"], project.project_id), client = f.host.actionClient(project.reference);
   await f.host.inspectActions(by, project.reference);
   const action = bindActionClient(client, () => by), view = () => action.invoke(issueActions.read, {}) as Promise<IssuesView>;
@@ -178,6 +178,23 @@ test("C-09 in the personal space, a project ticked and unticked again while the 
   go();
   const { issues, runs } = await w.settled();
   assert.deepEqual([issues.items, runs.map(run => run.problem?.text)], [[], [{ owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]);
+});
+
+test("a source that cannot be read as an issue is written is named in it, by what the Host offers then, and the next one is asked to go back for it", { timeout: 120_000 }, async t => {
+  const LEDGER = "5b0f6a1e-3c2d-4e5f-8a9b-1c2d3e4f5a71", down = { now: false }, look: ActionDefinition = { capability_id: "ledger.look", operation: "query", action: { title: "Read the ledger", description: "Reads the ledger.", kind: "query", effect: "read", scope: "project",
+    audiences: ["user", "agent"], permissions: ["storage:private"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const ledger: PluginDefinition = { manifest: { plugin_uuid: LEDGER, name: "Ledger", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] }, permissions: [{ permission: "storage:private", reason: "Keeps the ledger" }], actions: [look] },
+    start: async () => ({ actions: [bindActionHandler(look, async () => ({}), { availability: () => down.now ? { available: false, code: "ledger.down", reason: "Not signed in", text_key: "common.error.unavailable" } : { available: true } })] }) };
+  const answer: Reply = () => ({ name: "report-round", input: { changed: true, claims: [{ text: "The gate is closed." }] } }), w = await world(t, [answer, () => "Handed in.", answer, () => "Handed in.", answer, () => "Handed in."], "project", [ledger]);
+  const { rhythm_id } = await w.rhythm(), write = async () => { await w.action.invoke(issueActions.write, { rhythm_id }); return (await w.settled()).issues.items[0]!.issue; };
+  const first = await write();
+  down.now = true;
+  const second = await write(), from = w.seen.length;
+  down.now = false;
+  const third = await write(), gap = { source: LEDGER, name: { literal: "Ledger" }, since: first.to };
+  assert.deepEqual([first.gaps, second.gaps, third.behind], [[], [gap], [gap]]);
+  assert.match(JSON.stringify(w.seen[from]!.messages), /Ledger/u, "the round is asked to go back for it");
 });
 
 test("C-11 what the person has left alone is not read for an issue, and the issue says so", { timeout: 120_000 }, async t => {

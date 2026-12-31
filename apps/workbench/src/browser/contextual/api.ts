@@ -9,7 +9,7 @@ import type {
   SurfaceFocus,
   SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { searchReferences } from "../reference-search.js";
 import type { workRecordsFactory } from "../shell/plugin-event-recovery.js";
 
 export interface PaneHost {
@@ -96,10 +96,11 @@ export function pendingRequest(pending: Map<string, string>, key: string, initia
 }
 
 export function createContextApi(route: (path: string) => string) {
+  const failureText = () => globalThis.t.text("workbench.context-actions.can-t-do-that-right-now-try-again");
   function post<T>(path: string, body: object, signal?: AbortSignal, page?: string) {
     return molisWorkRequest<T>(route(path), {
       body, signal, ...(page ? { headers: { "x-molis-context-page": page } } : {}),
-      fallback: globalThis.t.text("workbench.context-actions.can-t-do-that-right-now-try-again"),
+      fallback: failureText(),
     });
   }
   return {
@@ -118,9 +119,13 @@ export function createContextApi(route: (path: string) => string) {
     make: (draft: Pick<ContextualDraft, "action" | "intake_id">, inputs: readonly object[]) =>
       post<{ made: MadeOne[] }>("/api/contextual/make", { action: draft.action, intake_id: draft.intake_id, inputs }),
     find: (focus: SurfaceFocus, query: string, signal: AbortSignal) => post<Found>("/api/contextual/find", { focus, query }, signal),
-    references: (kinds: readonly string[], query: string, signal: AbortSignal) =>
-      post<SearchReferencesResponse>("/api/search/references", { kinds, query }, signal).then(({ candidates, status }): Found => ({ indexing: status === "indexing", targets: candidates.map(({ kind, id, label, plugin_title }) => ({
-        subject: { kind, id }, title: label, plugin_title, verb: "", action: { capability_id: "", provider_id: "" } })) })),
+    references: async (kinds: readonly string[], query: string, signal: AbortSignal): Promise<Found> => {
+      const { candidates, status } = await searchReferences(route, { kinds, query }, { signal, fallback: failureText() });
+      const targets = candidates.map(({ kind, id, label, plugin_title }) => ({
+        subject: { kind, id }, title: label, plugin_title, verb: "", action: { capability_id: "", provider_id: "" },
+      }));
+      return { indexing: status === "indexing", targets };
+    },
     put: (focus: SurfaceFocus, target: Target) => post<MadeOne>("/api/contextual/put", { focus, target: target.subject, action: target.action }),
     undo: (undo_token: string) => post("/api/contextual/undo", { undo_token }),
     dismissUndo: (undo_token: string) => molisWorkRequest(route("/api/contextual/undo"), {

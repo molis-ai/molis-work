@@ -759,12 +759,12 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       const record = repeatPartitionDue(home, owner, entryKey, timing);
       return record && entry(record);
     },
-    watch(entryKey, { subject, quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms) }) {
+    watch(entryKey, { subject, quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms), under_way }) {
       assertActive();
       assertPluginActionCurrent(instance);
       // Asked again before what changed is handed over (`deliverDue`).
       if (subject.plugin_uuid !== manifest.plugin_uuid) instance.requireGrant(ACTIONS_DELEGATE_PERMISSION);
-      watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms });
+      watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms, ...(under_way === true ? { under_way } : {}) });
     },
     cancel(entryKey) {
       assertActive();

@@ -2,7 +2,7 @@ import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { homeFrameFrom, sideFrameFrom } from "./pane-messages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { objectsOf } from "../home/objects.js";
+import { objectsOf } from "../reference-search.js";
 import { directorySurface, readClientPluginDirectory } from "../../client-directory.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { directoryWidth } from "./directory-width.js";

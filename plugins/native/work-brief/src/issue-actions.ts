@@ -12,7 +12,7 @@ export interface RhythmView extends Omit<Rhythm, "for_plugins"> { kind: IssueKin
 /** One line of the list: an issue as it reads, without its body. */
 export interface IssueLine { brief_id: string; revision: number; title: string; written_at: string; issue: IssueFacts; opening: string | null }
 /** An issue that is being written, or was not. `doing`: the source it looks something up at now, by the platform's record of its steps. */
-export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null;
+export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null; /** Its conversation stands still until the person goes on with it. */ waits?: true;
   looked?: readonly { name: OwnedTextRef; state: "reading" | "read" | "failed" | "refused" }[] }
 export interface MissedLine { rhythm_id: string; kind: IssueKind; due_at: string }
 export interface IssuesView { rhythms: RhythmView[]; /** The person's own content, and whether issues here are written from it. */ reads: { permission: PrivateRead; on: boolean }[]; runs: RunLine[]; missed: MissedLine[]; latest: IssueLine[]; issues: Page<IssueLine>;

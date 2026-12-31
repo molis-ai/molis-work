@@ -14045,7 +14045,7 @@
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-behind.title": "定時実行の依頼元を確認",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-behind.description": "この呼び出しの背後にある他のプラグインを示します。書かれた結果は依頼元にも渡るため、その回は依頼元も読める内容だけを読みます。",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.title": "定時実行した会話を停止",
-    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "このプラグインが定時に開始し、まだ実行中の処理を停止します。その会話であなたが続けたやり取りには影響しません。",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "このプラグインが定時に開始し、まだ実行中またはあなたの対応を待っている処理を停止します。その会話であなたが続けたやり取りには影響しません。",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "関連するアシスタントタスクを確認",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.description": "対象に関連するアシスタントタスクの状態と結果リンクを一覧表示します。会話や資料の本文は含みません。",
     "workbench.capability-library.system-assistant-rules--assistant-search-entries.title": "検索対象の会話を一覧表示",

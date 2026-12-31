@@ -408,7 +408,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 ### 15.4 宿主
 
 - **agent-host**：投影带类型的题；回答经同一个 `answerPending`；SDK 的逐题错误映射成 `agent.answer_invalid`；配置 `inputWaitTtlMs`（§16 D5）与 `questionTypes`。
-- **对象候选**：注册一个只读动作（`interaction.references.search`），按种类、范围从现有搜索与对象主人读出当前有权限的候选；提交时宿主经对象主人逐个再读一遍（与 `readReferences` 同一做法），通过后才交给 SDK。
+- **对象候选**用只读动作 `search.references@1`，按种类和范围查找本人有权限读取的对象。工作台、项目选择页、子任务、首页、情境条和发布页向 `/api/search/references` 提交查询时都标明只读。断线后可重试，不要求核对写入结果，也不计入待保存操作。提交回答时宿主仍向对象主人逐个复核，确认可读后才交给 SDK。
 - **草稿**：未提交的填写归 Molis，按 `(run, pending_id, revision)` 存在问题的主人那里（助理存它的库；Coding 沿用现有草稿）。状态刷新只合并「没被人改过」的字段，不覆盖正在填的。
 - **操作卡记录**：从 `AssistantService` 拆出操作卡协作者（W5-10 的形状），按 Run 的主人（助理工作、Coding 会话…）记录；Coding 的 Run 接上 `suggest-action` 后用同一个协作者。对话里的卡、同排按钮、插件菜单读同一条记录、走同一个 `runCard`。
 - **Prompt**：助理 `assistant-base` 升版，Coding 的系统提示同步：什么时候用带类型的题、怎样写推荐理由、不重复问已答过的、需要对象时用 `reference` 题而不是让人输入名字或 ID。用户改提示词不改变工具的题型、约束与授权。

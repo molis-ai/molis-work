@@ -1,6 +1,7 @@
 import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
   ActionError, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, bindActionHandler,
   isSearchEntriesSource, isSubjectReader, searchRevisionOf,
@@ -17,7 +18,7 @@ import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai
 import {
   aiReadingAuthority, isKept, KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
   knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
-  type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeOrganizerOptions,
+  type GoesWithout, type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeOrganizerOptions,
   type KnowledgeLocator, type KnowledgeSource, type KnowledgeSourceState, type KnowledgeWriter,
 } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
@@ -50,6 +51,8 @@ export interface KnowledgeHostPorts {
   locator?(): KnowledgeLocator | null;
   quota?: { pieces: number; chars: number };
   sameContent?: KnowledgeOrganizerOptions["sameContent"];
+  /** Whether a fixed version tells of something this caller goes without. */
+  goesWithout?: GoesWithout;
   onError?(error: unknown, where: string): void;
 }
 
@@ -279,7 +282,10 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
   });
   const discoverViews = (asked: KnowledgeAccess) => matchingActions(asked.client as HostActionClient, knowledgeReader(asked), isKnowledgeSourceAction);
   const service = new KnowledgeService({
-    sourceState: querySubjectState, discoverViews,
+    sourceState: async (access, subject, source, views) => {
+      const reader = knowledgeReader(access);
+      return subject.kind === ARTIFACT_SUBJECT_KIND && reader.reads_without?.length && reader.project_id && ports.goesWithout?.(reader, reader.project_id, subject.id) ? "unknown" : querySubjectState(access, subject, source, views);
+    }, discoverViews,
     search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input),
     cards: store,
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
@@ -397,7 +403,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
         return { catalog, ...(control ? { control } : {}) };
       } catch (error) { dispatch.dispose(); throw error; }
     },
-    aiReading: (caller, definition, input) => aiReadingAuthority(store, caller, definition, input, undefined, liveSameContent),
+    aiReading: (caller, definition, input) => aiReadingAuthority(store, caller, definition, input, undefined, liveSameContent, ports.goesWithout),
     keptFromAi: (projectId, subject) => {
       const excluded = store.excluded(projectId);
       if (!excluded.length) return false;

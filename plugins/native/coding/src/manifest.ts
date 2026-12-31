@@ -102,7 +102,7 @@ export const codingPresentation = {
 } as const satisfies PresentationDeclaration;
 
 /** What gives files as a round left them, or as a passage was taken from one. */
-const TELLS_OF_FILES: ReadonlySet<string> = new Set(["coding.changesets.read", "coding.excerpts.read", "coding.artifacts.preview", "coding.results.document"]);
+const TELLS_OF_FILES: ReadonlySet<string> = new Set(["coding.changesets.read", "coding.excerpts.read", "coding.artifacts.preview"]);
 /** All that is read here is of the person's conversations with an AI, down to a title: whoever goes without those is given none of it. */
 const tellsOfWork = (definition: ActionDefinition): ActionDefinition => definition.operation !== "query" ? definition
   : tellsOf(definition, "sessions:history", ...(TELLS_OF_FILES.has(definition.capability_id) ? ["workspace:read"] : []));

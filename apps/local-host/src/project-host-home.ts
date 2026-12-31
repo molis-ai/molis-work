@@ -8,7 +8,7 @@ import type { LocalHost } from "./local-host.js";
 import { type HostPermissions } from "./permission-host.js";
 import { declarePartitionPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, readsWithout, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostActionClient } from "./local-host-project-line.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { sameAttentionContent } from "@molis-ai/molis-work-service-attention";
@@ -20,6 +20,7 @@ import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { isPersonalSpace, spaceName } from "./personal-space.js";
 import { visibleProjects } from "./team-project-scope.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
+import { projectArtifactDeclaration } from "./version-bodies.js";
 
 /** The part of the Host the Home's services act through: its clients, its projects and its permission service. */
 export interface HomeServicesHost {
@@ -59,6 +60,13 @@ export function homeSearchHost(parts: HomeServicesParts): SearchHost {
     sameContent: projectId => {
       const open = parts.host().openRuntimes().find(runtime => runtime.project_id === projectId);
       return open && sameAttentionContent(attentionIn(open.store.db, home, projectId));
+    },
+    goesWithout: (caller, projectId, version_uuid) => {
+      const open = parts.host().openRuntimes().find(runtime => runtime.project_id === projectId);
+      // Nobody can say here what it tells of: not given.
+      if (!open) return true;
+      const version = open.artifacts.query.getArtifactVersion(projectId, { version_uuid }), preview = version && projectArtifactDeclaration(open.store.db, version)?.preview;
+      return version !== null && (!preview || readsWithout(caller, preview.action));
     },
     // A project is gone only when the catalog no longer has it and no runtime of it is open (deletion closes it first).
     knownProjects: async () => parts.catalog.runner

@@ -276,7 +276,7 @@ export class AssistantRoundMaterials {
     // Read as the person, whose list has what they keep from AI too.
     const objects = (await this.link.workObjects(work)).filter(({ subject }) => !this.ports.keptFromAi?.(project, subject));
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", lists: true, ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
-    const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, [title, request].filter(Boolean).join("\n"));
+    const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, [title, request].filter(Boolean).join("\n"), givenWith(work).reads_without);
     try {
       // The capability, method and delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still
       // be used is checked when it is used. The knowledge directory carries the person's material titles and briefs, so it is a round
@@ -483,7 +483,8 @@ export interface AssistantRoundFactPorts {
   /** Whether the person keeps an object of that project from AI, or what it is part of. */
   keptFromAi?(projectId: string, subject: { readonly kind: string; readonly id: string }): boolean;
   /** The project's catalog for that round (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
-  knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string): Promise<PreparedKnowledgeCatalog | null>;
+  /** `without`: what is told of nothing that is read by these (`reads_without`). */
+  knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string, without?: readonly string[]): Promise<PreparedKnowledgeCatalog | null>;
   /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */
   spacePlugins?(projectId: string): SpacePlugins;
   /** The services the person has a working account of, by service id. */
@@ -521,12 +522,12 @@ export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: Partiti
  * tools, and each knowledge action's exact identity and input so it is called without looking it up. Empty when the round may
  * not list the partition's knowledge, or its catalog is unavailable or empty.
  */
-export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; /** It could not be read. */ unread?: true }> {
+export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string, without?: readonly string[]): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; /** It could not be read. */ unread?: true }> {
   const none = { text: "", pieces: [] };
   const tools = offered.filter(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.action.audiences.includes("agent"));
   if (!ports.knowledgeCatalog || !tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return none;
   let catalog: Awaited<ReturnType<NonNullable<AssistantRoundFactPorts["knowledgeCatalog"]>>>;
-  try { catalog = await ports.knowledgeCatalog(projectId, offered, words); } catch { return { ...none, unread: true }; }
+  try { catalog = await ports.knowledgeCatalog(projectId, offered, words, without); } catch { return { ...none, unread: true }; }
   if (!catalog?.catalog.pieces.length) { catalog?.control?.dispose(); return none; }
   const actions = tools.map(view => {
     const schema = view.action.input_schema as { properties?: Record<string, unknown>; required?: string[] };

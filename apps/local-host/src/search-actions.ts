@@ -41,6 +41,7 @@ interface SearchHostPorts {
   openPersonalSpace?(): Promise<LocalHostProjectReference | undefined>;
   /** Which pieces of an open project are the same content as this one; nothing is while it is closed. */
   sameContent?: KnowledgeHostPorts["sameContent"];
+  goesWithout?: KnowledgeHostPorts["goesWithout"];
   onError?(error: unknown, where: string): void;
 }
 
@@ -113,7 +114,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     sessionLifecycle: ports.sessionLifecycle,
     search: { query: (queryAccess, input) => service.query({ ...queryAccess, client: searchClient(queryAccess.client) }, input),
       refresh: (refreshAccess, input) => service.refresh({ ...refreshAccess, client: searchClient(refreshAccess.client) }, input), indexedCatalog: queryAccess => service.indexedCatalog(queryAccess) },
-    ...(ports.sameContent ? { sameContent: ports.sameContent } : {}), ...(ports.onError ? { onError: ports.onError } : {}),
+    ...(ports.sameContent ? { sameContent: ports.sameContent } : {}), ...(ports.goesWithout ? { goesWithout: ports.goesWithout } : {}), ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));

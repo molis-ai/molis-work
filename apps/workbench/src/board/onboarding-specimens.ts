@@ -1,9 +1,6 @@
 import { ASSISTANT_COLORS, ASSISTANT_SHAPES } from "@molis-ai/molis-work-contracts/services/assistant-identity";
-import { renderAssistantFace } from "../assistant-face.js";
-import { renderLookPicker } from "../settings-names.js";
-import { LOOK_PICKER_STYLES } from "../styles/names.js";
 import type { CatalogSay } from "@molis-ai/molis-work-design-board";
-import { onboardingParts as parts, ONBOARDING_PART_STYLES } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { LOOK_PICKER_STYLES, onboardingParts as parts, ONBOARDING_PART_STYLES, renderAssistantFace, renderLookPicker } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const specimen = (label: string, content: string) => `<div class="mw-catalog__specimen"><span class="mw-catalog__label">${esc(label)}</span>${content}</div>`;

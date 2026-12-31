@@ -148,7 +148,8 @@ The SDK compares keys and named arguments across declared languages.
   checks the declared languages. Undeclared or missing files, incorrect owner or language markers, duplicate keys,
   HTML-like markup (except in content packs), retired translators, duplicate folder owners and missing prefixes fail the gate.
   `health:check` and the standalone command both use `repositoryProblems` (decision 97 ⑤). They also fail on
-  dynamic keys and unreferenced words. Use `--calls` for resolved reads, `--dead` for unreferenced keys and `--json` for totals.
+  dynamic keys and unreferenced words, and on a sentence that calls the person's own Assistant by the generic word instead of
+  `{assistant}` (decision 153): sentences about any other assistant are listed with why in `assistant-generic-words.json`. Use `--calls` for resolved reads, `--dead` for unreferenced keys and `--json` for totals.
   - In product `.ts` and `.mts` files the checker also recognises `globalThis.t`, the `readText` convention and typed
     translation ports. It follows forwarded parameters through same-owner relative named imports, including aliases
     and chains of exported functions. Embedded browser scripts share wrappers by name across linked files.

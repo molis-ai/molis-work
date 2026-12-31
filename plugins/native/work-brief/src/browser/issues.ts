@@ -89,7 +89,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   }
 
   async function load({ signal = scope.signal, show }: { signal?: AbortSignal; show?: string } = {}): Promise<boolean> {
-    const turn = ++reads, current = () => turn === reads && !signal.aborted && !scope.signal.aborted, before = { known, pressed };
+    const turn = ++reads, current = () => turn === reads && !signal.aborted && !scope.signal.aborted;
     clearTimeout(timer);
     try {
       const view = await page.call<IssuesView>("work-brief.issues.list", {});
@@ -97,47 +97,48 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       Object.assign(state, { view: pressedView?.(view) ?? view, error: null });
       if (!state.more.length) state.cursor = view.issues.next_cursor;
       if (!view.rhythms.length && !state.draft) state.draft = firstDraft();
-      const rhythm = show && view.rhythms.some(one => one.rhythm_id === show) ? show : undefined;
-      // One the person turned to, from a link: it is looked at now, whatever else waits.
-      const opened = rhythm ? undefined : show;
-      if (rhythm) state.fold = rhythm; else if (opened) { state.shown = opened; passed(id => id === opened); }
-      const all = entries(), newest = newestOf(all)?.id ?? null;
+      const rhythm = view.rhythms.some(one => one.rhythm_id === show);
+      if (rhythm) state.fold = show!;
+      // One the person turned to, from a link.
+      let opened = rhythm ? undefined : show, brief: BriefView | null = null, gone = false;
+      const wanted = opened ?? state.shown;
+      if (wanted && !entries().some(one => one.id === wanted)) {
+        // An older one: it is read by itself.
+        brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: wanted }).catch(error => { if (isAbort(error)) throw error; return null; });
+        if (!current()) return false;
+        const facts = brief?.brief?.issue;
+        if (brief?.brief && facts) state.more = [...state.more, { brief_id: brief.brief.brief_id, revision: brief.brief.revision, title: brief.brief.title, written_at: brief.brief.created_at, issue: facts, opening: brief.version?.claims[0]?.text ?? null }];
+        else { gone = opened !== undefined; if (gone) opened = undefined; else state.shown = null; brief = null; }
+      }
+      const all = entries(), newest = newestOf(all)?.id ?? null, came = known !== undefined && newest !== known && newest !== null, busy = typing();
       // One the person pressed for is turned to as it comes. One that came by itself, or while they type, waits: also one that was not written says so there.
-      const came = known !== undefined && newest !== known && newest !== null, busy = typing();
-      if (came && !opened && (known === null || !busy && (state.asked || pressed === newest))) { state.shown = null; pressed = null; }
-      else if (came) { if (!opened) state.shown ??= known ?? null; if (newest !== opened) offer(newest, all); }
+      const turns = came && !opened && (known === null || !busy && (!!state.asked || pressed === newest)), shown = opened ?? (turns ? null : came ? state.shown ?? known ?? null : state.shown);
+      const front = all.find(one => one.id !== null && one.id === shown) ?? newestOf(all), held = brief ?? state.brief;
       // Of two that were written at once, one can come to nothing behind the other. All there are count, not only those as far back as the page goes.
       const lost = view.runs.flatMap(run => run.state === "failed" ? [run.run_id] : []);
+      if (came && !turns && newest !== opened) offer(newest, all);
       if (told) for (const id of lost) if (!told.has(id) && id !== newest && id !== opened && all.some(one => one.id === id)) offer(id, all);
       told = new Set(lost);
       passed(id => !all.some(one => one.id === id));
-      const turned = came && state.shown === null;
+      // The text is read before the page moves: should that fail, it stays where it is, and the one to turn to is still to come.
+      if (came) state.shown ??= known ?? null;
+      if (!turns) known = newest;
+      if (front?.is === "issue" && (held?.brief?.brief_id !== front.id || held.brief.revision !== front.line.revision)) {
+        brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: front.id });
+        if (!current()) return false;
+      }
+      state.shown = shown;
+      if (brief) state.brief = brief;
+      if (turns) pressed = null;
+      if (opened) passed(id => id === opened);
       known = newest;
-      let front = all.find(one => one.id !== null && one.id === state.shown);
-      if (state.shown && !front) {
-        // An older one, from a link: it is read by itself.
-        const brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: state.shown }).catch(error => { if (isAbort(error)) throw error; return null; });
-        if (!current()) return false;
-        const facts = brief?.brief?.issue;
-        if (!brief?.brief || !facts) { state.shown = null; page.render(); return false; }
-        state.more = [...state.more, { brief_id: brief.brief.brief_id, revision: brief.brief.revision, title: brief.brief.title, written_at: brief.brief.created_at, issue: facts, opening: brief.version?.claims[0]?.text ?? null }];
-      }
-      front = entries().find(one => one.id !== null && one.id === state.shown) ?? newestOf(entries());
-      if (front?.is === "issue" && (state.brief?.brief?.brief_id !== front.id || state.brief.brief.revision !== front.line.revision)) {
-        const brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: front.id });
-        if (!current()) return false;
-        state.brief = brief;
-      }
       page.render();
-      if (turned && !busy && !typing()) arrive();
-      return true;
+      if (turns && !busy && !typing()) arrive();
+      return !gone;
     } catch (error) {
       if (!current() || isAbort(error)) return false;
       // What is on the page stays; only a first read that fails has nothing else to show.
       if (!state.view) state.error = error;
-      // The text of the one to turn to did not come: the page stays with the one it has, and turns to the other when that is read.
-      const front = entries().find(one => one.id !== null && one.id === state.shown) ?? newestOf(entries()), kept = state.brief?.brief?.brief_id;
-      if (front?.is === "issue" && kept && kept !== front.id && entries().some(one => one.id === kept)) { state.shown = kept; ({ known, pressed } = before); }
       page.render();
       if (state.view) page.failure(error);
       return false;
@@ -238,6 +239,8 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (brief) state.brief = brief;
       state.shown = id;
       passed(waiting => waiting === turn);
+      if (turn === newestOf(entries())?.id) known = turn;
+      if (turn === pressed) pressed = null;
     } finally { if (state.turning === turn) state.turning = ""; }
     page.render();
     arrive();
@@ -353,7 +356,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       catch (error) { state.typed.set(id, text); page.render(); throw error; }
       // As it is kept now, until it is read again.
       const version = state.brief?.version;
-      if (version) state.brief = { ...state.brief!, version: { ...version, claims: version.claims.map(one => one.claim_id === id ? { ...one, text } : one) } };
+      if (version) state.brief = { ...state.brief!, version: { ...version, claims: version.claims.map(one => one.claim_id === id ? { ...one, text, edited: true } : one) } };
       await load();
     });
   });

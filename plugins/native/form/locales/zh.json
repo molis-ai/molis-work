@@ -99,6 +99,7 @@
     "form.fill.done-count": "共收到 {count} 份答卷。可以把电脑交给下一位填写。",
     "form.fill.done-title": "已提交，谢谢",
     "form.fill.exit": "退出填写页",
+    "form.fill.edits-unsubmitted": "上一份答卷已提交。之后的修改尚未提交。",
     "form.fill.failed": "未能提交答卷，请稍后重试。",
     "form.fill.keep": "继续填写",
     "form.fill.kicker": "答卷与问卷保存在同一空间。开启同步后，答卷也会同步。",

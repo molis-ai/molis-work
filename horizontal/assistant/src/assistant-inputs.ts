@@ -28,6 +28,9 @@ export function checkDelivery(input: AssistantSendInput) {
   }
   if (input.goes_on_run !== undefined && (typeof input.goes_on_run !== "string" || !input.work_id || input.written_by !== "page"))
     throw assistantErrors.invalid("Only page-authored input goes on with a round of its work", { key: "common.error.invalid" });
+  if (input.only_if_last !== undefined && (input.only_if_last !== true || !input.goes_on_run || input.reask !== undefined || input.board_go_on !== undefined
+    || input.delivery !== undefined || input.steer_run_id !== undefined || input.about !== undefined || input.subtask !== undefined))
+    throw assistantErrors.invalid("A conditional continuation needs a single original round", { key: "common.error.invalid" });
   if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
     input.subtask || input.about !== undefined)) {
     throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
@@ -83,6 +86,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   no_folder?: StoredRound["no_folder"];
   /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
+  /** The page's conditional continuation still targets this round even when it inherits no folder. */
+  only_after?: string;
   /** Whom the person named for it. */
   hand_to?: readonly AssistantNamed[];
   /** The rounds that waited for what the Host goes on with here. */

@@ -1,11 +1,11 @@
 {
-  "revision": "471ec647531b95bfe462b0fba7847151d9d49641",
-  "generatedAt": "2026-12-31T06:08:24Z",
+  "revision": "d73361989d50a31f2f237e984f0526d431a1fb00",
+  "generatedAt": "2026-12-31T06:24:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 8,
     "next": 8,
-    "ready": 2,
+    "ready": 1,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -18,7 +18,8 @@
       "115-12",
       "116-4",
       "117-5",
-      "118-6"
+      "118-6",
+      "122-4"
     ],
     "next": [
       "73-B",
@@ -31,8 +32,7 @@
       "120-4"
     ],
     "ready": [
-      "57",
-      "122-4"
+      "57"
     ],
     "design": [],
     "check": [],
@@ -6596,8 +6596,8 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -7475,17 +7475,20 @@
       "batch": "122",
       "title": "主线整体验收",
       "kind": "验收运维",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "4717"
+        "4717",
+        "4784"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4784"
+      ],
       "parts": [],
-      "who": "",
-      "note": "走查、修正、评测基线和独立评审做完；剩一骏本人试用签认、桌面版本体。",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4784 lane/122-4-signoff。此前走查、修正、评测基线和独立评审做完；剩一骏本人试用签认、桌面版本体。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9127,7 +9130,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/471ec647531b95bfe462b0fba7847151d9d49641/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d73361989d50a31f2f237e984f0526d431a1fb00/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10144,7 +10147,7 @@
     },
     {
       "number": 4691,
-      "title": "定时任务断线后找回已建任务，保留改期内容待确认"
+      "title": "定时任务断线后找回原任务，保留改期内容，未设完时先暂停"
     },
     {
       "number": 4713,
@@ -10157,10 +10160,6 @@
     {
       "number": 4748,
       "title": "统一全仓单行按钮为 28px，保留触屏点击范围"
-    },
-    {
-      "number": 4761,
-      "title": "S-52 换时区重启的用例等到这一次的任务跑完再读，不再抢跑"
     },
     {
       "number": 4763,
@@ -10185,6 +10184,14 @@
     {
       "number": 4780,
       "title": "发布待办到项目时，联系人邮箱和上次催办时间留在个人空间"
+    },
+    {
+      "number": 4782,
+      "title": "工作流 · 对齐纵向编排，简化步骤内的正文核对"
+    },
+    {
+      "number": 4783,
+      "title": "启动少做重复检查，空闲时不再空查，终端输出不再堆在内存里"
     }
   ]
 }

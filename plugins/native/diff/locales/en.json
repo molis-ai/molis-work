@@ -92,6 +92,7 @@
     "diff.version.before": "Before v{version}",
     "diff.version.after": "After v{version}",
     "diff.version.materials": "Project materials",
+    "diff.version.fixed": "Two pinned versions",
     "diff.column.before": "Before",
     "diff.column.after": "After"
   }

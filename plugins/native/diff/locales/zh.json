@@ -92,6 +92,7 @@
     "diff.version.before": "修改前 v{version}",
     "diff.version.after": "修改后 v{version}",
     "diff.version.materials": "项目资料",
+    "diff.version.fixed": "已固定两个版本",
     "diff.column.before": "修改前",
     "diff.column.after": "修改后"
   }

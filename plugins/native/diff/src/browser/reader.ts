@@ -48,11 +48,13 @@ function filePicker(view: DiffView, index: number): string {
     ${step(false)}<span class="mw-num" role="status">${index + 1} / ${files.length}</span>${step(true)}</div>`;
 }
 
-function versions(before: number, after: number): string {
-  // Independently captured files can both be version 1. Only show numbers here when they distinguish the two sides.
+function versions(before: number, after: number, mode: DiffMode): string {
+  // Independently captured files can both be version 1. In split view the columns already identify the two sides.
   const from = before === after ? t("diff.column.before") : t("diff.version.before", { version: before });
   const to = before === after ? t("diff.column.after") : t("diff.version.after", { version: after });
-  return `<div class="diff-versions">${icon("history")}<span>${from}</span><span aria-hidden="true">→</span><span>${to}</span>
+  const label = before === after && mode === "split" ? `<span>${t("diff.version.fixed")}</span>`
+    : `<span>${from}</span><span aria-hidden="true">→</span><span>${to}</span>`;
+  return `<div class="diff-versions">${icon("history")}${label}
     ${renderButton({ variant: "link", label: t.text("diff.version.materials"), icon: "folder", attrs: { "data-diff-materials": true, title: t.text("diff.stage.open-materials") } })}</div>`;
 }
 
@@ -79,7 +81,7 @@ function heading(view: DiffView, index: number, mode: DiffMode, singleSource: bo
     subject = `<header class="mw-diff-sides"><div class="diff-subject">
       <h2 class="mw-diff-path" dir="auto" translate="no" title="${esc(hint)}">${esc(title)}</h2>${counts(added, removed)}</div>
       ${group === "git-change-set" ? "" : trail}</header>`;
-    if (group === "snapshots") context = versions(before.content_version, after.content_version);
+    if (group === "snapshots") context = versions(before.content_version, after.content_version, mode);
     if (group === "git-change-set") context = path;
   }
   const layouts = view.rows.length && !view.identical

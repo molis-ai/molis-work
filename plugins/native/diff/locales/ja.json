@@ -92,6 +92,7 @@
     "diff.version.before": "変更前 v{version}",
     "diff.version.after": "変更後 v{version}",
     "diff.version.materials": "プロジェクト資料",
+    "diff.version.fixed": "固定した 2 つのバージョン",
     "diff.column.before": "変更前",
     "diff.column.after": "変更後"
   }

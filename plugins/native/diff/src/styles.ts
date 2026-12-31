@@ -21,7 +21,6 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
   [data-diff-sources] { margin-inline-start: 7px; position: relative; padding-inline-start: 7px; }
   [data-diff-sources]::before { content: ""; position: absolute; inset: 24% auto 24% 0; border-inline-start: 1px solid var(--line); }
   [data-companion-refresh] { margin-inline-start: auto; }
-  [data-anchored-menu] { margin-inline-end: 0; }
 }
 .diff-reader [data-companion-status]:empty { display: none; }
 .diff-reader [data-companion-content] { min-width: 0; }
@@ -105,12 +104,16 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
   .diff-reader .diff-subject h2 { font-size: 22px; }
   .diff-reader .diff-tools:has(> [data-diff-layouts]:only-child) { position: static; padding: 0; margin-top: 12px; }
 }
-@container plugin-stage (max-width: 655px) {
+@container plugin-stage (max-width: 712px) {
   .diff-reader .diff-head:has([data-diff-sources]:not([hidden])) {
     h1 { display: none; }
     [data-diff-sources] { margin-inline-start: 0; padding-inline-start: 0; }
     [data-diff-sources]::before { display: none; }
   }
+}
+/* Leave room for three full source names and the touch targets on either side. */
+@container plugin-stage (min-width: 581px) and (max-width: 655px) {
+  .diff-reader .diff-head [data-diff-source] { font-size: 12px; padding-inline: 4px; }
 }
 @container plugin-stage (max-width: 580px) {
   .diff-reader { --reader-gap: 13px; }

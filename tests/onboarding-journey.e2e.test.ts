@@ -498,6 +498,12 @@ test("118-3 the industry scene leaves an unanswered topic for the person, throug
   assert.equal(await evaluate(text(".ob-continue [data-slot=button-label]")), zh("workbench.arrange.skip"));
   await press("Enter"); await waitFor(on("plan"));
   assert.equal(await evaluate(text("#ob-first-word")), "");
+  await page.view(390, 844);
+  assert.ok(await evaluate("document.querySelector('#ob-first-word').getBoundingClientRect().width >= 44"), "the blank still has room to tap");
+  await click("#ob-first-word");
+  assert.equal(await evaluate("document.activeElement.id"), "ob-first-word");
+  await press("Enter"); // Finish editing without typing.
+  await page.view(1440);
   await evaluate(`sessionStorage.setItem("molis-work:first-task", JSON.stringify({ project_id: ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}, text: "旧的首条消息" }))`);
   await press("Enter"); await enter(page);
   await waitFor("!!document.querySelector('[data-assistant-composer] textarea')", 20_000);

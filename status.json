@@ -1,6 +1,6 @@
 {
-  "revision": "37a27b6d49c7657564225a3d9583c5d2aaa68d55",
-  "generatedAt": "2026-12-31T19:09:41Z",
+  "revision": "00bc7ba66a221a7d0c888deba4fa5c9ec672b060",
+  "generatedAt": "2026-12-31T19:19:14Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9169,7 +9169,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/37a27b6d49c7657564225a3d9583c5d2aaa68d55/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/00bc7ba66a221a7d0c888deba4fa5c9ec672b060/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10150,20 +10150,8 @@
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
     },
     {
-      "number": 4859,
-      "title": "付费的 AI 请求没有回音时说清楚，再点沿用原请求"
-    },
-    {
-      "number": 4860,
-      "title": "成员提问正要被接走时点停止：停得下，也不为那个问题自己开新一轮"
-    },
-    {
       "number": 4861,
       "title": "修正项目技能目录的返回提示，消除预装插件和工作台资源超额"
-    },
-    {
-      "number": 4863,
-      "title": "round-openings：修 main 上红着的助理压缩用例（第一段事情太短被并段）"
     },
     {
       "number": 4865,

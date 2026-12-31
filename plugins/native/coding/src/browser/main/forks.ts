@@ -75,7 +75,7 @@ export function foldsEarlier(page: Page, id: string): boolean {
 const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
 
 /** Where a branch began, between the rounds it was given and its own: whose it is, and whether the two write to the same files. */
-export function drawOrigin(page: Page, data: SessionData, checked?: boolean): void {
+export function drawOrigin(page: Page, data: SessionData): void {
   const { s, turns } = page, { forked_from: from } = data;
   let place = turns.querySelector<HTMLElement>(":scope > [data-coding-fork-origin]");
   if (!from) { place?.remove(); return; }
@@ -84,7 +84,7 @@ export function drawOrigin(page: Page, data: SessionData, checked?: boolean): vo
   if (place.parentElement !== turns || place.previousElementSibling !== after) { if (after) after.after(place); else turns.prepend(place); }
   const title = from.session && (sessionTitle(from.session) || uiText.text("coding.session.untitled")), busy = roundActive(page) || sessionSending(page), own = from.apart && s.worktree;
   const env = s.state.environment_readiness;
-  const separable = checked ?? (env?.workspace_id === s.workspaceId && env?.status !== "unavailable" && env?.separable === true);
+  const separable = env?.workspace_id === s.workspaceId && env?.status !== "unavailable" && env?.separable === true;
   const key = JSON.stringify([title, from.session?.archived, from.rounds, from.apart, s.worktree?.canonical_path, busy, separable]);
   if (place.dataset.drawn === key) return;
   place.dataset.drawn = key;
@@ -211,8 +211,8 @@ export function askOverlap(page: Page, overlaps: readonly Overlap[], separable: 
       lifetime.listen(node, "click", () => { if (value === "folder") void separate(node); else choose({ kind: value }); });
       actions.append(node);
     };
-    // The same Git inspection that just determined the available choices also updates the origin.
-    if (s.lastData?.forked_from) drawOrigin(page, s.lastData, separable);
+    // While the send is pending, only this question may start a folder review.
+    if (s.lastData?.forked_from && s.lastData.session.session_id === s.current) drawOrigin(page, s.lastData);
     const apart = separable && !s.worktree;
     if (apart) offer(uiText.text("coding.fork.folder-own"), "folder", "primary");
     offer(uiText.text("coding.overlap.wait"), "wait", apart ? "secondary" : "primary");

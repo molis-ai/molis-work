@@ -254,10 +254,14 @@ test("115-5: where both would change one file the person says which way, over th
   assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "the origin no longer offers a folder either");
   await right.click("[data-coding-overlap-choice=cancel]");
   await right.waitFor(`${asked}.hidden && document.querySelector("[data-coding-status]").textContent.includes(${JSON.stringify(words("coding.overlap.not-sent"))})`, 10_000);
+  assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "taking back the send leaves the dirty branch unavailable");
   await exec("git", ["commit", "-am", "save changes"], { cwd: c.home.directory });
   await c.say(`再检查 ${file}`);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
-  assert.equal(await right.evaluate(`${ownButton}?.checkVisibility()`), true);
+  assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "only the overlap question can offer a folder during a send");
   await right.click("[data-coding-overlap-choice=cancel]");
+  await right.waitFor(`${asked}.hidden && ${ownButton}?.checkVisibility()`, 20_000);
+  assert.equal(await right.evaluate(`${ownButton}?.checkVisibility()`), true);
+  await c.shot("fork-clean-again");
 });

@@ -50,7 +50,14 @@ export async function startFromComposer(page: Page, id: string, task: string, se
   // Another session already working on the same files in this directory: the person decides who goes first.
   const { overlaps, separable = false } = await api<{ overlaps: Overlap[]; separable?: boolean }>(page, sessionPath(id) + "/scope-check", "POST", { task, workspace_id: selection.workspace_id });
   const choice = overlaps.length ? await askOverlap(page, overlaps, separable) : null;
-  if (choice?.kind === "cancel") { status(page, uiText.text("coding.overlap.not-sent")); return false; }
+  if (choice?.kind === "cancel") {
+    status(page, uiText.text("coding.overlap.not-sent"));
+    // No round will refresh the branch after cancellation. Git may have changed while the person was choosing.
+    if (page.lifetime.visible && page.s.current === id && page.s.lastData?.forked_from) {
+      void refreshState(page).catch(error => status(page, { error }));
+    }
+    return false;
+  }
   if (choice?.kind === "folder") selection = { ...selection, worktree_id: choice.worktree_id };
   const wait = choice?.kind === "wait" ? overlaps[0] : undefined;
   await startRound(page, id, task, intent, modelValue, selection, { command_prompt, wait_for: wait?.runtime_session_id });

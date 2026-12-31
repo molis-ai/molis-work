@@ -1,6 +1,6 @@
 {
-  "revision": "01052bf7f0ab27274b5b65b71cb958911da4a8e9",
-  "generatedAt": "2026-12-31T08:15:22Z",
+  "revision": "a3cf35dcaf9c69d910a38b7fec9592945e984937",
+  "generatedAt": "2026-12-31T08:38:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6599,7 +6599,7 @@
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
       "status": "待评审",
-      "progressText": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6608,13 +6608,12 @@
         "4797"
       ],
       "openPrs": [
-        "4781",
         "4786",
         "4797"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4781 lane/114-4-move-rows、#4786 lane/114-4-revise、#4797 lane/114-4-who-uses",
+      "note": "开放 PR：#4786 lane/114-4-revise、#4797 lane/114-4-who-uses。此前只交了 PR ⓪（手册的抄法和 SDK 的 moveRows）；114-4 其余各步未做",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9137,7 +9136,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/01052bf7f0ab27274b5b65b71cb958911da4a8e9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a3cf35dcaf9c69d910a38b7fec9592945e984937/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10183,14 +10182,6 @@
       "title": "122-4b · 新对话自己进它所属的已有事项（决定 150）"
     },
     {
-      "number": 4788,
-      "title": "待办：助理工作没读到时不当成没有，不再重复派活"
-    },
-    {
-      "number": 4789,
-      "title": "备用模型和听写设置保存断线后只核对当前选择，避免重提"
-    },
-    {
       "number": 4791,
       "title": "问卷只提交点击时的答案，保留后写内容并避免重复收卷"
     },
@@ -10209,10 +10200,6 @@
     {
       "number": 4795,
       "title": "从菜单、快捷键或托盘正常退出前，先等当前保存完成"
-    },
-    {
-      "number": 4796,
-      "title": "修好 main 上必红的流式回复用例：空项目第一句带「配置空间」，过程里正好记这一步"
     },
     {
       "number": 4799,
@@ -10245,6 +10232,22 @@
     {
       "number": 4806,
       "title": "外部会话交接：读到交接记录之前不能开始，不再开出第二份工作"
+    },
+    {
+      "number": 4807,
+      "title": "编写代码 · 未检查和代码再次变化时统一用「只读检查」"
+    },
+    {
+      "number": 4808,
+      "title": "共享检查前保留暂时读不到的项目配置"
+    },
+    {
+      "number": 4809,
+      "title": "逐包精简 · 复用合同的操作评审输入校验"
+    },
+    {
+      "number": 4810,
+      "title": "独立修复 · 首页隐藏时归位输入框，听写时收起起步选项"
     }
   ]
 }

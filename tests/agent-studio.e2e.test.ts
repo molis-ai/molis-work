@@ -50,6 +50,7 @@ import {
   pluginStudioActions,
   StudioDrafts,
   StudioPlans,
+  StudioQa,
   type StudioDraft,
   type StudioSandboxCall,
   type StudioSandboxReport,
@@ -745,6 +746,25 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   const afterInstallWrite = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
   assert.deepEqual(afterInstallWrite, ["from installed plugin"]);
 
+  // The person's answer is bound to this opened trial. A build waiting to be put in must not take its place.
+  const qa = new StudioQa(homeDirectory), id = draft.build_uuid;
+  const [need] = qa.save(id, [{ statement: "Read a real note", expected: "The note I added is visible" }]);
+  const record = (version: string) => qa.record(id, version, "qa", [{ requirement_id: need!.requirement_id, result: "unverifiable", evidence: "Only available on trial" }]);
+  const first = drafts.version(id)!;
+  record(first);
+  await browser.reloadPage();
+  await studioFrame.waitFor("document.querySelector('[data-act=seen]')?.checkVisibility()", WAIT_MS);
+  await studioFrame.click("[data-act=seen]");
+  await studioFrame.waitFor("!document.querySelector('[data-act=seen]')", WAIT_MS);
+  assert.deepEqual(qa.state(id, first).requirements[0]?.person, { result: "right", version: first });
+  await writeFile(join(folders.draft, "src/client.ts"), STUDIO_NOTES_CLIENT.replace("Add sandbox note", "Add another note"));
+  const next = await drafts.build(id);
+  assert.ok(next.ok && next.version !== first);
+  record(next.version);
+  await browser.reloadPage();
+  await studioFrame.waitFor("document.querySelector('[data-act=swap]')?.checkVisibility()", WAIT_MS);
+  assert.equal(await studioFrame.evaluate("!!document.querySelector('[data-act=seen]')"), false);
+
   // 7. Deleting the draft removes the draft and cleans up its sandbox while leaving the installed plugin intact.
   assert.deepEqual(await studioCall<{ removed: boolean }>("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid }), { removed: true });
   const stillRunning = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
@@ -802,9 +822,12 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
   const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
+  const measurements = ["Name", "Symbol", "System", "Quantity", "Country", "Plural", "Meters per unit"];
+  const columns = Object.fromEntries(measurements.map((title, i) => [`field${i}`, { title, type: "string" }]));
+  const listed = (values: string[]) => Object.fromEntries(values.map((value, i) => [`field${i}`, value]));
   manifest.actions = [
     declared("units.convert", "Convert", { value: { type: "number", title: "Value" }, to: { title: "To", oneOf: [{ const: "mi", title: "Miles" }, { const: "ft", title: "Feet" }] }, note: { type: "string", title: "Note" } }, ["value", "to"], { result_view: { summary: "Converted", title_pointer: "/said" } }),
-    declared("units.list", "All units", { cursor: { type: "string" } }, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: { name: { type: "string", title: "Name" } } } }, next_cursor: { type: ["string", "null"] } } } }),
+    declared("units.list", "All units", { cursor: { type: "string" } }, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: columns } }, next_cursor: { type: ["string", "null"] } } } }),
     { ...declared("units.keep", "Remember one", { name: { type: "string", title: "Name" } }, ["name"], { kind: "operation", effect: "local_write", output_schema: { type: "object", properties: { id: { type: "string" } } } }), operation: "command" },
     { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive" }), operation: "command" },
     declared("units.read", "Read a file", { pages: { type: "array", items: { type: "object" } } }, ["pages"]),
@@ -813,7 +836,7 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const source = await readFile(join(folder, "src/index.ts"), "utf8");
   await writeFile(join(folder, "src/index.ts"), source.replace("actions: [],", `actions: [
     { capability_id: "units.convert", version: 1, handle: (_caller: unknown, input: any) => { if (input.value < 0) throw new Error("nothing is that short"); return { said: input.value + " km = " + input.value * 0.62 + " " + input.to, note: "note" in input ? "given" : "two places" }; } },
-    { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [{ name: "mile" }], next_cursor: null } : { units: [{ name: "kilometre" }], next_cursor: "2" } },
+    { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [${JSON.stringify(listed(["mile", "mi", "Imperial", "Length", "US", "miles", "1609.344"]))}], next_cursor: null } : { units: [${JSON.stringify(listed(["kilometre", "km", "Metric", "Length", "France", "kilometres", "1000"]))}], next_cursor: "2" } },
     { capability_id: "units.keep", version: 1, handle: () => ({ id: "5f0c0a52-kept" }) },
     { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
     { capability_id: "units.read", version: 1, handle: () => ({}) },
@@ -821,8 +844,12 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const input = { build_uuid: draft.build_uuid }, build = await actions.invoke(studio.build, input);
   assert.ok(build.ok, JSON.stringify(build.errors));
   assert.deepEqual(build.warnings.filter(({ code }) => code === "drawn_by_hand"), []);
+  // A later broken edit must not take away the first preview, even when the sandbox has not been opened yet.
+  await writeFile(join(folder, "src/client.ts"), "export default (");
+  assert.equal((await actions.invoke(studio.build, input)).ok, false);
   const preview = await actions.invoke(studio.sandboxPreview, input);
   assert.ok(preview.ok && preview.preview_url, JSON.stringify(preview.problems));
+  assert.equal(preview.version, build.version);
   await navigate(() => command("Page.navigate", { url: origin + preview.preview_url }, sessionId));
   await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError");
   const frame = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
@@ -841,6 +868,16 @@ test("A new draft has a page from its first action on: what each takes to fill i
   assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "how a long answer is read on is not asked of the person");
   await frame.click("[data-more]");
   await frame.waitFor(`${answer}.includes("kilometre") && ${answer}.includes("mile") && !document.querySelector("[data-more]")`);
+
+  await frame.evaluate(`document.querySelector("[data-tool-page]").style.width = "320px"`);
+  assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll("[data-answer] tbody tr")].map(row => row.cells[6]?.innerText)`),
+    ["1000", "1609.344"], "the seventh field is available for both pages of a wide result");
+  assert.equal(await frame.evaluate(`(() => {
+    const column = document.querySelector("[data-answer] th:nth-child(7)");
+    column.scrollIntoView({ inline: "end", block: "nearest", behavior: "instant" });
+    return column.getBoundingClientRect().right <= document.querySelector("[data-tool-page]").getBoundingClientRect().right + 1;
+  })()`), true, "the last column is reachable in a narrow pane");
+  await frame.evaluate(`document.querySelector("[data-tool-page]").style.removeProperty("width")`);
 
   await choose("Remember one");
   await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.name.value = "league"; form.requestSubmit(); })()`);

@@ -147,14 +147,14 @@ export function createPageMessages(options: Options) {
     setPanel(true); typeableOrCap(input, session.signal);
   };
   // Until the first receipt arrives, the new draft still belongs to the message on its way.
-  const canHand = () => {
+  const canHand = (sending: boolean) => {
     const unsure = composer.checkingReceipt();
-    if (!editorState.sending && !unsure) return true;
+    if (!sending && !unsure) return true;
     host.showToast?.(readText(unsure ? "workbench.assistant-send.pending-request" : "workbench.assistant-send.one-at-a-time"));
     return false;
   };
   document.addEventListener(ASSISTANT_HAND_EVENT, (event) => {
-    if (!canHand()) return;
+    if (!canHand(!!editorState.sending)) return;
     event.preventDefault(); void hand((event as CustomEvent<AssistantHandTo>).detail);
   }, { signal: session.signal });
   document.addEventListener("molis:assistant-open", async (event) => {
@@ -164,8 +164,9 @@ export function createPageMessages(options: Options) {
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
     if (named) { if (!listed(named) && !await findWork(named, detail.atOrigin)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
     else if (detail.new === true) {
-      if (hasMaterials && !session.curId && !session.curEvent && !canHand()) return;
+      // startNew binds the destination draft synchronously, even when another conversation was in front.
       void heading.startNew(hasMaterials);
+      if (hasMaterials && !canHand(!!composer.getDraft()?.sending)) return;
     } else if (detail.ask || files.length || hasMaterials) composer.askAssistant();
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);

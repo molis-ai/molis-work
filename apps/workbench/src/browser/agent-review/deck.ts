@@ -48,12 +48,14 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const saidErrors = new WeakMap<Element, unknown>();
   /** What was last read out for each round: a redraw writes the same words into a new line and says nothing. */
   const readOut = new Map<string, string>();
-  /** What the person took out of a card for several things, by review: a yes to the card is a no to these. */
-  const leftOut = new Set<string>();
+  /** The exclusions belong to this card, including the versions of all its members. */
+  const draft = (card: HTMLElement, saved = memory.choice(cardId(card))) =>
+    saved?.version === versionOf(card) && Array.isArray(saved.leftOut) ? saved : null;
+  const excluded = (card: HTMLElement) => new Set(draft(card)?.leftOut);
 
   const chosen = (card: HTMLElement): DeckChoice | null => {
-    const saved = memory.choice(cardId(card));
-    if (!saved || saved.version !== versionOf(card)) return null;
+    const saved = draft(card);
+    if (!saved) return null;
     // A restored draft and answer must still agree before the summary can submit them.
     return saved.choice === "later" || (saved.choice === "note") === Boolean(noteOf(card).trim()) ? saved.choice : null;
   };
@@ -120,6 +122,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
       now.hidden = !choice && !busy.has(id);
       write(now, busy.has(id) ? t.text("workbench.agent-review.deck-state-saving") : choice ? t.text("workbench.agent-review.deck-current", { choice: choiceWord(choice) }) : "");
     }
+    const leftOut = excluded(card);
     const ticks = all<HTMLInputElement>(card, "[data-deck-member]"), out = ticks.filter(tick => leftOut.has(tick.dataset.deckMember!)).length;
     for (const tick of ticks) { tick.checked = !leftOut.has(tick.dataset.deckMember!); tick.disabled = blocked; }
     const count = one(card, "[data-deck-group-count]");
@@ -168,6 +171,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
       const note = one(row, "[data-deck-sum-note]"), said = choice === "note" ? noteOf(card).trim() : "";
       if (note) { note.hidden = !said; write(note, said ? t.text("workbench.agent-review.deck-quote", { text: said }) : ""); }
       row.disabled = locked;
+      const leftOut = excluded(card);
       const things = membersOf(card), out = lets(choice) ? things.filter(({ review_id }) => leftOut.has(review_id)).length : things.length;
       if (choice === "later") later += things.length; else if (choice) { approve += things.length - out; skip += out; }
       deletes ||= danger;
@@ -197,8 +201,8 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
     // An answer given to another version of the card is not carried over: the card says it changed and asks again.
     for (const card of cards) {
       const id = cardId(card), saved = memory.choice(id);
-      if (!saved || saved.version === versionOf(card)) continue;
-      memory.saveChoice(id, null);
+      if (!saved || draft(card, saved)) continue;
+      memory.clearChoice(id);
       if (!returned.has(id)) returned.set(id, { version: saved.version, label: "", changed: true });
     }
     const page = pageOf(deck), sheet = one(deck, "[data-deck-sheet]"), summary = one(deck, "[data-deck-summary]");
@@ -231,11 +235,12 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   return {
     chosen, pageOf, hydrate, submitting, returned, status,
     /** What is answered for each thing on a card: what the person took out of a yes is skipped. */
-    answersOf: (card: HTMLElement) => { const choice = chosen(card); return membersOf(card).map(member => ({ ...member, choice: lets(choice) && leftOut.has(member.review_id) ? "skip" as const : choice })); },
+    answersOf: (card: HTMLElement) => { const choice = chosen(card), leftOut = excluded(card); return membersOf(card).map(member => ({ ...member, choice: lets(choice) && leftOut.has(member.review_id) ? "skip" as const : choice })); },
     /** Taking the last one out again of a card that was let through leaves it unanswered. */
     tick(deck: HTMLElement, card: HTMLElement, id: string, on: boolean) {
+      const choice = chosen(card), leftOut = excluded(card);
       if (on) leftOut.delete(id); else leftOut.add(id);
-      if (lets(chosen(card)) && membersOf(card).every(({ review_id }) => leftOut.has(review_id))) memory.saveChoice(cardId(card), null);
+      memory.saveChoice(cardId(card), versionOf(card), lets(choice) && leftOut.size === membersOf(card).length ? null : choice, [...leftOut]);
       hydrate(deck);
     },
     folded: (deck: HTMLElement) => folded.has(deckRun(deck)),

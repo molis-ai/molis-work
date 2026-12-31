@@ -1,4 +1,4 @@
-import { characterRoleActions, characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRoleActions, characterRefKey, roleUsageParts, type CharacterRoleCatalog, type CharacterRoleContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import { referencesAction, type ActionReference, type ActionUsage, type ActionUsagePart, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionReach } from "./execute.js";
@@ -9,11 +9,12 @@ import { stepTitle } from "./uses.js";
 
 /** Where workflows hold on to an action, or to anything of a plugin: what their steps do, what starts them, and what a run under way has still to do. */
 
-type RoleTools = (key: string) => readonly ActionReference[];
+type RoleTools = Pick<CharacterRoleContent, "action_tools" | "skills">;
+type ToolsOf = (key: string) => RoleTools;
 /** An AI step that works with a role's tools. */
 const workingRole = (step: WorkflowStep) => step.type === "ai" && step.how === "work" && step.role?.ref && step.role.ref.kind !== "assistant" ? step.role.ref : undefined;
 
-function usedIn(step: WorkflowStep, asked: ActionUsagesInput, toolsOf: RoleTools): ActionUsagePart[] {
+function usedIn(step: WorkflowStep, asked: ActionUsagesInput, toolsOf: ToolsOf): ActionUsagePart[] {
   const actions = (refs: readonly ActionReference[]) => refs.filter(ref => referencesAction(ref, asked)).map(ref => ({ kind: "action" as const, id: ref.capability_id }));
   if (step.type === "ability") {
     const { subject } = step;
@@ -22,19 +23,18 @@ function usedIn(step: WorkflowStep, asked: ActionUsagesInput, toolsOf: RoleTools
   if (step.type === "judge") return step.rule ? actions([step.rule]) : [];
   if (step.type !== "ai") return [];
   const ref = step.role?.ref, working = workingRole(step);
-  return [...(ref?.kind === "plugin" && ref.plugin_id === asked.plugin_id ? [{ kind: "role" as const, id: ref.role_id }] : []), ...(working ? actions(toolsOf(characterRefKey(working))) : [])];
+  return [...(ref?.kind === "plugin" && ref.plugin_id === asked.plugin_id ? [{ kind: "role" as const, id: ref.role_id }] : []), ...(working ? roleUsageParts(toolsOf(characterRefKey(working)), asked) : [])];
 }
 
 /**
  * What the roles that steps are given to may use, read only when a step is. Whoever may not read the roles gets the answer without them: the roles'
- * own owner is asked beside this one, and is named there as not answering. A role a plugin brings lists no actions; the plugin it comes from is in its reference.
+ * own owner is asked beside this one, and is named there as not answering. A role a plugin brings lists none of its own; the plugin it comes from is in its reference.
  */
-async function roleTools(reach: ActionReach, steps: readonly WorkflowStep[]): Promise<RoleTools> {
-  if (!steps.some(workingRole)) return () => [];
+async function roleTools(reach: ActionReach, steps: readonly WorkflowStep[]): Promise<ToolsOf> {
+  if (!steps.some(workingRole)) return () => ({});
   const roles = await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null);
-  const tools = new Map<string, readonly ActionReference[]>((roles?.originals ?? []).map(({ ref, action_tools }) => [characterRefKey(ref), action_tools ?? []]));
-  for (const { role, action_tools } of roles?.members ?? []) tools.set(characterRefKey(role.current), action_tools ?? []);
-  return key => tools.get(key) ?? [];
+  const tools = new Map<string, RoleTools>([...(roles?.originals ?? []).map(entry => [characterRefKey(entry.ref), entry] as const), ...(roles?.members ?? []).map(entry => [characterRefKey(entry.role.current), entry] as const)]);
+  return key => tools.get(key) ?? {};
 }
 
 /** `startsItself`: whether the person has it start by itself on this computer now. A run keeps the steps it began with, so it is asked on its own, also once its workflow was changed or deleted. */

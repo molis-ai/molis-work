@@ -127,8 +127,9 @@ export const charactersActions = {
     };
   })(),
 };
+const originalUsages = defineActionUsagesAction("characters.originals.usages", "本人的角色里的使用位置", [], "home");
 /** The same for the person's originals. They are kept once for the Home, so they are answered there, whichever project is open or none. */
-export const originalUsagesAction = defineActionUsagesAction("characters.originals.usages", "本人的角色里的使用位置", [], "home");
+export const originalUsagesAction: typeof originalUsages = { ...originalUsages, action: { ...originalUsages.action, space: "home" } };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */
 export const CHARACTER_ACTION_PERMISSIONS: readonly string[] = [...new Set(CHARACTERS_ACTIONS.flatMap(definition => definition.action.permissions))];

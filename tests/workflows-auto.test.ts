@@ -682,8 +682,8 @@ test("what it watches was deleted: it is turned off and says why, and what it wa
 });
 
 test("who uses a plugin: the step, the object it starts for, a role that may use it, and what a run has still to do, which its workflow's later edits and deletion do not hide", async () => {
-  const s = world(), NOTES = "7e0a4b1c-52c1-4b0e-9a40-0f1f2f9c3d55", ref = { kind: "personal", character_id: "keeper" } as const;
-  const roles = { in_project: true, originals: [{ ref, title: "管报名的", state: "active", origin: null, use: { projects: 0, changed: 0 }, availability: { available: true }, action_tools: [add().action] }], members: [], plugin_roles: [],
+  const s = world(), NOTES = "7e0a4b1c-52c1-4b0e-9a40-0f1f2f9c3d55", SHEETS = "7e0a4b1c-52c1-4b0e-9a40-0f1f2f9c3d56", ref = { kind: "personal", character_id: "keeper" } as const;
+  const roles = { in_project: true, originals: [{ ref, title: "管报名的", state: "active", origin: null, use: { projects: 0, changed: 0 }, availability: { available: true }, action_tools: [add().action], skills: [{ source: { kind: "plugin", plugin_id: SHEETS }, skill_id: "tidy" }] }], members: [], plugin_roles: [],
     defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
   let readable = true;
   s.service.registerProvider({ provider: { provider_id: "system.characters", title: "角色", kind: "system" }, definitions: [characterRoleActions.list],
@@ -693,6 +693,7 @@ test("who uses a plugin: the step, the object it starts for, a role that may use
   const { workflow_id: id } = await made(s, flow(letter, hand(ref)), { watch: SIGNUPS });
   assert.deepEqual(await asked({ plugin_id: FORM }), [[":start", false, "object form"], [`:${READ}`, true, "action form.answers"], [":step-hand1", true, "action list.add"]], "what it watches does nothing until it is turned on");
   assert.deepEqual(await asked({ plugin_id: POST }), [[`:${LETTER}`, true, "action letters.send"]]);
+  assert.deepEqual(await asked({ plugin_id: SHEETS }), [[":step-hand1", true, "skill tidy"]]);
   assert.deepEqual(await asked({ action: { capability_id: "list.add", provider_id: FORM } }), [[":step-hand1", true, "action list.add"]]);
   readable = false;
   assert.deepEqual((await asked({ plugin_id: FORM })).length, 2, "whoever may not read the roles still gets the rest");

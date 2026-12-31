@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, type ActionAvailability, type ActionCallContext,
-  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
-  type ActionUsagePart, type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, ActionError, bindActionHandler, type ActionAvailability, type ActionCallContext,
+  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionUsage,
+  type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { characterErrors, characterRefKey, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
+import { characterErrors, characterRefKey, roleUsageParts, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
   type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
   type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
   type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterPluginRoleStateInput, type PersonalCharacterRef, type PluginRoleTemplateRef,
@@ -90,13 +90,10 @@ function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, inp
   return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
 }
 
-type RoleTools = { readonly action_tools?: readonly ActionReference[] | null };
-const usedOf = ({ action_tools }: RoleTools, asked: ActionUsagesInput): ActionUsagePart[] => (action_tools ?? []).filter(ref => referencesAction(ref, asked)).map(ref => ({ kind: "action", id: ref.capability_id }));
-
 /** Where an action, or anything of a plugin, sits in the person's own roles (role-service-design §3). */
 function originalUsages(drafts: CharactersService, asked: ActionUsagesInput): ActionUsage[] {
   return drafts.roles.catalog(null, drafts.list()).originals.flatMap((entry): ActionUsage[] => {
-    const uses = usedOf(entry, asked);
+    const uses = roleUsageParts(entry, asked);
     return uses.length ? [{
       usage_id: `original:${entry.ref.character_id}`,
       title: tryUiText("workbench.characters.usage-original-title", { title: entry.title }) ?? `Role "${entry.title}"`,
@@ -111,7 +108,7 @@ function originalUsages(drafts: CharactersService, asked: ActionUsagesInput): Ac
 function projectRoleUsages(drafts: CharactersService, projectId: string, asked: ActionUsagesInput): ActionUsage[] {
   const { members, plugin_roles, defaults } = drafts.roles.catalog(projectId, drafts.list()), chosen = defaults.project;
   const usages = members.flatMap((entry): ActionUsage[] => {
-    const uses = usedOf(entry, asked);
+    const uses = roleUsageParts(entry, asked);
     return uses.length ? [{
       usage_id: `member:${entry.role.current.member_id}`,
       title: tryUiText("workbench.characters.usage-member-title", { title: entry.title }) ?? `Role "${entry.title}" (this project)`,

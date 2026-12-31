@@ -33,7 +33,7 @@ const PLUGIN_INPUT = { type: "object", properties: { plugin_id: { type: "string"
 
 export const actionUsageActions = {
   read: { capability_id: "actions.usages.read", operation: "query", action: {
-    title: "Read capability usages", description: "Find saved references to one capability, or with plugin_id to anything of one plugin, in this space: workflow steps, triggers and runs under way, role scopes, the home page, navigation and external grants. Each usage lists in uses which actions, views, blocks, objects or roles of the plugin it needs. issues says who could not be asked and which places are left out for you: treat those as unknown, never as unused. Do not invoke the capability.",
+    title: "Read capability usages", description: "Find saved references to one capability, or with plugin_id to anything of one plugin, in this space: workflow steps, triggers and runs under way, role scopes, the home page, navigation and external grants. Each usage lists in uses which actions, views, blocks, objects, roles or Skills of the plugin it needs. issues says who could not be asked and which places are left out for you: treat those as unknown, never as unused. Do not invoke the capability.",
     kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: [], subject_kinds: [],
     input_schema: ACTION_USAGES_INPUT_SCHEMA, output_schema: RESULT } } as ActionDefinition<InferActionInput<typeof ACTION_USAGES_INPUT_SCHEMA>, ActionUsagesResult>,
   plugin: { capability_id: "actions.usages.plugin", operation: "query", action: {
@@ -102,7 +102,7 @@ async function usagesFor(client: ActionClient, caller: ActionCallContext, asked:
   }
   if (home) issues.push(...await silentOwners(home, caller, asked, reporters));
   // The sidebar and what clients may call, for one, are the person's alone to read, and have no row in anyone else's directory.
-  if (caller.audience !== "user") issues.push(readWorkbenchText("workbench.action-usages.issue.person-only", caller.locale));
+  if (caller.audience !== "user") issues.push(readWorkbenchText("workbench.action-usages.issue.not-open", caller.locale));
   return { usages, issues: [...new Set(issues)] };
 }
 

@@ -559,9 +559,9 @@ export const ACTION_USAGES_INPUT_TYPE = "molis.action-usages.input.v1";
 export const ACTION_USAGES_OUTPUT_TYPE = "molis.action-usages.output.v1";
 /** Exactly one of the two: one action, or everything of one plugin, by its `plugin_uuid`. */
 export interface ActionUsagesInput { action?: ActionReference; plugin_id?: string }
-/** One thing of a plugin a place uses: an action, a view, a declared block (`presentation.blocks`), objects of a kind, a role. `id` is the plugin's own. */
+/** One thing of a plugin a place uses: an action, a view, a declared block (`presentation.blocks`), objects of a kind, a role, a Skill. `id` is the plugin's own. */
 export interface ActionUsagePart { kind: (typeof ACTION_USAGE_PART_KINDS)[number]; id: string }
-const ACTION_USAGE_PART_KINDS = ["action", "view", "block", "object", "role"] as const;
+const ACTION_USAGE_PART_KINDS = ["action", "view", "block", "object", "role", "skill"] as const;
 export interface ActionUsage {
   /** Stable within the reporter, e.g. a workflow and step. */
   usage_id: string;

@@ -120,7 +120,7 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   // One role of the person's own, whichever space is open, and the plugin's role that new tasks take by default in one space.
   const { character } = await inTrips.actions.invoke(c.create, { title: "记账的", instructions: "记账", host_tools: null });
   await home.grant("agent:prologue", trips.project_id, [{ capability_id: step.action.capability_id, provider_id: TODO }]);
-  await inTrips.actions.invoke(c.update, { id: character.character_id, title: "记账的", instructions: "记账", host_tools: null, action_tools: [step.action] });
+  await inTrips.actions.invoke(c.update, { id: character.character_id, title: "记账的", instructions: "记账", host_tools: null, action_tools: [step.action], skills: [{ source: { kind: "plugin", plugin_id: TODO }, skill_id: "todo-organize" }] });
   await inFilms.actions.invoke(characterRoleActions.defaults, { layer: "project", selection: { kind: "plugin", plugin_id: TODO, role_id: TODO_ORGANIZER_ROLE } });
 
   const ask = async (locale?: string) => await host.homeActionClient().invoke({ ...await host.localPersonContext(), ...(locale ? { locale } : {}) }, actionUsageActions.plugin, { plugin_id: TODO }) as PluginUsagesResult;
@@ -136,7 +136,7 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   assert.deepEqual(from(space(before, trips), "system.surfaces").map(({ usage_id, enabled, title }) => [usage_id, enabled, title.includes("本月报销")]), [["due", true, true], ["again", false, false]]);
   assert.equal(from(space(before, films), "system.surfaces").length, 1, "its own block stands on a home nobody arranged");
   assert.deepEqual(from(before.everywhere, "system.projects").map(usage => usage.usage_id), [TODO], "the sidebar is one for the whole Home");
-  assert.deepEqual(from(before.everywhere, "system.characters").map(({ usage_id, uses }) => [usage_id, uses]), [[`original:${character.character_id}`, [{ kind: "action", id: step.action.capability_id }]]]);
+  assert.deepEqual(from(before.everywhere, "system.characters").map(({ usage_id, uses }) => [usage_id, uses]), [[`original:${character.character_id}`, [{ kind: "action", id: step.action.capability_id }, { kind: "skill", id: "todo-organize" }]]]);
   assert.deepEqual([trips, films].map(row => from(space(before, row), "system.characters").map(({ usage_id, enabled, uses }) => [usage_id, enabled, uses])), [[], [["default", true, [{ kind: "role", id: TODO_ORGANIZER_ROLE }]]]]);
   assert.deepEqual(before.everywhere.issues, []);
   assert.ok(before.spaces.every(row => from(row, "system.projects").length === 0), "and is not said again in each space");
@@ -173,7 +173,7 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   const { usages } = await inTrips.actions.invoke(actionUsageActions.read, { plugin_id: TODO });
   assert.deepEqual(new Set(usages.map(usage => usage.source.provider_id)), new Set([WORKFLOWS, "system.surfaces", "system.projects", "system.characters", "system.action-usages"]));
   const agent = await host.actionClient(trips.reference).invoke({ ...await host.localPersonContext(trips.reference), actor_id: "agent:runtime", audience: "agent", principal: { kind: "assistant" }, locale: "en" } as ActionCallContext, actionUsageActions.read, { plugin_id: TODO }) as ActionUsagesResult;
-  assert.ok(agent.issues.includes("Some places can only be read by the person and weren't checked"), "the assistant cannot take the sidebar's silence for an answer");
+  assert.ok(agent.issues.includes("Some places aren't open to you here and weren't checked"), "the assistant cannot take the sidebar's silence for an answer");
   const person = await host.localPersonContext();
   const refused = (caller: object, code: string) => assert.rejects(host.homeActionClient().invoke(caller as ActionCallContext, actionUsageActions.plugin, { plugin_id: TODO }), { code });
   await refused({ ...person, delegated_by: WORKFLOWS }, "actions.plugin_permission");

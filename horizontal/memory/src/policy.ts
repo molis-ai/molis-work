@@ -128,10 +128,15 @@ export function givenAlways(meta: AgentMemoryMeta, on: boolean): AgentMemoryMeta
   const { [ALWAYS]: _always, ...others } = classification.extra ?? {}, extra = on ? { ...others, [ALWAYS]: [ON] } : others, { extra: _extra, ...rest } = classification;
   return { ...meta, classification: { ...rest, ...(Object.keys(extra).length ? { extra } : {}) } };
 }
-/** How long something drawn out of work holds, and whether it may have changed by the time it is used. */
-export function drawnMeta(meta: AgentMemoryMeta, drawn: { expires_at: string | null; check_first?: boolean }): AgentMemoryMeta {
+const LAYER = "layer", MATTER = "matter";
+/** The classification key saying a memory was not noted from one round: `matter` is the account of what took several (`matters.ts`). */
+export const MEMORY_LAYER = { id: LAYER, label: "How it came about", cardinality: "many" as const, values: [{ id: MATTER, label: "Account of a matter" }] };
+export const isMatter = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[LAYER]?.includes(MATTER);
+/** How long something drawn out of work holds, whether it may have changed by the time it is used, and whether it is the account of a matter. */
+export function drawnMeta(meta: AgentMemoryMeta, drawn: { expires_at: string | null; check_first?: boolean; matter?: boolean }): AgentMemoryMeta {
   const kept = keptUntil(meta, drawn.expires_at), { classification } = kept;
-  return !drawn.check_first || !classification ? kept : { ...kept, classification: { ...classification, extra: { ...classification.extra, [MAY_CHANGE]: [FIRST] } } };
+  return !drawn.check_first && !drawn.matter || !classification ? kept : { ...kept, classification: { ...classification,
+    extra: { ...classification.extra, ...(drawn.check_first ? { [MAY_CHANGE]: [FIRST] } : {}), ...(drawn.matter ? { [LAYER]: [MATTER] } : {}) } } };
 }
 
 /** An explicit correction never supplies new-input defaults or changes hidden canonical constraints. */

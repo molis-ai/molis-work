@@ -40,8 +40,9 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
     follow: () => {
       const mode = state()?.control?.mode || "idle",
         session = state()?.control?.session_id || null;
-      if (mode === "assistant" && (lastMode !== "assistant" || session !== lastSession) && !visible())
-        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "computer" } }));
+      // In sight already it takes its room too, unless it only goes on from where the person handed it back.
+      if (mode === "assistant" && (lastMode !== "assistant" || session !== lastSession) && (!["paused", "taken-over"].includes(lastMode) || !visible()))
+        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "computer", roomy: true } }));
       const changed = mode !== lastMode || session !== lastSession;
       lastMode = mode;
       lastSession = session;

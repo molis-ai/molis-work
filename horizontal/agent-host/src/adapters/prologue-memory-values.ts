@@ -158,7 +158,7 @@ export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
         timeout_ms: input.limits.timeoutMs } });
     // From here on the SDK asks for proposals; each one rechecks the planned context at its own commit.
     bound.answered = true;
-    for (const { slot_id, card_id, until, check_first } of result.drafts) bound.noted?.(slot_id, { ...(card_id === undefined ? {} : { card_id }), ...(until === undefined ? {} : { until }), ...(check_first ? { check_first } : {}) });
+    for (const { slot_id, card_id, until, check_first, matter } of result.drafts) bound.noted?.(slot_id, { ...(card_id === undefined ? {} : { card_id }), ...(until === undefined ? {} : { until }), ...(check_first ? { check_first } : {}), ...(matter ? { matter } : {}) });
     // Return reported use before the SDK's source/grant and Host commit guards decide whether drafts may be saved.
     return { drafts: result.drafts.map(draft => ({ slotId: draft.slot_id, text: draft.text,
       ...(draft.applies_when ? { appliesWhen: { task: draft.applies_when.task } } : {}),

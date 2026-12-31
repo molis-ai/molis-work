@@ -4,7 +4,7 @@ import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline
 import type { Relation, RelationDecideRequest, RelationDecideResult, RelationMatter, RelationPart, RelationProject, RelationReasonCode, RelationsMissing } from "@molis-ai/molis-work-contracts/services/relations";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
 import { untilCancelled } from "./sources.js";
-import { writeLink } from "./links.js";
+import { relationChanged, writeLink } from "./links.js";
 import { type JoinedProjects, type MatterProject, type Matters, mattersOf, type Names, namesFor, type RelationPorts } from "./matter-text.js";
 import { pairOf } from "./relations.js";
 import type { SaidPart, Suggestion } from "./suggestions.js";
@@ -27,7 +27,6 @@ type PlaceOf = (part: SaidPart) => Place | undefined;
 
 /** What is found from how the person works. */
 export const BY_HABIT: ReadonlySet<RelationReasonCode> = new Set(["opened_together", "goes_along"]);
-export const relationChanged = () => mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
 /** Whether the caller is told what is for the person alone, never for a model: what was found with another project, and what they open together. */
 export const toldTo = (caller: ActionCallContext): boolean => isDirectLocalPerson(caller) && !answersModel(caller) && !pluginBehind(caller);
 /** Whoever is not told of one does nothing to it by its id, and is not told that there is one either. */

@@ -1,4 +1,5 @@
 import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -7,7 +8,6 @@ import { followSide as followMemory, openSide as openMemory } from "../memory/op
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
 import { watchAutomationOffers } from "./automation-offers.js";
-import { createBrowserHandback } from "./browser-handback.js";
 import { roomForCard } from "./card-room.js";
 import { createCatalog, createStarters } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
@@ -283,10 +283,14 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   seeWorksAgain = () => { if (worksStale) { worksStale = false; listing.loadWorks(); } };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); } }, { signal: lifetime.signal });
   // Somewhere else on the page they let it go on.
-  window.addEventListener("molis:assistant-went-on", event => { if (session.curId && (event as CustomEvent<{ work_id: string }>).detail.work_id === session.curId) void reload().then(poll); }, { signal: lifetime.signal });
+  window.addEventListener(ASSISTANT_WENT_ON_EVENT, event => { if (session.curId && (event as CustomEvent<{ work_id: string }>).detail.work_id === session.curId) void reload().then(poll); }, { signal: lifetime.signal });
   window.addEventListener("focus", () => { if (!document.hidden && session.curId && !follower.streaming()) void reload(); }, { signal: lifetime.signal });
   const choices = createChoosers({ adoptView, targeting, getWork, api, paintSum: () => info.paintSum(), paintAim, session });
-  const handback = createBrowserHandback({ paintSum: () => info.paintSum(), session, api, host, getWork, reload, poll });
+  // A surface says the person changed something there that this work may show: read the work again.
+  window.addEventListener("molis:assistant-surface-changed", (event) => {
+    const { object } = (event as CustomEvent<{ object?: { id: string } }>).detail ?? {}, work = getWork();
+    if (object?.id && work?.executor.kind === "plugin" && work.executor.session_id === object.id) void reload().then(poll).catch(() => {});
+  }, { signal: session.signal });
   const permissions = createPermissions({ readText, reload: refresh, getWork, session, choices, island });
   const layout = createLayout({ wide: () => terminal.front(), conversation: () => ({ id: session.curEvent ? "event:" + session.curEvent : session.curId ?? "", begun: Boolean(session.curId && session.justSent?.work === session.curId), tasks: hasTasks(session) }), changed: () => { board.draw(); if (!panel.hidden) restoreList(); }, signal: lifetime.signal, paintStrip: () => stripPanel.paintStrip(), syncComposer: () => composer.syncComposer(), side, sideToggle, display, island, panel });
   const connection = createConnection({ api, thread, session });
@@ -319,7 +323,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   page.root.hidden = true; thread.after(page.root); compose.after(page.input);
   const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page, base: () => { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const cardRoom = roomForCard(panel, lifetime.signal);
-  const stripPanel = createStrip({ arrive: cardRoom.arrive, handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
+  const stripPanel = createStrip({ arrive: cardRoom.arrive, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
   const doneWhen = createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });

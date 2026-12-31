@@ -272,14 +272,10 @@ export interface SideRequest {
   target?: unknown;
   focus?: boolean;
   close?: boolean;
+  /** AI has come to work in it: the column gives it half the window while it stays in front, unless the person set a width. */
+  roomy?: boolean;
   /** What the work in front is now about: told to the block when it is in sight, which goes along if it stood beside that work. Opens nothing. */
   follow?: boolean;
-}
-export interface MenuEntry {
-  key: string;
-  icon: string;
-  label: string;
-  run(): void;
 }
 export interface SideOps {
   sideFront(state: SideState): Tab | null;

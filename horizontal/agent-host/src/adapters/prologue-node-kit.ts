@@ -204,6 +204,8 @@ export interface RoundState {
   readonly settledRuns: SettledRuns;
   /** Who hears of a picture a round took for the person (the run store, which shows it on its view). */
   readonly pictureListeners: Set<PictureListener>;
+  /** Who hears what a round's look waits for, and that it no longer does (the run store, likewise). */
+  readonly surfaceWaits: Set<SurfaceWaitListener>;
   /** Who hears what a round's checks came to (the run store, likewise). */
   readonly checkListeners: Set<CheckListener>;
   /** Steps a check of the person's wants them asked about, by run and tool call: no standing allow answers those. */
@@ -211,6 +213,8 @@ export interface RoundState {
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
+  /** Sessions of other tools, by their key: what their service told of them since the runtime started. */
+  readonly toldSessions: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentFollowedSession & import("@molis-ai/molis-work-contracts/services/agent-host").AgentFollowedNews>;
   /** Told whose conversation's board reads differently though nothing was written on it: a queued sub-task, its goal, a round that ended. */
   readonly viewChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
@@ -235,6 +239,7 @@ export interface RoundState {
   readonly stepLets: Map<string, () => void>;
 }
 
+export type SurfaceWaitListener = (run_id: string, waiting: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSurfaceWait | null) => void;
 export type PictureListener = (run_id: string, picture: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPicture) => void;
 export type CheckListener = (run_id: string, checks: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRoundChecks) => void;
 export type PersonAskListener = (run: AgentRunRef, review_id: string, asking: boolean, kind: string) => void;
@@ -244,7 +249,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), checkListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
@@ -580,6 +585,8 @@ export interface PrologueRuntimePort {
   listenPersonAsks?(listen: PersonAskListener): () => void;
   /** Hears of each picture a round takes for the person, once it is kept. */
   listenPictures?(listen: PictureListener): () => void;
+  /** Hears what a round waits for before it can look at the page or the computer; null once it goes on. */
+  listenSurfaceWaits?(listen: SurfaceWaitListener): () => void;
   listenChecks?(listen: CheckListener): () => void;
   /** One of a round's pictures, for the person. */
   readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
@@ -602,6 +609,7 @@ export interface PrologueRuntimePort {
     /** The sessions of these owners' (`AgentRuntimeAdapter.sessionsOf`), and one of them. */
     listOf?: AgentRuntimeAdapter["sessionsOf"];
     listed?: AgentRuntimeAdapter["sessionOf"];
+    conversationOf?: AgentRuntimeAdapter["conversationOf"];
     search?: AgentRuntimeAdapter["searchSession"];
     /** Same owner/recovery checks as restore, without restoring historical controls or retaining transcripts. */
     readStatus?(sessionId: string): Promise<{

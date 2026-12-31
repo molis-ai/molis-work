@@ -198,16 +198,17 @@ async function openSideFile(
       return;
     }
     if (file.page) {
-      // A handler needs the original file, never one slide's text.
-      if (rt.handlersBox?.childElementCount) {
-        const original = await load();
-        if (rt.current !== request) return;
-        if (original?.revision === file.revision) rt.paintHandlers(fileTargetOf(item, original));
-      }
       rt.rendered = readPages(rt.body, file, { open: rt.openButton, stamp }, load, (page) => {
         request.page = page;
         rt.positions.set(key, page);
       }, renderReadFailure);
+      // A handler needs the original file, never one slide's text; hydrate it in the background so slide 1 renders immediately and hydration failure never discards it.
+      if (rt.handlersBox?.childElementCount) {
+        void load().then((original) => {
+          if (rt.current !== request) return;
+          if (original?.revision === file.revision) rt.paintHandlers(fileTargetOf(item, original));
+        }, () => undefined);
+      }
       return;
     }
     rt.paintHandlers(fileTargetOf(item, file));

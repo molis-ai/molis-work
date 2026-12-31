@@ -12,7 +12,7 @@ import {
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { activeLocale, dropHomeTable, homeSlot, homeTable, homeTablesKey, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
+import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION } from "./ranking.js";
 import { isRecord, isExactAction, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -540,8 +540,6 @@ function prepareQuestions(home: string, focus?: SurfaceFocus, asks = { place: fa
   const callId = randomUUID();
   return { words: { next: next.system, surface: surface.system }, recordUse: () => { for (const part of parts) part.recordUse(callId); } };
 }
-
-export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
 
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {
   return home ? homeTable(home, services) : homeless ??= createJudgmentService(undefined);

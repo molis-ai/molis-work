@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { sessionTitle, showFailure, el } from "../dom.js";
@@ -83,14 +83,14 @@ function adoptRuns(page: Page, id: string, data: SessionData, changed: PageOfRun
 export function tellAssistant(page: Page) {
   const { host, root, s } = page;
   if (!s.sessionOnShow || s.read?.id !== s.current) { root.removeAttribute("data-assistant-context"); return; }
-  root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", object: { kind: "coding_session", id: s.current, title: s.read.title || uiText.text("coding.session.untitled"), version: s.read.version } }));
+  root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", ...(s.read.conversation ? { conversation_id: s.read.conversation } : {}), object: { kind: "coding_session", id: s.current, title: s.read.title || uiText.text("coding.session.untitled"), version: s.read.version } }));
 }
 
 /** The title, what the Assistant is told about the screen, and the goal the next round is for. */
 function adoptHeader(page: Page, id: string, data: SessionData) {
   const { q, s } = page;
   q("[data-coding-title]").textContent = sessionTitle(data.session);
-  s.read = { id, title: sessionTitle(data.session), version: String(data.run_count ?? data.runs.length) };
+  s.read = { id, title: sessionTitle(data.session), version: String(data.run_count ?? data.runs.length), ...(data.session.runtime_session_id ? { conversation: data.session.runtime_session_id } : {}) };
   tellAssistant(page);
   drawGoal(page, data.session.goal_id, data.session.goal_title);
   const beforeRecord = s.state.sessions.find(record => record.session_id === id);
@@ -519,6 +519,7 @@ function waitingNote(queued: QueuedRound | null, going: number): string {
   if (!queued) return uiText.text("coding.queued.subtasks-next", { count: going });
   if (queued.note) return queued.note;
   if (queued.waiting_for === "subtasks") return going ? uiText.text("coding.queued.subtasks", { count: going }) : uiText.text("coding.queued.subtasks-result");
+  if (queued.waiting_for === "tool") return uiText.text("coding.queued.tool", { title: queued.after_title, time: format.date(queued.looked_at!, "time") });
   return queued.waiting_for === "reply" ? uiText.text("coding.queued.reply", { title: queued.after_title }) : queued.waiting_for === "command" ? uiText.text("coding.queued.command", { title: queued.after_title }) : uiText.text("coding.queued.run", { title: queued.after_title });
 }
 
@@ -571,5 +572,11 @@ export function renderQueued(page: Page, id: string, waiting: QueuedRound | null
   const actions = el("div", "", "coding-queued-actions");
   if (queued && !going) actions.append(queuedAction(page, id, queued, uiText.text("coding.queued.cancel"), "cancel", " mw-btn--ghost"), queuedAction(page, id, queued, uiText.text("coding.queued.start"), "start", " mw-btn--primary"));
   else actions.append(...(queued ? [queuedAction(page, id, queued, uiText.text("coding.queued.go-on"), "start", " mw-btn--ghost")] : []), queuedAction(page, id, queued, uiText.text("coding.queued.stop-subtasks"), "stop-subtasks"));
+  if (queued?.waiting_for === "tool" && queued.session) {
+    const { surface, id: session } = queued.session, open = el("button", uiText.text("coding.queued.tool-open"), "mw-btn mw-btn--ghost");
+    open.type = "button";
+    page.lifetime.listen(open, "click", () => { page.host.openItem(surface, session); });
+    actions.prepend(open);
+  }
   box.append(el("p", waitingNote(queued, going)), actions);
 }

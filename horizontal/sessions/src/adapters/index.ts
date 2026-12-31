@@ -5,13 +5,14 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   sessionSourceFailure,
   type AdapterDiscoveryBatch,
+  type AdapterNews,
   type AdapterReadOutput,
   type AdapterSourceContext,
   type ExternalSessionSourceAdapter,
   type SessionCommandResult,
 } from "../ports.js";
 import { claudeCodeAdapter, geminiCliAdapter, kimiCodeAdapter, minimaxCodeAdapter, piAgentAdapter, qoderCnAdapter } from "./jsonl-adapters.js";
-import { buildCliResumeTarget, isValidNativeId, makeEntry, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript } from "./shared.js";
+import { buildCliResumeTarget, isValidNativeId, makeEntry, newsOfWhole, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript } from "./shared.js";
 
 function extractItemId(item: Record<string, unknown>): string | null {
   const raw = item.id ?? item.session_id ?? item.sessionId;
@@ -74,7 +75,7 @@ const codexAdapter: ExternalSessionSourceAdapter = {
   refusesSecondWriter: true,
   async hasMessage(context, nativeId, messageId, signal) {
     if (!context.ports.protocols || !isValidNativeId(nativeId)) return false;
-    return (await context.ports.protocols.codexThreadMessageIds(context.root ?? "", nativeId, signal)).has(messageId);
+    return (await context.ports.protocols.codexThreadRead(context.root ?? "", nativeId, signal)).entries.some(({ message_id }) => message_id === messageId);
   },
   async discoverPage(context, cursor, signal): Promise<AdapterDiscoveryBatch> {
     if (!context.ports.protocols) throw sessionSourceFailure("tool_missing", "Codex app-server protocol port is not configured");
@@ -101,10 +102,22 @@ const codexAdapter: ExternalSessionSourceAdapter = {
     if (!isValidNativeId(nativeId)) throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
     if (!context.ports.protocols) throw errors.read_failed("Codex thread reader is not configured", { key: "common.error.upstream" });
     const response = await context.ports.protocols.codexThreadRead(context.root ?? "", nativeId, signal);
-    const entries = response.entries.map((entry, idx) =>
-      makeEntry({ position: entry.position || `turn:${idx}`, role: entry.role, at: entry.at, text: entry.text, truncated: entry.truncated, step: entry.step }),
-    );
-    return paginateAndSearchTranscript({ entries, activity: response.activity, partial_stop: null }, input);
+    const partial_stop = response.reached === "limit" ? { code: "sessions.file_too_large", at: null, retryable: false } : null;
+    return paginateAndSearchTranscript({ entries: response.entries.map(makeEntry), activity: response.activity, partial_stop }, input);
+  },
+
+  async readNews(context, nativeId, from, signal): Promise<AdapterNews> {
+    if (!isValidNativeId(nativeId)) throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
+    if (!context.ports.protocols) throw errors.read_failed("Codex thread reader is not configured", { key: "common.error.upstream" });
+    const known = "cursor" in from ? from.cursor : null;
+    const { entries, reached, activity } = await context.ports.protocols.codexThreadRead(context.root ?? "", nativeId, signal,
+      known ? { position: known } : "since" in from ? from : undefined);
+    const index = known ? entries.findIndex(({ position }) => position === known) : -1, lost = Boolean(known) && index < 0;
+    return {
+      cursor: entries.at(-1)?.position ?? "", lost: lost || reached === "limit", over: activity === "unknown" ? null : activity === "idle",
+      added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !("since" in from) || at !== null && at > from.since)
+        .map(({ position, role, at, message_id }) => ({ position, role, at, message_id: message_id ?? null })),
+    };
   },
 };
 
@@ -270,24 +283,31 @@ const copilotCodingAgentAdapter: ExternalSessionSourceAdapter = {
     return { sessions, skipped_count: skippedCount, next_cursor: null, total: parsed.length };
   },
 
-  async readHistory(context: AdapterSourceContext, nativeId, input, signal): Promise<AdapterReadOutput> {
-    if (!isValidNativeId(nativeId)) throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
-    if (!context.connection_id) throw errors.needs_login("Cloud session source has no account connection", { key: "workbench.sessions.error.login-required" });
-    const readSpec = context.tool.sessions.read;
-    if (readSpec.via !== "command") throw errors.source_unsupported("Source does not support reading session history", { key: "workbench.sessions.error.history-unsupported" });
-    const result = await context.ports.connections.command(context.connection_id, context.entry_id, readSpec.argv.map(part => (part === "{session_id}" ? nativeId : part)), signal);
-    if (result.exit_code !== 0) {
-      const lower = result.stderr.toLowerCase();
-      // Decision 90 fallback: GitHub CLI stderr has no structured error code for this read. Only selects the refusal shown.
-      if (lower.includes("not found") || lower.includes("could not find") || lower.includes("http 404")) {
-        throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
-      }
-      if (isGhPermissionOrLoginFailure(result.stderr)) throw sessionSourceFailure("login_expired", "GitHub CLI login expired or repository access denied", false);
-      throw errors.read_failed("Failed to read the Copilot coding task log", { key: "workbench.sessions.read-failed" });
-    }
-    return paginateAndSearchTranscript({ entries: parseCopilotLogEntries(result.stdout), activity: "unknown", partial_stop: null }, input);
+  async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
+    return paginateAndSearchTranscript({ entries: await copilotEntries(context, nativeId, signal), activity: "unknown", partial_stop: null }, input);
+  },
+  async readNews(context, nativeId, from, signal) {
+    return newsOfWhole(await copilotEntries(context, nativeId, signal), from);
   },
 };
+
+async function copilotEntries(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<ExternalSessionEntry[]> {
+  if (!isValidNativeId(nativeId)) throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
+  if (!context.connection_id) throw errors.needs_login("Cloud session source has no account connection", { key: "workbench.sessions.error.login-required" });
+  const readSpec = context.tool.sessions.read;
+  if (readSpec.via !== "command") throw errors.source_unsupported("Source does not support reading session history", { key: "workbench.sessions.error.history-unsupported" });
+  const result = await context.ports.connections.command(context.connection_id, context.entry_id, readSpec.argv.map(part => (part === "{session_id}" ? nativeId : part)), signal);
+  if (result.exit_code !== 0) {
+    const lower = result.stderr.toLowerCase();
+    // Decision 90 fallback: GitHub CLI stderr has no structured error code for this read. Only selects the refusal shown.
+    if (lower.includes("not found") || lower.includes("could not find") || lower.includes("http 404")) {
+      throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
+    }
+    if (isGhPermissionOrLoginFailure(result.stderr)) throw sessionSourceFailure("login_expired", "GitHub CLI login expired or repository access denied", false);
+    throw errors.read_failed("Failed to read the Copilot coding task log", { key: "workbench.sessions.read-failed" });
+  }
+  return parseCopilotLogEntries(result.stdout);
+}
 
 // R8 catalog data: the implementations of the reader protocols named by the tool register.
 const readers = {

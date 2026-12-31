@@ -24,10 +24,15 @@ const waitingOnUi = (wait: AgentCollaborationWait) => {
   if (wait.mode === "any") return tryUiText("coding.wait.any-of", { items: listArg(labels) }) ?? format.list.text(labels);
   return format.list.text(labels);
 };
-export const waitingFor = (wait: AgentCollaborationWait) => queuedByPerson(wait) ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
+export const waitingFor = (wait: AgentCollaborationWait) => queuedByPerson(wait) ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : wait.conditions.some(one => one.session) ? "tool" : "command";
+/** The session of another tool it waits for, and when that was last looked at. */
+const waitedSession = ({ conditions }: AgentCollaborationWait) => {
+  const waited = conditions.find(one => one.session);
+  return waited ? { session: waited.session!, looked_at: waited.last.at } : {};
+};
 /** What the page shows about a waiting session, with why it waits for the person where it does. */
 export const waitViewOf = (view: CodingWaitView, note = holdReason(view)) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
-  reason: view.wait.reason, at: view.wait.created_at, ...(note ? { note } : {}) });
+  reason: view.wait.reason, at: view.wait.created_at, ...waitedSession(view.wait), ...(note ? { note } : {}) });
 const HOLD_WORDS = { expired: "coding.wait.hold-expired", failed: "coding.wait.hold-failed", reconcile: "coding.wait.hold-reconcile", stopped: "coding.wait.hold-stopped",
   rounds: "coding.wait.hold-rounds", start: "coding.wait.hold-start", why: "coding.wait.auto-start-failed", manual: "coding.wait.hold-manual" } as const;
 /** Whether a wait that is over starts the next round on its own, or waits for the person: which sentence says why, and what stands in it. */

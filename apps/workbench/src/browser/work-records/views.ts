@@ -277,6 +277,7 @@ function ownerLabel(owner: string | undefined): string {
   if (owner === "service:scheduler") return readText("workbench.settings-work-records.src-scheduler");
   if (owner === "service:grants") return readText("workbench.settings-work-records.src-grants");
   if (owner === "service:connections") return readText("workbench.settings-work-records.src-connections");
+  if (owner === "service:sessions") return readText("workbench.sessions.navigation-name");
   if (owner === "observation") return readText("workbench.settings-work-records.title");
   if (owner.startsWith("plugin:")) return readText("workbench.settings-work-records.src-plugin");
   return owner;

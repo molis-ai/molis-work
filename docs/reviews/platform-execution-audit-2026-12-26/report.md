@@ -4,7 +4,7 @@
 
 > **阅读范围**　这是固定版本的阶段一报告。代码、测试和主干差异均以文内 SHA 为准。报告归档时 Work 与 Prologue 的主干均已有后续提交，本 PR 不扩展取证范围。
 >
-> **原始归档与离线包取回**　原 `phase1.zip`（`21,511,143` 字节，含原始采集数据库与大 TSV，SHA-256 `9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`）已按[仓库卫生规范](../../system/REPOSITORY-HYGIENE.md#raw-captures-and-development-machine-paths)移出当前工作树，结论和摘要表保留在本目录。需离线复核时可从提交 `c84b0a0ae6`（[#4161](https://github.com/molis-ai/molis-work/pull/4161)）取回：`git show c84b0a0ae6:docs/reviews/platform-execution-audit-2026-12-26/phase1.zip > phase1.zip`，核对上述 SHA-256 后解压打开 `index.html`，并在顶层和 `baseline/` 各运行一次 `shasum -a 256 -c SHA256SUMS` 校验全部 90 个内容文件。`baseline/` 保留初版，结论以顶层复核为准。公开版以检出代号替换本机路径，省略工作目录中无关的私有名称。
+> **原始归档与离线包取回**　原 `phase1.zip`（`21,511,143` 字节，含原始采集数据库与大 TSV，SHA-256 `9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`）、`recheck/recheck-4161.zip` 及 7 份大明细表（`reach.tsv`、`stage.tsv`、`chain-evidence.tsv`、`matrix.tsv`、`evidence.tsv`、`changes.tsv`、`recheck/snapshot/locations.tsv`）已按[仓库卫生规范](../../system/REPOSITORY-HYGIENE.md#raw-captures-and-development-machine-paths)移出当前工作树，文字结论和摘要报告保留在本目录。需离线复核时可从 Git 历史取回（例如提交 `c84b0a0ae6`，[#4161](https://github.com/molis-ai/molis-work/pull/4161)）：`git show c84b0a0ae6:docs/reviews/platform-execution-audit-2026-12-26/phase1.zip > phase1.zip`，核对上述 SHA-256 后解压打开 `index.html`，并在顶层和 `baseline/` 各运行一次 `shasum -a 256 -c SHA256SUMS` 校验全部 90 个内容文件。`baseline/` 保留初版，结论以顶层复核为准。公开版以检出代号替换本机路径，省略工作目录中无关的私有名称。
 
 ## 核查结论
 
@@ -12,7 +12,7 @@
 
 **实际运行的证据有强弱之分。** 111 项都有已运行的相关行为和定位，96 项能在对应组原定位行对上具名函数运行区间，15 项只能对上同文件或相邻环节。命中函数不证明请求经过所有分支。只有部分链路以同一任务身份贯通了装配、交错、重启和结果。888 条是逐阶段核查记录，不能报为 888 次独立实机通过。任意外装插件、任意动态提供方和所有时序的完备性仍未证明。
 
-[111 行主体账本](reach.tsv)　[888 条阶段记录](stage.tsv)　[按项对照证据强度](chain-evidence.tsv)　原始 111 项（包内 `baseline-recheck.tsv`）　[三层矩阵](matrix.tsv)
+111 行主体账本（`reach.tsv`，已移出工作树）　888 条阶段记录（`stage.tsv`，已移出工作树）　按项对照证据强度（`chain-evidence.tsv`，已移出工作树）　原始 111 项（包内 `baseline-recheck.tsv`）　三层矩阵（`matrix.tsv`，已移出工作树）
 
 |初始线索|直接调用|条件转交|局部参与|入口由他方持有|合计|
 |---|---:|---:|---:|---:|---:|
@@ -69,7 +69,7 @@
 |T 七提交增量|`b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93`|构建。27 个文件 449/449，含 8 个交错复跑。与 V 分开计。|
 |P Prologue|`654115d8280d1aefe64ec27f1a79730feb25c058`|同一上游源码与既有验证。Work 运行实际使用随包 SDK，未用 P 的本地产物替包。|
 
-[版本和树](versions.tsv)　[15 个提交](delta.md)　[逐文件结果](tests.tsv)　[完整证据位置](evidence.tsv)　行号变化（包内 `evidence-delta.tsv`）
+[版本和树](versions.tsv)　[15 个提交](delta.md)　[逐文件结果](tests.tsv)　完整证据位置（`evidence.tsv`，已移出工作树）　行号变化（包内 `evidence-delta.tsv`）
 
 **验证边界。** 运行与测试使用 Node 24.15.0、pnpm 11.9.0 和临时隔离环境。未启用真实用户账号、在线模型、实际云端多设备、真实桌面输入、任意外装插件和发布包。没有执行第二阶段的改造、红绿闭环、T1、独立变更复查或 T2。两个主检出的既有未跟踪项均原样保留。五个隔离检出没有 Git 改动。未读、列出或修改真实 `~/.molis-work`。上述数字只计取证期间的检查，报告归档另计。此次未改产品实现、合同或 SDK 包。
 

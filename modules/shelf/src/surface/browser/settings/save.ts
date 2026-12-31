@@ -12,21 +12,12 @@ import {
   type ShelfPreferenceKey,
   type ShelfSettingsPatch,
 } from "../../../contract.js";
+import { MODIFIER_EVENT_CODES, chordFromKeyboardEvent, chordLabel } from "../../../hotkeys.js";
 import { applyDeviceValues, deviceChange } from "../dom.js";
 import type { ShelfHost } from "../model.js";
 
 const uiText = globalThis.t;
 
-interface HotkeyTables {
-  readonly codes: Readonly<Record<string, number>>;
-  readonly names: Readonly<Record<number, string>>;
-  readonly modifierCodes: readonly string[];
-  readonly defaults: ShelfHotKeys;
-  readonly control: number;
-  readonly option: number;
-  readonly shift: number;
-  readonly cmd: number;
-}
 declare global {
   var molisShelfSettingsBridge: {
     invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
@@ -41,7 +32,7 @@ interface Recording { readonly row: HTMLElement; readonly root: ParentNode; read
 export interface SettingsPage {
   readonly api: string;
   readonly scope: ShelfHost["scope"];
-  readonly tables: HotkeyTables;
+  readonly defaults: ShelfHotKeys;
   settings: Settings | null;
   readonly preferences: Map<string, EffectiveSetting>;
   recording: Recording | null;
@@ -51,26 +42,6 @@ const plain = (code: string, meta = false): ShelfPanelKeyChord => ({ code, meta,
 const PANEL_DEFAULTS: Readonly<Record<ShelfPanelKeySlot, ShelfPanelKeyChord>> = {
   hide: plain("Escape"), paste: plain("KeyV", true), copy: plain("KeyC", true), delete: plain("Backspace"),
 };
-
-function chordFromEvent(page: SettingsPage, event: KeyboardEvent): Chord | null {
-  const { tables } = page;
-  if (tables.modifierCodes.includes(event.code)) return null;
-  const keyCode = tables.codes[event.code];
-  if (keyCode == null) return null;
-  let mods = 0;
-  if (event.ctrlKey) mods |= tables.control;
-  if (event.altKey) mods |= tables.option;
-  if (event.shiftKey) mods |= tables.shift;
-  if (event.metaKey) mods |= tables.cmd;
-  return { key_code: keyCode, carbon_modifiers: mods };
-}
-
-function labelOf(page: SettingsPage, chord: Chord): string {
-  const { tables } = page;
-  const mods = chord.carbon_modifiers;
-  return (mods & tables.control ? "⌃" : "") + (mods & tables.option ? "⌥" : "") + (mods & tables.shift ? "⇧" : "") + (mods & tables.cmd ? "⌘" : "")
-    + (tables.names[chord.key_code] || "Key" + chord.key_code);
-}
 
 const sameChord = (left: Chord | undefined, right: Chord | undefined): boolean =>
   Boolean(left && right) && left?.key_code === right?.key_code && left?.carbon_modifiers === right?.carbon_modifiers;
@@ -144,9 +115,9 @@ function paintChord(page: SettingsPage, row: HTMLElement, chord: Chord | undefin
   if (!button || !chord) return;
   button.dataset.keyCode = String(chord.key_code);
   button.dataset.carbonModifiers = String(chord.carbon_modifiers);
-  button.textContent = labelOf(page, chord);
+  button.textContent = chordLabel(chord);
   button.setAttribute("aria-pressed", "false");
-  if (reset) reset.hidden = sameChord(chord, page.tables.defaults[row.dataset.shelfHotkeySlot as ShelfHotKeySlot]);
+  if (reset) reset.hidden = sameChord(chord, page.defaults[row.dataset.shelfHotkeySlot as ShelfHotKeySlot]);
 }
 
 function paintHotkeys(page: SettingsPage, root: ParentNode, hotkeys: Settings["hotkeys"] | undefined): void {
@@ -197,7 +168,7 @@ function stopRecording(page: SettingsPage): void {
   button.setAttribute("aria-pressed", "false");
   button.textContent = recording.panel
     ? panelLabel(panelChordOf(button))
-    : labelOf(page, { key_code: Number(button.dataset.keyCode), carbon_modifiers: Number(button.dataset.carbonModifiers) });
+    : chordLabel({ key_code: Number(button.dataset.keyCode), carbon_modifiers: Number(button.dataset.carbonModifiers) });
 }
 
 function startRecording(page: SettingsPage, row: HTMLElement, scope: ParentNode, record: HTMLElement, panel: boolean): void {
@@ -337,9 +308,9 @@ export function bindHotkeys(page: SettingsPage, scope: ParentNode): void {
     record?.addEventListener("click", () => startRecording(page, row, scope, record, false));
     reset?.addEventListener("click", async () => {
       const slot = row.dataset.shelfHotkeySlot as ShelfHotKeySlot | undefined;
-      if (!slot || !page.tables.defaults[slot]) return;
+      if (!slot || !page.defaults[slot]) return;
       stopRecording(page);
-      try { await save(page, scope, { hotkeys: { [slot]: page.tables.defaults[slot] } }, reset); }
+      try { await save(page, scope, { hotkeys: { [slot]: page.defaults[slot] } }, reset); }
       catch { /* reported in block */ }
     });
   });
@@ -358,7 +329,7 @@ function takeKey(page: SettingsPage, event: KeyboardEvent): void {
   }
   const { row, root } = recording;
   if (recording.panel) {
-    if (page.tables.modifierCodes.includes(event.code)) return;
+    if ((MODIFIER_EVENT_CODES as readonly string[]).includes(event.code)) return;
     event.preventDefault();
     event.stopPropagation();
     const slot = row.dataset.shelfPanelSlot as ShelfPanelKeySlot;
@@ -369,7 +340,7 @@ function takeKey(page: SettingsPage, event: KeyboardEvent): void {
       .catch(() => paintPanelKeys(page, root));
     return;
   }
-  const chord = chordFromEvent(page, event);
+  const chord = chordFromKeyboardEvent(event);
   if (!chord) return;
   event.preventDefault();
   event.stopPropagation();

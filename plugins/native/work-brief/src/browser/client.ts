@@ -28,6 +28,7 @@ const ALLOWED_ACTIONS = new Set([
   "work-brief.issues.stop",
   "work-brief.rhythms.save",
   "work-brief.rhythms.enabled",
+  "work-brief.reads.save",
   "work-brief.rhythms.delete",
 ]);
 

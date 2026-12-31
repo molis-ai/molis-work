@@ -1,23 +1,17 @@
 import { characterFromRow, characterToRow, originalText } from "./service.js";
 import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
-import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SYNC_ERROR_KINDS, syncWaitsForDependencies } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { DatabaseSync } from "node:sqlite";
 import type { CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
 import { parseCharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SyncConflictState, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { isIsoTimestamp, isRecord, mergeOwnFields, setOwnProperty } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncErrorFactory, isIsoTimestamp, isRecord, mergeOwnFields, setOwnProperty } from "@molis-ai/molis-work-plugin-sdk";
 import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaExtras,
   replicaMarkSql, replicaTransaction, queueReplicaChange, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 
-const syncErrors = defineErrorCodes("characters", SYNC_ERROR_KINDS);
-function syncError(kind: "invalid" | "scope", reason: `sync.${string}`): ActionError {
-  const details = { reason, sync_waiting: syncWaitsForDependencies(kind) };
-  return kind === "invalid"
-    ? syncErrors.sync_invalid("Invalid synced character draft", { key: "common.error.invalid" }, details)
-    : syncErrors.sync_scope("Synced character space or owner mismatch", { key: "common.error.forbidden" }, details);
-}
+const syncError = createSyncErrorFactory<`sync.${string}`>("characters", {
+  message: (_reason, kind) => kind === "invalid" ? "Invalid synced character draft" : "Synced character space or owner mismatch",
+});
 
 interface CharacterExtras {
   envelope?: Record<string, unknown>;

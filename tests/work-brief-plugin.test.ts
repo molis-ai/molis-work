@@ -1137,6 +1137,8 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     location: homeLocation,
     history: { replaceState() {}, pushState() {} },
     scrollTo() {},
+    setInterval: () => 0,
+    clearInterval() {},
   });
   const homeDoc: Record<string, unknown> = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
@@ -1200,6 +1202,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
   const homeCtx = vm.createContext({
     window: homeWin,
+    molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     document: homeDoc,
     location: homeLocation,
     history: homeWin.history,

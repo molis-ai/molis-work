@@ -230,3 +230,18 @@ export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry,
   /** What the service can be used for, read from its declarations (§13.7 ①B); absent for a service that declares no use. */
   readonly uses?: readonly ConnectorUse[];
 }
+
+export const AUTHORIZATION_OWNER_WORD = {
+  "work-delegation": "workbench.authorization.work-delegation",
+  "desktop-app": "workbench.authorization.desktop-app",
+  command: "workbench.authorization.command",
+  browser: "workbench.authorization.browser",
+  "mcp-client": "workbench.authorization.mcp-client",
+  "assistant-policy": "workbench.authorization.assistant-policy",
+  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
+  "voice-transcription": "workbench.authorization.voice-transcription",
+  "unattended-work": "workbench.authorization.unattended-work",
+  "plugin-handover": "workbench.authorization.plugin-handover",
+  "trial-renewal": "workbench.authorization.trial-renewal",
+} as const;

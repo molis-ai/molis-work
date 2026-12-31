@@ -105,3 +105,25 @@ test("S-mainline-own-line whoever is not told of a relation between projects lea
   withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { MAINLINE_HOME_TABLES.forgetProject!.forget(writer, f.project("B").project_id); });
   assert.equal(answers(), 0, "deleted with that project");
 });
+
+test("122-3 cross-project keepRead scopes subject identity by partition so same (kind, id) in another project is kept", { timeout: 90_000 }, async t => {
+  const f = await across(t), there = f.project("B"), them = { ...f.person, project_id: there.project_id }, project = { project_id: there.project_id, title: "河岸开放日" };
+  const sharedText = `${MINE} ${THEIRS}`, shared = f.note("same-id", sharedText);
+  await f.put(shared, f.own);
+  await f.theirs.invoke(them, mainlineItemActions.holdsBind, { subject: shared, target: { kind: WORK_ITEM_KIND, id: f.its } });
+  const items = { homeDirectory: f.home, declarations: async () => [] };
+  const open = (): JoinedProjects => ({ open: [{ project, client: f.theirs, caller: { ...them, query_only: true, beforeEffect: async () => {} } as ActionExecutionContext }], asleep: [], refused: [], withheld: [], still: async () => ({ joined: new Set([project.project_id]), withheld: new Set() }) });
+  const ports: RelationPorts = { ...relationPorts({ observation: f.host.observation!, agents: async () => undefined, manifests: async () => [f.notes.definition.manifest] }), joined: (_caller, _reading, work) => work(open()) };
+  const secondOwn = await f.matter("本地二号事项");
+  await f.put(shared, secondOwn);
+  const texts: MatterText[] = [
+    { item_id: f.own, title: "召开验收会", unread: false, things: [{ subject: shared, title: "same-id", content: sharedText }] },
+    { item_id: secondOwn, title: "本地二号事项", unread: false, things: [{ subject: shared, title: "same-id", content: sharedText }] },
+    { item_id: f.its, title: "布置放映区", project, unread: false, things: [{ subject: shared, title: "same-id", content: sharedText }] },
+  ];
+  const samePartitionSameSubject: RelationSuggestRequest = { kind: "contention", words: "同项目同对象", a: { item_id: f.own, subject: shared, quote: MINE, mark: "15:00" }, b: { item_id: secondOwn, subject: shared, quote: THEIRS, mark: "14:00–18:00" } };
+  const crossPartitionSameSubject: RelationSuggestRequest = { kind: "contention", words: "跨项目同编号对象", a: { item_id: f.own, subject: shared, quote: MINE, mark: "15:00" }, b: { item_id: f.its, subject: shared, quote: THEIRS, mark: "14:00–18:00" } };
+  assert.equal(await keepRead(f.me(), f.client, items, ports, texts, [samePartitionSameSubject], open()), 0, "same (kind, id) within the same partition is still dropped");
+  assert.equal(await keepRead(f.me(), f.client, items, ports, texts, [crossPartitionSameSubject], open()), 1, "same (kind, id) in a different partition is kept");
+  assert.deepEqual((await f.told()).relations.map(({ reason }) => reason.words).filter(words => words !== undefined), ["跨项目同编号对象"]);
+});

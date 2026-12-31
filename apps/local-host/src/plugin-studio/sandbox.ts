@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { SourceMap } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -13,10 +14,11 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import type { SandboxDraftRef, StudioRehearsal, StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxRef, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { type SandboxDraftRef, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { describeSqliteBaseline, describeSqliteSchema, pluginLibraryFile, readSnapshotFile, readSqliteStore } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
+import { pluginFramesOf } from "../extension-host/marshal.js";
 import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
@@ -140,9 +142,23 @@ const sandboxKey = ({ build_uuid, conversation }: StudioSandboxRef): string => c
 
 const homeKey = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 16);
 
-/** The report is read immediately in the caller's language. The builder's diagnostic stack stays separate from the preview text. */
-function problemOf(code: string, text_key: string, locale: string | null, error?: unknown, owner?: PluginDefinition) {
-  const trace = error instanceof Error && typeof error.stack === "string" && error.stack ? { stack: error.stack } : {};
+/** What went wrong and where in the draft's own files it was thrown. The platform's lines say nothing to whoever writes the plugin, so they are given only when there is no other. */
+function traceOf(error: unknown, staged: string | undefined): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const frames = staged === undefined ? [] : pluginFramesOf(error);
+  if (!frames.length) return typeof error.stack === "string" && error.stack ? error.stack : undefined;
+  let map: SourceMap | undefined;
+  try { map = new SourceMap(JSON.parse(readFileSync(join(staged!, STUDIO_BUILD_MAP), "utf8"))); } catch { /* Without it the built file's own lines are named. */ }
+  return [`${error.name}: ${error.message}`, ...frames.map(({ name, line, column }) => {
+    const from = map?.findEntry(line - 1, column - 1);
+    const place = from && "originalSource" in from ? `${from.originalSource}:${from.originalLine + 1}:${from.originalColumn + 1}` : `${PLUGIN_PACKAGE_FILES.entry}:${line}:${column}`;
+    return `    at ${name ? `${name} (${place})` : place}`;
+  })].join("\n");
+}
+
+/** The report is read immediately in the caller's language. The builder's diagnostic stack stays separate from the preview text. `staged`: the folder the draft's build runs from. */
+function problemOf(code: string, text_key: string, locale: string | null, error?: unknown, owner?: PluginDefinition, staged?: string) {
+  const stack = traceOf(error, staged), trace = stack === undefined ? {} : { stack };
   if (owner && error instanceof ActionError) {
     // A draft can name only shared words or its own staged dictionary, never arbitrary workbench keys.
     const text = pluginRefusalWords(error, installedLocalePacks(owner), locale);
@@ -261,7 +277,7 @@ function stageDraftDefinition(draftBuild: string, code: string, manifest: Plugin
     pluginId: manifest.plugin_uuid, digest: stagedBuildDigest(code), directory: code, publishedAt: new Date().toISOString(),
     packaged: { manifest, localePacks, ...packagedBodies(manifest, read), code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex"), ...(clientSha256 ? { clientSha256 } : {}), ...(styleSha256 ? { styleSha256 } : {}) } },
   };
-  return { definition: codePackageDefinition(release, { host: extensionHost }), files };
+  return { definition: codePackageDefinition(release, { host: extensionHost, traced: true }), files };
 }
 
 /** What the draft calls of other plugins: what its Manifest requires and what its plan names, less its own actions. */
@@ -307,7 +323,7 @@ const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSc
 async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, from: "page" | "tester", signal?: AbortSignal): Promise<StudioSandboxCall> {
   const { space } = running, draft = running.plugin!, asked = call.provider_id ?? draft.context.provider_id;
   const owner = asked === draft.context.provider_id ? draft.definition : undefined, manifest = owner?.manifest ?? running.beside.find(plugin => plugin.manifest.plugin_uuid === asked && plugin.problem === undefined)?.manifest;
-  const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition): StudioSandboxCall => ({ ok: false, error: problemOf(code, key, locale, error, owner), invalidated: [], ...keptOf() });
+  const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition): StudioSandboxCall => ({ ok: false, error: problemOf(code, key, locale, error, owner, owner && running.code), invalidated: [], ...keptOf() });
   const keptOf = () => { const kept = space.kept(locale); return kept.length ? { kept } : {}; };
   if (!manifest) return refused("actions.forbidden", "common.error.forbidden");
   if (!manifest.actions?.some(({ capability_id }) => capability_id === call.capability_id)) return refused("action-missing", "common.error.not-found");
@@ -637,7 +653,7 @@ class StudioSandbox implements StudioSandboxPort {
           : { plugin_uuid, name, ok: false, actions: [], problem: problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, problem) }) } : {}), ...(absent.length ? { absent } : {}), ...(placed.length ? { placed } : {}),
       };
     } catch (error) {
-      try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition)); }
+      try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition, code)); }
       finally { await this.#remove(current); }
     }
   }

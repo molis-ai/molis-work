@@ -26,7 +26,7 @@ import { pathToFileURL } from "node:url";
 import threads, { parentPort, workerData } from "node:worker_threads";
 import type { PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  callbackErrorId, encode, Mailslot, markCallbackError, sendError, sendHandlesAs,
+  callbackErrorId, encode, Mailslot, markCallbackError, sendError, sendHandlesAs, traceErrorsIn,
   type ExtensionHostDatabaseBridge, type ExtensionHostTransaction, type FromWorker, type ToWorker, type WorkerStart,
 } from "./marshal.js";
 import { Peer } from "./peer.js";
@@ -270,6 +270,8 @@ if (start.textProvider !== undefined) {
 }
 
 withholdFromPlugins();
+// The platform's own calls stand between the plugin's lines and an error it was handed, so the usual ten lines may hold none of its.
+if (start.traced) { Error.stackTraceLimit = 40; traceErrorsIn(pathToFileURL(start.entry).href); }
 try {
   const loaded = await import(pathToFileURL(start.entry).href) as { default?: unknown };
   if (!loaded.default || typeof loaded.default !== "object") throw new Error("The plugin's index.mjs has no default export");

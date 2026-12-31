@@ -33,5 +33,5 @@ export {
   type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
-export { isDifference, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
+export { isDifference, isNote, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

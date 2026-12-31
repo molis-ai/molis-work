@@ -18,7 +18,7 @@ test("what a version does wrong to what is there is told by its kind and its pla
   assert.deepEqual(await wrong({ after: ".map((row: any) => { throw new Error(row.title); })" }), [{ code: "read-failed", capability_id: read, kind: "internal" }]);
   // Copied again at every start, with nothing that says where from: what the person deletes is back at the next one.
   const again = await h.next({ schema: V2, table: "entries_2", start: every });
-  assert.deepEqual([again.ok, found(again)], [false, [{ code: "row-came-back", table: "entries_2" }]]);
+  assert.deepEqual([again.ok, again.alike, found(again)], [true, false, [{ code: "entry-came-back", table: "entries_2" }]]);
   assert.deepEqual(await wrong({ schema: `${V1}; CREATE TABLE IF NOT EXISTS opened (id TEXT PRIMARY KEY)`, start: `await db.transaction((tx: any) => tx.run("INSERT INTO entries (id, title, amount) VALUES ('s' || (SELECT count(*) FROM entries), 'Opened', 0)"));` }),
     [{ code: "entries-added", capability_id: read, count: 1 }, { code: "restart-changed", capability_id: read }, { code: "no-way-back", capability_id: read }]);
   assert.deepEqual(await wrong({ schema: V1.replace("note TEXT", "note TEXT, currency TEXT"), shown: "id, title, amount, note, currency" }), [{ code: "read-failed", capability_id: read, kind: "internal" }, { code: "columns-undone", table: "entries", fields: ["currency"] }]);
@@ -35,6 +35,10 @@ test("the platform counts for itself which rows came along, step by step, whatev
   assert.deepEqual(await wrong({ schema: V2.replace("note TEXT, currency", "note TEXT NOT NULL, currency"), start: moves() }), [{ ...left, count: 3, at: [2, 4, 5], fields: ["note"] }]);
   assert.deepEqual(await wrong({ start: moves(undefined, `await db.transaction((tx: any) => tx.run("DELETE FROM entries_2 WHERE id = 'r1'"));`) }), [{ ...left, count: 1, at: [1] }], "it is said to be there and is not");
   assert.deepEqual(await wrong({ start: "" }), [{ ...left, count: 5, at: [1, 2, 3, 4, 5] }], "a step that is only declared");
+  assert.deepEqual(await wrong({ start: "", partition: { moved: [{ ...ONCE, from: "ENTRIES" }] } }), [{ ...left, table: "ENTRIES", count: 5, at: [1, 2, 3, 4, 5] }], "for SQLite that is the same table");
+  assert.partialDeepStrictEqual(await h.next({ ...v2, partition: { moved: [{ ...ONCE, to: "Entries_2" }] }, start: moves().replace('"to":"entries_2"', '"to":"Entries_2"') }), { ok: true, alike: true });
+  // By a declared step too, what comes twice is known: it copies what has a record already.
+  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, every) })), [{ code: "row-came-back", table: "entries_2" }]);
   assert.partialDeepStrictEqual(found(await h.next({ ...v2, start: moves(undefined, `await db.transaction((tx: any) => tx.run("UPDATE entries SET amount = 0 WHERE id = 'r2'"));`) })), [{ code: "old-table-written", table: "entries", count: 2 }, { code: "no-way-back", capability_id: "money.list" }]);
   assert.deepEqual(found(await h.next({ ...v2, schema: V2.replace("currency TEXT", "currency TEXT, CHECK (id LIKE 'r%')"), start: moves() })), [{ code: "row-refused", table: "entries_2" }]);
 
@@ -88,10 +92,30 @@ test("what a sound version does at a start of its own is not held against it", {
     const by = new Map(db.all("SELECT id FROM entries_2").map((row: any) => [row.id, [] as any[]])); for (const line of db.all("SELECT * FROM lines_2")) by.get(line.entry)!.push(line);` });
 });
 
+test("what taking an entry out cannot tell for sure is named and stops nothing", { timeout: 240_000 }, async t => {
+  const h = await using(t), at = (sql: string) => `await db.transaction((tx: any) => { ${sql} });`, lines = (made: string) => `CREATE TABLE IF NOT EXISTS lines_2 (id TEXT PRIMARY KEY, entry TEXT NOT NULL${made})`;
+  const seen = async (change: Money) => { const { ok, alike, spaces } = await h.next(change); return [ok, alike, spaces[0]!.findings]; }, fill = at(`tx.run("INSERT OR IGNORE INTO lines_2 (id, entry) SELECT 'l' || id, id FROM entries");`);
+  // Every entry has a line that refers to it, and goes with it.
+  assert.deepEqual(await seen({ schema: `${V2}; ${lines(" REFERENCES entries_2(id)")}`, table: "entries_2", start: `${every} ${fill}` }), [true, false, [{ code: "entry-came-back", table: "entries_2" }]]);
+  // Only its own list needs the row beside it, which it makes anew: no worse for the person, and still not what the installed one does.
+  const beside = "payers (id TEXT PRIMARY KEY, paid_by TEXT NOT NULL)";
+  assert.deepEqual(await seen({ schema: `${V1}; CREATE TABLE IF NOT EXISTS ${beside}`, table: "entries JOIN payers USING (id)", start: at(`tx.run("INSERT OR IGNORE INTO payers (id, paid_by) SELECT id, 'me' FROM entries");`) }), [true, false, [{ code: "entry-came-back", table: "payers" }]]);
+  // Nothing tells the platform that a line needs its entry, and the version cannot start without it.
+  assert.deepEqual(await seen({ schema: `${V2}; ${lines("")}`, table: "entries_2", partition: { moved: [ONCE] }, start: `${moves()} ${fill}
+    const by = new Map(db.all("SELECT id FROM entries_2").map((row: any) => [row.id, [] as any[]])); for (const line of db.all("SELECT * FROM lines_2")) by.get(line.entry)!.push(line);` }), [true, false, [{ code: "deletion-untold" }]]);
+});
+
 test("a version that writes at each start what the one in use writes too is no worse than that one", { timeout: 120_000 }, async t => {
   const opens = { start: `await db.transaction((tx: any) => tx.run("INSERT INTO entries (id, title, amount) VALUES ('s' || (SELECT count(*) FROM entries), 'Opened', 0)"));` }, h = await using(t, opens);
   assert.partialDeepStrictEqual(await h.next({ ...opens, shown: "id, title, amount, note, 1 AS more" }), { ok: true, alike: true });
   assert.deepEqual(found(await h.next({ ...opens, shown: "id, title, amount * 2 AS amount, note" })).map(({ code }) => code), ["entries-changed"]);
+});
+
+test("a list that grows at each start and names no entry cannot be compared, and a read that does not answer either way holds up nothing", { timeout: 120_000 }, async t => {
+  const feed = (told: string) => ({ start: `await db.transaction((tx: any) => tx.run("INSERT INTO entries (id, title, amount) VALUES ('s' || (SELECT count(*) FROM entries), 'Opened', 0)"));`,
+    actions: ["money.feed", "money.one"].map(id => declaredAction(id, { query: true, permissions: ["money:read"] })), more: `{ capability_id: "money.feed", handle() { return { feed: db.all("SELECT title FROM entries")${told} }; } }, { capability_id: "money.one", handle(_caller: any, { id }: any) { return { title: id.trim() }; } },` });
+  const h = await using(t, feed("")), codes = async (told: string) => { const { ok, alike, problems, spaces } = await h.next(feed(told)); return [ok, alike, problems.length, spaces[0]!.findings.map(({ code, capability_id }) => [code, capability_id])]; };
+  assert.deepEqual(await codes(".slice(0, 0)"), [true, false, 1, [["read-unanswered", "money.one"], ["read-not-compared", "money.feed"]]]);
 });
 
 test("a list whose entries nothing tells apart is compared as well, and a read that is gone is named", { timeout: 180_000 }, async t => {

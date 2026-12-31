@@ -517,6 +517,6 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   assert.deepEqual([undone!.ok, undone!.alike], [true, false]);
   const findings = undone!.spaces.flatMap(({ findings }) => findings);
   assert.ok(findings.some(({ code, table, fields }) => code === "columns-undone" && table === "rows" && fields?.join() === "total,amount"), JSON.stringify(findings));
-  assert.match(findings.find(({ code }) => code === "import-refused")?.detail ?? "", /expenses\.take refused it/);
+  assert.deepEqual(findings.filter(({ code }) => code === "import-refused"), [{ code: "import-refused", capability_id: "expenses.take" }], "which action, and not what it answered");
   assert.deepEqual(await mine(), had, "what the person uses was not touched");
 });

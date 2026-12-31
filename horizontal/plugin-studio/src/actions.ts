@@ -17,7 +17,7 @@ import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, outgoing, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
-import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
+import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -116,11 +116,11 @@ export interface SandboxDraftRef extends StudioSandboxRef { readonly plugin_uuid
   readonly tables?: StudioSandboxTables }
 /**
  * `call` runs an action of the plugin in the sandbox. `place` puts every row in at a start; `oneMore` sees that what was `placed` is still there and
- * tries one row more. Neither throws for what the plugin does wrong: both say it.
+ * tries one row more, and answers the action that did not take it. Neither throws for what the plugin does wrong: both say it.
  */
 export interface StudioSandboxTables {
   place(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, signal?: AbortSignal): Promise<readonly StudioSandboxPlaced[]>;
-  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, placed: readonly StudioSandboxPlaced[]): Promise<string | null>;
+  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, placed: readonly StudioSandboxPlaced[]): Promise<{ readonly capability_id: string } | null>;
 }
 
 export interface StudioSandboxPort {
@@ -165,8 +165,8 @@ export interface StudioQaBrowserPort {
 }
 
 const rehearsalFinding = { type: "object", properties: {
-  code: { enum: [...STUDIO_REHEARSAL_STOPS, ...STUDIO_REHEARSAL_DIFFERENCES, ...STUDIO_REHEARSAL_UNTOLD] }, capability_id: { type: "string" }, table: { type: "string" }, to: { type: "string" }, fields: { type: "array", items: { type: "string" } },
-  count: { type: "integer" }, at: { type: "array", items: { type: "integer" } }, kind: { type: "string" }, detail: { type: "string" },
+  code: { enum: [...STUDIO_REHEARSAL_STOPS, ...STUDIO_REHEARSAL_DIFFERENCES, ...STUDIO_REHEARSAL_UNTOLD, ...STUDIO_REHEARSAL_NOTES] }, capability_id: { type: "string" }, table: { type: "string" }, to: { type: "string" }, fields: { type: "array", items: { type: "string" } },
+  count: { type: "integer" }, at: { type: "array", items: { type: "integer" } }, kind: { type: "string" },
 }, required: ["code"] } as const;
 const idString = { type: "string", minLength: 1 } as const;
 const draft = {
@@ -367,7 +367,7 @@ export const pluginStudioActions = {
     { type: "object", properties: {} }, { type: "object", properties: { name: { type: "string" }, version: { type: "string" } }, required: ["name", "version"] }),
   qaCheck: inPersonalSpace(defineGoalCheckAction("plugin_builder.qa.check", [])),
   sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.test", "local_write", "Test a build in the sandbox",
-    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors with stacks. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row is copied again at a start) and restart-changed. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, installed-does-not-start and the like). Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have.",
+    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors with stacks. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row of a declared step is copied again at a start) and restart-changed. entry-came-back is the same of rows you copy without a step in `moved`: declare it. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, installed-does-not-start and the like). Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, version: { type: "string" }, problems: { type: "array", items: problem }, actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
       beside: { type: "array", items: { type: "object", properties: { plugin_uuid: { type: "string" }, name: { type: "string" }, ok: { type: "boolean" }, actions: { type: "array", items: { type: "string" } }, problem }, required: ["plugin_uuid", "name", "ok", "actions"] } },
@@ -560,7 +560,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         for (const [index, item] of items.entries()) {
           if (!takenBy(offered, item)) continue;
           try { await placeOneMore(await sheetOf(buildId, item), item, orThrow(call), placed[index]?.kept); }
-          catch (error) { return reasonOf(error); }
+          // Not why: what the plugin answered is its own to choose, and it may choose it by what is in there.
+          catch { return { capability_id: item.take }; }
         }
         return null;
       },

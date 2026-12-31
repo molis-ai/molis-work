@@ -14,7 +14,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isDifference, type SandboxDraftRef, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, isNote, type SandboxDraftRef, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
@@ -295,7 +295,7 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
 
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
-  const all = spaces.flatMap(({ findings }) => findings), stop = all.filter(stopsReplacement), first = stop[0] ?? all.find(isDifference) ?? all[0];
+  const all = spaces.flatMap(({ findings }) => findings.filter(finding => !isNote(finding))), stop = all.filter(stopsReplacement), first = stop[0] ?? all.find(isDifference) ?? all[0];
   return {
     ok: !stop.length, alike: !all.length,
     problems: first ? [rehearsalProblem(first, locale)] : [],
@@ -471,8 +471,8 @@ class StudioSandbox implements StudioSandboxPort {
   async #rehearse(draft: SandboxDraftRef, manifest: PluginManifest, release: InstalledRelease, versions: string, signal: AbortSignal): Promise<StudioRehearsalView> {
     const { build_uuid, plugin_uuid, locale } = draft, plugin = { plugin_uuid, install_id: installIdentity({ plugin_uuid }) };
     // What stood for the person to look at was of another version, or is about to be told anew.
-    await this.#dropCopies(build_uuid);
     this.#told.delete(build_uuid);
+    await this.#dropCopies(build_uuid);
     const own = this.#folders(build_uuid), { code } = own, folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true });
     const ports = this.#onCopies, letGo = this.#holdCopies();
     try {

@@ -6,7 +6,7 @@ import type { ActionErrorKind, ActionSchema } from "@molis-ai/molis-work-contrac
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { actionErrorKind, movedOperation, type RowMove, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, movedOperation, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
 import { isDifference, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -165,7 +165,11 @@ function compareAnswers(capability_id: string, before: Answer, now: Answer, told
     if (unsteady.has(spot(capability_id, at))) continue;
     const own = told.restless.has(spot(capability_id, at)), again = now.lists.get(at) ?? [];
     // Where the installed one adds to a list at each start, only what was there before either of them started is held against the other.
-    if (own) findings.push(...compareLists(capability_id, at, entries.filter(entry => Object.values(entry).some(value => told.ids.has(value))), again, told, declared).filter(({ code }) => code !== "entries-added"));
+    if (own) {
+      const there = entries.filter(entry => Object.values(entry).some(value => told.ids.has(value)));
+      if (entries.length && !there.length) findings.push({ code: "read-not-compared", capability_id });
+      findings.push(...compareLists(capability_id, at, there, again, told, declared).filter(({ code }) => code !== "entries-added"));
+    }
     else findings.push(...compareLists(capability_id, at, entries, again, told, declared));
   }
   const other = [...before.rest].filter(([at, value]) => !unsteady.has(spot(capability_id, at)) && !stillSays(now.rest.get(at) ?? now.lists.get(at), value));
@@ -197,6 +201,9 @@ function unsteadyIn(first: Answers, second: Answers, ids: Ids): Unsteady {
 
 // ---- what is in the library ------------------------------------------------------------------------------------------------------------
 
+/** SQLite takes `Entries` and `entries` for one table, and folds only ASCII letters. */
+const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
+const hasTable = (db: { prepare(sql: string): { all(): unknown[] } }, name: string): boolean => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).some(table => fold(table.name) === fold(name));
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 /** The hops both versions declare. One the next version leaves out is still a hop: a space that never ran the installed version has all of it before it. */
 const hopsOf = (...manifests: readonly PluginManifest[]): RowMove[] => [...new Map(manifests.flatMap(({ databases }) => databases?.partition?.moved ?? [])
@@ -212,10 +219,10 @@ const ROW_ID = "molis_row_id";
 function rowsLeft(library: Library, before: Library, hops: readonly RowMove[]): RehearsedFinding[] {
   if (!existsSync(library.file)) return [];
   return readSqliteStore(library.file, db => hops.flatMap((hop): RehearsedFinding[] => {
-    if (!sqliteTableExists(db, hop.from)) return [];
+    if (!hasTable(db, hop.from)) return [];
     const ids = db.prepare(`SELECT ${quoted(hop.key)} AS id FROM ${quoted(hop.from)}`).all().map(row => String(row.id));
     const done = recorded(db, library, hop, ids), had = readSqliteStore(before.file, old => recorded(old, before, hop, ids)), met = new Set<string>();
-    const there = sqliteTableExists(db, hop.to) ? new Set(db.prepare(`SELECT ${quoted(hop.to_key)} AS id FROM ${quoted(hop.to)}`).all().map(row => String(row.id))) : new Set<string>();
+    const there = hasTable(db, hop.to) ? new Set(db.prepare(`SELECT ${quoted(hop.to_key)} AS id FROM ${quoted(hop.to)}`).all().map(row => String(row.id))) : new Set<string>();
     const left: number[] = [], rows: Entry[] = [];
     let index = -1;
     for (const { [ROW_ID]: named, ...row } of db.prepare(`SELECT ${quoted(hop.key)} AS ${quoted(ROW_ID)}, * FROM ${quoted(hop.from)} ORDER BY ${quoted(hop.key)}`).iterate()) {
@@ -237,9 +244,9 @@ function oldTablesWritten(library: Library, before: Library, hops: readonly RowM
   const db = openSqliteConnection(library.file, { readonly: true });
   try {
     db.prepare("ATTACH DATABASE ? AS before").run(before.file);
-    const had = readSqliteStore(before.file, old => new Set(hops.flatMap(({ from }) => sqliteTableExists(old, from) ? [from] : [])));
+    const had = readSqliteStore(before.file, old => new Set(hops.flatMap(({ from }) => hasTable(old, from) ? [from] : [])));
     return [...had].flatMap((from): RehearsedFinding[] => {
-      if (!sqliteTableExists(db, from)) return [];
+      if (!hasTable(db, from)) return [];
       const table = quoted(from), { count } = db.prepare(`SELECT (SELECT count(*) FROM (SELECT * FROM before.${table} EXCEPT SELECT * FROM main.${table}))
         + (SELECT count(*) FROM (SELECT * FROM main.${table} EXCEPT SELECT * FROM before.${table})) AS count`).get() as { count: number };
       return count ? [{ code: "old-table-written", table: from, count }] : [];
@@ -280,22 +287,31 @@ function rowsOf({ file }: Library): { readonly tables: ReadonlySet<string>; read
 }
 
 interface TakenOut { readonly table: string; readonly key: string; readonly id: string | number }
+
+/** Takes a row out, and first the rows that refer to it, as the plugin itself would have to. Throws where it is refused all the same. */
+function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSchema>["tables"], { table, key, id }: TakenOut, above: readonly string[] = []): void {
+  for (const [child, { columns, foreign_keys }] of Object.entries(shapes)) for (const { table: to, from } of foreign_keys) {
+    if (fold(to) !== fold(table) || above.includes(child)) continue;
+    const own = onlyKey(columns);
+    if (own) for (const row of db.prepare(`SELECT ${quoted(own)} AS id FROM ${quoted(child)} WHERE ${quoted(from)} = ?`).all(id) as { id: string | number }[]) takeOut(db, shapes, { table: child, key: own, id: row.id }, [...above, table]);
+    else db.prepare(`DELETE FROM ${quoted(child)} WHERE ${quoted(from)} = ?`).run(id);
+  }
+  db.prepare(`DELETE FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).run(id);
+}
+
 /**
  * Takes one entry out of each table the version made and filled from what was there before, as the person might. Told by the id, which is one of an
- * old row's, whether or not the version declares where its rows go. One that others refer to stays: the plugin itself could not take it out alone. And
- * so do the installed version's own tables, which are to be as they were when it is put back.
+ * old row's, whether or not the version declares where its rows go. `stuck`: the tables that let none go.
  */
-function takeOneOut(library: Library, before: Library, installed: PluginManifest, next: PluginManifest): readonly TakenOut[] {
-  const tablesOf = ({ databases }: PluginManifest) => databases?.partition ? describeSqliteBaseline(databases.partition).tables : {};
-  const had = rowsOf(before), declared = tablesOf(next), theirs = tablesOf(installed);
-  return onLibrary(library.file, db => Object.entries(declared).flatMap(([table, { columns }]) => {
+function takeOneOut(library: Library, before: Library, { databases }: PluginManifest): { readonly out: readonly TakenOut[]; readonly stuck: readonly string[] } {
+  const had = rowsOf(before), old = new Set([...had.tables].map(fold)), declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {}, stuck: string[] = [];
+  return { stuck, out: onLibrary(library.file, db => Object.entries(declared).flatMap(([table, { columns }]) => {
     const key = onlyKey(columns);
-    if (!key || had.tables.has(table) || Object.hasOwn(theirs, table) || !sqliteTableExists(db, table)) return [];
+    if (!key || old.has(fold(table)) || !hasTable(db, table)) return [];
     const id = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => (row as { id: string | number }).id).find(one => had.ids.has(one));
     if (id === undefined) return [];
-    try { db.prepare(`DELETE FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).run(id); } catch { return []; }
-    return [{ table, key, id }];
-  }));
+    try { db.transaction(() => takeOut(db, declared, { table, key, id })).immediate(); return [{ table, key, id }]; } catch { stuck.push(table); return []; }
+  })) };
 }
 
 /** Entries that were in a list and are not, by the ids of what was taken out. */
@@ -393,11 +409,11 @@ class OnCopy {
   }
 
   /** A row more of each table the person handed to this draft. */
-  async importRefused(): Promise<string | null> {
+  async importRefused(): Promise<string | undefined> {
     return await this.options.tables?.oneMore(async (capability_id, input): Promise<StudioSandboxCall> => {
       const said = await this.#ask(capability_id, input);
-      return "refused" in said ? { ok: false, invalidated: [], error: { code: said.refused, text: `${capability_id} refused it (${said.refused})` } } : { ok: true, output: said.output, invalidated: [] };
-    }, []) ?? null;
+      return "refused" in said ? { ok: false, invalidated: [], error: { code: said.refused, text: said.refused } } : { ok: true, output: said.output, invalidated: [] };
+    }, []).then(refused => refused?.capability_id);
   }
 }
 
@@ -447,7 +463,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     if (before) {
       const told = [...before.answers].filter((one): one is [string, Answer] => answered(one[1])), offered = new Set(next.manifest.actions?.map(({ capability_id }) => capability_id));
       if (!told.length) findings.push({ code: "nothing-to-compare" });
-      for (const [id, answer] of before.answers) if (!answered(answer)) findings.push({ code: "read-not-compared", capability_id: id, kind: answer.refused });
+      for (const [id, answer] of before.answers) if (!answered(answer)) findings.push({ code: "read-unanswered", capability_id: id, kind: answer.refused });
       for (const [id, answer] of told) {
         const said = now.get(id);
         if (!said) findings.push({ code: offered.has(id) ? "read-not-compared" : "read-gone", capability_id: id });
@@ -461,34 +477,40 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     if (!await again()) return ended([{ code: "restart-changed" }], started_ms);
     const second = await here.answers(), other = resized(now, second).filter(at => !before?.restless.has(at)).map(at => (JSON.parse(at) as [string])[0]);
     findings.push(...[...new Set(other)].map(capability_id => ({ code: "restart-changed", capability_id }) as const));
-    // What is taken out while it runs is gone from its lists, and stays out once it is started again. A table nobody sees may well be filled again.
-    const out = kepts ? takeOneOut(library, kept, installed.manifest, next.manifest) : [];
-    if (out.length) {
-      const without = missing(second, await here.answers(), out);
-      if (!await again()) return ended([{ code: "restart-changed" }], started_ms);
-      const third = await here.answers(), still = missing(second, third, out), steps = new Set(hops.map(({ to }) => to.toLowerCase()));
-      const back = without.filter(one => !still.some(({ capability_id, at, id }) => capability_id === one.capability_id && at === one.at && id === one.id));
-      const there = readSqliteStore(library.file, db => out.filter(({ table, key, id }) => db.prepare(`SELECT 1 FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).get(id)));
-      findings.push(...there.filter(({ table, id }) => steps.has(table.toLowerCase()) || back.some(one => one.id === id)).map(({ table }) => ({ code: "row-came-back", table }) as const));
-    }
     // And the installed one back in its place.
     if (before) findings.push(...await wayBack(here, library, hops, before, options));
 
-    // What the version does when something new comes, last: it changes what is there.
-    if (before?.reminders.length || options.tables) {
-      if (!await again()) return ended([{ code: "restart-changed" }], started_ms);
-      const spoken = before?.reminders.length ? await here.reminders() : [], silent = before?.reminders.flatMap((one, index) => one && !spoken[index] ? [index] : []) ?? [];
-      if (silent.length) findings.push({ code: "reminder-refused", ...places(silent) });
-      const refused = await here.importRefused();
-      if (refused) findings.push({ code: "import-refused", detail: refused });
-    }
+    // What the version does when something new comes and when something goes, last: both change what is there.
+    if (!before?.reminders.length && !options.tables && !kepts) return ended([], started_ms);
+    if (!await again()) return ended([{ code: "restart-changed" }], started_ms);
+    const spoken = before?.reminders.length ? await here.reminders() : [], silent = before?.reminders.flatMap((one, index) => one && !spoken[index] ? [index] : []) ?? [];
+    if (silent.length) findings.push({ code: "reminder-refused", ...places(silent) });
+    const refused = await here.importRefused();
+    if (refused) findings.push({ code: "import-refused", capability_id: refused });
+    if (kepts) findings.push(...await comesBack(here, library, kept, hops, next.manifest, again));
     return ended([], started_ms);
   } finally { await here.close(); options.discard(own.home); }
 }
 
+/**
+ * What is taken out while the version runs is gone from its lists, and is to stay out once it is started again. By a declared step no row comes twice,
+ * so one that does stops it. Of any other table it may as well be the version's own doing at each start, and is named where a list shows it.
+ */
+async function comesBack(here: OnCopy, library: Library, before: Library, hops: readonly RowMove[], next: PluginManifest, again: () => Promise<boolean>): Promise<RehearsedFinding[]> {
+  const had = await here.answers(), { out, stuck } = takeOneOut(library, before, next), findings: RehearsedFinding[] = stuck.map(table => ({ code: "deletion-untold", table }));
+  if (!out.length) return findings;
+  const without = missing(had, await here.answers(), out);
+  // One that does not start without these rows may count on what only it could have kept in order: nothing is told by it.
+  if (!await again()) return [...findings, { code: "deletion-untold" }];
+  const still = missing(had, await here.answers(), out), steps = new Set(hops.map(({ to }) => fold(to)));
+  const back = without.filter(one => !still.some(({ capability_id, at, id }) => capability_id === one.capability_id && at === one.at && id === one.id));
+  const there = readSqliteStore(library.file, db => out.filter(({ table, key, id }) => db.prepare(`SELECT 1 FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).get(id)));
+  return [...findings, ...there.flatMap(({ table, id }): RehearsedFinding[] => steps.has(fold(table)) ? [{ code: "row-came-back", table }] : back.some(one => one.id === id) ? [{ code: "entry-came-back", table }] : [])];
+}
+
 /** The new tables that do not take one entry more. None is left in them. */
 const oneMoreRefused = (library: Library, hops: readonly RowMove[]): RehearsedFinding[] => !hops.length ? [] : onLibrary(library.file, db =>
-  [...new Map(hops.map(({ to, to_key }) => [to, to_key]))].filter(([table, key]) => sqliteTableExists(db, table) && refusesOneMore(db, table, key)).map(([table]) => ({ code: "row-refused", table })));
+  [...new Map(hops.map(({ to, to_key }) => [to, to_key]))].filter(([table, key]) => hasTable(db, table) && refusesOneMore(db, table, key)).map(([table]) => ({ code: "row-refused", table })));
 
 async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: Told, { installed, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
   const findings: RehearsedFinding[] = [];

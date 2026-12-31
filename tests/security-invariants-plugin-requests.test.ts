@@ -130,6 +130,11 @@ test("moveRows copies nothing by a column that two rows have the same in", async
   await s.client().transaction(tx => { tx.run("INSERT INTO tags (entry, tag) VALUES ('a', 'red'), ('a', 'blue'), ('b', 'red')"); });
   await assert.rejects(moveRows(s.client(), { from: "tags", key: "entry", to: "tags_2", to_key: "entry" }, (row, tx) => { tx.run("INSERT INTO tags_2 (entry, tag) VALUES (?, ?)", [row.entry!, row.tag!]); }), /Two rows of tags have the same entry/);
   assert.deepEqual(s.client().all("SELECT * FROM tags_2"), [], "one of the two would have been lost, and nobody told");
+  // Any number of rows may have no id at all where the column allows it: each is left out alone.
+  const n = await library(t, "CREATE TABLE old (id TEXT PRIMARY KEY, what TEXT); CREATE TABLE kept (id TEXT PRIMARY KEY, what TEXT);");
+  await n.client().transaction(tx => { tx.run("INSERT INTO old (id, what) VALUES (NULL, 'one'), (NULL, 'two'), ('a', 'three')"); });
+  const { moved, failed } = await moveRows(n.client(), { from: "old", key: "id", to: "kept", to_key: "id" }, (row, tx) => { tx.run("INSERT INTO kept (id, what) VALUES (?, ?)", [row.id!, row.what!]); });
+  assert.deepEqual([moved, failed.length > 0, n.client().all("SELECT what FROM kept").map(row => row.what)], [1, true, ["three"]]);
 });
 
 test("moveRows leaves out only the row whose copy fails or does not arrive, and tries it again at the next start", async t => {

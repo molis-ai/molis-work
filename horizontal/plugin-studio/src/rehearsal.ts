@@ -9,11 +9,13 @@ import type { StudioSandboxProblem } from "./actions.js";
 /** What keeps a version from taking the installed one's place (decision 150): what is there would not all be there afterwards, or nobody could tell. */
 export const STUDIO_REHEARSAL_STOPS = ["start-failed", "rows-left", "row-came-back", "restart-changed", "no-room", "not-tried"] as const;
 /** What is different: for the person to look at, and for the team to change where nobody asked for it. */
-export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-gone", "old-table-written", "columns-undone",
+export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-gone", "entry-came-back", "old-table-written", "columns-undone",
   "row-refused", "reminder-refused", "import-refused", "no-way-back"] as const;
 /** What the platform could not find out, or not whole. */
-export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "installed-unreadable", "installed-does-not-start", "start-untold", "files-left-out"] as const;
-export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number] | typeof STUDIO_REHEARSAL_UNTOLD[number];
+export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "installed-unreadable", "installed-does-not-start", "start-untold", "deletion-untold", "files-left-out"] as const;
+/** What is said for whoever wants to know and holds up nothing: a read the installed version does not answer either (S-plugin-trial). */
+export const STUDIO_REHEARSAL_NOTES = ["read-unanswered"] as const;
+export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number] | typeof STUDIO_REHEARSAL_UNTOLD[number] | typeof STUDIO_REHEARSAL_NOTES[number];
 
 export interface StudioRehearsalFinding {
   readonly code: StudioRehearsalCode;
@@ -26,8 +28,6 @@ export interface StudioRehearsalFinding {
   /** The first of them, by their places from 1: in the old table in the order of its ids, or in the installed version's answer. */
   readonly at?: readonly number[];
   readonly kind?: ActionErrorKind;
-  /** Said by the platform's own check of a table the person handed over (`StudioSandboxTables.oneMore`). */
-  readonly detail?: string;
 }
 
 /** One of the spaces the plugin keeps something in, by its place among them: its name is the person's. */
@@ -56,5 +56,6 @@ export interface StudioRehearsalView {
 
 export const stopsReplacement = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_STOPS as readonly string[]).includes(code);
 export const isDifference = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_DIFFERENCES as readonly string[]).includes(code);
+export const isNote = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_NOTES as readonly string[]).includes(code);
 /** What lies with this computer at the moment and not with the versions: another try may find it otherwise. */
 export const worthAnotherTry = ({ spaces }: StudioRehearsal): boolean => spaces.some(({ findings }) => findings.some(({ code }) => code === "no-room" || code === "not-tried"));

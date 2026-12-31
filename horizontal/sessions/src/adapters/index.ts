@@ -11,7 +11,9 @@ import {
   type ExternalSessionSourceAdapter,
   type SessionCommandResult,
 } from "../ports.js";
-import { claudeCodeAdapter, geminiCliAdapter, kimiCodeAdapter, minimaxCodeAdapter, piAgentAdapter, qoderCnAdapter } from "./jsonl-adapters.js";
+import { claudeCodeAdapter, geminiCliAdapter, minimaxCodeAdapter, piAgentAdapter, qoderAdapter } from "./jsonl-adapters.js";
+import { codebuddyAdapter, copilotCliAdapter, kimiCodeAdapter, qwenCodeAdapter } from "./line-records.js";
+import { opencodeAdapter } from "./opencode-adapter.js";
 import { buildCliResumeTarget, isValidNativeId, makeEntry, newsOfWhole, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript } from "./shared.js";
 
 function extractItemId(item: Record<string, unknown>): string | null {
@@ -160,26 +162,6 @@ const droidAdapter: ExternalSessionSourceAdapter = {
   },
 };
 
-const qwenCodeAdapter: ExternalSessionSourceAdapter = {
-  async discoverPage(context, cursor, signal): Promise<AdapterDiscoveryBatch> {
-    if (cursor !== null) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
-    const spec = context.tool.sessions.discover;
-    if (spec.via !== "command") throw sessionSourceFailure("version_mismatch", "Unexpected discover spec for qwen-code", false);
-    const items = await runJsonCommand(
-      () => context.ports.commands.run(context.entry_id, spec.argv, signal),
-      "Qwen session listing failed", "Invalid JSON from qwen sessions list", "Expected session list array from qwen",
-    );
-    return parseCommandDiscoveryBatch(
-      items,
-      item => item.updated_at ?? item.updatedAt ?? item.timestamp ?? item.created_at ?? item.createdAt,
-      item => item.cwd ?? item.directory ?? item.work_dir ?? item.projectPath,
-      item => item.title ?? item.summary ?? item.prompt ?? item.name,
-      () => "unknown",
-      () => null,
-    );
-  },
-};
-
 // 兜底（决定 90）：GitHub CLI 只给文字不给错误码；结果只决定提示「登录过期」还是「读取失败」。
 const GH_AUTH_MARKERS = [
   "auth login", "not logged in", "authentication", "http 401", "http 403",
@@ -312,14 +294,17 @@ async function copilotEntries(context: AdapterSourceContext, nativeId: string, s
 // R8 catalog data: the implementations of the reader protocols named by the tool register.
 const readers = {
   claudeCodeAdapter,
+  codebuddyAdapter,
   codexAdapter,
+  copilotCliAdapter,
   copilotCodingAgentAdapter,
   droidAdapter,
   geminiCliAdapter,
   kimiCodeAdapter,
   minimaxCodeAdapter,
+  opencodeAdapter,
   piAgentAdapter,
-  qoderCnAdapter,
+  qoderAdapter,
   qwenCodeAdapter,
 } satisfies Record<ExternalSessionAdapterName, ExternalSessionSourceAdapter>;
 

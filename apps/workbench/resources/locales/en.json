@@ -3541,7 +3541,7 @@
     "workbench.plugin-studio.error.interface-text": "Some interface text is missing or inconsistent. Check the indicated file.",
     "workbench.plugin-studio.error.requirements-locked": "The requirement list can be changed only by the creation assistant, in a turn you started.",
     "workbench.plugin-studio.error.qa-only": "Only QA can record check results.",
-    "workbench.plugin-studio.error.qa-unfounded": "This result comes from a different build. Check the latest build first.",
+    "workbench.plugin-studio.error.qa-unfounded": "This build needs a valid test record. Verify the requirement again.",
     "workbench.plugin-studio.error.requirement-unknown": "This entry isn’t on the requirement list.",
     "workbench.plugin-studio.error.qa-browser-missing": "This computer has no usable browser, so pages can’t be checked yet.",
     "workbench.plugin-studio.error.qa-browser-page": "This draft’s page couldn’t be opened. Build it and start it in the sandbox first.",

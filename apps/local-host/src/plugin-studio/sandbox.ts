@@ -533,6 +533,30 @@ class StudioSandbox implements StudioSandboxPort {
     await this.#drop(sandboxKey(sandbox));
   }
 
+  instance(sandbox: StudioSandboxRef): string | null {
+    const current = this.#running.get(sandboxKey(sandbox));
+    return current?.active && current.plugin ? current.instanceId : null;
+  }
+
+  /** Restart just the draft in its room. Unlike reset/start, this keeps the database, peers and seed history. */
+  reopen(sandbox: StudioSandboxRef, signal?: AbortSignal): Promise<boolean> {
+    const key = sandboxKey(sandbox);
+    return raced(this.#queued(sandbox, async queue => {
+      signal?.throwIfAborted();
+      const current = this.#running.get(key);
+      if (this.#queues.get(key) !== queue || !current?.plugin || !current.active) return false;
+      const previous = current.plugin;
+      delete current.plugin;
+      try {
+        current.plugin = await current.space.replace(previous, current.definition);
+      } catch (error) {
+        if (this.#running.get(key) === current) await this.#remove(current);
+        throw error;
+      }
+      return current.active && this.#running.get(key) === current;
+    }), signal);
+  }
+
   running(sandbox: StudioSandboxRef): string | null {
     const running = this.#running.get(sandboxKey(sandbox));
     return running?.active && running.plugin ? running.version : null;

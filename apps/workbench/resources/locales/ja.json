@@ -3329,7 +3329,7 @@
     "workbench.plugin-studio.error.interface-text": "表示テキストが足りないか、一致していません。示されたファイルを確認してください。",
     "workbench.plugin-studio.error.requirements-locked": "要件リストを変更できるのは、あなたが開始したターンの作成アシスタントだけです。",
     "workbench.plugin-studio.error.qa-only": "確認結果を記録できるのは QA だけです。",
-    "workbench.plugin-studio.error.qa-unfounded": "この結果は最新のビルドで確認したものではありません。先に最新のビルドを確認してください。",
+    "workbench.plugin-studio.error.qa-unfounded": "この版には有効なテスト記録がありません。要件をもう一度確認してください。",
     "workbench.plugin-studio.error.requirement-unknown": "この項目は要件リストにありません。",
     "workbench.plugin-studio.error.qa-browser-missing": "このコンピューターに使えるブラウザーがないため、まだページを確認できません。",
     "workbench.plugin-studio.error.qa-browser-page": "この下書きのページを開けませんでした。先にビルドしてサンドボックスで起動してください。",

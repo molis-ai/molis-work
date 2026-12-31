@@ -37,6 +37,11 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   });
   const draft = await drafts.create("Reading list"), folders = drafts.folders(draft.build_uuid), other = loopbackOrigin((elsewhere.address() as { port: number }).port);
   writeHandbookPlugin(folders.draft, draft.plugin_uuid);
+  // A narrow-only clipped total, plus an ordinary label that stays readable on the same real plugin.
+  const client = join(folders.draft, "src/client.ts");
+  writeFileSync(client, readFileSync(client, "utf8").replace("<main class=\"page\">", `<main class="page">
+    <style>@media(max-width: 330px){.total-probe { overflow:hidden; white-space:nowrap; width:10px; }}</style>
+    <div class="total-probe">Total amount 2956</div>`));
   // It also works with other plugins for the person, so its page is answered in the person's name.
   const manifest = join(folders.draft, "manifest.json"), written = JSON.parse(readFileSync(manifest, "utf8"));
   writeFileSync(manifest, JSON.stringify({ ...written, permissions: [...written.permissions, { permission: "actions:delegate", reason: "Work with your other plugins", reason_text: { key: "reading.keep" } }] }));
@@ -61,7 +66,14 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.equal(qa.mayWatch(draft.build_uuid, view, "0".repeat(64)), false);
   assert.equal(qa.mayWatch("00000000-0000-4000-8000-000000000001", view, key), false);
   const typed = await qa.act(of, preview.preview_url!, { action: "type", node: node(first, "Book title"), text: "Middlemarch" }, call);
-  await qa.act(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, call);
+  assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, "Middlemarch", call), true);
+  const readable = await qa.measure(of, preview.preview_url!, "Middlemarch", call);
+  assert.deepEqual(readable.map(({ width, theme }) => [width, theme]), [320, 390, 600, 1024, 1440].flatMap(width => [[width, "light"], [width, "dark"]]));
+  assert.deepEqual(readable.filter(sample => sample.issues.length), []);
+  const clipped = await qa.measure(of, preview.preview_url!, "Total amount 2956", call);
+  assert.deepEqual(clipped.filter(sample => sample.issues.includes("clipped")).map(sample => sample.width), [320, 320]);
+  assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, "Middlemarch", call), false,
+    "a result that was already visible cannot certify a second press");
   let page = "";
   for (let i = 0; i < 100 && !/Middlemarch/u.test(page.split("Visible text:")[1] ?? ""); i++) page = await qa.look(of, preview.preview_url!, call);
   assert.match(page.split("Visible text:")[1]!, /Middlemarch/u, page);

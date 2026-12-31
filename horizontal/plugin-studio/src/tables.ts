@@ -71,7 +71,7 @@ export async function takeOut(earlier: Asked, call: Call): Promise<void> {
  * `tried` finds out first whether the plugin's actions can be relied on, where nothing is lost by it: one that takes a row a second time would
  * double the person's figures, and one that cannot take the sheet out again would keep a table they have corrected since.
  */
-export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, call: Call, options: { readonly tried?: boolean; readonly signal?: AbortSignal } = {}): Promise<StudioImported> {
+export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, call: Call, options: { readonly tried?: boolean; readonly repeat?: boolean; readonly signal?: AbortSignal } = {}): Promise<StudioImported> {
   const { import_id } = item, last = sheet.rows.at(-1)?.row ?? 0;
   const batchFrom = (row: number) => sheet.rows.filter(one => one.row >= row).slice(0, BATCH);
   const hand = async (): Promise<Progress> => {
@@ -87,12 +87,19 @@ export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, cal
     return at;
   };
   let at = await hand();
-  if (options.tried && sheet.rows.length) {
-    await call(item.take, { import_id, rows: batchFrom(sheet.rows[0]!.row) });
+  if ((options.tried || options.repeat) && sheet.rows.length) {
+    // QA repeats every batch with the original import identity. Keep the result for an independent read after restart.
+    for (let start = 0; start < sheet.rows.length; start += BATCH) {
+      options.signal?.throwIfAborted();
+      await call(item.take, { import_id, rows: sheet.rows.slice(start, start + BATCH) });
+      if (!options.repeat) break;
+    }
     const again = await progressOf(call, item, import_id);
     if (again.kept !== at.kept || again.next_row !== at.next_row) throw new ImportProblem("repeats", `Handed the same rows twice, the plugin kept ${again.kept} entries where it had ${at.kept}: tell a row it already has by import_id and row`);
-    await takeOut(item, call);
-    at = await hand();
+    if (options.tried) {
+      await takeOut(item, call);
+      at = await hand();
+    }
   }
   return { sheet: item.sheet, given: sheet.rows.length, kept: at.kept };
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioTableSheet, StudioImports, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaState, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
@@ -105,9 +105,9 @@ async function world(t: TestContext) {
   const run = (draft: StudioDraft, capability_id: string, input: unknown = {}, plugin_uuid?: string) =>
     studio<StudioSandboxCall>("sandbox.invoke", { build_uuid: draft.build_uuid, capability_id, input, ...(plugin_uuid ? { plugin_uuid } : {}) });
   /** From here on a call of the team's is made in a round of this draft's. */
-  let speaking: string | undefined;
-  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: null });
-  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string) => { speaking = build_uuid; } };
+  let speaking: string | undefined, qa = false;
+  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: qa ? { role_id: "qa", session_id: "qa" } : null });
+  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
 }
 
 test("S-studio-sandbox-contained: a plugin the draft works with runs beside it on an empty library, and the installed copy is neither read nor written", { timeout: 180_000 }, async t => {
@@ -580,4 +580,36 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   await h.built("Expenses", second.code, second.manifest, {}, draft);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
+});
+
+test("114-2 QA repeats a real import, restarts on the same database and reads every amount independently", { timeout: 90_000 }, async t => {
+  const h = await world(t), first = expenses(), draft = await h.built("Travel", first.code, first.manifest), { build_uuid } = draft;
+  const csv = "Item,Amount\nRail,280\nHotel,850\nTaxi,50\nDinner,120\nMetro,6\nAir,1100\nLunch,80\nFerry,70\nCar,400\n";
+  await h.studio("files.attach", { build_uuid, file_name: "trips.csv", data_base64: Buffer.from(csv).toString("base64") });
+  h.speaksFor(build_uuid);
+  await h.studio("tables.place", { build_uuid, file: "trips.csv", ...TAKES }, true);
+  const qa = new StudioQa(h.f.home);
+  const [need] = qa.save(build_uuid, [{ statement: "An import can be repeated", expected: "Nine amounts totaling 2956 survive reopening", via: "table" }]);
+  h.speaksFor(build_uuid, true);
+  const check = async () => {
+    const { version, placed } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
+    assert.equal(placed?.[0]?.kept, 9);
+    const result = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
+      requirement_id: need!.requirement_id, result: "passed", evidence: "Checked against the original receipts",
+      run: [{ kind: "tables" }, { kind: "reopen" }, { kind: "invoke", capability_id: "expenses.list", checks: [
+        { path: ["amounts", "length"], equals: 9 },
+        { path: ["amounts"], equals: ["280", "850", "50", "120", "6", "1100", "80", "70", "400"] },
+      ] }],
+    }] }, true);
+    return result.requirements[0]!;
+  };
+  const good = await check();
+  assert.equal(good.result, "passed");
+  assert.deepEqual(good.verification?.steps.map(step => [step.kind, step.ok]), [["tables", true], ["reopen", true], ["invoke", true]]);
+  assert.deepEqual(new StudioQa(h.f.home).state(build_uuid, h.drafts.version(build_uuid)).requirements[0], good);
+  const duplicate = expenses({ careless: true });
+  await h.built("Travel", duplicate.code, duplicate.manifest, {}, draft);
+  const bad = await check();
+  assert.equal(bad.result, "failed", "the same submitted pass must fail when the new version duplicates rows");
+  assert.equal(bad.verification?.steps[0]?.ok, false);
 });

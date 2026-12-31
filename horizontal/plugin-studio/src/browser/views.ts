@@ -119,9 +119,38 @@ export const nowView = (words: string, note = ""): string => `<p class="as-now" 
 
 const RESULT = { passed: "plugin-builder.page.checks.passed", failed: "plugin-builder.page.checks.failed", unverifiable: "plugin-builder.page.checks.unverifiable" } as const;
 const requirementMark = ({ result }: StudioRequirementState): string => glyph(result === "passed" ? "check" : result === "failed" ? "x" : result === "unverifiable" ? "eye" : "circle");
+const issueNames: Readonly<Record<string, string>> = {
+  clipped: "plugin-builder.page.proof.clipped", missing: "plugin-builder.page.proof.missing", blocked: "plugin-builder.page.proof.blocked",
+  covered: "plugin-builder.page.proof.covered", contrast: "plugin-builder.page.proof.contrast", focus: "plugin-builder.page.proof.focus", overflow: "plugin-builder.page.proof.overflow",
+};
+function checks(one: StudioRequirementState): string {
+  const note = (text: string) => `<span class="as-why">${esc(text)}</span>`;
+  if (one.carried_from) return note(t("plugin-builder.page.proof.earlier", { version: one.carried_from }));
+  if (!one.verification) return "";
+  const steps = one.verification.steps.map(step => {
+    const status = t(step.ok ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
+    switch (step.kind) {
+      case "invoke": return note(step.checks ? t("plugin-builder.page.proof.compared", { action: step.capability_id!, matched: step.matched!, total: step.checks })
+        : t("plugin-builder.page.proof.action", { action: step.capability_id!, status }));
+      case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
+      case "reopen": return note(t("plugin-builder.page.proof.reopen", { status }));
+      case "click": case "press": return note(t("plugin-builder.page.proof.control", { status }));
+      case "layout": {
+        const samples = step.layout ?? [], failed = samples.filter(sample => sample.issues.length);
+        if (!failed.length) return note(t("plugin-builder.page.proof.layout", { count: samples.length, status }));
+        return failed.map(sample => note(t("plugin-builder.page.proof.problem", { width: sample.width,
+          theme: t(sample.theme === "light" ? "plugin-builder.page.proof.light" : "plugin-builder.page.proof.dark"),
+          issues: listArg(sample.issues.map(issue => t(issueNames[issue]!))) }))).join("");
+      }
+    }
+  });
+  if (one.result === null) steps.push(note(t("plugin-builder.page.proof.incomplete")));
+  return steps.join("");
+}
+
 function requirementLine(one: StudioRequirementState, version: string | null): string {
   const said = one.person?.version === version ? one.person : undefined;
-  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>`,
+  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one)}`,
     esc(one.result === null || said ? "" : t(RESULT[one.result])));
 }
 

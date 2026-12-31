@@ -3319,7 +3319,7 @@
     "workbench.plugin-studio.error.interface-text": "部分界面文案缺失或不一致，请检查标出的文件。",
     "workbench.plugin-studio.error.requirements-locked": "只有在你发起的对话轮次中，创作助理才能修改需求清单。",
     "workbench.plugin-studio.error.qa-only": "验收结论只能由 QA 记录。",
-    "workbench.plugin-studio.error.qa-unfounded": "这条验收结论来自其他构建，请先验收最新构建。",
+    "workbench.plugin-studio.error.qa-unfounded": "当前版本缺少有效的测试记录。请按要求重新验证。",
     "workbench.plugin-studio.error.requirement-unknown": "需求清单中没有这一条。",
     "workbench.plugin-studio.error.qa-browser-missing": "本机没有可用的浏览器，暂时无法验收页面。",
     "workbench.plugin-studio.error.qa-browser-page": "此草稿的页面未能打开，请先构建并在沙箱中启动。",

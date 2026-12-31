@@ -228,7 +228,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     let replies: DirectoryGroup[] | undefined;
     try {
       const { groups } = await molisWorkRequest<{ groups: DirectoryGroup[] }>(host.route("/api/directory/list"), {
-        body: { plugins, limit: ROWS, queries: queries.map(query => query.input) }, signal: request.signal,
+        readOnly: true, body: { plugins, limit: ROWS, queries: queries.map(query => query.input) }, signal: request.signal,
       });
       replies = groups;
     } catch {

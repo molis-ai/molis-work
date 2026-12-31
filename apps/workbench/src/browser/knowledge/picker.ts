@@ -242,7 +242,7 @@ export function bindKnowledgePicker(): void {
     const pane = $("preview"), body = $("preview-body"), id = row.file, ticket = viewing = id;
     reader ??= kit.materialsReader({ name: "picker-materials", esc: (value: unknown) => String(value ?? "").replace(/[&<>"]/gu, ch => `&#${ch.charCodeAt(0)};`), body,
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
-      post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
+      post: (path: string, value: unknown) => request()(prefix() + path, { readOnly: path === "/api/materials/read", body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
       renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", file.data)); },
       take: (item: Picked) => { if (choose(item)) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } } });
     reader.close();
@@ -297,7 +297,7 @@ export function bindKnowledgePicker(): void {
     box.disabled = true; reading += 1; paintChosen();
     try {
       const read = await request()<{ read_revision: string; title: string }>(prefix() + "/api/materials/read",
-        { body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
+        { readOnly: true, body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
       if (!owner || asked !== owner) return;
       const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
       if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;

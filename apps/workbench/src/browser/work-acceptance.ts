@@ -31,7 +31,7 @@ function createAcceptanceReader(route: (path: string) => string, request: UiRequ
   let queued = new Map<string, { target: AcceptanceTarget; reply: Promise<AcceptanceView>; done(view: AcceptanceView): void; failed(error: unknown): void }>();
   const flush = () => {
     const batch = [...queued.values()], started = getWriteSeq(); queued = new Map();
-    (request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
+    request<AcceptanceReadResult>(route("/api/acceptance/read"), { readOnly: true, body: { subjects: batch.map(one => one.target) } }).then(
       ({ views }) => batch.forEach((one, index) => {
         const key = acceptanceKey(one.target), current = known.get(key);
         if (started === getWriteSeq() || !current) { known.set(key, { target: one.target, view: views[index]! }); one.done(views[index]!); }
@@ -383,7 +383,7 @@ function mountEventCard(
     const done = event?.wing === "done", offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
     if (done && card.composed && !receivers.asked && request) {
       receivers.asked = true;
-      void request(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
+      void request(host.route("/api/mainline/receive/targets"), { readOnly: true, body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
     }
     if (offer !== offered) { offered = offer; result.hidden = !offer; result.innerHTML = offer; }
     const finished = Boolean(offer) && !asked && !owners && !page;

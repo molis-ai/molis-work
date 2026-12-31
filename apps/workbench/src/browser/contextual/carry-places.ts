@@ -57,7 +57,9 @@ interface Mainline { readonly mainline: { readonly items: readonly { readonly it
 
 function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace {
   const text = globalThis.t.text, subjects = objectsOf(focus)!.map(({ kind, id }) => ({ kind, id }));
-  const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), { body });
+  const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), {
+    body, readOnly: path === "/api/mainline/holds/candidates" || path === "/api/mainline/items/view",
+  });
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
   /** Every open one, a page after another: one that is left out could not be chosen, and would be said to hold it already. */
   const candidates = async (subject: (typeof subjects)[number]) => {
@@ -120,7 +122,7 @@ export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick)
 /** The plugins' own, best fitting first: the bar's order. A file off the Shelf, or one a plugin answers for, goes where one from the desktop goes. */
 export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => offShelf(focus) ? pluginFilePlaces(ports, await offShelf(focus)!())
   : whole(focus) ? pluginFilePlaces(ports, objectsOf(focus)!.map(({ kind, id, title }) => ({ kind, id, name: title || id, why: "", named: true }))) :
-  (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus: asWords(focus) } })).destinations.map(one => entry(asWords(focus), one, ports));
+  (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { readOnly: true, body: { pane_id: "carry", focus: asWords(focus) } })).destinations.map(one => entry(asWords(focus), one, ports));
 
 /** Places as a list to choose from. The one a box is for is there also when it takes nothing of this, with why. */
 export const listed = (places: readonly (LightPlace & { readonly from?: string })[], at: Point, ports: CarryPorts, given?: readonly Given[]): Choice[] =>

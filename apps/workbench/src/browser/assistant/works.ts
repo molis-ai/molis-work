@@ -280,7 +280,7 @@ export function conversationDirectory(opts: DirectoryOptions) {
     const request = searchRequest = new AbortController(); rows.setAttribute("aria-busy", "true"); paint();
     timer = window.setTimeout(async () => {
       try {
-        await readCursorPages<string>(cursor => api("/works/search", "POST", { query, archived, cursor }, undefined, request.signal), (items, more) => {
+        await readCursorPages<string>(cursor => api("/works/search", "query", { query, archived, cursor }, undefined, request.signal), (items, more) => {
           if (request.signal.aborted) return false;
           for (const id of items) matches.add(id); if (more) paint();
         });

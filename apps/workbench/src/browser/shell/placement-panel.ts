@@ -600,6 +600,7 @@ export function paintPlacementMaterials(env: PlacementCtx, container: ParentNode
             void molisWorkRequest<{ state: string; comparable: boolean; read_revision: string }>(
               route("/api/materials/read"),
               {
+                readOnly: true,
                 body: {
                   ref: {
                     subject: { kind: object.kind, id: object.id },
@@ -687,7 +688,7 @@ export function paintPlacementMaterials(env: PlacementCtx, container: ParentNode
     row.dataset.placementSnapshot ? { version_uuid: row.dataset.placementSnapshot } : null,
   );
   void molisWorkRequest<{ items: { ref: unknown }[] }>(route("/api/materials/pinned"), {
-    body: { versions: versions.filter(Boolean) },
+    readOnly: true, body: { versions: versions.filter(Boolean) },
     fallback: readText("workbench.placement.can-t-read-right-now-2"),
   })
     .then(({ items }) => {

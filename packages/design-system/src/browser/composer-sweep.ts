@@ -1,3 +1,4 @@
+import type { UiRequestCall } from "@molis-ai/molis-work-contracts/platform/ui";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, staleComposerDrafts } from "../composer-rules.js";
 
 /**
@@ -12,8 +13,6 @@ import { COMPOSER_SWEEP_LIMIT, composerDraftInner, staleComposerDrafts } from ".
  * This part is in `workbench.js` itself; the composer's program (`/assets/molis-work-composer.js`) loads only when a page mounts one.
  */
 
-type Request = <T>(url: string, init: { body?: unknown }) => Promise<T>;
-
 /** Every key holding a platform draft, a framed page's included. */
 function drafts(): string[] {
   const store = localStorage;
@@ -23,11 +22,11 @@ function drafts(): string[] {
 async function sweep() {
   let found: string[];
   try { found = drafts(); } catch { return; /* storage refused: no drafts to sweep */ }
-  const request = (globalThis as { molisWorkRequest?: Request }).molisWorkRequest;
+  const request = (globalThis as { molisWorkRequest?: UiRequestCall }).molisWorkRequest;
   if (!found.length || !request) return;
   for (let start = 0; start < found.length; start += COMPOSER_SWEEP_LIMIT) {
     const keys = found.slice(start, start + COMPOSER_SWEEP_LIMIT);
-    const answer = await request<{ remove: string[] }>("/api/composer/drafts/sweep", { body: { keys } });
+    const answer = await request<{ remove: string[] }>("/api/composer/drafts/sweep", { readOnly: true, body: { keys } });
     for (const key of answer.remove) if (keys.includes(key)) localStorage.removeItem(key);
   }
 }

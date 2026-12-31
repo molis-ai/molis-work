@@ -160,6 +160,12 @@ export function createNavigation(
   };
 }
 
+// The same position can be displayed, opened, corrected, or used to confirm an offered change.
+export function readPosition<T>(path: string, body: unknown, signal?: AbortSignal) {
+  const readOnly = !!body && typeof body === "object" && !("correct" in body || "offer" in body);
+  return molisWorkRequest<T>(path, { body, signal, readOnly });
+}
+
 export function createDocuments(
   page: Pick<
     Shell,
@@ -421,10 +427,7 @@ function mountEditingWorkspace(
         }),
       returned: () => page.workRecords?.returned(),
       discussionObjects: (container) =>
-        page.projectPositions?.discussion(container, (path, body, signal) =>
-          // Looking at an object or opening it is asked with a body too. Only what changes one may leave it open whether that was done.
-          molisWorkRequest(path, { body, signal, readOnly: !("correct" in body || "offer" in body) }),
-        ),
+        page.projectPositions?.discussion(container, readPosition),
       publishing: () => page.publishing,
       showToast,
       route: page.route,

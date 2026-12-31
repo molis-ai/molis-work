@@ -1,4 +1,5 @@
 import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
@@ -229,6 +230,21 @@ test("an answer without an explanation uses the caller's fallback, then a neutra
   const none = await failureOf(empty.request("/api/things"));
   assert.equal(none.body, null);
   assert.equal(none.code, "ui_host.uncoded");
+});
+
+test("losing a selection preview lets the person retry, losing its submission requires checking first", async () => {
+  const { request, seen } = harness(() => { throw new TypeError("offline"); });
+  const { createContextApi } = browserModule("contextual/api", { molisWorkRequest: request, t: { text: fill } });
+  const api = createContextApi((path: string) => "/projects/p1" + path);
+  const choice = { pane_id: "page", focus: { text: "讨论  时间" }, key: "note", request_id: "a" };
+  const signal = new AbortController().signal;
+  const preview = await failureOf(api.prepare(choice, { signal, page_id: "source" }));
+  const submit = await failureOf(api.create(choice));
+  assert.deepEqual([preview.recovery, submit.recovery], ["retry", "check_result"]);
+  assert.deepEqual(seen.map(r => [r.input, r.init.method]), ["prepare", "create"].map(action => [ORIGIN + "/projects/p1/api/contextual/" + action, "POST"]));
+  assert.equal(seen[0]!.init.signal, signal);
+  assert.equal(headersOf(seen[0]!)["x-molis-context-page"], "source");
+  assert.deepEqual(JSON.parse(String(seen[0]!.init.body)), choice);
 });
 
 test("an interrupted error envelope cannot decide a write, while a named refusal keeps its own step", async () => {

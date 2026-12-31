@@ -91,6 +91,7 @@ export function newRequestId() {
 export function createContextApi(route: (path: string) => string) {
   function post<T>(path: string, body: object, signal?: AbortSignal, page?: string) {
     return molisWorkRequest<T>(route(path), {
+      readOnly: path === "/api/contextual/candidates" || path === "/api/contextual/prepare" || path === "/api/contextual/find",
       body, signal, ...(page ? { headers: { "x-molis-context-page": page } } : {}),
       fallback: globalThis.t.text("workbench.context-actions.can-t-do-that-right-now-try-again"),
     });

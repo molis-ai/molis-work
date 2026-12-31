@@ -175,7 +175,7 @@ function createMentionActions(
         async (aborted): Promise<readonly (SearchHit | ComposerMention | ComposerChoiceMention)[]> => {
           if (own) return own(words, aborted);
           const [choices, hits] = await Promise.all([options.mentionChoices?.(words, aborted) ?? [],
-            words ? mentionSearchHits(words, aborted, body => http()!<SearchQueryResponse>(route("/api/search/query"), { body, signal: aborted })) : []]);
+            words ? mentionSearchHits(words, aborted, body => http()!<SearchQueryResponse>(route("/api/search/query"), { readOnly: true, body, signal: aborted })) : []]);
           return [...choices, ...hits];
         },
         (found) => { now.found = found; draw(); },
@@ -265,7 +265,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       // Read on every opening (BL-composer-source-refresh): a source switched off, removed or no longer granted leaves the menu the
       // next time it opens. What was read last is shown meanwhile, and the menu is drawn again only when the list changed.
       const request = ++sourceRequest, before = JSON.stringify(c.sources ?? null);
-      http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
+      http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { readOnly: true, body: { layer: options.kind }, signal })
         .then((found) => found.sources, () => "unavailable" as const)
         .then((sources) => settled(() => {
           if (request !== sourceRequest) return;
@@ -291,7 +291,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       c.picking = { source, query: "" };
       drawAdd();
       const ask = (words: string, wait: number) => later(() => c.picking?.source === source, wait, () => void c.queries.latest(
-        (aborted) => { const near = options.near?.(); return http()!<{ items: ComposerPickItem[] }>(route("/api/composer/pick"), { body: {
+        (aborted) => { const near = options.near?.(); return http()!<{ items: ComposerPickItem[] }>(route("/api/composer/pick"), { readOnly: true, body: {
           layer: options.kind, capability_id: source.capability_id, provider_id: source.provider_id, query: words, limit: 20,
           ...(near ? { near: { ...near, plugin_id: near.plugin_id || c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId } } : {}) }, signal: aborted }); },
         (found) => { if (c.picking?.source === source) { c.picking.found = found.items; redrawPick(source); } },

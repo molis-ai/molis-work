@@ -297,7 +297,7 @@ function createHomeSliceApplier(
         const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
         if (frame.kind === "invalidate" && frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
         const request = sliceRead = new AbortController(); sliceKey = key;
-        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id, recent_reader: recentReader }, request.signal);
+        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id, recent_reader: recentReader }, request.signal, true);
         const slice = await new Promise<SurfaceHomeDisplay>((resolve, reject) => {
           request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
           read.then(value => { if (request.signal.aborted) releaseHomeText(host, value); else resolve(value); }, reject);

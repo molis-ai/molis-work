@@ -82,7 +82,7 @@ export function checkPageGrant(
   options?: { signal?: AbortSignal; body?: Record<string, unknown> },
 ): Promise<unknown> {
   return molisWorkRequest(route("/api/host/plugin-page-check"), {
-    body: options?.body ?? {},
+    readOnly: true, body: options?.body ?? {},
     headers: { "x-molis-plugin-page": pageId },
     scope,
     ...(options?.signal ? { signal: options.signal } : {}),

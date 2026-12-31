@@ -42,7 +42,7 @@ export function createWorkCards({ session, api, host, readText, renderCard, rend
       },
       look: (subject, trigger) => void objects.peek(subject, trigger),
       figures: async (figures, signal) => {
-        const answer = await api<HomeFiguresAnswer & { surface_text?: SurfaceHomeDisplay["surface_text"] }>("", "POST", { figures }, inPartition(project, "/api/host/surface-home"), signal);
+        const answer = await api<HomeFiguresAnswer & { surface_text?: SurfaceHomeDisplay["surface_text"] }>("", "query", { figures }, inPartition(project, "/api/host/surface-home"), signal);
         const { surface_text, ...rest } = answer;
         if (surface_text?.length) await globalThis.molisWorkSurfaceText?.keep(inPartition(project, "/api/ui/locales"), surface_text, signal).catch(() => undefined);
         return rest;

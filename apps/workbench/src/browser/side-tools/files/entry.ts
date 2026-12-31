@@ -656,6 +656,7 @@ export function mountFiles(host: FilesHost) {
     });
   const post = <T>(path: string, body: unknown) =>
     molisWorkRequest<T>(host.route(path), {
+      readOnly: path === "/api/knowledge/states" || path === "/api/materials/read",
       body,
       fallback: globalThis.t.text("workbench.side-panel-files.that-did-not-finish"),
     });

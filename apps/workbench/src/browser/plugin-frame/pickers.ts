@@ -179,7 +179,7 @@ function renderSourcePickView(
   renderPickerSearchable(session, root, label, ctx.initialQuery, backToSources, async (query, signal) => {
     const found = await molisWorkRequest<{ items?: ComposerPickItem[] }>(ctx.route("/api/composer/pick"), {
       body: { layer: ctx.layer, capability_id: source.capability_id, provider_id: source.provider_id, query, limit: 20, ...(ctx.near ? { near: ctx.near } : {}) },
-      scope: ctx.scope, signal,
+      readOnly: true, scope: ctx.scope, signal,
     });
     return (Array.isArray(found?.items) ? found.items : []).map(item => ({
       title: item.title,
@@ -199,7 +199,7 @@ function renderSourcesListView(
 ): void {
   root.replaceChildren(makePickerLine(session.labels.searching));
   session.runQuery(
-    signal => molisWorkRequest<{ sources?: ListedSource[] }>(ctx.route("/api/composer/sources"), { body: { layer: ctx.layer }, scope: ctx.scope, signal }),
+    signal => molisWorkRequest<{ sources?: ListedSource[] }>(ctx.route("/api/composer/sources"), { readOnly: true, body: { layer: ctx.layer }, scope: ctx.scope, signal }),
     found => {
       const sources = Array.isArray(found?.sources) ? found.sources : [];
       root.replaceChildren();
@@ -331,7 +331,7 @@ function openPickerSession(
       document.addEventListener("pointerdown", onPointerDown, true);
       if (mode === "sources") renderSourcesListView(session, root, { layer, initialQuery, near, route, scope });
       else renderPickerSearchable(session, root, labels.title, initialQuery, null, async (query, signal) => {
-        const hits = await mentionSearchHits(query, signal, body => molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), { body, scope, signal }));
+        const hits = await mentionSearchHits(query, signal, body => molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), { readOnly: true, body, scope, signal }));
         return hits.map((hit: SearchHit) => ({
           title: hit.title,
           hint: searchHitCaption(hit, globalThis.t.text),

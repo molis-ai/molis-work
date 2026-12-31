@@ -69,7 +69,7 @@ function createIslandApi(host: Host, session: Session, readText: Host["translate
     return work ? inPartition(work.scope.project_id, full) : host.route(full);
   };
   const request: Api = (path, method, body, route = workAddress(path, body), signal) => molisWorkRequest(route, {
-    method: method || "GET", signal,
+    method: method === "query" ? "POST" : method || "GET", readOnly: method === "query", signal,
     ...(path === "/attachments" && body instanceof File ? { file: body, headers: { "x-molis-work-filename": encodeURIComponent(body.name) } } : { body }),
     fallback: readText("workbench.assistant-island.assistant-could-not-finish-right-now"),
   });

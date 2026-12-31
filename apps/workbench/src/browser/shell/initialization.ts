@@ -32,6 +32,7 @@ import {
   createDocuments,
   createEditing,
   createNavigation,
+  readPosition,
 } from "./navigation-surfaces.js";
 import { bindNavigation, bindPluginNotifications, sideFrameFrom } from "./pane-messages.js";
 import { createPlacement } from "./placement.js";
@@ -155,7 +156,7 @@ function mountWorkLineAndSearch(
     front,
     positions: () => refs.projectPositions,
     records: () => refs.workRecords ?? undefined,
-    positionRead: (path, body, signal) => molisWorkRequest(route(path), { body, signal }),
+    positionRead: (path, body, signal) => readPosition(route(path), body, signal),
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
     openSurface: (plugin) => navigation.openSurfaceEntry(plugin),
   });
@@ -219,6 +220,8 @@ function mountHomeAndDeferred(
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
+  const readHome = <T>(suffix: string, body: unknown, signal?: AbortSignal, readOnly?: boolean) =>
+    molisWorkRequest<T>(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly });
   // What each plugin lets a person begin, on its row of the start page (specs/screen-polish §八之二): the home's own read and click.
   const pluginPanel = document.querySelector<HTMLElement>("[data-plugin-panel]"),
     pluginCircle = document.querySelector<HTMLElement>('[data-bar-menu="plugins"]');
@@ -226,8 +229,7 @@ function mountHomeAndDeferred(
     project.project_id && pluginPanel && pluginCircle
       ? globalThis.molisWorkHomeView?.mountStartEntries({
           root: pluginPanel,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: readHome,
           navigationFrom: () => tw?.positionNavigationFrom!(pluginCircle) ?? (() => false),
           receipt: showToast,
           close: () => barMenus.close(),
@@ -243,8 +245,7 @@ function mountHomeAndDeferred(
     globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal, readOnly) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
+    read: readHome,
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
@@ -424,7 +425,7 @@ function mountAssistantAndSurfaces(
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
   const positionRead: NonNullable<Host["positionRead"]> = (path, body, signal) =>
-    molisWorkRequest(route(path), { body, signal });
+    readPosition(route(path), body, signal);
   refs.assistantIsland = createAssistant({
     translate: readText,
     showToast,
@@ -590,7 +591,7 @@ function createShellPage(refs: ShellRefs) {
   const routePrefix = document.body.dataset.routePrefix || "";
   const route = (pathname: string) => routePrefix + pathname;
   const api: DeferredHost["api"] = (pathname, method, body, fallback) =>
-    molisWorkRequest(route(pathname), { method, body: body ?? undefined, fallback });
+    molisWorkRequest(route(pathname), { method, body: body ?? undefined, fallback, readOnly: pathname === "/api/home/actions/prepare" });
   const localPathname = () =>
     routePrefix && location.pathname.startsWith(routePrefix)
       ? location.pathname.slice(routePrefix.length) || "/"

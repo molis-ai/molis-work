@@ -1,3 +1,4 @@
+import type { UiRequestCall } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
@@ -17,7 +18,6 @@ import { editedInput } from "../unsaved-inputs.js";
  * mount makes a new one, so nothing of an old generation is reached through it once its `signal` is aborted.
  */
 
-export type Request = <T>(url: string, init: { body?: unknown; signal?: AbortSignal }) => Promise<T>;
 export interface ComposerPickedMaterial {
   readonly title: string;
   readonly from: string;
@@ -95,7 +95,7 @@ export interface Composer {
 }
 
 export const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
-export const http = () => (globalThis as { molisWorkRequest?: Request }).molisWorkRequest;
+export const http = () => (globalThis as { molisWorkRequest?: UiRequestCall }).molisWorkRequest;
 export const route = (path: string) => (document.body.dataset.routePrefix || "") + path;
 export const parentPicker = () => (globalThis as { molisComposerSourcePicker?: ComposerParentPicker }).molisComposerSourcePicker;
 export const storage = () => localStorage;

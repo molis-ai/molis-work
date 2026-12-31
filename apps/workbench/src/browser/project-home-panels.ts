@@ -79,7 +79,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
       more.type = "button";
       let incomplete = false;
       const load = async (cursor: string | null) => {
-        const result = await request<OverviewReadResult>("/api/runtime/overview/read", { method: "POST", body: { kinds: ["task"], cursor }, signal });
+        const result = await request<OverviewReadResult>("/api/runtime/overview/read", { readOnly: true, method: "POST", body: { kinds: ["task"], cursor }, signal });
         signal.throwIfAborted();
         for (const row of result.items) {
           if (typeof row.fields.title !== "string" || !names.has(row.partition_id)) continue;
@@ -154,7 +154,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
 
 interface StartHost {
   root: HTMLElement;
-  read<Output>(suffix: string, body: unknown, signal?: AbortSignal): Promise<Output>;
+  read<Output>(suffix: string, body: unknown, signal?: AbortSignal, readOnly?: boolean): Promise<Output>;
   navigationFrom(): (result: unknown) => boolean;
   receipt(message: string): void;
   close(): void;
@@ -198,7 +198,7 @@ export function mountStartEntries(host: StartHost) {
   async function open() {
     const request = ++reading;
     try {
-      const result = await host.read<SurfaceHomeDisplay>("", {});
+      const result = await host.read<SurfaceHomeDisplay>("", {}, undefined, true);
       release(result);
       if (reading !== request || root.hidden) return;
       draw(result);

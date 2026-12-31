@@ -85,7 +85,7 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
     const query: ObservationQueryInput = { use: "lookback", all_projects: true, provider_id: PLUGIN_CONTEXT_PROVIDER_ID, outcomes: ["succeeded"], newest_first: true, limit: RECENT_READS };
     let note = "";
     try {
-      const found = await molisWorkRequest<ObservationQueryOutput>("/api/observation/records", { method: "POST", body: query }), latest = new Map<string, LastRead>();
+      const found = await molisWorkRequest<ObservationQueryOutput>("/api/observation/records", { readOnly: true, method: "POST", body: query }), latest = new Map<string, LastRead>();
       for (const record of found.records) {
         const plugin = record.subjects.find(subject => subject.kind === "plugin")?.id, item = ITEM_OF.get(String(record.detail.action));
         if (plugin && item && !record.detail.empty && !latest.has(plugin)) latest.set(plugin, { item, at: record.coalesced?.last_at ?? record.occurred_at });

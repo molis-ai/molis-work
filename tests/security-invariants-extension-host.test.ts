@@ -1257,6 +1257,24 @@ test("a third-party plugin has a request done once in its worker as any plugin h
   assert.deepEqual([count(), definition.done(client, "r2")], [1, null]);
 });
 
+test("many requests of a plugin's worker are done in one call to the Host: each by itself, with its own error back, and none once the grant is gone", async () => {
+  const { client, count, grants } = await database();
+  const { definition } = await load(`export default {
+    async each(db, bodies) {
+      return db.transaction(tx => tx.requests.onceEach(bodies.map((body, at) => ({ operation: "take", key: "k" + at, input: null, statements: [{ sql: "INSERT INTO notes (body) VALUES (?)", parameters: [body] }], finds: { sql: "SELECT 1 FROM notes WHERE body = ?", parameters: [body] } })))
+        .map(outcome => outcome.error instanceof Error ? outcome.error.message : outcome.again));
+    },
+    done(db, keys) { return db.requests.doneOf("take", keys); },
+    revoked(db, revoke) { return db.transaction(tx => { revoke(); return tx.requests.onceEach([{ operation: "take", key: "late", input: null, statements: [{ sql: "INSERT INTO notes (body) VALUES ('late')" }] }]); }); },
+  };`);
+  const [first, bad, last] = await definition.each(client, ["one", null, "three"]) as [unknown, string, unknown];
+  assert.deepEqual([first, last, count(), definition.done(client, ["k2", "k1", "k0"])], [false, false, 2, ["k2", "k0"]]);
+  assert.match(bad, /NOT NULL constraint failed/u);
+  await assert.rejects(async () => definition.revoked(client, () => { grants.revoked = true; }), { code: "actions.forbidden" });
+  grants.revoked = false;
+  assert.deepEqual([count(), definition.done(client, ["late"])], [2, []]);
+});
+
 test("SEC: C-09 a grant taken back during a plugin's transaction in the worker writes nothing", async () => {
   const { client, writer, grants, count } = await database();
   const { definition } = await load(`export default {

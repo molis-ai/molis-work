@@ -28,12 +28,14 @@ export interface PartitionStoresOptions<S> {
 
 /** Wrap a `PluginDatabaseReader` as a `PluginDatabaseTransaction` whose write methods throw an internal refusal. */
 export function readOnlyPluginDatabase(database: Pick<PluginDatabase, "get" | "all" | "requests">, label = "plugin"): PluginDatabaseTransaction {
+  const noRequest = (): never => {
+    throw new ActionError("actions.execution_failed", `Cannot do a request through a read-only ${label} store`, { text_key: "common.error.internal" });
+  };
   return {
     requests: {
       done: (operation, key) => database.requests.done(operation, key),
-      once: () => {
-        throw new ActionError("actions.execution_failed", `Cannot do a request through a read-only ${label} store`, { text_key: "common.error.internal" });
-      },
+      doneOf: (operation, keys) => database.requests.doneOf(operation, keys),
+      once: noRequest, onceEach: noRequest,
     },
     get: (sql, parameters) => database.get(sql, parameters),
     all: (sql, parameters) => database.all(sql, parameters),

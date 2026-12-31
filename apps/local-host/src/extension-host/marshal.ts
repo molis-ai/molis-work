@@ -95,8 +95,9 @@ export interface ExtensionHostTransaction {
   readonly run: (sql: string, parameters?: readonly unknown[]) => { changes: number | bigint };
   readonly journal?: unknown;
   readonly decision: () => unknown;
-  /** `once` calls the plugin's `make` back for what is kept, where nothing was kept yet. */
-  readonly requests: { readonly done: (operation: string, key: string) => { value: unknown } | null; readonly once: (request: unknown, make: () => unknown) => { value: unknown; again: boolean } };
+  /** `once` calls the plugin's `make` back for what is kept, where nothing was kept yet; `onceEach` is given all it does and calls nothing back. */
+  readonly requests: { readonly done: (operation: string, key: string) => { value: unknown } | null; readonly doneOf: (operation: string, keys: readonly string[]) => readonly string[];
+    readonly once: (request: unknown, make: () => unknown) => { value: unknown; again: boolean }; readonly onceEach: (requests: readonly unknown[]) => readonly unknown[] };
   /** A savepoint around `body`, which the Host calls back: it says whether to keep its writes. */
   readonly savepoint: (body: () => boolean) => void;
 }

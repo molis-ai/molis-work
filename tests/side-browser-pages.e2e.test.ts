@@ -72,6 +72,9 @@ test("the side panel's browser follows the conversation in front, shows its page
   await ui.waitFor(`!${key}.hidden && ${key}.textContent.includes('我的页面')`);
   assert.equal(await ui.evaluate(bar), `${origin}/gate`);
   await ui.waitFor("document.querySelector('[data-side-tool=browser] .side-busy-mark')");
+  // Both go to something else: nobody is at work in the panel, and nothing there says so.
+  coding.turned!(round, true); helper.turned!(other, true);
+  await ui.waitFor("!document.querySelector('[data-side-tool=browser] .side-busy-mark')");
 
   // They go to that conversation, and the panel goes along; at a width of the AI's own it shows the whole of it, unstretched.
   await front("c1");

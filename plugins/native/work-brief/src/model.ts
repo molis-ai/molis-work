@@ -91,6 +91,9 @@ export const READ_NAME = { "feed:read": "work-brief.read.feed", "sessions:histor
 export interface Rhythm { rhythm_id: string; timing: RecurrenceTiming; length: IssueLength; /** The person's own words about what they want to hear of, as written; empty when they gave none. */ focus: string; enabled: boolean;
   /** Other plugins that set it, changed it or turned it on: its issues are read from only what each of them may read too. */
   for_plugins: readonly string[]; created_at: string; updated_at: string }
+/** What takes a change to a rhythm back: what it was, and as the change left it. Null: it was not there. */
+export type RhythmWas = Pick<Rhythm, "timing" | "length" | "focus" | "enabled" | "for_plugins">;
+export interface RhythmUndo { rhythm_id: string; before: RhythmWas | null; after: RhythmWas | null }
 /** What an issue lacks: a source that could not be read then (`source`), or a kind of the person's content nothing was read of (`permission`): they had that left alone, or another plugin the issue is for may not read it. `since`: from when on it has not been read. */
 export type IssueGap = { source: string; name: OwnedTextRef; since: string; /** It was left alone, which is said by the kind it belongs to: still behind, and no failure. */ left?: true } | { permission: PrivateRead; since: string };
 /** What an issue is about, frozen as it is written. */

@@ -3,6 +3,7 @@ import test from "node:test";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { AssistantActionPolicies } from "../horizontal/assistant/dist/assistant-requests.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const knowledgeListKey = JSON.stringify(["knowledge.list", "system.knowledge"]);
@@ -13,8 +14,9 @@ test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directo
   const home = await openTestHome(t);
   const project = await home.createProject("PMAT-23 项目资料");
   const work = { work_id: "work-pmat-23", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
-  let disabled = new Set<string>();
-  const authority = assistantRoundActions(home.host, work, () => disabled);
+  const policies = new AssistantActionPolicies(() => home.host.permissions!.service);
+  t.after(() => policies.close());
+  const authority = assistantRoundActions(home.host, work);
   const actions = (await authority.actions!("prologue"))!;
   const find = async () => (await actions.discover()).find(row => row.capability_id === "knowledge.list" && row.provider.provider_id === "system.knowledge");
 
@@ -25,7 +27,7 @@ test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directo
   assert.deepEqual(listed.pieces, [], "这个项目还没有资料，读到的是空列表而不是被拒");
 
   // 2. 关掉这一项后，它从目录里消失；按旧引用调用在发出前被拒，不会跑到资料主人那里再报错。
-  disabled = new Set([knowledgeListKey]);
+  policies.setEnabled(knowledgeListKey, false);
   assert.equal(await find(), undefined, "关掉后它不再出现在助理的目录里");
   await assert.rejects(actions.check!({ capability_id: "knowledge.list", provider_id: "system.knowledge" }, {}), { code: "assistant.action_revoked" });
   await assert.rejects(actions.invoke({ capability_id: "knowledge.list", provider_id: "system.knowledge" }, {}), { code: "assistant.action_revoked" }, "关掉的旧引用调不动");
@@ -38,11 +40,13 @@ test("RAC-2675 RAC-2676 an action switched off for the Assistant is refused with
   const home = await openTestHome(t);
   const project = await home.createProject("RAC-2675 助理关掉的能力");
   const work = { work_id: "work-rac-2675", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
-  let disabled = new Set<string>(), offAtDispatch = false;
-  const authority = assistantRoundActions(home.host, work, () => disabled);
+  const policies = new AssistantActionPolicies(() => home.host.permissions!.service);
+  t.after(() => policies.close());
+  let offAtDispatch = false;
+  const authority = assistantRoundActions(home.host, work);
   // `validate` is the first thing the dispatch-time re-check runs, after this round's grants were worked out: switching the action off
   // there is the person switching it off while the call was on its way.
-  const actions = (await authority.actions!("prologue", { validate: () => { if (offAtDispatch) disabled = new Set([knowledgeListKey]); } }))!;
+  const actions = (await authority.actions!("prologue", { validate: () => { if (offAtDispatch) policies.setEnabled(knowledgeListKey, false); } }))!;
   const knowledgeList = { capability_id: "knowledge.list", provider_id: "system.knowledge" };
   offAtDispatch = true;
   let atDispatch: unknown;

@@ -8,12 +8,12 @@ import {
   type JudgmentRuleSummary, type JudgmentEvaluateResult, type JudgmentProvider,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { functionsErrors } from "./keys.js";
-import { assertReadyToEvaluate, isReadyToEvaluate, type FreshRule, type JudgmentRuleDraftPatch, type RuleContent, type SampleInput } from "./records.js";
+import { assertReadyToEvaluate, isReadyToEvaluate, type FreshRule, type JudgmentRuleDraftPatch, type RuleAsCreated, type RuleContent, type SampleInput } from "./records.js";
 import { getJudgmentSlot, latestJudgment, latestUseJudgments, listJudgments, recordJudgment, setJudgmentSlot, type RecordJudgmentInput, type StoredJudgmentSlot } from "./judgments.js";
 import {
   addRuleSample, createRule, createRuleFrom, deleteRule, getRule, getRuleByKey, listRules, planCreateRuleFrom,
   planUpdateRule, removeRuleSample, requireOwnRule, requireRule, saveRulePreview, seedDeclaredRules,
-  inOwnWords, listReplacements, setReplacement, updateRule, type DeclaredRuleSubject, type DeclaredUseRule,
+  inOwnWords, listReplacements, restoreReplacement, setReplacement, updateRule, type DeclaredRuleSubject, type DeclaredUseRule, type ReplacementChange,
 } from "./store.js";
 import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 
@@ -157,12 +157,15 @@ export class FunctionsService {
   }
 
   /** Uses the person's own rule wherever the declared one is used, or the declared one again. Nothing that uses it is changed. */
-  chooseNamesake(functionKey: string, ownId: string, useOwn: boolean): void {
+  chooseNamesake(functionKey: string, ownId: string, useOwn: boolean): ReplacementChange {
     const declared = getRuleByKey(this.db, functionKey), own = requireRule(this.db, ownId);
     if (!declared || declared.declared_by === null) throw functionsErrors.not_found("Declared rule not found", { key: "common.error.not-found" });
     if (useOwn && !inOwnWords(declared, own)) throw functionsErrors.invalid("This rule cannot stand in for the declared one", { key: "common.error.invalid" });
-    setReplacement(this.db, { function_key: functionKey, own_id: ownId, in_use: useOwn });
+    return setReplacement(this.db, { function_key: functionKey, own_id: ownId, in_use: useOwn });
   }
+
+  /** Puts back what one choice replaced; refused if another was made since. */
+  restoreNamesake(change: ReplacementChange): void { restoreReplacement(this.db, change); }
 
   get(id: string, projectId?: string): JudgmentRuleRecord {
     return activeRule(this.options, requireRule(this.db, id), projectId);
@@ -197,7 +200,7 @@ export class FunctionsService {
 
   removeSample(id: string, sampleId: string, projectId?: string): JudgmentRuleRecord { return removeRuleSample(this.db, id, sampleId, row => activeRule(this.options, row, projectId)); }
 
-  delete(id: string): JudgmentRuleRecord { return deleteRule(this.db, id); }
+  delete(id: string, created?: RuleAsCreated): JudgmentRuleRecord { return deleteRule(this.db, id, created); }
 
   async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>, projectId?: string): Promise<JudgmentRuleRecord> {
     const stored = requireRule(this.db, id);

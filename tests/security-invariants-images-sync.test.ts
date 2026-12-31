@@ -113,7 +113,7 @@ test('Images deletion preserves an unfrozen original and bounded GC keeps shared
  const db=new DatabaseSync(runtime.library('project'));t.after(()=>db.close());const image={id:'picture',filename,mime_type:'image/png',byte_length:png.length};
  for(const id of ['first','shared'])db.prepare("INSERT INTO jobs VALUES (?,?,'hash','','','openai-images','saved','prompt','','','succeeded',?,'','2026-10-18T00:00:00Z',NULL,NULL)").run(id,'request-'+id,JSON.stringify([image]));
  const old=new Date(Date.now()-172800000);utimesSync(join(directory,filename),old,old);await client.invoke(imagesActions.delete,{id:'first'});assert.equal(existsSync(join(directory,filename)),true,'another live job protects shared bytes');
- await client.invoke(imagesActions.delete,{id:'shared'});assert.equal(existsSync(join(directory,filename)),false,'only old unreferenced bytes are collected after durable preimages');
+ await client.invoke(imagesActions.delete,{id:'shared'});assert.equal(existsSync(join(directory,filename)),true,'the bytes stay while the deletion can be taken back');
  const records=replica.recoveries!().filter(row=>row.choice==='local_delete');assert.equal(records.length,2);assert.ok(replica.counts().pending>0);
  for(const row of records){
   assert.equal(row.revision,0);

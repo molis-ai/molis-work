@@ -121,9 +121,10 @@ export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
         requirements: input.requirements,
       });
       if (hangRequirements) notifyHung(result.goal.project_id, result.goal.goal_id, hung);
+      const relation_ids: string[] = [];
       const parentGoalId = input.parent_goal_id?.trim();
       if (parentGoalId) {
-        ports.commands.addRelation(input.project_id, {
+        relation_ids.push(ports.commands.addRelation(input.project_id, {
           from_goal_id: result.goal.goal_id,
           to_goal_id: parentGoalId,
           type: "part_of",
@@ -131,10 +132,10 @@ export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
         }, {
           actor_id: input.actor_id,
           idempotency_key: `${input.idempotency_key}::parent`,
-        });
+        }).relation_id);
       }
       for (const dependencyGoalId of uniqueIds(input.dependency_goal_ids)) {
-        ports.commands.addRelation(input.project_id, {
+        relation_ids.push(ports.commands.addRelation(input.project_id, {
           from_goal_id: result.goal.goal_id,
           to_goal_id: dependencyGoalId,
           type: "depends_on",
@@ -142,7 +143,7 @@ export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
         }, {
           actor_id: input.actor_id,
           idempotency_key: `${input.idempotency_key}::dep::${dependencyGoalId}`,
-        });
+        }).relation_id);
       }
       const created: CreateGoalIntentResult = {
         goal: {
@@ -155,6 +156,7 @@ export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
         observed_event_cursor: ports.events.readObservedEventCursor(result.goal.project_id),
         recorded: true,
         completion_effect: false,
+        relation_ids,
       };
       ports.events.intent.remember(
         input.project_id, input.actor_id, input.idempotency_key, hash, created, new Date().toISOString(),

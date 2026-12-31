@@ -241,10 +241,11 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   // Two looks at the desktop with a change of the files between them, then two at the phone with none; and one picture at the person's own width.
   const pictures = [picture("d1", 1280), picture("d2", 1280), picture("m1", 390), picture("m2", 390), picture("own")];
   const steps = ["d1", "d2", "m1", "m2"].map((id, index) => ({ call_id: "look-" + id, name: "surface-observe", target: "", state: "completed" as const, summary: "", at: null, sequence: 10 + index * 10 }));
+  const edit = { call_id: "edit", name: "edit", activity_kind: "file-change" as const, target: "src/signup.tsx", state: "completed" as const, summary: "", at: null, sequence: 14 };
   let changes = [{ turn: 1, sequence: 15, at: null, files: [{ path: "src/signup.tsx", byte_length: 1, digest: "x", checkpoint_id: "c", file_number: 1 }] }];
   t.mock.method(adapter, "read", async (ref: AgentRunRef) => {
     const view = await read(ref);
-    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, ...steps], turn_changes: changes };
+    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, steps[0]!, edit, ...steps.slice(1)], turn_changes: changes };
   });
   adapter.readPicture = async (_ref, id) => { asked.push(id); return { media_type: "image/png", bytes: new Uint8Array(Buffer.from(drawn[id] ?? ONE_PIXEL, "base64")) }; };
   const keep = async (name: string) => {

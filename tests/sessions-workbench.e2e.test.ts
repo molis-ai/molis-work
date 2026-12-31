@@ -769,7 +769,7 @@ test("coming back while the service cannot be reached keeps the list, the record
       return Response.json({ error: "Not allowed", code: "actions.forbidden" }, { status: 403 });
     };
   })()`);
-  const state = () => evaluate(`(() => ({
+  const state = () => evaluate<{ rows: boolean; record: boolean; task: string | null; note: boolean }>(`(() => ({
     rows: document.querySelectorAll('[data-sessions-body] [data-session-key]').length > 0,
     record: document.querySelector('[data-sessions-detail]').textContent.includes('Updated contrast token cleanly'),
     task: document.querySelector('[data-handoff-task]')?.value ?? null,

@@ -25,19 +25,23 @@ export function pictureRow(label: string, wrap = false): HTMLUListElement {
   return row;
 }
 
+function pictureDisplay(open: HTMLButtonElement, name: string, press?: () => void) {
+  return (found: PictureData | null | undefined) => {
+    if (!found) { open.disabled = true; open.textContent = t.text("common.pictures.unreadable", { name }); return; }
+    const src = `data:${found.media_type};base64,${found.data}`, image = made("img");
+    image.src = src; image.alt = "";
+    open.append(image);
+    open.onclick = press ?? (() => window.molisPicture?.(open, { src, title: name, close: t.text("common.control.close") }));
+  };
+}
+
 /** A picture's place in a row. Once read it opens larger in the board's dialog; one that cannot be read says so by its name. */
 export function pictureThumbnail(name: string): { readonly item: HTMLLIElement; show(found: PictureData | null | undefined): void } {
   const item = made("li"), open = made("button", "mw-pictures__one");
   open.type = "button"; open.title = name;
   open.setAttribute("aria-label", t.text("common.pictures.open", { name }));
   item.append(open);
-  return { item, show(found) {
-    if (!found) { open.disabled = true; open.textContent = t.text("common.pictures.unreadable", { name }); return; }
-    const src = `data:${found.media_type};base64,${found.data}`, thumb = made("img");
-    thumb.src = src; thumb.alt = "";
-    open.append(thumb);
-    open.onclick = () => window.molisPicture?.(open, { src, title: name, close: t.text("common.control.close") });
-  } };
+  return { item, show: pictureDisplay(open, name) };
 }
 
 type ReadPicture = (picture: TakenPicture) => Promise<PictureData | null>;
@@ -71,13 +75,7 @@ function pageShot(block: HTMLElement, picture: TakenPicture, phone: boolean, nam
   under.append(strong, more); one.append(open, under);
   const known = readOf.get(block) ?? new Map<string, PictureData | null>();
   readOf.set(block, known);
-  const show = (found: PictureData | null) => {
-    if (!found) { open.disabled = true; open.textContent = t.text("common.pictures.unreadable", { name }); return; }
-    const src = `data:${found.media_type};base64,${found.data}`, image = made("img");
-    image.src = src; image.alt = "";
-    open.append(image);
-    open.onclick = press ?? (() => window.molisPicture?.(open, { src, title: name, close: t.text("common.control.close") }));
-  };
+  const show = pictureDisplay(open, name, press);
   const had = known.get(picture.picture_id);
   if (had !== undefined) show(had);
   else void read(picture).catch(() => null).then(found => { known.set(picture.picture_id, found); show(found); });

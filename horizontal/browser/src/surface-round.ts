@@ -50,6 +50,11 @@ export class BrowserSurfaceRound {
     if (this.page.sourceKnown && !state.origin && state.url !== "") throw browserErrors.load_failed("Page has no web origin", { key: "workbench.browser.error.unsupported-page" });
     if (this.blocked(state.origin)) throw new ActionError("actions.forbidden", "Assistant access to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });
   };
+  scope(): string {
+    this.assertCurrent();
+    if (!this.page.sourceKnown) throw browserErrors.load_failed("Page origin not confirmed", { key: "workbench.browser.error.site-unconfirmed" });
+    return this.page.snapshot().origin || "about:blank";
+  }
   assertDestination(url: string): void {
     this.assertCurrent();
     if (this.blocked(new URL(url).origin)) throw new ActionError("actions.forbidden", "Navigation to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });

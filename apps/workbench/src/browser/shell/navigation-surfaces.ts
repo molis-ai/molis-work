@@ -389,7 +389,6 @@ function homeHost(page: EditingPage, receipt: ShowToast): SharedHome {
       molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
     navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
     market: () => page.tabWorkspace?.setExclusive("market"),
-    write: () => page.assistantIsland?.toNow(),
     records: () => page.workRecords ?? undefined,
     openTask: (open) => {
       if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface);

@@ -344,8 +344,8 @@ export class AssistantDelegations {
     await this.#ended(part, this.ports.actorId);
   }
 
-  /** The delegation tools of a round of `parent`; none for one that arranges a space, or was itself handed out. */
-  of(parent: StoredWork): AgentDelegation | undefined { return parent.arrangement ? undefined : this.dispatches.tools(conversationOf(parent)); }
+  /** The delegation tools of a round of `parent`; none for one that was itself handed out. */
+  of(parent: StoredWork): AgentDelegation | undefined { return this.dispatches.tools(conversationOf(parent)); }
 
   /** The delivery report of a round of `work` (`deliveryOf`); none for a work that was handed no requirements. */
   delivery(work: StoredWork): AgentDelivery | undefined { return deliveryOf(this.ports, work); }

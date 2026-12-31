@@ -112,9 +112,12 @@ for (const locale of ["zh", "en", "ja"]) {
     assert.equal(render(false), folded);
   }));
   test(`Home distinguishes a quiet source from no source and hides raw plugin identifiers (${locale})`, () => withPagePacks(locale, packs, () => {
-    const page = renderHome({ ...empty, groups: [{ kind: "plugin", owner_plugin_id: owner, state: "ok", items: [] }] }, new Map(), view);
+    assert.equal(renderHome(empty, new Map(), view).margin, "");
+    const personal = { ...view, personal: true };
+    const page = renderHome({ ...empty, groups: [{ kind: "plugin", owner_plugin_id: owner, state: "ok", items: [] }] }, new Map(), personal);
+    assert.ok(page.margin.includes(text("workbench.home.quiet-sources", { count: 1 })));
     assert.ok(!page.margin.includes(text("workbench.home.no-sources")));
-    assert.ok(renderHome(empty, new Map(), view).margin.includes(text("workbench.home.no-sources")));
+    assert.ok(renderHome(empty, new Map(), personal).margin.includes(text("workbench.home.no-sources")));
     const missing = renderHome({ ...empty, groups: [{ kind: "plugin", owner_plugin_id: owner, state: "unreadable", items: [] }] }, new Map(), view);
     assert.ok(missing.margin.includes(text("workbench.home.plugin-name-unavailable")));
     assert.ok(!missing.margin.replace(/<[^>]*>/gu, "").includes(owner));

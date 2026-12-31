@@ -41,7 +41,7 @@ export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess };
 export interface KnowledgeHostPorts {
   homeDirectory: string;
   sessionLifecycle?(runtimeId: string): AgentSessionLifecycleCapability | undefined;
-  search: Pick<SearchService, "query" | "indexedCatalog">;
+  search: Pick<SearchService, "query" | "refresh" | "indexedCatalog">;
   index: Pick<SearchIndexPort, "catalog" | "document" | "sources" | "related">;
   clientFor(caller: ActionCallContext): HostActionClient;
   ownerContext?(projectId: string): Promise<ActionCallContext>;
@@ -292,6 +292,11 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     if (!pending) return;
     clearTimeout(pending.timer); timers.delete(projectId); pending.done.resolve();
   };
+  /** The project's sources in the search index are current before its cards are listed or written. */
+  const catchUp = async (asked: KnowledgeAccess): Promise<{ listing: boolean }> => {
+    const { sources } = await ports.search.refresh({ client: asked.client, caller: knowledgeReader(asked) }, { scope: "project" });
+    return { listing: sources.some(source => source.state === "indexing") };
+  };
   const settling = new Set<Promise<void>>();
   const settle = async (projectId: string) => {
     if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return;
@@ -299,7 +304,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       try {
         const owner = await ports.ownerContext(projectId);
         if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return;
-        await service.catchUp({ client: ports.clientFor(owner), caller: owner });
+        await catchUp({ client: ports.clientFor(owner), caller: owner });
       } catch (error) { ports.onError?.(error, "knowledge.catch_up"); return; }
     }
     if (!closed && (!ports.backgroundReady || ports.backgroundReady(projectId))) await organizer.kick(projectId);
@@ -331,7 +336,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       assert_authority_current: (reference, permissions) => { caller.assert_authority_current?.(origin); owner.assert_authority_current?.(reference, permissions); } } };
   };
   const caughtUp = async (caller: ActionExecutionContext) => {
-    const caught = await service.catchUp(await access(caller, knowledgeActions.list)).catch(error => { ports.onError?.(error, "knowledge.catch_up"); return { listing: false }; });
+    const caught = await catchUp(await access(caller, knowledgeActions.list)).catch(error => { ports.onError?.(error, "knowledge.catch_up"); return { listing: false }; });
     if (caller.project_id) await organizer.reconcile(caller.project_id).catch(error => ports.onError?.(error, "knowledge.reconcile"));
     changed(caller.project_id);
     return caught.listing;

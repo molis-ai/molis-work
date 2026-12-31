@@ -659,6 +659,19 @@ for (const outcome of ["draft", "failure"] as const) {
   });
 }
 
+test("bringing a project's sources current looks nothing up: one reading of the directory, where a search takes two", async t => {
+  const f = await fixture(t), access = f.access(owner), looked = t.mock.method(f.index, "search");
+  let read = 0;
+  const client = Object.assign(Object.create(access.client) as typeof access.client, { discover: (caller: ActionCallContext) => { read++; return access.client.discover(caller); } });
+  const current = await f.search.refresh({ ...access, client }, { scope: "project" });
+  assert.deepEqual([read, looked.mock.callCount()], [1, 0]);
+  assert.deepEqual(current.sources.map(source => source.state), ["ready", "ready"]);
+  assert.ok(f.index.catalog("a").entries.length > 1, "what they hold is in the index");
+  read = 0;
+  await f.search.query({ ...access, client }, { query: "试用", scope: "project", limit: 1 });
+  assert.equal(read, 2);
+});
+
 test("one pass over the catalog checks its sources' authority once however many pieces there are, and writes no card once it is withdrawn", async t => {
   const f = await fixture(t); await f.indexAll();
   let current = true, checks = 0;

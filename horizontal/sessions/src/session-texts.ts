@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
 import type { ActionSubjectContext, SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
-import { wordsAt } from "@molis-ai/molis-work-contracts/services/conversations";
 import {
   EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_LIST_DEFAULT,

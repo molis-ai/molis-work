@@ -31,7 +31,7 @@ const pending = /* @__PURE__ */ new Map<string, string>();
 const keyOf = (plugin: string, words: string) => JSON.stringify([plugin, words]);
 let draft: Draft | undefined, shared: string | null;
 const readShared = () => {
-  const raw = stored(DRAFT);
+  const raw = readLocalItem(DRAFT);
   if (!draft || shared !== raw) {
     shared = raw;
     draft = storedDraft(raw);

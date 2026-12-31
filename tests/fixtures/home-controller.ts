@@ -44,7 +44,10 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     closest(name: string) { return (name.includes("[data-home-control]") && this.dataset.homeControl || name.includes("[data-presentation-action]") && this.dataset.presentationAction) ? this : null; }
     contains(child: Node) { return child instanceof Field; }
     matches() { return false; }
-    getAttribute() { return null; }
+    private readonly attrs = new Map<string,string>();
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
     replaceChildren() {}
     send(event: string, target: Node) { this.dispatchEvent(Object.defineProperty(new Event(event), "target", { value: target })); }
   }
@@ -73,7 +76,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     window, document: doc, navigator: { platform: "MacIntel" }, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
     molisWorkRequest: { show: (at: Node, _error: unknown, text: string) => Object.assign(at, { textContent: text }) },
     createImageBitmap: async (file: File) => { await source.decode(file); return { width: 60, height: 30, close: () => released.push(file.name) }; },
-    MutationObserver: Observer, IntersectionObserver: Observer, crypto, CustomEvent, AbortController, AbortSignal, DOMException, URL, URLSearchParams, TextEncoder, TextDecoder,
+    MutationObserver: Observer, IntersectionObserver: Observer, crypto, Event, CustomEvent, AbortController, AbortSignal, DOMException, URL, URLSearchParams, TextEncoder, TextDecoder,
     CSS: { escape: (word: string) => word }, queueMicrotask, requestAnimationFrame: (run: () => void) => { queueMicrotask(run); return 1; }, setTimeout, clearTimeout, console,
   }) as {
     barReceivers: { front(): { options: {

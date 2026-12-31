@@ -135,6 +135,8 @@ export interface StudioSandboxPort {
   /** The build that sandbox runs now; null while it runs none. */
   running(sandbox: StudioSandboxRef): string | null;
   instance(sandbox: StudioSandboxRef): string | null;
+  /** Observe the draft's own page during a control check. A tester invocation cannot supply this receipt. */
+  observePage(sandbox: StudioSandboxRef, capability: string, check: () => Promise<boolean>): Promise<{ visible: boolean; completed: boolean }>;
   /** Start the same plugin again on the same sandbox databases, without seeding any tables. */
   reopen(sandbox: StudioSandboxRef, signal?: AbortSignal): Promise<boolean>;
   /** What it kept so far instead of sending it. */
@@ -200,7 +202,7 @@ const settingsView = {
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } }, requirements: { type: "array", items: {
-  type: "object", required: ["requirement_id", "statement", "expected", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
+  type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
 
@@ -301,9 +303,9 @@ export const pluginStudioActions = {
       pending_id: idString, subagent_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
     }, required: ["kind"] } }, required: ["build_uuid", "run_id", "control"] }, okOutput),
   requirementsSave: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.requirements.save", "local_write", "Save the requirement list",
-    "Replace the draft's list of what the plugin must do. An entry kept word for word keeps its id and what QA found; a reworded one is a new requirement. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
+    "Replace the draft's list of what the plugin must do. Specify how each requirement is verified. Keeping the wording, expectation, route and action preserves the id and prior findings. Changing any of those requires verification again. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, title: planContent.title, requirements: { type: "array", minItems: 1, items: { type: "object", properties: {
-      via: verificationRoute, capability_id: { ...idString, description: "The draft action that must be exercised, when agreed. For action, saved or table checks." }, statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected"] } },
+      via: verificationRoute, capability_id: { ...idString, description: "The draft action that must be exercised, when agreed. For page_saved name the command called by the control. For table name the final query." }, statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected", "via"] } },
       look: { type: ["string", "null"], minLength: 1, pattern: "\\S", description: "Only when the person asked for a look of the plugin's own, in words, with a picture or by drawing: what they asked for, in their words. Left out, it stays as it is; null goes back to the workbench's component board. Without one every control, list and table on its pages is a part of the board." } }, required: ["build_uuid", "requirements"] }, qaState),
   requirementsGet: define<StudioQaState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.requirements.get", "query", "Read the requirement list",
     "Read what the draft must do and what QA recorded for each requirement on the latest build. For the person, previous means the last working build is shown after a failed edit. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it: the work is not done while there is any.", buildUuid, qaState),
@@ -350,7 +352,7 @@ export const pluginStudioActions = {
     "Record what the person saw on the trial they opened, with its installed content and matching build version. This never counts as QA verification.",
     { type: "object", properties: { build_uuid: idString, version: idString, content: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "version", "content", "requirement_id", "result"] }, qaState),
   qaRecord: define<StudioQaState>(TEAM, [...STUDIO_WRITE, ...STUDIO_RUN], { scheduling: "concurrent" })("plugin_builder.qa.record", "local_write", "Record what QA found",
-    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with invoke and checks on its output. For a page, use click or press and shows. For persistence, reopen then read. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. carried_from is only for a direct API pass unaffected by a page-only edit.",
+    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with invoke and checks on its output. For a page, use click or press and shows. For page_saved, name the write capability_id on the control step. For persistence, reopen then read. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. carried_from is only for a direct API pass unaffected by a page-only edit.",
     { type: "object", properties: { build_uuid: idString, version: idString, findings: { type: "array", minItems: 1, items: { type: "object", properties: {
       requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString, run: exercise }, required: ["requirement_id", "result", "evidence"] } } },
     required: ["build_uuid", "version", "findings"] }, qaState),
@@ -855,14 +857,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });
       const { version, findings } = input, service = sandbox(), own = sandboxed(caller, build_uuid);
       const unfounded = (reason: string) => studioErrors.qa_unfounded(reason, { key: "workbench.plugin-studio.error.qa-unfounded" }, { version });
-      const requirements = qa.requirements(build_uuid), seen = new Set<string>();
+      const requirements = qa.requirements(build_uuid), tables = imports.of(build_uuid), seen = new Set<string>();
       const instance = findings.some(one => one.run) ? service.instance(own) : null;
       const current = () => {
         callGuard(caller).assertCurrent();
         const now = speakerIn(build_uuid)?.member;
         if (now?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID || now.session_id !== member.session_id || drafts.version(build_uuid) !== version
           || instance && (service.instance(own) !== instance || service.running(own) !== version)
-          || !isDeepStrictEqual(qa.requirements(build_uuid), requirements)) throw unfounded("The build, requirement or sandbox changed during verification");
+          || !isDeepStrictEqual(qa.requirements(build_uuid), requirements)
+          || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw unfounded("The build, requirement, table or sandbox changed during verification");
       };
       current();
       const prior = qa.state(build_uuid, version).requirements;
@@ -875,7 +878,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         const last = prior.find(item => item.requirement_id === requirement_id);
         if (!run && last?.verification && (last.result === "failed" || carried_from !== undefined)) throw unfounded("Rerun this check instead of replacing the measured result");
         if (carried_from !== undefined) {
-          if (run || result !== "passed" || version === carried_from || (need.via ?? "action") !== "action" || own.tables || own.needs?.length
+          const manifest = drafts.description(build_uuid, "work")?.manifest;
+          if (run || result !== "passed" || version === carried_from || need.via !== "action" || own.tables || own.needs?.length || !manifest || manifest.requires?.length
             || !qa.passedOn(build_uuid, requirement_id, carried_from) || !drafts.onlyPageChanged(build_uuid, carried_from)) throw unfounded("Verify the changed behavior directly");
         } else if (result === "passed") {
           if (!instance || !run) throw unfounded("Start the build and give the host steps to verify before claiming a pass");
@@ -887,6 +891,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
               throw unfounded("Finish with a read of this plugin's saved data");
             if (need.via === "saved" && !run.some(step => !step.plugin_uuid && actions.some(one => one.capability_id === step.capability_id && one.operation === "command")))
               throw unfounded("Exercise the write before reopening the plugin");
+            if (need.via === "page_saved" && !actions.some(one => one.capability_id === (need.capability_id ?? run[0]?.capability_id) && one.operation === "command"))
+              throw unfounded("Name the command the page must call to save");
             if (need.via === "table" && !own.tables) throw unfounded("This sandbox has no assigned table");
           }
         } else if (run) throw unfounded("Submit a run for the host to judge, or explain an observed failure or missing test condition");
@@ -899,23 +905,24 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
           continue;
         }
         const save = qa.begin(build_uuid, version, member.session_id, finding.requirement_id, instance);
-        const steps = await verify(finding.run, own, service, browser, current, done => save({ instance, steps: done }), caller.signal);
+        const requirement = requirements.find(one => one.requirement_id === finding.requirement_id)!;
+        const steps = await verify(requirement, finding.run, own, service, browser, current, done => save({ instance, steps: done }), caller.signal);
         current();
         const ok = steps.every(step => step.ok);
         save({ instance, steps }, { result: ok ? "passed" : "failed", evidence: ok ? finding.evidence : "" });
       }
       return stateOf(build_uuid);
     })),
-    defineAction(pluginStudioActions.qaLook, (caller, input) => pageOr(caller, async () => {
+    defineAction(pluginStudioActions.qaLook, (caller, input) => checking(input.build_uuid, () => pageOr(caller, async () => {
       const { own, address, call } = await qaPage(caller, drafts.get(input.build_uuid).build_uuid);
       return qaView(own, await browser().look(own, address, call));
-    })),
+    }))),
     defineAction(pluginStudioActions.qaWatch, (_caller, input) => ({ view_url: ports.browser?.()?.viewOf(drafts.get(input.build_uuid).build_uuid) ?? null })),
-    defineAction(pluginStudioActions.qaAct, (caller, input) => pageOr(caller, async () => {
+    defineAction(pluginStudioActions.qaAct, (caller, input) => checking(input.build_uuid, () => pageOr(caller, async () => {
       const { build_uuid, ...step } = input, { own, address, call } = await qaPage(caller, drafts.get(build_uuid).build_uuid);
       await caller.beforeEffect();
       return qaView(own, await browser().act(own, address, step, call));
-    })),
+    }))),
     defineAction(pluginStudioActions.qaBrowserDownload, async caller => {
       await caller.beforeEffect();
       return browser().download(caller.signal);

@@ -130,11 +130,17 @@ function checks(one: StudioRequirementState): string {
   const steps = one.verification.steps.map(step => {
     const status = t(step.ok ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
     switch (step.kind) {
-      case "invoke": return note(step.checks ? t("plugin-builder.page.proof.compared", { action: step.capability_id!, matched: step.matched!, total: step.checks })
-        : t("plugin-builder.page.proof.action", { action: step.capability_id!, status }));
+      case "invoke": return note(step.completed && step.checks ? t("plugin-builder.page.proof.compared", { action: step.capability_id!, matched: step.matched!, total: step.checks })
+        : t("plugin-builder.page.proof.action", { action: step.capability_id!, status }))
+        + (step.counts ?? []).map(({ expected, actual }) => note(t("plugin-builder.page.proof.count", { expected, actual }))).join("");
       case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
       case "reopen": return note(t("plugin-builder.page.proof.reopen", { status }));
-      case "click": case "press": return note(t("plugin-builder.page.proof.control", { status }));
+      case "click": case "press": {
+        const visible = t((step.visible ?? step.ok) ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
+        const control = note(t("plugin-builder.page.proof.control", { status: visible }));
+        return !step.capability_id ? control : control + note(t("plugin-builder.page.proof.action", { action: step.capability_id,
+          status: t(step.completed ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed") }));
+      }
       case "layout": {
         const samples = step.layout ?? [], failed = samples.filter(sample => sample.issues.length);
         if (!failed.length) return note(t("plugin-builder.page.proof.layout", { count: samples.length, status }));

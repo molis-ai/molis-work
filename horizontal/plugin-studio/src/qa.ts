@@ -12,7 +12,7 @@ export interface StudioRequirement {
   readonly statement: string;
   /** What is seen when it holds. */
   readonly expected: string;
-  readonly via?: VerificationRoute;
+  readonly via: VerificationRoute;
   readonly capability_id?: string;
 }
 
@@ -27,7 +27,7 @@ export interface StudioQaFinding {
   readonly requirement_id: string;
   readonly result: StudioQaResult;
   readonly evidence: string;
-  /** The earlier build whose pass still stands for this one, by QA's own word. */
+  /** The earlier build with an independently verified pass for unchanged backend code. */
   readonly carried_from?: string;
 }
 
@@ -63,7 +63,7 @@ export function studioQaVerdict({ version, requirements, drawn, previous }: Stud
   return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 
-type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute | null; capability_id: string | null };
+type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; capability_id: string | null };
 type RecordRow = { requirement_id: string; result: StudioQaResult | "checking"; evidence: string; carried_from: string | null; verification: string | null };
 
 /** The requirement list and QA records of the person's drafts, in the Studio's own `home.db` tables. A draft that is gone takes no more of either. */
@@ -76,7 +76,7 @@ export class StudioQa {
 
   requirements(buildUuid: string): StudioRequirement[] {
     return this.db(({ reader }) => reader.prepare("SELECT requirement_id, statement, expected, via, capability_id FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
-      .map(({ requirement_id, statement, expected, via, capability_id }) => ({ requirement_id, statement, expected, ...(via ? { via } : {}), ...(capability_id ? { capability_id } : {}) }));
+      .map(({ requirement_id, statement, expected, via, capability_id }) => ({ requirement_id, statement, expected, via, ...(capability_id ? { capability_id } : {}) }));
   }
 
   /**
@@ -96,9 +96,9 @@ export class StudioQa {
       const kept = [...before];
       writer.prepare("DELETE FROM plugin_studio_requirements WHERE build_uuid = ?").run(buildUuid);
       given.forEach(({ statement, expected, via, capability_id }, position) => {
-        const at = kept.findIndex(row => row.statement === statement && row.expected === expected && row.via === (via ?? null) && row.capability_id === (capability_id ?? null));
+        const at = kept.findIndex(row => row.statement === statement && row.expected === expected && row.via === via && row.capability_id === (capability_id ?? null));
         const id = at < 0 ? `r${++last}` : kept.splice(at, 1)[0]!.requirement_id;
-        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected, via, capability_id) VALUES (?, ?, ?, ?, ?, ?, ?)").run(buildUuid, id, position, statement, expected, via ?? null, capability_id ?? null);
+        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected, via, capability_id) VALUES (?, ?, ?, ?, ?, ?, ?)").run(buildUuid, id, position, statement, expected, via, capability_id ?? null);
       });
     });
     return this.requirements(buildUuid);

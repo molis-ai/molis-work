@@ -16,7 +16,7 @@ export const exercise = { type: "array", minItems: 1, items: { type: "object", a
     path: { type: "array", items: name, description: "Keys from the output. Use [] for the whole value, or length on a list." }, equals: {},
   }, required: ["path", "equals"] } },
   node: name, keys: { type: "array", minItems: 1, items: name },
-  shows: { ...name, description: "Visible text to find. For click or press it must appear as a result of this step." },
+  shows: { ...name, description: "A complete visible text label, not a substring. For click or press it must appear as a result of this step." },
 }, required: ["kind"] } } as const;
 
 export type Exercise = InferActionInput<{ type: "object"; properties: { run: typeof exercise }; required: ["run"] }>["run"];
@@ -32,9 +32,15 @@ export interface Observation {
   readonly ok: boolean;
   readonly capability_id?: string;
   readonly plugin_uuid?: string;
+  readonly visible?: boolean;
+  readonly completed?: boolean;
   readonly checks?: number;
   readonly matched?: number;
+  /** Keep cardinality differences and check positions, never the returned rows or personal fields. */
+  readonly counts?: readonly { expected: number; actual: number }[];
+  readonly mismatches?: readonly number[];
   readonly rows?: number;
+  readonly kept?: number;
   readonly layout?: readonly LayoutSample[];
 }
 
@@ -45,7 +51,7 @@ export interface Verification {
 
 export function validateExercise(need: StudioRequirement, run: Exercise, reject: (detail: string) => Error): void {
   const last = run.at(-1);
-  const via = need.via ?? "action";
+  const { via } = need;
   if (!last || via === "person") throw reject("A direct pass needs a runnable check, and personal judgment stays with the person");
   if (via === "layout") {
     if (run.length !== 1 || last.kind !== "layout" || !last.shows?.trim()) throw reject("Identify the content to check on the rendered page");
@@ -57,6 +63,8 @@ export function validateExercise(need: StudioRequirement, run: Exercise, reject:
   if (page && (first.kind !== "click" && first.kind !== "press" || !first.shows?.trim()
     || (first.kind === "click" ? !first.node : !first.keys?.length))) throw reject("Use a control from the last look and name a new visible result");
   if (via === "page" && run.length !== 1) throw reject("A page check must observe the result of the control itself");
+  if (page && need.capability_id && first.capability_id && need.capability_id !== first.capability_id) throw reject("Test the agreed page action");
+  if ((via === "page_saved" || via === "table") && run.length !== 3) throw reject("Reopen and read back immediately without intervening writes");
   if (via === "table" && first.kind !== "tables") throw reject("Repeat the import in the seeded sandbox first");
   const start = page || via === "table" ? 1 : 0;
   if (durable && (run.length < 3 || run.at(-2)?.kind !== "reopen")) throw reject("Write first, reopen on the same data and read the result back");
@@ -67,20 +75,21 @@ export function validateExercise(need: StudioRequirement, run: Exercise, reject:
     if (step.kind !== "invoke" || !step.capability_id) throw reject("Name a sandbox action for each invocation");
   }
   if (!page && via !== "table" && !run.some(step => step.kind === "invoke" && !step.plugin_uuid)) throw reject("Test this draft, not only a peer");
-  if (need.capability_id && !run.some(step => step.kind === "invoke" && !step.plugin_uuid && step.capability_id === need.capability_id)) throw reject("Exercise the action agreed for this requirement");
+  if (!page && need.capability_id && !run.some(step => step.kind === "invoke" && !step.plugin_uuid && step.capability_id === need.capability_id)) throw reject("Exercise the action agreed for this requirement");
 }
 
 /** Exact values and ordered lists. No evaluation of model-supplied expressions or access through prototypes. */
-function matches(output: unknown, path: readonly string[], expected: unknown): boolean {
+function compare(output: unknown, path: readonly string[], expected: unknown, counts: { expected: number; actual: number }[]): boolean {
   let value = output;
   for (const key of path) {
     if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return false;
+    if (key === "length" && Array.isArray(value) && typeof expected === "number") counts.push({ expected, actual: value.length });
     value = (value as Record<string, unknown>)[key];
   }
   return value !== undefined && isDeepStrictEqual(value, expected);
 }
 
-export async function verify(run: Exercise, own: SandboxDraftRef, sandbox: StudioSandboxPort, browser: () => StudioQaBrowserPort,
+export async function verify(need: StudioRequirement, run: Exercise, own: SandboxDraftRef, sandbox: StudioSandboxPort, browser: () => StudioQaBrowserPort,
   current: () => void, progress: (steps: Observation[]) => void, signal?: AbortSignal): Promise<Observation[]> {
   const steps: Observation[] = [];
   for (const step of run) {
@@ -89,15 +98,21 @@ export async function verify(run: Exercise, own: SandboxDraftRef, sandbox: Studi
     let observation: Observation;
     if (kind === "invoke") {
       const answer = await sandbox.invoke(own, { capability_id: capability_id!, ...(plugin_uuid ? { provider_id: plugin_uuid } : {}), input: step.input ?? {} }, signal);
-      const matched = answer.ok ? checks.filter(check => matches(answer.output, check.path, check.equals)).length : 0;
-      observation = { kind, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}), checks: checks.length, matched, ok: answer.ok && matched === checks.length };
+      const counts: { expected: number; actual: number }[] = [], mismatches: number[] = [];
+      if (answer.ok) checks.forEach(({ path, equals }, index) => {
+        if (!compare(answer.output, path, equals, counts)) mismatches.push(index + 1);
+      });
+      observation = { kind, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}), completed: answer.ok,
+        checks: checks.length, matched: answer.ok ? checks.length - mismatches.length : 0, ok: answer.ok && !mismatches.length,
+        ...(counts.length ? { counts } : {}), ...(mismatches.length ? { mismatches } : {}) };
     } else if (kind === "tables") {
       const placed = await own.tables?.place((capability_id, input) => {
         current();
         return sandbox.invoke(own, { capability_id, input }, signal);
       }, signal, true) ?? [];
       const rows = placed.reduce((sum, sheet) => sum + sheet.given, 0);
-      observation = { kind, rows, ok: rows > 0 && placed.every(sheet => !sheet.problem) };
+      const ok = rows > 0 && placed.every(sheet => !sheet.problem && sheet.kept !== undefined);
+      observation = { kind, rows, ok, ...(ok ? { kept: placed.reduce((sum, sheet) => sum + sheet.kept!, 0) } : {}) };
     } else if (kind === "reopen") {
       observation = { kind, ok: await sandbox.reopen(own, signal) };
     } else {
@@ -112,8 +127,12 @@ export async function verify(run: Exercise, own: SandboxDraftRef, sandbox: Studi
         observation = { kind, layout, ok: complete };
       } else {
         const control = kind === "click" ? { action: kind, node: step.node! } as const : { action: kind, keys: step.keys! } as const;
-        const ok = await browser().check(own, preview.preview_url, control, step.shows!, call);
-        observation = { kind, ok };
+        const check = () => browser().check(own, preview.preview_url!, control, step.shows!, call);
+        const action = need.capability_id ?? capability_id;
+        if (action) {
+          const { visible, completed } = await sandbox.observePage(own, action, check);
+          observation = { kind, visible, completed, capability_id: action, ok: visible && completed };
+        } else observation = { kind, ok: await check() };
       }
     }
     current();

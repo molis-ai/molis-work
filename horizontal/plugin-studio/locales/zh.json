@@ -181,6 +181,7 @@
     "plugin-builder.page.look.wrong": "不对",
     "plugin-builder.page.proof.earlier": "沿用版本 {version} 的验证结果",
     "plugin-builder.page.proof.compared": "{action} 的 {total} 项预期中，{matched} 项相符",
+    "plugin-builder.page.proof.count": "预期 {expected} 条，实际读回 {actual} 条",
     "plugin-builder.page.proof.action": "执行 {action} · {status}",
     "plugin-builder.page.proof.tables": "重复导入同一批 {count} 行 · {status}",
     "plugin-builder.page.proof.reopen": "保留数据重新打开 · {status}",

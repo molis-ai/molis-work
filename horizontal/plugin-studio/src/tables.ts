@@ -86,7 +86,9 @@ export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, cal
     }
     return at;
   };
-  let at = await hand();
+  // QA must observe the original import first. Completing a failed seed here would hide the failure.
+  let at = options.repeat ? await progressOf(call, item, import_id) : await hand();
+  if (options.repeat && at.next_row <= last) throw new ImportProblem("incomplete", "The original import has not finished");
   if ((options.tried || options.repeat) && sheet.rows.length) {
     // QA repeats every batch with the original import identity. Keep the result for an independent read after restart.
     for (let start = 0; start < sheet.rows.length; start += BATCH) {

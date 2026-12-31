@@ -42,7 +42,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
   await call("session.send", { build_uuid, text: "Add a row" });
-  const [one] = qa.save(build_uuid, [{ statement: "Adds a row", expected: "One row more" }]);
+  const [one] = qa.save(build_uuid, [{ via: "saved", statement: "Adds a row", expected: "One row more" }]);
   return { build_uuid, done, call, qa,
     reviewing: (test: Pick<PluginStudioPorts, "sandbox" | "browser">) => {
       Object.assign(ports, test);
@@ -205,6 +205,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   const unused = async (): Promise<never> => { throw new Error("Unexpected sandbox action"); };
   h.reviewing({
     sandbox: () => ({
+      observePage: async (_own, id, check) => ({ visible: await check(), completed: id === "expenses.add" && !loseOnRestart }),
       instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused,
       preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance }),
       invoke: async (own, call) => {
@@ -226,12 +227,13 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
     { via: "layout", statement: "Read the total", expected: "All widths allow reading the amount" },
     { via: "action", statement: "Read the list", expected: "An empty list" },
     { via: "person", statement: "I like how it feels", expected: "I confirm it" },
+    { via: "page_saved", capability_id: "expenses.add", statement: "Save from the page", expected: "The amount survives reopening" },
   ]);
   const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState>("qa.record", { build_uuid, version, findings: [
     { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },
   ] }, "agent");
   const refused = { code: "plugin_builder.qa_unfounded" };
-  const read = { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["rows"], equals: [2956] }] };
+  const read = { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["rows", "length"], equals: 1 }, { path: ["rows"], equals: [2956] }] };
   await assert.rejects(record(0), refused);
   await assert.rejects(record(0, [read]), refused);
   await assert.rejects(record(4, [read]), refused);
@@ -245,9 +247,21 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   assert.equal(ok.result, "passed");
   assert.deepEqual(ok.verification?.steps.map(step => step.kind), ["invoke", "reopen", "invoke"]);
   assert.ok(!JSON.stringify(ok).includes("not part of the report"));
-  assert.equal((await record(1, save)).requirements[1]!.result, "failed", "duplicating a row cannot pass");
+  const duplicated = (await record(1, save)).requirements[1]!;
+  assert.equal(duplicated.result, "failed", "duplicating a row cannot pass");
+  assert.deepEqual(duplicated.verification?.steps.at(-1)?.counts, [{ expected: 1, actual: 2 }]);
+  assert.deepEqual(duplicated.verification?.steps.at(-1)?.mismatches, [1, 2]);
   loseOnRestart = true;
   assert.equal((await record(1, save)).requirements[1]!.result, "failed", "a successful write that disappears cannot pass");
+  await assert.rejects(record(5, [...press, ...save]), refused, "a tester cannot supply a missing write");
+  const confirm = [...press, { kind: "reopen" }, read];
+  const disconnected = (await record(5, confirm)).requirements[5]!;
+  assert.equal(disconnected.result, "failed", "the label changed without a page write");
+  assert.deepEqual(disconnected.verification?.steps.map(step => [step.visible, step.completed]), [[true, false]]);
+  loseOnRestart = false;
+  rows = [2956];
+  assert.equal((await record(5, confirm)).requirements[5]!.result, "passed");
+  rows = [];
   const visual = [{ kind: "layout", shows: "Total" }];
   assert.equal((await record(2, visual)).requirements[2]!.result, "failed");
   layout = [320, 390, 600, 1024, 1440].flatMap(width => (["dark", "light"] as const).map(theme => ({ width, theme, controls: 1, issues: [] })));

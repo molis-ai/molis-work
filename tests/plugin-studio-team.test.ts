@@ -18,7 +18,7 @@ const versionIn = (body: StudioBody): string => [...saidIn(body).matchAll(/lates
 
 test("114-1 B1 from one message to verified: only the members the task needs, what fails goes back and is checked again, and nobody is asked to approve", { timeout: 120_000 }, async t => {
   let draft = "";
-  const requirements = [{ statement: "Books can be added", expected: "A new book is in the list" }, { statement: "Books can be marked read", expected: "The book shows as read" }];
+  const requirements = [{ via: "action", statement: "Books can be added", expected: "A new book is in the list" }, { via: "action", statement: "Books can be marked read", expected: "The book shows as read" }];
   const record = (second: "passed" | "failed"): StudioTurn => body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [
     { requirement_id: "r1", result: "passed", run: add, evidence: "Added a book and listed it." }, { requirement_id: "r2", result: second, ...(second === "passed" ? { run: read } : {}), evidence: "Marked one read and listed it." }] });
   const world = await studioWorld(t, {
@@ -50,7 +50,7 @@ test("114-1 B1 from one message to verified: only the members the task needs, wh
 test("114-1 B14 what QA did not record is not done, a new build needs a new check, and only unchanged backend checks with prior execution can be reused", { timeout: 90_000 }, async t => {
   let draft = "", first = "";
   const world = await studioWorld(t, {
-    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "A", expected: "a" }, { statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "A", expected: "a" }, { via: "action", statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
       () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", () => ({ name: "read", input: { path: "src/client.ts" } }), () => file("src/client.ts", "export default function mount() {}"), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("again"), () => handTo("qa", "Verify what changed"), () => "Handed out."],
     qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: first = versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Saw a." }] }), () => "r1 passes.",
       body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", evidence: "Unchanged since.", carried_from: first }, { requirement_id: "r2", result: "unverifiable", evidence: "Needs a real account." }] }), () => "r2 cannot be checked here."],

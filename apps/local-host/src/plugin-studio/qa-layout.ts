@@ -55,7 +55,7 @@ const inspect = String.raw`async function(label, theme) {
     let found = false, controls = 0;
     const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node; (node = nodes.nextNode());) {
-      if (!node.data.includes(label)) continue;
+      if (node.data.trim() !== label.trim()) continue;
       const el = node.parentElement;
       if (!el || !visible(el)) continue;
       const range = document.createRange();

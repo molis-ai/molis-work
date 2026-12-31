@@ -181,6 +181,7 @@
     "plugin-builder.page.look.wrong": "違います",
     "plugin-builder.page.proof.earlier": "以前の版 {version} で確認済み",
     "plugin-builder.page.proof.compared": "{action} の確認項目 {total} 件中 {matched} 件が一致",
+    "plugin-builder.page.proof.count": "予定 {expected} 件、読み取り結果 {actual} 件",
     "plugin-builder.page.proof.action": "{action} を実行 · {status}",
     "plugin-builder.page.proof.tables": "同じ {count} 行を再度取り込み · {status}",
     "plugin-builder.page.proof.reopen": "同じデータで開き直す · {status}",

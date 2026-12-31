@@ -99,15 +99,15 @@ const homeBrowserPrograms = (home: string) => path.join(home, "browser", "progra
 export const homeBrowser = (home: string): LocatedBrowser | null => locateBrowser() ?? locateFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER);
 
 /**
- * Has another Home of this computer drive the browser this one does. The person's own is named by where it is; one this Home fetched is copied,
- * so the other Home neither learns of this one nor touches what is in it. Gives back what that Home's Host is started with, or null without any.
+ * The browser this Home drives, for a program that must not be told of this Home: the person's own is where it is; one this Home fetched is copied
+ * into `folder`, which the caller made and deletes. Null when there is none.
  */
-export async function lendHomeBrowser(from: string, to: string): Promise<Readonly<Record<string, string>> | null> {
-  const found = homeBrowser(from), fetched = homeBrowserPrograms(from);
-  if (!found) return null;
-  if (!found.path.startsWith(fetched + path.sep)) return { MOLIS_WORK_BROWSER_PATH: found.path };
-  await fs.cp(fetched, homeBrowserPrograms(to), { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-  return {};
+export async function lendHomeBrowser(home: string, folder: string, found: LocatedBrowser | null = homeBrowser(home)): Promise<LocatedBrowser | null> {
+  const fetched = homeBrowserPrograms(home);
+  if (!found?.path.startsWith(fetched + path.sep)) return found;
+  const lent = path.join(folder, "browser-programs");
+  await fs.cp(fetched, lent, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+  return { ...found, path: path.join(lent, path.relative(fetched, found.path)) };
 }
 
 export const fetchHomeBrowser = (home: string, signal?: AbortSignal): Promise<LocatedBrowser> => fetchFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER, signal ? { signal } : {});

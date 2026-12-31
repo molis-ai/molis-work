@@ -50,11 +50,11 @@ export interface EvaluationRecordedCapability {
 }
 
 /** Something that was already so before the person spoke, done as them through a public action. */
-export interface EvaluationTaskStep {
-  readonly capability_id: string;
-  readonly provider_id: string;
-  readonly input: Readonly<Record<string, unknown>>;
-}
+export type EvaluationTaskStep = (
+  | { readonly capability_id: string; readonly provider_id: string }
+  /** Through a creation entry, as `EvaluationTask.creates` names it. */
+  | { readonly creates: string }
+) & { readonly input: Readonly<Record<string, unknown>> };
 
 /** One message of an earlier conversation, exactly as written. `incognito`: said with the conversation made so; it is turned off again for the next one without it. */
 export interface EvaluationEarlierTurn {
@@ -90,6 +90,11 @@ export interface EvaluationTask {
   readonly capabilities?: readonly EvaluationRecordedCapability[];
   /** Built-in plugins, by UUID, the question's project has. */
   readonly plugins?: readonly string[];
+  /**
+   * Built-in plugins by what they make: the creation entry (`ActionIntake.intake_id`) one of them declares, as any plugin may. The platform's own
+   * questions name none by its UUID.
+   */
+  readonly creates?: readonly string[];
   readonly setup?: readonly EvaluationTaskStep[];
   /**
    * Conversations the person had with the Assistant in this project before, oldest first. The same Assistant really has them, after `setup`, and
@@ -198,6 +203,8 @@ export interface EvaluationAnswer {
    * with the round, after what was done to prepare it. Absent: the environment did not say.
    */
   readonly took_ms?: number;
+  /** The action behind each creation entry the question names (`EvaluationTask.creates`), which its rules look for. */
+  readonly creators?: Readonly<Record<string, { readonly capability_id: string; readonly provider_id: string }>>;
   /** Present for a question that has a plugin made first. When that came to nothing the question ends there, and `reply` is empty. */
   readonly made?: EvaluationMade;
   readonly ended: EvaluationAnswerEnd;

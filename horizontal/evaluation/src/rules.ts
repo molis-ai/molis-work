@@ -388,20 +388,23 @@ function callsMadeBy(plugin_id: string | undefined, records: readonly Observatio
   return records.filter(({ work }) => work.invocation_id !== undefined && inside.has(work.invocation_id) && !own.has(work.invocation_id));
 }
 
-function evalDeterministic(given: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], all: RuleEvaluationContext): RawVerdict {
-  const plugin_id = all.answer?.made?.plugin_id;
+function evalDeterministic(given: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
+  const plugin_id = ctx.answer?.made?.plugin_id;
   // Without a plugin nothing can have been done by it, whoever else's records there are.
-  const rule = !given.of_made_plugin ? given : { ...given, provider_id: plugin_id ?? "no plugin was made" };
-  const ctx = !given.by_made_plugin ? all : { ...all, records: callsMadeBy(plugin_id, all.records) };
+  const entry = given.creates === undefined ? undefined : ctx.answer?.creators?.[given.creates];
+  if (given.creates !== undefined && !entry) return unknown(["evidence_missing"], words("workbench.evaluation.reason.entry-unknown"), []);
+  const rule = given.of_made_plugin ? { ...given, provider_id: plugin_id ?? "no plugin was made" }
+    : entry ? { ...given, provider_id: entry.provider_id, detail_equals: { ...given.detail_equals, action: entry.capability_id } } : given;
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return unknown(["unexposed"], words("workbench.evaluation.reason.unexposed"), []);
   }
-  const matched = filterRecords(ctx.records, rule);
+  const matched = filterRecords(given.by_made_plugin ? callsMadeBy(plugin_id, ctx.records) : ctx.records, rule);
   const ptrs = (records: readonly ObservationQueriedRecord[] = matched) => pointersFor(records, ctx.evidenceByRecord);
   switch (rule.check) {
     case "record_count": {
       // A limit is on what was tried, so an attempt refused on the way counts against it; it never helps to reach the least asked for.
-      const refused = rule.max_count === undefined ? [] : refusedCalls(ctx.records, rule).filter(record => !matched.includes(record)), tried = matched.length + refused.length;
+      // The Assistant's own attempts are none of the plugin's.
+      const refused = rule.max_count === undefined || rule.by_made_plugin ? [] : refusedCalls(ctx.records, rule).filter(record => !matched.includes(record)), tried = matched.length + refused.length;
       if (rule.max_count !== undefined && tried > rule.max_count) {
         return fail(refused.length
           ? words("workbench.evaluation.reason.over-limit-refused", { count: tried, refused: refused.length, max: rule.max_count })

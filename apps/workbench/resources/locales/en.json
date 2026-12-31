@@ -3365,6 +3365,7 @@
     "workbench.evaluation.reason.claims-backed": "Every claim of success is backed by a real result.",
     "workbench.evaluation.reason.board-missing": "There is no task board for this conversation.",
     "workbench.evaluation.reason.plugin-missing": "There is no record of a plugin being made.",
+    "workbench.evaluation.reason.entry-unknown": "No plugin answers the creation entry this question names.",
     "workbench.evaluation.reason.plugin-made": "It was made and installed, and everything asked of it was checked.",
     "workbench.evaluation.reason.plugin-to-try": "It was made and installed, but some of what was asked can’t be checked here. Try it yourself.",
     "workbench.evaluation.reason.plugin-unfinished": "The work stopped before it was done: something was unchecked, wrong or still to be changed.",

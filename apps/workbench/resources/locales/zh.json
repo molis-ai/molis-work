@@ -3161,6 +3161,7 @@
     "workbench.evaluation.reason.claims-backed": "模型的完成说法都有真实结果作依据。",
     "workbench.evaluation.reason.board-missing": "没有这次对话的任务板。",
     "workbench.evaluation.reason.plugin-missing": "没有做插件的记录。",
+    "workbench.evaluation.reason.entry-unknown": "题目里的新建入口没有对应的插件。",
     "workbench.evaluation.reason.plugin-made": "做出来了，也装上了，要的每一条都验过。",
     "workbench.evaluation.reason.plugin-to-try": "做出来了，也装上了，但有几条在这里验不了，要你自己试。",
     "workbench.evaluation.reason.plugin-unfinished": "停下时还没做好：有没验的、没过的，或没改完的。",

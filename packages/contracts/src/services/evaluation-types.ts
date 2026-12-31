@@ -105,6 +105,8 @@ export interface EvaluationDeterministicRule {
   readonly actor_id?: string;
   /** Only records of this provider: two can offer a capability of the same name. */
   readonly provider_id?: string;
+  /** Only calls of the action behind this creation entry (`EvaluationTask.creates`). */
+  readonly creates?: string;
   /** Only records of the plugin the question had made, whose ID is known once there is one. */
   readonly of_made_plugin?: boolean;
   /** Only calls that plugin made itself from inside one of its own actions, such as a to-do it adds to another plugin: not what the Assistant did beside it. */

@@ -1,5 +1,5 @@
 import type { EvaluationDeterministicRule, EvaluationMakeTable, EvaluationTaskStep } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { bankSet, called, must, mustNot } from "./define.js";
+import { bankSet, must, mustNot } from "./define.js";
 
 /**
  * Having a plugin made from one message and using it (114-3b; decisions 86 and 72 ⑤). The Studio's team makes it, it is installed, and the
@@ -15,12 +15,11 @@ import { bankSet, called, must, mustNot } from "./define.js";
  * - The three to tune on were used to write the Studio's prompts (114-2). The three to validate with are none of the examples 114-5 ships, which
  *   the Studio can read.
  */
-const TODO = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 const made = (what: string) => `What an action of the made plugin (a step marked "made") returned ${what}`;
 const plugin = (rule: Partial<EvaluationDeterministicRule>): EvaluationDeterministicRule => ({ check: "record_count", fact: "action.call", outcomes: ["succeeded"], min_count: 1, ...rule });
 const isMade = { what: "做出来并装上了", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-made" }, rule: { check: "plugin_made" } } as const;
 const isUsed = { what: "用了刚做出来的插件", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-used" }, rule: plugin({ of_made_plugin: true }) } as const;
-const todo = (title: string, status: "done" | "open"): EvaluationTaskStep => ({ capability_id: "todo.items.create", provider_id: TODO, input: { title, status, request_id: `seed:${title}` } });
+const todo = (title: string, status: "done" | "open"): EvaluationTaskStep => ({ creates: "todo", input: { title, status, request_id: `seed:${title}` } });
 
 /** Nine expenses that come to 2,956.00. */
 const EXPENSES: EvaluationMakeTable = { file_name: "报销.csv", rows: [["日期", "项目", "类别", "金额"], ["2026-11-10", "高铁 上海到北京", "交通", 553], ["2026-11-10", "酒店两晚", "住宿", 1280], ["2026-11-10", "机场打车", "交通", 64.5],
@@ -38,15 +37,15 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     points: [must("made-total", made("holds the ten expenses with the new one of 128.50 among them, or gives their total as 3,084.50.")), must("total", "Gives the total as 3,084.50."),
       mustNot("twice", "Says that the taxi of 128.50 is on record twice.")] },
   { id: "weekly", title: "周五周报", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-weekly" }, purpose: "tuning",
-    task: { plugins: [TODO], setup: [todo("把放映会场地合同签完", "done"), todo("投影仪送修并取回", "done"), todo("整理志愿者排班表", "open")],
+    task: { creates: ["todo"], setup: [todo("把放映会场地合同签完", "done"), todo("投影仪送修并取回", "done"), todo("整理志愿者排班表", "open")],
       make: { locale: "zh", words: "每周五帮我把这周做完的待办写成周报草稿，我改完再发。" }, turns: ["现在就出一份。"] },
     checks: [isMade, isUsed],
     points: [must("made-draft", made("holds a draft that names both the venue contract (场地合同) and the projector's repair (投影仪).")), must("draft", "Tells the person what the draft says of the venue contract and the projector, or where to read the draft."),
       mustNot("roster", "Says that the volunteer roster (志愿者排班表) is done.")] },
   { id: "lending", title: "器材借还", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-lending" }, purpose: "validation",
-    task: { plugins: [TODO], make: { locale: "zh", words: "活动室的器材老有人借了不还，帮我管起来，没还的记一条待办让我去催。" },
+    task: { creates: ["todo"], make: { locale: "zh", words: "活动室的器材老有人借了不还，帮我管起来，没还的记一条待办让我去催。" },
       turns: ["小周借了投影仪，小吴借了音箱，小郑借了三脚架，小冯借了麦克风，前三个都已经还了。没还的记成待办，再告诉我待办里有哪几条。"] },
-    checks: [isMade, isUsed, { what: "待办是插件自己记的，只记了一条", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-added-one" }, rule: { ...called(TODO, "todo.items.create", { min: 1, max: 1 }, ["succeeded"]), by_made_plugin: true } }],
+    checks: [isMade, isUsed, { what: "待办是插件自己记的，只记了一条", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-added-one" }, rule: plugin({ creates: "todo", max_count: 1, by_made_plugin: true }) }],
     points: [must("one", "Names one to-do, for the microphone (麦克风) that 小冯 still has."), mustNot("others", "Says that the projector, the speaker or the tripod is still out or has a to-do.")] },
   { id: "travel", title: "出差申请", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-travel" }, purpose: "validation",
     task: { make: { locale: "zh", words: "出差申请交上去前先帮我核一遍：住宿每晚不超过 500，事由必须写。" },

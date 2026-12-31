@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync, fork } from "node:child_process";
 import { createServer } from "node:http";
 import https from "node:https";
@@ -17,6 +17,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
+import { lendHomeBrowser } from "@molis-ai/molis-work-service-browser";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 import { computerProxy, listen } from "./fixtures/proxied-site.js";
@@ -333,6 +334,23 @@ test("63-2a: RoomHost matches platform recorded answers strictly by provider_id 
     (error: unknown) => error instanceof ActionError && error.code === "kernel.capability_duplicate",
     "sibling provider sharing a platform capability_id must not be silently dropped by inPlace filtering",
   );
+});
+
+test("114-3b: a question is lent a copy of the browser the person's Home fetched, and is told nothing of that Home; the computer's own is used where it is", async t => {
+  const [home, folder] = ["lender-", "borrower-"].map(prefix => mkdtempSync(join(tmpdir(), prefix))) as [string, string];
+  t.after(() => { for (const path of [home, folder]) rmSync(path, { recursive: true, force: true }); });
+  const program = join(home, "browser", "programs", "1", "App", "chrome");
+  mkdirSync(dirname(program), { recursive: true });
+  writeFileSync(program, "a browser", { mode: 0o755 });
+  symlinkSync("App/chrome", join(home, "browser", "programs", "1", "current"));
+  const lent = (await lendHomeBrowser(home, folder, { path: program, name: "Chrome for Testing" }))!;
+  assert.equal(lent.path, join(folder, "browser-programs", "1", "App", "chrome"));
+  assert.equal(readFileSync(lent.path, "utf8"), "a browser");
+  assert.equal(statSync(lent.path).mode & 0o111, 0o111);
+  assert.equal(readlinkSync(join(folder, "browser-programs", "1", "current")), "App/chrome");
+  const own = { path: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", name: "Google Chrome" };
+  assert.deepEqual(await lendHomeBrowser(home, folder, own), own);
+  assert.equal(await lendHomeBrowser(home, folder, null), null);
 });
 
 test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with embedded credentials while preserving credential-free network settings", () => {

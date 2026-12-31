@@ -109,9 +109,9 @@ async function runBenchProcess(order: BenchOrder, personHome: string | undefined
     room.remove();
     for (const folder of [own, temporary]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
-  const browser = order.sample.task?.make && personHome !== undefined ? await lendHomeBrowser(personHome, room.home).catch((error: unknown) => { clear(); throw error; }) : null;
+  const browser = order.sample.task?.make && personHome !== undefined ? await lendHomeBrowser(personHome, temporary).catch((error: unknown) => { clear(); throw error; }) : null;
   const child = spawn(process.execPath, [fileURLToPath(new URL("./bench-process.js", import.meta.url))],
-    { cwd: own, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: { ...benchEnvironment(own, temporary), ...browser, ...room.env } });
+    { cwd: own, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: { ...benchEnvironment(own, temporary), ...(browser ? { MOLIS_WORK_BROWSER_PATH: browser.path } : {}), ...room.env } });
   let said = "", ended: { code: number | null; signal: string | null } | undefined, force: ReturnType<typeof setTimeout> | undefined;
   child.stderr!.setEncoding("utf8").on("data", (text: string) => { said = (said + text).slice(-2_000); });
   const stop = () => { child.kill("SIGTERM"); force ??= setTimeout(() => child.kill("SIGKILL"), LEAVE_MS); };

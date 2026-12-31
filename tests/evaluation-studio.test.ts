@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { EvaluationSampleView, EvaluationTask } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { answerInRoom, evaluationBench, readKeptPackage, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
@@ -64,8 +64,6 @@ const filesUnder = (root: string): string[] => readdirSync(root, { recursive: tr
 
 test("114-3b a plugin is made from one message, put into the person's space and used by the Assistant there, and the key is never on disk", { timeout: 180_000 }, async t => {
   const { answer, asked, home } = await room(t, draft => team(draft, "passed"));
-  // The Home of somebody without Chrome holds the browser they fetched; a room that is lent it is not empty when its Host opens it.
-  mkdirSync(join(home, "browser", "programs", "1"), { recursive: true });
   const { answer: left, work, package: bundle } = await answer({ make, turns: ["再记一笔打车 128.50，然后告诉我现在一共多少。"] });
   assert.equal(left.made?.ended, "made", JSON.stringify(left.made));
   assert.equal(left.made.installed, true);
@@ -140,13 +138,16 @@ test("S-evaluation-isolation 9: the Studio's team writes in its own draft alone 
 });
 
 test("S-evaluation-isolation 9: a question whose process is ended by force while its plugin is being tried leaves no folder and no program behind", { timeout: 180_000 }, async t => {
-  const ours = () => readdirSync(tmpdir()).filter(name => /^molis-eval-(?:room|user|temp)-/u.test(name)), before = new Set(ours()), made = () => ours().filter(name => !before.has(name));
+  // A temporary folder of this test's own: another evaluation on this computer makes folders of the same names.
+  const place = mkdtempSync(join(tmpdir(), "eval-forced-")), given = process.env.TMPDIR, made = () => readdirSync(place);
+  t.after(() => { if (given === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = given; rmSync(place, { recursive: true, force: true }); });
+  process.env.TMPDIR = place;
   const running = () => execFileSync("/bin/ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
   let held: readonly string[] = [], ended = false;
-  const { model } = await scripted(t, () => join(tmpdir(), made().find(name => name.startsWith("molis-eval-room-"))!), draft => ({ ...team(draft, "passed"), qa: [
+  const { model } = await scripted(t, () => join(place, made().find(name => name.startsWith("molis-eval-room-"))!), draft => ({ ...team(draft, "passed"), qa: [
     () => act("plugin_builder.sandbox.test", { build_uuid: draft().build_uuid }),
     () => {
-      held = readdirSync(join(tmpdir(), made().find(name => name.startsWith("molis-eval-temp-"))!));
+      held = readdirSync(join(place, made().find(name => name.startsWith("molis-eval-temp-"))!));
       const child = running().map(line => line.trim().split(/\s+/u)).find(([, parent, ...command]) => Number(parent) === process.pid && command.join(" ").includes("bench-process.js"))!;
       process.kill(Number(child[0]), "SIGKILL");
       ended = true;
@@ -156,5 +157,5 @@ test("S-evaluation-isolation 9: a question whose process is ended by force while
   assert.equal(ended, true);
   assert.ok(held.some(name => name.startsWith("molis-work-studio-sandbox-")), "what the Studio keeps in the temporary folder is in the question's own");
   assert.deepEqual(made(), []);
-  assert.deepEqual(running().filter(line => /molis-eval-(?:room|user|temp)-/u.test(line) && ![...before].some(name => line.includes(name))), []);
+  assert.deepEqual(running().filter(line => line.includes(basename(place))), []);
 });

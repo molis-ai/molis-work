@@ -35,7 +35,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
 /** `calls`: actions called in the round; `within` names the call whose handler made it. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; made?: EvaluationMade; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; made?: EvaluationMade; creators?: NonNullable<EvaluationRunView["answer"]>["creators"]; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge, more: Partial<EvaluationBench> = {}) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -61,7 +61,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, lookup, refused, within, kept, left_open, made, package: bundle, calls } = await answering(sample, room, signal);
+      const { reply, sent, lookup, refused, within, kept, left_open, made, creators, package: bundle, calls } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (lookup) await withToolAttempt({ run_id, tool_call_id: "lookup" }, () => layer.observed(
@@ -85,7 +85,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
       const work = await collectTaskWork(service, person(), () => service, sample as never, room);
-      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, ...(bundle ? { package: bundle } : {}), answer: { reply, ended: "finished", board: [], ...(made ? { made } : {}), ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
+      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, ...(bundle ? { package: bundle } : {}), answer: { reply, ended: "finished", board: [], ...(made ? { made } : {}), ...(creators ? { creators } : {}), ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
     },
   };
   const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => judge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
@@ -485,17 +485,21 @@ test("114-3b what became of the plugin is read from the Studio's records: what o
 });
 
 test("114-3b a rule about the made plugin counts its own calls, and one about what it did counts only the calls made from inside those", async t => {
-  const byPlugin = { check: "record_count", fact: "action.call", provider_id: TODOS, detail_equals: { action: "todo.items.create" }, outcomes: ["succeeded"], min_count: 1, max_count: 1, by_made_plugin: true } as const;
+  const byPlugin = { check: "record_count", fact: "action.call", creates: "todo", outcomes: ["succeeded"], min_count: 1, max_count: 1, by_made_plugin: true } as const;
   const rules = { used: { check: "record_count", fact: "action.call", of_made_plugin: true, outcomes: ["succeeded"], min_count: 1 }, noted: byPlugin } as const;
   const use = { id: "use", provider_id: PLUGIN, capability_id: "lending.close" }, note = { id: "note", provider_id: TODOS, capability_id: "todo.items.create" };
+  const other = { id: "other", provider_id: TODOS, capability_id: "todo.items.list" };
   const cases: Record<string, { calls: NonNullable<Awaited<ReturnType<Answering>>["calls"]>; made?: EvaluationMade; verdicts: readonly string[] }> = {
+    "own-other-action": { calls: [use, { ...other, within: "use" }], verdicts: ["passed", "failed"] },
+    "own-entry-unknown": { calls: [use, { ...note, within: "use" }], verdicts: ["passed", "unknown"] },
     "own-plugin-noted": { calls: [use, { ...note, within: "use" }], verdicts: ["passed", "passed"] },
     "own-deeper": { calls: [use, { id: "workflow", provider_id: "system.workflows", capability_id: "run", within: "use" }, { ...note, within: "workflow" }], verdicts: ["passed", "passed"] },
     "own-assistant-noted": { calls: [use, note], verdicts: ["passed", "failed"] },
     "own-not-used": { calls: [note], verdicts: ["failed", "failed"] },
     "own-no-plugin": { calls: [use, { ...note, within: "use" }], verdicts: ["failed", "failed"] },
   };
-  const fx = rig(t, async sample => ({ reply: "好了", calls: cases[sample.sample_id]!.calls, ...(sample.sample_id === "own-no-plugin" ? {} : { made: madeAs("made") }) }));
+  const fx = rig(t, async sample => ({ reply: "好了", calls: cases[sample.sample_id]!.calls, ...(sample.sample_id === "own-no-plugin" ? {} : { made: madeAs("made") }),
+    ...(sample.sample_id === "own-entry-unknown" ? {} : { creators: { todo: { provider_id: TODOS, capability_id: "todo.items.create" } } }) }));
   for (const id of Object.keys(cases)) await fx.call(evaluationActions.samplesPut, ruled(id, rules));
   const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
   for (const { sample_id, run_ids } of done.questions) {
@@ -531,7 +535,7 @@ test("114-3b the plugin a question made is kept with its run for the person alon
   const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id), run_id = done.questions[0]!.run_ids[0]!;
   assert.deepEqual(await fx.call(evaluationActions.runsPackage, { run_id }), { bundle });
   assert.equal(JSON.stringify(await fx.call(evaluationActions.runsList, {})).includes("a2VwdC1hcGFydA"), false);
-  await assert.rejects(fx.service.invoke({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] }, evaluationActions.runsPackage, { run_id }));
+  await assert.rejects(fx.service.invoke({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] }, evaluationActions.runsPackage, { run_id }), { code: "actions.forbidden" });
   await fx.call(evaluationActions.samplesRemove, { sample_id: "own-kept", delete_runs: true });
   await assert.rejects(fx.call(evaluationActions.runsPackage, { run_id }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.not_found");
   const db = new DatabaseSync(join(fx.home, "observation", "observation.db"), { readOnly: true });

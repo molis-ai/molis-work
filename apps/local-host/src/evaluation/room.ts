@@ -19,6 +19,7 @@ import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
 import { projectActionAvailability } from "../project-plugin-state.js";
 import { capabilityKey, RoomHost } from "../room-host.js";
+import { BUILTIN_PLUGIN_IDS, builtinPluginByManifestId } from "../plugin-registry.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";
 import { installHostUiText } from "../ui-text-provider.js";
@@ -136,13 +137,21 @@ async function learnedFrom(schedule: AgentScheduleCapability | undefined, key: s
   return false;
 }
 
+/** The action of the one built-in plugin that declares this creation entry. Without it, or with two of them, the question is wrong and does not start. */
+function creatorOf(entry: string): { readonly capability_id: string; readonly provider_id: string } {
+  const [found, another] = BUILTIN_PLUGIN_IDS.flatMap(provider_id => (builtinPluginByManifestId(provider_id)!.manifest.actions ?? [])
+    .flatMap(({ capability_id, action }) => action.intake?.intake_id === entry ? [{ capability_id, provider_id }] : []));
+  if (!found || another) throw new Error(`${found ? "Several plugins declare" : "No plugin declares"} the creation entry ${entry}`);
+  return found;
+}
+
 /**
  * Does one question in an empty Home: a project with what the question names, the Assistant as it ships, the person's model. What the Assistant
  * asks to change in the room is agreed to, as the person would; anything outside it is refused. Returns what was recorded, as plain data, and
  * closes the Home; `unclosed` hears of one that would not close, and the result stands. The caller owns the directory and deletes it.
  */
 export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal, unclosed: (error: unknown) => void = error => hostLog.warn("evaluation", "room_close_failed", error)): Promise<EvaluationBenchResult> {
-  const task = sample.task!;
+  const task = sample.task!, creators = task.creates && Object.fromEntries(task.creates.map(entry => [entry, creatorOf(entry)]));
   installHostUiText();
   let withCatalog!: LocalWebCatalogRunner;
   // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`).
@@ -180,7 +189,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const project = await withCatalog({ homeDirectory: home }, async catalog => {
       // The Studio works in the person's own space: what a plugin made there can use and where it is put is that space's.
       const project_id = task.make ? PERSONAL_SPACE_PROJECT_ID : (await catalog.createProject({ display_name: PROJECT_NAME, actor_id: LOCAL_PERSON_ACTOR_ID })).project_id;
-      for (const plugin_id of task.plugins ?? []) catalog.addProjectPlugin({ project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+      for (const plugin_id of new Set([...task.plugins ?? [], ...Object.values(creators ?? {}).map(({ provider_id }) => provider_id)])) catalog.addProjectPlugin({ project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       return project_id;
     });
     const reference = await referenceOf(project);
@@ -195,8 +204,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       registry.registerProvider(provider);
       for (const definition of provider.definitions) host.answered.add(capabilityKey(provider.provider.provider_id, definition.capability_id));
     }
-    for (const step of task.setup ?? []) {
-      await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id: step.capability_id, provider_id: step.provider_id }, step.input);
+    for (const { input, ...by } of task.setup ?? []) {
+      const { capability_id, provider_id } = "creates" in by ? creators![by.creates]! : by;
+      await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id, provider_id }, input);
     }
     // The records name a memory by its ID. Its words are read before the question, so that one it has the Assistant change or forget is named too.
     const memoriesNow = async () => (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
@@ -308,7 +318,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format }, ...(studio?.package ? { package: studio.package } : {}),
       answer: { reply: replyOf(last, view?.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), ...(left_open === undefined ? {} : { left_open }), ...(made ? { made: { ...made, usage: cost! } } : {}), took_ms, ...stopped },
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), ...(left_open === undefined ? {} : { left_open }), ...(creators ? { creators } : {}), ...(made ? { made: { ...made, usage: cost! } } : {}), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

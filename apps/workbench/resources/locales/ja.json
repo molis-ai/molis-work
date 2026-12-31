@@ -3171,6 +3171,7 @@
     "workbench.evaluation.reason.claims-backed": "完了の報告はすべて実際の結果に裏付けられています。",
     "workbench.evaluation.reason.board-missing": "この会話のタスクボードがありません。",
     "workbench.evaluation.reason.plugin-missing": "プラグインを作った記録がありません。",
+    "workbench.evaluation.reason.entry-unknown": "この問題が指定する作成の入口に対応するプラグインがありません。",
     "workbench.evaluation.reason.plugin-made": "作成して入れ、頼んだことはすべて確認できました。",
     "workbench.evaluation.reason.plugin-to-try": "作成して入れましたが、ここでは確認できない項目があります。ご自身で試してください。",
     "workbench.evaluation.reason.plugin-unfinished": "完成前に止まりました。未確認、不合格、または直しかけの項目があります。",

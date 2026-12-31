@@ -48,7 +48,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent-strong); }
   ${W} .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 0.7; }
   ${W} .wf-body { min-width: 0; }
-  ${W} .wf-say { color: var(--ink); font-size: 15.5px; line-height: 28px; word-break: keep-all; overflow-wrap: anywhere; }
+  ${W} .wf-say { color: var(--ink); font-size: 15.5px; line-height: 28px; line-break: strict; overflow-wrap: anywhere; }
   ${W} .wf-word { display: inline-block; max-width: calc(100% - 4px); overflow-wrap: anywhere; white-space: normal; margin: 0 2px; padding: 0; border: 0; text-decoration: underline 1px var(--line-strong); text-underline-offset: 5px; text-decoration-skip-ink: none; background: none; color: inherit; font: inherit; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: color var(--wf-turn); }
   ${W} .wf-word:hover, ${W} .wf-word[data-open] { color: var(--accent-strong); text-decoration-color: currentColor; }
   ${W} .wf-word:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 3px; }
@@ -143,7 +143,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-review { margin-top: 10px; }
   /* One writing surface. Leave time and batch decisions in their own cards. */
   ${W} .wf-review > textarea { display: block; width: 100%; box-sizing: border-box; min-height: 86px; max-height: 60vh; padding: 11px 14px; border-color: transparent; background-color: var(--control-fill); box-shadow: none; font-size: 16px; line-height: 1.78; }
-  ${W} .wf-review > textarea:focus { outline: none; border-color: var(--control-ring); }
+  ${W} .wf-review > textarea:focus { border-color: var(--control-ring); }
   ${W} .wf-review .wf-go { margin-top: 10px; }
   ${W} .wf-review .mw-btn--link { min-height: var(--compact-h); padding-inline: 8px; color: var(--ink-soft); }
   ${W} .wf-nomodel { display: grid; justify-items: start; gap: 12px; margin-top: 10px; font-size: 15px; line-height: 1.6; }

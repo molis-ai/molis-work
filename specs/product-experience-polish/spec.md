@@ -111,11 +111,11 @@
 
 ## 2026-12-30 工作流编排与正文核对
 
-一骏确认「整理布展交接单」微调稿。原页返回按钮、标题和步骤起点错开，核对正文有内外两层边框，窄窗还为整步预留菜单宽度。以 `471ec64753» 为基线，只调整工作流插件的呈现和相关验证。保留 [124-3](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-3-scope) 与 [124-8](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-8-scope) 的流程、全局目录、授权、调度、草稿和失败处理。无需新增公共组件、接口或数据。
+一骏确认「整理布展交接单」微调稿。原页返回按钮、标题和步骤起点错开，核对正文有内外两层边框，窄窗还为整步预留菜单宽度。以 `471ec64753` 为基线，只调整工作流插件的呈现和相关验证。保留 [124-3](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-3-scope) 与 [124-8](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-8-scope) 的流程、全局目录、授权、调度、草稿和失败处理。无需新增公共组件、接口或数据。
 
 - 保留纵向连线、一句一步、句内选择和步骤引用。返回与序号同轴，标题、句子、处理要求和添加步骤左对齐。右上角保留紧凑的运行或停止按钮。操作菜单出现时不移动正文，窄窗和触屏留足点击空间。运行记录仍在原页展开，时间和状态分列对齐。
 - 保留当前步骤下的核对框，正文直接编辑，单层浅底、聚焦一条细线，确认与结束紧随其下。逐条核对仍可跳过当前项。原文、结果展开、时间配置、批量选择、发送审批和未保存提示各守原位。未保存的编辑不能绕过重试直接运行。
-- 用 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build»、`pnpm test:run tests/workflows-draw.test.ts tests/workflows-editor-words.test.ts» 和 `pnpm t1» 验证。检查宽窗、600、390、320 像素、深浅色与三语。沿用 CI 的工作流编排、核对后传递原文、逐条处理和保存失败用例，截图注明样例数据。
+- 用 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build`、`pnpm test:run tests/workflows-draw.test.ts tests/workflows-editor-words.test.ts` 和 `pnpm t1` 验证。检查宽窗、600、390、320 像素、深浅色与三语。沿用 CI 的工作流编排、核对后传递原文、逐条处理和保存失败用例，截图注明样例数据。
 
 ## 1. 目标与边界分工
 

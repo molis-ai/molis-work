@@ -1,6 +1,6 @@
 {
-  "revision": "d73361989d50a31f2f237e984f0526d431a1fb00",
-  "generatedAt": "2026-12-31T06:24:51Z",
+  "revision": "1c7eea3bee8097949b123b520c633f39457e8358",
+  "generatedAt": "2026-12-31T06:54:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 8,
@@ -6601,14 +6601,16 @@
       "condition": "",
       "group": "active",
       "prs": [
-        "4781"
+        "4781",
+        "4786"
       ],
       "openPrs": [
-        "4781"
+        "4781",
+        "4786"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4781 lane/114-4-move-rows",
+      "note": "开放 PR：#4781 lane/114-4-move-rows、#4786 lane/114-4-revise",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7481,14 +7483,16 @@
       "group": "active",
       "prs": [
         "4717",
-        "4784"
+        "4784",
+        "4790"
       ],
       "openPrs": [
-        "4784"
+        "4784",
+        "4790"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4784 lane/122-4-signoff。此前走查、修正、评测基线和独立评审做完；剩一骏本人试用签认、桌面版本体。",
+      "note": "开放 PR：#4784 lane/122-4-signoff、#4790 lane/fix-122-4-review。此前走查、修正、评测基线和独立评审做完；剩一骏本人试用签认、桌面版本体。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9130,7 +9134,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d73361989d50a31f2f237e984f0526d431a1fb00/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1c7eea3bee8097949b123b520c633f39457e8358/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10166,16 +10170,8 @@
       "title": "AI 权限收成三种答案：始终允许、每次都问、不允许；能撤回的不再问，同类操作合成一张卡"
     },
     {
-      "number": 4764,
-      "title": "外部会话：范围被拒后，清掉的列表不会又画回来"
-    },
-    {
       "number": 4766,
       "title": "逐包精简 31 · 复用插件运行时的监听注册和安装入参"
-    },
-    {
-      "number": 4768,
-      "title": "助理等着接入账号时，正好有草稿在存，也会接着等"
     },
     {
       "number": 4775,
@@ -10192,6 +10188,22 @@
     {
       "number": 4783,
       "title": "启动少做重复检查，空闲时不再空查，终端输出不再堆在内存里"
+    },
+    {
+      "number": 4785,
+      "title": "插件市场用例不再时好时坏：等展开动画结束再量按钮高度"
+    },
+    {
+      "number": 4787,
+      "title": "122-4b · 新对话自己进它所属的已有事项（决定 150）"
+    },
+    {
+      "number": 4788,
+      "title": "待办：助理工作没读到时不当成没有，不再重复派活"
+    },
+    {
+      "number": 4789,
+      "title": "备用模型和听写设置保存断线后只核对当前选择，避免重提"
     }
   ]
 }

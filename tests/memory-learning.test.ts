@@ -840,19 +840,19 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
   picks = [];
   await extractor.extract({} as never, request as never);
   const data = parseFencedMaterials<Record<string, unknown> & { destinations: Array<{ slots: Record<string, string> }> }>(prompt);
-  assert.deepEqual(data.destinations, [{ slots: { convention: "d0", preference: "d1" } }]);
+  assert.deepEqual(data.destinations, [{ slots: { convention: "new:convention", preference: "new:preference" } }]);
   assert.ok(!("existing" in data), "nothing saved sends no list");
   assert.deepEqual([data.sources, "work_title" in data, "pending" in data], [[{ id: "s0", said_on: "2026-12-24 Thursday", text: "以后周报都把风险放最前面。" }], false, false],
     "beside what they typed and what they keep, nothing that a page or a mail could have written");
-  picks = ["d0", "d0"];
+  picks = ["new:convention", "new:convention"];
   const two = await extractor.extract({} as never, request as never);
-  assert.deepEqual(two.drafts.map(draft => draft.slot_id), ["sdk-1", "sdk-2"], "the second draft naming d0 takes the second slot behind it");
-  picks = ["d1", "d1"];
+  assert.deepEqual(two.drafts.map(draft => draft.slot_id), ["sdk-1", "sdk-2"], "the second draft naming one destination takes the second slot behind it");
+  picks = ["new:preference", "new:preference"];
   const past = await extractor.extract({} as never, request as never);
-  assert.deepEqual(past.drafts.map(draft => draft.slot_id), ["sdk-3"], "the one past d1's only slot is left out, the first is kept");
+  assert.deepEqual(past.drafts.map(draft => draft.slot_id), ["sdk-3"], "the one past a destination's only slot is left out, the first is kept");
   // A draft citing a source this round did not hand over, or with no evidence, is left out without taking a slot.
-  picks = ["d0"]; extra = [{ slot_id: "d1", text: "另一条", suggested_basis: "explicit", evidence: [{ source_id: "s9", quote: "编的" }] },
-    { slot_id: "d1", text: "又一条", suggested_basis: "inferred", evidence: [] }];
+  picks = ["new:convention"]; extra = [{ slot_id: "new:preference", text: "另一条", suggested_basis: "explicit", evidence: [{ source_id: "s9", quote: "编的" }] },
+    { slot_id: "new:preference", text: "又一条", suggested_basis: "inferred", evidence: [] }];
   const kept = await extractor.extract({} as never, request as never);
   assert.deepEqual(kept.drafts.map(draft => [draft.slot_id, draft.evidence.map(evidence => evidence.source.event_id)]), [["sdk-1", ["e1"]]]);
 });
@@ -866,7 +866,7 @@ test("113-6 ③ B6 the SDK owns the limits on draft length and count for a struc
     sources: [{ event_id: "e1", version: 1, occurred_at_ms: Date.UTC(2026, 11, 24, 12), text: quote }] as never, slots: [slot("sdk-1"), slot("sdk-2"), slot("sdk-3")],
     context: { existing: [] },
     limits: { max_sources: 4, max_slots: 3, max_drafts: 1, max_source_chars: 2000, max_draft_chars: 1000, timeout_ms: 1000 } };
-  const draft = (text: string) => ({ slot_id: "d0", text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] });
+  const draft = (text: string) => ({ slot_id: "new:convention", text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] });
   const long = `周报把风险放在最前面，${"并写明每项风险的负责人与下一步。".repeat(20)}`;
   let asked: Parameters<HostTextGeneration>[1];
   const extractor = memoryExtractor(home, () => async (_text, options) => {

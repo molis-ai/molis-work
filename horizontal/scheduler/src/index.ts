@@ -239,7 +239,9 @@ export class DueRegistry {
   watch(owner: DueEntryOwner, entryKey: string, { subject, quiet_ms, most_ms, under_way }: DueWatch): void {
     checkOwner(owner);
     checkKey(entryKey);
-    if (![subject.plugin_uuid, subject.kind, subject.id].every(part => typeof part === "string" && part) || ![quiet_ms, most_ms].every(Number.isSafeInteger) || quiet_ms < 1 || most_ms < quiet_ms) {
+    if (![subject.plugin_uuid, subject.kind, subject.id].every(part => typeof part === "string" && part) || ![quiet_ms, most_ms].every(Number.isSafeInteger) || quiet_ms < 1 || most_ms < quiet_ms
+      // What another plugin does was not begun by this one.
+      || under_way && subject.plugin_uuid !== owner.plugin_id) {
       throw new ActionError("actions.input_invalid", "Unusable watch", { text_key: "common.error.invalid" });
     }
     this.write(() => {

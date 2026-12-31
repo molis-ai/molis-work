@@ -315,7 +315,7 @@ export interface PluginDueWatch {
   readonly subject: { readonly plugin_uuid: string; readonly kind: string; readonly id: string };
   readonly quiet_ms?: number;
   readonly most_ms?: number;
-  /** It only waits for the end of what this plugin has begun already, and begins nothing new when woken: that goes on while the person holds the rest back, so it is heard of then as well. */
+  /** It only waits for the end of what this plugin has begun already, and begins nothing new when woken: that goes on while the person holds the rest back, so it is heard of then as well. Only of an object of its own. */
   readonly under_way?: true;
 }
 /**

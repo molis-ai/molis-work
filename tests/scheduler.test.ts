@@ -460,6 +460,7 @@ test("R-46 a watch waits for the end of the hold, also of an object of the plugi
   try {
     const until = "2026-12-25T00:00:00.000Z", ends = { plugin_uuid: owner.plugin_id, kind: "round", id: "a" }, own = { ...ends, id: "b" }, theirs = { plugin_uuid: "0a5e1f3c-7d2b-4c1a-9e8f-3b6d5c4a2f10", kind: "thing", id: "c" }, times = { quiet_ms: 1_000, most_ms: 60_000 };
     due.watch(owner, "ends", { subject: ends, ...times, under_way: true }); due.watch(owner, "own", { subject: own, ...times }); due.watch(owner, "theirs", { subject: theirs, ...times });
+    assert.throws(() => due.watch(owner, "theirs", { subject: theirs, ...times, under_way: true }), { code: "actions.input_invalid" }, "what another plugin does was not begun by this one");
     const change = () => { for (const subject of [ends, own, theirs]) due.changed("personal", subject); }, ready = () => ["ends", "own", "theirs"].map(key => due.readyAt(owner, key));
     change();
     due.hold("personal", until);

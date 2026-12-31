@@ -289,9 +289,10 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   for (const [files, next] of [[changes, "coding-reading--after"], [[], "coding-fork-line"]] as const) {
     changes = [...files];
     await page.comeBack();
-    await page.waitFor(`${views} && ${loaded} && !document.querySelector('[data-run="${runId}"] > [data-taken-pictures]')`, 30_000);
-    const [stands, room] = await page.evaluate<[string, number]>(`(()=>{let next=${views};do next=next.nextElementSibling;while(next&&!next.getBoundingClientRect().height);
-      return [next.className,next.getBoundingClientRect().top-Math.max(...${shots}.map(one=>one.querySelector('figcaption').getBoundingClientRect().bottom))];})()`);
-    assert.ok(stands.includes(next) && room >= 0, `${stands} stands ${room}px under the words`);
+    // Told to read again, the page still shows the round as it was: measured only once what is to stand next does.
+    const below = `(()=>{let next=${views};do next=next?.nextElementSibling;while(next&&!next.getBoundingClientRect().height);return next;})()`;
+    await page.waitFor(`${below}?.matches('.${next}') && ${loaded}`, 30_000);
+    const room = await page.evaluate<number>(`${below}.getBoundingClientRect().top-Math.max(...${shots}.map(one=>one.querySelector('figcaption').getBoundingClientRect().bottom))`);
+    assert.ok(room >= 0, `${next} stands ${room}px under the words`);
   }
 });

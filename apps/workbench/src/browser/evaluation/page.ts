@@ -16,6 +16,7 @@ import type { ObservationSettingsView } from "@molis-ai/molis-work-contracts/ser
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EVALUATION_SETS_APART } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { type ApartSet, installMade, isApart, readApart, renderApart, startApart, tickApart } from "./apart.js";
+import { platformChangeReader } from "../shell-event-stream.js";
 import { openForm, openImportPicker } from "./form.js";
 import {
   SET_NAMES,
@@ -263,7 +264,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
   const models: readonly EvaluationModelOption[] = JSON.parse(root.dataset.evModels ?? "[]");
   const state: State = { allowed: null, rounds: [], against: null, apart: [], handed: handedRuns(), own: [], ownResults: {}, tries: [], openSet: null, openTry: null, model: null,
     scope: JSON.stringify({ kind: "all" }), times: 1, busy: false, unreadable: { rounds: 0, own: 0, tries: 0 }, loaded: false };
-  let reading = 0, lost = false, pending = false;
+  let reading = 0, pending = false;
   let pendingDraft: string | null = root.dataset.evDraft || null;
 
   const paint = (html: string) => {
@@ -407,10 +408,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
     if (!root.checkVisibility() || document.querySelector("[data-ev-menu]")) { pending = true; return; }
     void read();
   };
-  const stream = globalThis.molisWorkSubscribeShellEvents?.({
-    frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" && frame.topic === "evaluation") refresh(); },
-    status(status) { if (status === "lost") lost = true; else if (status === "open" && lost) { lost = false; refresh(); } },
-  });
+  const stream = globalThis.molisWorkSubscribeShellEvents?.(platformChangeReader("evaluation", refresh));
   function stop() { stream?.close(); stopTime(); }
   globalThis.addEventListener?.("pagehide", stop, { once: true });
   void read();

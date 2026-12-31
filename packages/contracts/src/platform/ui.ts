@@ -969,6 +969,8 @@ export interface UiRequestFailure extends Error {
 
 /** The request half: what `createUiRequest` returns. */
 export interface UiRequestCall {
+  /** Wait for this page's current writes without resubmitting them. Reject on the first failure. */
+  waitForWrites(): Promise<void>;
   <T = unknown>(url: string, init?: UiRequestInit): Promise<T>;
   /** Uses the same origin/control headers and refuses an incomplete or malformed stream. */
   stream<T = unknown>(url: string, init?: UiStreamRequestInit): Promise<T>;

@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
+import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench/testing";
 
 function loadUnsavedLeaveModule() {
@@ -23,12 +24,13 @@ function loadUnsavedLeaveModule() {
     HTMLTextAreaElement: class FakeTextArea {},
     Element: class FakeElement {},
     HTMLElement: class FakeHtmlElement {},
-    document: { addEventListener() {}, querySelectorAll: () => [] },
+    document: { documentElement: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] },
     window: {} as Record<string, unknown>,
   };
   ctx.window.parent = ctx.window;
   return {
     mod: runInNewContext(code + "; UnsavedLeave;", ctx) as {
+      desktopQuit: typeof import("../apps/workbench/src/browser/page-dialog.js").desktopQuit;
       prepareOutcome(value: boolean | "late"): { late: boolean; unkept: boolean };
       confirmUnsavedLeave(options: Record<string, unknown>): Promise<boolean>;
     },
@@ -167,4 +169,61 @@ test("ui-01 confirmUnsavedLeave prompts on unkept view text (edited:true), late 
   });
   assert.equal(clean, true);
   assert.equal(prompts, 0);
+});
+
+test("quit keeps waiting on one save, dismisses the question when it finishes, and ignores an abandoned attempt", async () => {
+  const { mod, ctx } = loadUnsavedLeaveModule();
+  runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()), ctx);
+  let deadline!: () => void, attempts = 0, resumed = 0;
+  let save = Promise.withResolvers<boolean>(), choice = Promise.withResolvers<boolean>();
+  const transition = {
+    quitting: false,
+    prepare(purpose: string) {
+      assert.equal(purpose, "quit");
+      attempts++;
+      this.quitting = true;
+      return save.promise;
+    },
+    resume() { this.quitting = false; resumed++; },
+  };
+  Object.assign(ctx, {
+    AbortController, molisWorkAccountTransition: transition,
+    setTimeout(fn: () => void) { deadline = fn; }, clearTimeout() {},
+  });
+  let question: AbortSignal | undefined;
+  const quit = mod.desktopQuit(async (options, signal) => {
+    assert.ok(options.body && options.cancelLabel && options.confirmLabel);
+    question = signal;
+    return choice.promise;
+  });
+  const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(quit("start", true), "waiting");
+  assert.equal(quit("start", true), "waiting");
+  deadline(); await tick();
+  assert.equal(quit("status", true), "ask");
+  choice.resolve(false); await tick();
+  assert.equal(quit("status", true), "waiting");
+  choice = Promise.withResolvers();
+  deadline(); await tick();
+  assert.equal(question?.aborted, false);
+  save.resolve(false); await tick();
+  assert.equal(quit("status", true), "ready");
+  assert.equal(question?.aborted, true);
+  assert.equal(attempts, 1);
+  quit("resume", true); // The person cancelled the native prompt about active tasks.
+  assert.equal(resumed, 1);
+  const slow = save = Promise.withResolvers<boolean>();
+  quit("start", true);
+  deadline(); await tick();
+  choice.resolve(true); await tick();
+  assert.equal(quit("status", true), "confirmed");
+  quit("resume", true);
+  save = Promise.withResolvers();
+  quit("start", true);
+  slow.resolve(false); await tick();
+  assert.equal(quit("status", true), "waiting");
+  save.reject(new Error("offline")); await tick();
+  assert.equal(quit("status", true), "stay");
+  quit("resume", true);
+  assert.equal(transition.quitting, false);
 });

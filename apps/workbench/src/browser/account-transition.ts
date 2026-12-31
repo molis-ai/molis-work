@@ -1,3 +1,4 @@
+import { byDeadline } from "./page-dialog.js";
 import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { accountCacheOwner, missingAccountCacheScope, pageDraftScope, type AccountCacheOwner } from "../account-cache-key.js";
 import { composerDraftInner, declaredUnsaved } from "@molis-ai/molis-work-design-system/unsaved-inputs";
@@ -271,27 +272,12 @@ export function installAccountCache(scope: string, draftScope = scope): AccountC
   return { clear, hasDrafts };
 }
 
-/**
- * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
- * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it the preparation ends as
- * `'late'`: the language switch, the account switch and sign-out each ask the person once before going on without that text
- * (user decision 102, 2026-12-04); results that come later are ignored. Leaving the account (`invalidate`) waits for its browser copies
- * to be deleted no longer than the same deadline.
- */
-const DRAFT_SAVE_DEADLINE_MS = 10000;
-/** `work`, or `'late'` once the deadline passes first; only the top document waits with a deadline. */
-async function byDeadline<T>(work: Promise<T>): Promise<T | "late"> {
-  if (window.parent !== window) return await work;
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">(resolve => { deadline = setTimeout(() => resolve("late"), DRAFT_SAVE_DEADLINE_MS); });
-  try { return await Promise.race([work, late]); }
-  finally { clearTimeout(deadline); }
-}
 /** Why the page is prepared: the person switches accounts or signs out, or the page loads again in the same account (a language change). */
-export type TransitionPurpose = "switch" | "logout" | "reload";
+export type TransitionPurpose = "switch" | "logout" | "reload" | "quit";
 export interface AccountTransition {
   readonly preparing: boolean;
   readonly reloading: boolean;
+  readonly quitting?: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;
   /** Flush only the view about to be reopened in another container. Never lock the whole document for a tab move. */
@@ -337,7 +323,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const lock = (purpose: TransitionPurpose = "switch") => {
     activePurpose = purpose;
     if (document.body.hasAttribute("data-account-entry")) return;
-    if (purpose !== "reload") for (const notice of document.querySelectorAll<HTMLElement>("[data-account-transition-notice]")) notice.hidden = false;
+    if (purpose !== "reload" && purpose !== "quit") for (const notice of document.querySelectorAll<HTMLElement>("[data-account-transition-notice]")) notice.hidden = false;
     owned(owners.takeRecords());
     for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches(".mw-account-popover, [data-account-transition-notice]")) {
       if (!inert.has(node)) { inert.set(node, node.inert); owners.observe(node, { attributeFilter: ["inert"] }); } node.inert = true;
@@ -345,7 +331,9 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     owners.takeRecords();
   };
   return globalThis.molisWorkAccountTransition = {
-    get preparing() { return activePurpose !== null; },
+    // Quitting locks input while letting this account finish its existing requests.
+    get preparing() { return activePurpose !== null && activePurpose !== "quit"; },
+    get quitting() { return activePurpose === "quit"; },
     get reloading() { return activePurpose === "reload"; },
     hasDrafts: () => accountCache.hasDrafts(),
     page(root, flush, dispose, resume) { pages.set(root, { flush, dispose, resume }); changed(); return () => { if (pages.delete(root)) changed(); }; },
@@ -371,11 +359,14 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       if (invalidated) throw new Error("Account page has expired");
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
-      const handed = flushTypedDrafts(document);
+      if ((purpose === "reload" && activePurpose === "quit") || (purpose === "quit" && activePurpose)) throw new Error("Page already leaving");
+      const handed = flushTypedDrafts(document, purpose === "quit");
       agreed = false;
       lock(purpose);
       const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
         .then(([, ...edited]) => edited.some(value => value === true));
+      // The quit dialog can keep waiting on the same operation.
+      if (purpose === "quit") return await saved;
       // A save that never settles, or a view that never answers, cannot hold the page forever.
       return await byDeadline(saved);
     },

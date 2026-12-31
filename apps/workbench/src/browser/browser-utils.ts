@@ -145,13 +145,16 @@ export function unsettledSurfaceActions(namespace: string) {
 }
 
 /** Asks the inputs of `target` to write their drafts now (`molis-work:draft-flush`); settles when every write they handed back has. */
-export function flushTypedDrafts(target: Document): Promise<void> {
+export async function flushTypedDrafts(target: Document, quitting = false): Promise<void> {
+  // A draft listener may use the same save action. Let it observe the original result before asking it to flush.
+  if (quitting) await globalThis.molisWorkRequest?.waitForWrites();
   const writes: Promise<unknown>[] = [];
   let open = true;
-  const detail: UiDraftFlushDetail = Object.freeze({ waitUntil: (promise: Promise<unknown>) => { if (open) writes.push(promise); } });
+  const detail: UiDraftFlushDetail = Object.freeze({ quitting, waitUntil: (promise: Promise<unknown>) => { if (open) writes.push(promise); } });
   target.dispatchEvent(new CustomEvent<UiDraftFlushDetail>("molis-work:draft-flush", { detail }));
   open = false;
-  return Promise.allSettled(writes).then(() => {});
+  if (quitting) await Promise.all(writes);
+  else await Promise.allSettled(writes);
 }
 
 /** The browser draft owner. The caller supplies its trusted namespace and lifetime; pages supply only bounded local keys. */

@@ -140,11 +140,43 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     "x-molis-work-idempotency-key": key ?? ports.newKey(),
   });
 
-  async function call(url: string, init: UiRequestInit = {}): Promise<unknown> {
-    const as = init.as ?? "json";
+  // The caller consuming the write owns the wait. Raw responses are relays (plugin frames)
+  // or streams, whose delivery is handled by their consumer.
+  let writes = 0;
+  const waiting = new Set<(ok: boolean) => void>();
+  function finished(ok: boolean) {
+    writes--;
+    for (const notify of waiting) notify(ok);
+  }
+  function waitForWrites(): Promise<void> {
+    if (!writes) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const notify = (ok: boolean) => {
+        if (!ok) {
+          waiting.delete(notify);
+          reject(new Error("Write did not complete"));
+        } else if (!writes) {
+          // Let a serial edit start its next request, even through several promise continuations.
+          setTimeout(() => { if (!writes && waiting.delete(notify)) resolve(); }, 0);
+        }
+      };
+      waiting.add(notify);
+    });
+  }
+  function call(url: string, init: UiRequestInit = {}): Promise<unknown> {
     const method = init.method ?? (init.body === undefined && init.file === undefined ? "GET" : "POST");
+    const write = method !== "GET" && !init.readOnly;
+    const result = send(url, init, method, write);
+    if (write && init.as !== "response") {
+      writes++;
+      void result.then(() => finished(true), () => finished(false));
+    }
+    return result;
+  }
+
+  async function send(url: string, init: UiRequestInit, method: string, write: boolean): Promise<unknown> {
+    const as = init.as ?? "json";
     const read = method === "GET";
-    const write = !read && !init.readOnly;
     let target: URL | null = null;
     try { target = new URL(url, ports.origin); } catch { target = null; }
     if (!target || target.origin !== ports.origin) throw failure(init.fallback ?? defaultMessage(), codes.crossOrigin, 0, null, null);
@@ -259,7 +291,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     }
   }
 
-  return Object.assign(call, { stream, headers: writeHeaders, token: () => ports.token() }) as UiRequestCall;
+  return Object.assign(call, { stream, waitForWrites, headers: writeHeaders, token: () => ports.token() }) as UiRequestCall;
 }
 
 /**

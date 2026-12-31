@@ -78,11 +78,12 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   /** Projected view header toolbar buttons declared in `manifest.ui.views[].toolbar_actions` (S11). */
   toolbarActions?: readonly DirectoryViewToolbarAction[];
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
+  authorization?: { page_id: string; storage_scope: string; read_actions?: readonly string[]; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
   settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
+  readActions?: readonly string[];
   teamDrafts?: boolean;
   realtime?: boolean;
   task?: Readonly<Record<string, string>>;
@@ -321,7 +322,7 @@ export type FrameDown =
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }
   | { type: "draft-result"; id: number; value?: string | null; swapped?: boolean; error?: string }
-  | { type: "draft-flush"; id: number }
+  | { type: "draft-flush"; id: number; quitting?: boolean }
   | { type: "draft-resume" }
   | { type: "native-files-done"; id: number; error?: string }
   | { type: "material-pasted"; id: number; text: string | null }

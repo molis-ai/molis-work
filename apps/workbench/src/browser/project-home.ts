@@ -524,7 +524,7 @@ export function mountHome(host: HomeHost) {
     // Leaving releases the view, not the changes it already accepted. Losing access cancels those too.
     if (!leaving) accessTurn++;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
-    layoutTurn++; pendingRowSync = false; justAdded = [];
+    layoutTurn++; pendingRowSync = false; removedOnUndo = [];
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
@@ -558,6 +558,7 @@ export function mountHome(host: HomeHost) {
     const draw = () => keepFocus(groups, () => keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup)));
     // What changes its place is seen going there; words that only change where they stand are not.
     if (shape === null || shape === page.shape) draw(); else reflow(groups, draw);
+    for (const target of paused.keys()) pauseTarget(target);
     shape = page.shape; drawBar(page.bar); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
     for (const area of [groups, margin]) for (const line of area.querySelectorAll<HTMLElement>("[data-home-recent-issue]")) {
       const issue = result.recent?.issues[Number(line.dataset.homeRecentIssue)];
@@ -628,7 +629,13 @@ export function mountHome(host: HomeHost) {
     } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
   }
   let layoutMoved = false, layoutTurn = 0, pendingRowSync = false;
-  let justAdded: string[] = [];
+  // A redraw can replace the field while its content is being taken back.
+  let removedOnUndo: string[] = [];
+  const paused = new Map<string | null, Promise<boolean>>();
+  function pauseTarget(target: string | null) {
+    const cell = target ? groups.querySelector<HTMLElement>(target) : groups;
+    if (cell) cell.inert = paused.has(target);
+  }
   // Only edits queued across a step back or reset need to start from what that step returned.
   let restored: { layout?: HomeLayout | null } | undefined;
   /** A new edit and an unsaved edit on return both stand over what was read. */
@@ -723,7 +730,8 @@ export function mountHome(host: HomeHost) {
     const apply = (base?: HomeLayout | null) => editLayout(homeBlocks(base, owners), change, rowOverridesOf(base));
     const shown = apply(before.layout?.layout);
     if (!shown) { stands?.(true); return; }
-    justAdded = change.kind === "add" ? change.blocks.map(block => block.id) : [];
+    removedOnUndo = change.kind === "add" ? change.blocks.map(block => `[data-home-cell="${CSS.escape(block.id)}"]`)
+      : change.kind === "piece" && added[0]?.content.kind === "picture" ? [`[data-home-cell-caption="${CSS.escape(change.id)}"]`] : [];
     undone = false;
     const turn = ++layoutTurn;
     const nextDisplay = withEdit(before, { layout: shown, pieces: added });
@@ -1019,10 +1027,12 @@ export function mountHome(host: HomeHost) {
         return arrange({ change: key === "layout:reset" ? "reset" : unsaved ? "read" : "undo" }, saved, { turn });
       });
       if (saving && key !== "layout:save-again") {
-        const removing = key === "layout:reset" ? [groups] : justAdded.map(id => groups.querySelector<HTMLElement>(`[data-home-cell="${CSS.escape(id)}"]`));
-        for (const cell of removing) if (cell) {
-          cell.inert = true;
-          void saving.then(() => { cell.inert = false; });
+        const until = saving;
+        for (const target of key === "layout:reset" ? [null] : removedOnUndo) {
+          paused.set(target, until); pauseTarget(target);
+          void until.then(() => {
+            if (paused.get(target) === until) { paused.delete(target); pauseTarget(target); }
+          });
         }
       }
       return pending;

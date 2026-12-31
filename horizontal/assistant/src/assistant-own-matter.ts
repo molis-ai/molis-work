@@ -6,7 +6,7 @@ import { ASSISTANT_RULES_PROVIDER } from "./assistant-line-actions.js";
 import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { ASSISTANT_WORK_KIND, ASSISTANT_WORK_LINE_ACTIONS, putAlone, standingOf } from "./assistant-work-line.js";
-import { actionKey, undoOf } from "./change-undos.js";
+import { undoOf } from "./change-undos.js";
 
 /**
  * A new conversation goes by itself into the open work item it belongs to (decision 150). The call that names it is given what those items
@@ -22,13 +22,15 @@ export interface OwnMatter {
 }
 
 interface OwnMatterPorts {
-  store: Pick<AssistantStore, "get" | "saveUndo" | "confirmAlways">;
+  store: Pick<AssistantStore, "get" | "saveUndo">;
   actorId: string;
   now(): Date;
   /** The person's own actions in the work's project. */
   person(signal?: AbortSignal): Promise<PersonActions>;
-  /** Whether the person refused their Assistant this action there, in its settings or by a permission. */
+  /** Whether the person refused their Assistant this action there. */
   refused(work: StoredWork, view: Omit<ActionView, "availability">): boolean;
+  /** Whether what the person chose lets their Assistant make this change there without asking (decision 143). */
+  runsUnasked(work: StoredWork, view: Omit<ActionView, "availability">): boolean;
   /** 无痕 of the work now; `undefined` where nobody can tell. */
   remembering(work: StoredWork): { incognito: boolean; ended_at?: string } | undefined;
   /** What the person keeps from AI is not named to a model. */
@@ -39,8 +41,9 @@ const mainline = (capability_id: string) => ({ capability_id, provider_id: MAINL
 const FOR_MODEL = { for_model: true } as const;
 const system = (provider_id: string, title: string) => ({ provider_id, title, kind: "system" as const });
 const JOIN = { ...ASSISTANT_WORK_LINE_ACTIONS.join, provider: { ...system(ASSISTANT_RULES_PROVIDER, "Assistant"), title_text: { owner: "workbench", key: "workbench.provider.assistant" } } };
-/** What this does for the Assistant: refused any of them, it is told no name and puts nothing anywhere. */
-const DOES = [{ ...mainlineItemActions.read, provider: system(MAINLINE_PROVIDER_ID, "") }, JOIN] as unknown as Omit<ActionView, "availability">[];
+/** What this does for the Assistant: refused either, or to be asked before the second, it is told no name and puts nothing anywhere. */
+const READS = { ...mainlineItemActions.read, provider: system(MAINLINE_PROVIDER_ID, "") } as unknown as Omit<ActionView, "availability">;
+const PUTS = JOIN as unknown as Omit<ActionView, "availability">;
 /** How long the names may take: the conversation is named without them after that. */
 const NAMES_WITHIN_MS = 5_000;
 
@@ -51,7 +54,7 @@ export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
     const work = store.get(actorId, workId), memory = ports.remembering(work);
     return work.archived || work.work_item_id || work.opened_by || workPartition(work) === PERSONAL_SPACE_PROJECT_ID
       || !memory || memory.incognito || memory.ended_at !== undefined
-      || DOES.some(view => ports.refused(work, view)) || store.confirmAlways(actorId).has(actionKey({ capability_id: JOIN.capability_id, provider_id: ASSISTANT_RULES_PROVIDER })) ? undefined : work;
+      || ports.refused(work, READS) || ports.refused(work, PUTS) || !ports.runsUnasked(work, PUTS) ? undefined : work;
   };
   const names = async (signal: AbortSignal): Promise<readonly OpenMatter[]> => {
     const client = await ports.person(signal);

@@ -93,7 +93,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   stepWords?(work: StoredWork): Promise<CapabilityStepReader>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */
   scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision, signal?: AbortSignal): Promise<PersonActions>;
-  /** Whether the person refused their Assistant this action where the work is, in its settings or by a permission: then the platform does not do it for the Assistant either. */
+  /** Whether the person refused their Assistant this action where the work is: then the platform does not do it for the Assistant either. */
   refusedAction?(work: StoredWork, view: Omit<ActionView, "availability">): boolean;
   prepareConnectionAnswer?(work: StoredWork, questions: readonly AgentQuestion[], answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void>;
   /**

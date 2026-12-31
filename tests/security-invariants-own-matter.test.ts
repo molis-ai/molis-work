@@ -40,8 +40,8 @@ test("S-49 a new conversation is put in the open item it belongs to, says so wit
   const item = async (name: string) => (await f.person.invoke(mainlineItemActions.create, { name }) as { item: { item_id: string } }).item.item_id;
   const party = await item("办志愿者答谢会"), lease = await item("续签场地合同"), over = await item("清点器材"), hidden = await item("体检");
   await f.person.invoke(mainlineItemActions.complete, { item_id: over, completed: true });
-  let memory: { incognito: boolean; ended_at?: string } | undefined = { incognito: false }, asEach = new Set<string>(), refused: string | undefined;
-  const own = (work: { work_id: string }) => ownMatter(work.work_id, { store: Object.assign(Object.create(f.store) as typeof f.store, { confirmAlways: () => asEach }), actorId: PERSON, now: () => at, person: async () => f.person as never, remembering: () => memory, refused: (_work, view) => view.capability_id === refused,
+  let memory: { incognito: boolean; ended_at?: string } | undefined = { incognito: false }, unasked = true, refused: string | undefined;
+  const own = (work: { work_id: string }) => ownMatter(work.work_id, { store: f.store, runsUnasked: () => unasked, actorId: PERSON, now: () => at, person: async () => f.person as never, remembering: () => memory, refused: (_work, view) => view.capability_id === refused,
     keptFromAi: subject => subject.id === hidden });
   const work = f.work("邀请函"), mine = own(work), offered = await mine.open();
   assert.deepEqual(offered.map(one => one.name).sort(), ["办志愿者答谢会", "续签场地合同"].sort(), "neither a finished one nor one kept from AI");
@@ -70,8 +70,8 @@ test("S-49 a new conversation is put in the open item it belongs to, says so wit
   memory = { incognito: false, ended_at: at.toISOString() }; await kept("无痕 before");
   memory = undefined; await kept("nobody can tell");
   memory = { incognito: false };
-  asEach = new Set([JSON.stringify(["assistant.work-item.join", "system.assistant.rules"])]); await kept("the person is to be asked each time");
-  asEach = new Set();
+  unasked = false; await kept("the person is to be asked each time");
+  unasked = true;
   for (refused of ["mainline.read", "assistant.work-item.join"]) await kept(`the person refused their Assistant ${refused}`);
   refused = undefined;
   await kept("opened by a plugin", f.work("插件开的", { opened_by: "x" }));
@@ -87,7 +87,7 @@ test("S-49 a new conversation is put in the open item it belongs to, says so wit
 
 test("a work item that takes too long to say its name holds up no naming", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: PERSON, scope: "p-1", project_ref: { project_id: "p-1" }, origin: null, title: "邀请函" } as never), started = Date.now();
-  const own = ownMatter(work.work_id, { store, actorId: PERSON, now: () => new Date(), person: async () => ({ discover: async () => [], invoke: () => new Promise(() => {}) }), remembering: () => ({ incognito: false }), refused: () => false, keptFromAi: () => false });
+  const own = ownMatter(work.work_id, { store, actorId: PERSON, now: () => new Date(), person: async () => ({ discover: async () => [], invoke: () => new Promise(() => {}) }), remembering: () => ({ incognito: false }), refused: () => false, runsUnasked: () => true, keptFromAi: () => false });
   await assert.rejects(own.open(), { name: "TimeoutError" });
   assert.ok(Date.now() - started < 15_000);
 });

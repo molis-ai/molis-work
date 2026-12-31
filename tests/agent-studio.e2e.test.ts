@@ -20,7 +20,7 @@ import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
@@ -74,11 +74,15 @@ const SHEET = "[data-install-sheet]";
 const STUDIO_NOTES_SQL = "CREATE TABLE IF NOT EXISTS studio_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
 
 const STUDIO_NOTES_SOURCE = `
+import manifest from "../manifest.json";
 export default {
   start(context) {
     const db = context.services.database;
     return {
-      views: [],
+      views: manifest.ui.contributions.map(contribution_id => ({ descriptor: {
+        contribution_id, kind: "primary-page", label: manifest.name, slots: [],
+        surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+      } })),
       actions: [
         {
           capability_id: "studio_notes.add",
@@ -606,8 +610,10 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   const { draft } = await studioCall<{ draft: StudioDraft }>("plugin_builder.drafts.create", { title: "Studio Notes" });
   const drafts = new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID));
   const folders = drafts.folders(draft.build_uuid);
-  await rm(join(folders.draft, "locales"), { recursive: true, force: true });
-  await writeFile(join(folders.draft, "manifest.json"), JSON.stringify(makeStudioNotesManifest(draft.plugin_uuid), null, 2));
+  // Preserve the draft's actual stage and locale. A sandbox can display client.ts without an installed view, a trial cannot.
+  const manifestPath = join(folders.draft, "manifest.json");
+  const { ui } = JSON.parse(await readFile(manifestPath, "utf8"));
+  await writeFile(manifestPath, JSON.stringify({ ...makeStudioNotesManifest(draft.plugin_uuid), ui }, null, 2));
   await writeFile(join(folders.draft, "src/index.ts"), STUDIO_NOTES_SOURCE);
   await writeFile(join(folders.draft, "src/client.ts"), STUDIO_NOTES_CLIENT);
 
@@ -753,6 +759,8 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   const first = drafts.version(id)!;
   record(first);
   await browser.reloadPage();
+  const installedPage = await pluginFrameBrowser(t, browser, draft.plugin_uuid, undefined, `[data-plugin-embedded="${draft.plugin_uuid}"] iframe[data-plugin-frame]`);
+  await installedPage.waitFor("document.querySelector('#sandbox-note-list li')?.textContent === 'from installed plugin'", WAIT_MS);
   await studioFrame.waitFor("document.querySelector('[data-act=seen]')?.checkVisibility()", WAIT_MS);
   await studioFrame.click("[data-act=seen]");
   await studioFrame.waitFor("!document.querySelector('[data-act=seen]')", WAIT_MS);

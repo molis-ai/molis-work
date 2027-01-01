@@ -255,7 +255,10 @@ test("decision 143: a card that lists later steps is answered once for them all,
     globalThis.molisWorkRequest = async (path, options) => {
       if (!options.body) return {html,reviews:[1]};
       const saved = ({review_id,decision}) => ({review_id,receipt:{review_id,status:decision==="approve"?"approved":"rejected"}});
-      posts.push(options.body); return options.body.items ? {results:options.body.items.map(saved)} : saved(options.body);
+      posts.push(options.body);
+      if (!options.body.items) return saved(options.body);
+      window.saving = document.querySelector('[data-deck-line]').textContent;
+      return {results:[saved(options.body.items[0]), {review_id:"next",code:"changed"}]};
     };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
     const reviews = ${browserExport("agent-review/entry", "agentReviews")};
@@ -316,4 +319,7 @@ test("decision 143: a card that lists later steps is answered once for them all,
   await page.click("[data-deck-submit]");
   await page.wait("posts.some(one => typeof one === 'object')");
   assert.deepEqual(await sent(), [{ items: [partial, { review_id: "next", version, decision: "reject", later: [{ step_id: "last", version: "v6", decision: "reject" }] }] }]);
+  assert.equal(await page.evaluate("window.saving"), words("workbench.agent-review.deck-saving", { n: 5 }));
+  assert.equal(await page.evaluate("document.querySelector('[data-deck-status]').textContent"),
+    words("workbench.agent-review.deck-saved", { n: 3 }) + " " + words("workbench.agent-review.deck-returned", { n: 2 }));
 });

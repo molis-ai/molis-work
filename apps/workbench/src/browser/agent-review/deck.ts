@@ -44,7 +44,7 @@ const RING: Record<DeckChoice, string> = { approve: "done", always: "done", send
  * its last outcome. A refresh that redraws the deck loses none of them.
  */
 export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
-  const pages = new Map<string, string>(), folded = new Set<string>(), open = new Set<string>(), submitting = new Set<string>();
+  const pages = new Map<string, string>(), folded = new Set<string>(), open = new Set<string>(), submitting = new Map<string, number>();
   const returned = new Map<string, ReturnedCard>(), status = new Map<string, { text: string; alert: boolean; error?: unknown }>();
   const saidErrors = new WeakMap<Element, unknown>();
   /** What was last read out for each round: a redraw writes the same words into a new line and says nothing. */
@@ -184,7 +184,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
     }
     const count = approve + skip, line = one(summary, "[data-deck-line]");
     if (line) {
-      const words = locked ? t.text("workbench.agent-review.deck-saving", { n: cards.filter(card => busy.has(cardId(card))).length })
+      const words = locked ? t.text("workbench.agent-review.deck-saving", { n: submitting.get(deckRun(deck))! })
         : !count ? t.text("workbench.agent-review.deck-sum-none")
         : [approve ? t.text("workbench.agent-review.deck-sum-approve", { n: approve }) : "", skip ? t.text("workbench.agent-review.deck-sum-skip", { n: skip }) : "",
           later ? t.text("workbench.agent-review.deck-sum-later", { n: later }) : ""].filter(Boolean).join(" · ");

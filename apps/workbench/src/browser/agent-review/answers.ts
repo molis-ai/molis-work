@@ -51,7 +51,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     }
     const here = list.showing(), hadFocus = container.contains(document.activeElement);
     if (!here.current() || decks.submitting.has(run) || !deck.isConnected || JSON.stringify(picks) !== JSON.stringify(answers())) return;
-    decks.submitting.add(run); for (const input of sending) busy.add(input.review_id);
+    decks.submitting.set(run, answered.length); for (const input of sending) busy.add(input.review_id);
     decks.status.delete(run); decks.hydrate(deck);
     const results: ReviewResult[] = [];
     const single = async (input: ReviewDecision): Promise<ReviewResult> => {
@@ -70,18 +70,18 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     } catch (error) { failure = error as Error; }
     finally { decks.submitting.delete(run); for (const input of sending) busy.delete(input.review_id); }
     if (!here.current()) return;
-    let saved = 0;
-    const back: string[] = [];
+    let saved = 0, returned = 0, firstBack: string | undefined;
     for (const result of results) {
       const id = result.review_id, input = sending.find(item => item.review_id === id), card = cardOf(id);
       if (!input || !card || !result.receipt && memory.submission(input)) continue;
-      if (result.receipt) { saved += 1 + (input.later?.length ?? 0); memory.clearChoice(id); memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
-      else { memory.saveChoice(id, versionOf(card), null); back.push(id); decks.returned.set(id, { version: input.version, label: labelOf(card), code: result.code, reason: reasonText(result.reason) }); }
+      const count = 1 + (input.later?.length ?? 0);
+      if (result.receipt) { saved += count; memory.clearChoice(id); memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
+      else { returned += count; firstBack ??= id; memory.saveChoice(id, versionOf(card), null); decks.returned.set(id, { version: input.version, label: labelOf(card), code: result.code, reason: reasonText(result.reason) }); }
     }
     const said = failure ? failure.message || t.text("workbench.agent-review.unavailable")
-      : [saved ? t.text("workbench.agent-review.deck-saved", { n: saved }) : "", back.length ? t.text("workbench.agent-review.deck-returned", { n: back.length }) : ""].filter(Boolean).join(" ");
+      : [saved ? t.text("workbench.agent-review.deck-saved", { n: saved }) : "", returned ? t.text("workbench.agent-review.deck-returned", { n: returned }) : ""].filter(Boolean).join(" ");
     if (said) decks.status.set(run, { text: said, alert: failure !== null, ...(failure ? { error: failure } : {}) });
-    if (back.length || !failure) decks.setPage(run, back[0] ?? null);
+    if (returned || !failure) decks.setPage(run, firstBack ?? null);
     for (const { receipt } of results) if (receipt) host.onDecision({ receipt, error: null });
     if (failure) host.onDecision({ receipt: null, error: failure.message });
     if (!here.current()) return;
@@ -89,7 +89,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     await list.refresh();
     // Someone who has gone on to something else meanwhile, as to write a message, is not called back.
     if (!hadFocus || !keyboardIn(container) || !here.current()) return;
-    const target = landing(run, back[0], failure !== null, sending[0]!.review_id);
+    const target = landing(run, firstBack, failure !== null, sending[0]!.review_id);
     if (target) { focusOn(target); target.scrollIntoView({ block: "nearest" }); }
   };
   /** Where the keyboard lands on what a submission left: the first card handed back, else the first answer's result. */

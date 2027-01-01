@@ -116,7 +116,7 @@ Open `http://127.0.0.1:4207` and sign in.
 
 ### Save your first to-do
 
-Your first sign-in opens your personal workspace. In **Quick note**, type “Call Sam by Thursday.” Choose **Todo** under **Save to** and press Enter. Choosing Todo enables it if needed. Click **Undo** to put the text back in the input box. You can do this without creating a project or connecting an external tool.
+In **My Workbench**, choose **Todo** from the menu beside **Quick note**. This enables Todo if needed. Type “Call Sam by Thursday” in the box and press Enter. You’ll see **Saved to Todo**. To revise it, click **Undo** to remove the to-do and put the text back in the box.
 
 For a larger task, such as organizing a film screening, choose **New project**. Describe the project, pick a template, or create an empty project.
 

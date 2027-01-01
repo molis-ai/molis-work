@@ -12,6 +12,7 @@ import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { foldConversation, openSideTool, selectMatter } from "./fixtures/workbench-bar.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 // The page of matters (specs/work-mainline §4.1, batch 122): one thing at a time from the top of the line to its flag, the same line beside
 // the page a step leads to, and everything arranged on the other face. What it says is done is what the thing's own plugin says.
@@ -174,10 +175,8 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
   await click("[data-bar-menu=projects]");
   await waitFor(closed);
 
-  // Mobile viewport metrics alone do not enable touch input.
-  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
   await b.setViewport(320, 740, true);
-  await waitFor("matchMedia('(pointer: coarse)').matches");
+  await setTouchInput(b, true);
   await foldConversation(b);
   await click("[data-bar-menu=projects]");
   await click("[data-ml-create-open]");
@@ -264,8 +263,7 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     await click(`.mt-face [data-mt-cancel-edit="${light.item_id}"]`);
   });
 
-  await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
-  await waitFor("matchMedia('(pointer: fine)').matches");
+  await setTouchInput(b, false);
   await t.test("a late save leaves the search in progress and the newly matching matter in its results", async () => {
     await b.setViewport(1060, 790);
     await foldConversation(b);

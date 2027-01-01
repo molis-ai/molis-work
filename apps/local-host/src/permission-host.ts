@@ -212,7 +212,7 @@ function isPlainRealPath(path: string): boolean {
 
 /**
  * The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. A
- * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project (C-09); its next calls are checked anew.
+ * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project of that Home (C-09); its next calls are checked anew.
  */
 export interface HostPermissions {
   readonly service: LocalPermissionService;
@@ -337,12 +337,12 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     try {
       if (event.subjectKey.startsWith("plugin:")) {
         const plugin = event.subjectKey.slice("plugin:".length);
-        // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1). Not for
+        // Every call the plugin has open in this Home ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1). Not for
         // what the person is working on: that read is checked again once read (`plugin-context-provider.ts`), and the rest goes on without it.
         // Nor for a lasting command allow: only an AI turn's commands rest on it, and the review queue stops the turns that used it (`holdForRun`).
         // Nor for what is asked for again before each use (the side panel, handing work to another plugin): the next one is refused, and the turn goes on.
         if (!event.capability.startsWith(capability.exec("")) && !isAskedEachUse(event.capability)
-          && event.capability !== capability.pluginContext && !event.capability.startsWith(`${capability.pluginContext}:`)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
+          && event.capability !== capability.pluginContext && !event.capability.startsWith(`${capability.pluginContext}:`)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event, key);
         // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
         if (event.capability.startsWith("service:")) storedAllows.end(event);
       }
@@ -627,6 +627,34 @@ export function closedPluginPermissions(service: LocalPermissionService, manifes
     return rows.length ? [{ permission, scopes: rows.map(row => row.scope.kind === "home" ? "home" as const : "project" as const).sort(),
       expected: rows.map(row => row.grantId).sort().join(",") }] : [];
   });
+}
+
+/** What confirming this Manifest's installation stores an agreement to, by the name it declares it under. What needs none is not among them. */
+const agreedPermissions = (manifest: ConsentManifest): ReadonlyMap<string, string> => new Map([
+  ...manifest.permissions.flatMap(({ permission }) => HELD_SERVICES.includes(permission) ? [[permission, capability.service(permission)] as const] : []),
+  ...(manifest.local_access?.files ? [[capability.localFiles, capability.localFiles] as const] : []), ...(manifest.local_access?.network ? [[capability.localNetwork, capability.localNetwork] as const] : [])]);
+
+/** What of it nothing is decided about in this space, neither here nor, where that counts here, for the whole Home. */
+export function unagreedPluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string): readonly string[] {
+  const home = permissionScopeKey({ kind: "home" }), here = permissionScopeKey(consentScope(projectId)), decided = service.listGrantsSync({ subjectKey: pluginSubjectKey(manifest.plugin_uuid) });
+  return [...agreedPermissions(manifest)].flatMap(([permission, name]) => decided.some(row => row.capability === name && [home, here].includes(permissionScopeKey(row.scope))) ? [] : [permission]);
+}
+
+/** The person agrees to these in this space, and nowhere else. One that was decided about meanwhile stays as it was decided (C-09). Answers what is held by it. */
+export function agreePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string, caller: PermissionCaller, named: readonly string[]): readonly string[] {
+  const agreed = unagreedPluginPermissions(service, manifest, projectId).filter(permission => named.includes(permission)), here = consentScope(projectId);
+  const local = { files: agreed.includes(capability.localFiles), network: agreed.includes(capability.localNetwork) } as PluginManifest["local_access"];
+  service.applySync(caller, confirmedConsent({ plugin_uuid: manifest.plugin_uuid, local_access: local }, agreed, here, here));
+  return agreed;
+}
+
+/**
+ * The confirmed sheet of a version that takes the installed one's place: what it asks for besides is agreed to in this space, this computer's files and
+ * network included, and the plugin's row names it in every other (S-closed-permissions). The rest is as at an install.
+ */
+export function recordReplacementConsent(service: LocalPermissionService, manifest: ConsentManifest, projectId: string, caller: PermissionCaller): void {
+  service.applySync(caller, confirmedConsent({ ...manifest, local_access: undefined }, [], consentScope(projectId), { kind: "home" }));
+  agreePluginPermissions(service, manifest, projectId, caller, unagreedPluginPermissions(service, manifest, projectId));
 }
 
 /**

@@ -21,7 +21,6 @@ import { directCallOf } from "./fixtures/prompt-body.js";
  * once is kept and told, is with the next conversation, is put right, reaches only the spaces it is let into, is taken back out of a space, is summed
  * up at night, and is gone with what rested on it once forgotten; a restart changes none of it. Only the model's answers are scripted.
  */
-const NIGHT = pageText("zh")("workbench.memory-page.noted-night-n", { count: "" } as never).split(" ")[0]!;
 const EVIDENCE = process.env.MOLIS_TURN_SHOTS;
 const FIRST = "以后回复先给结论", NOTICE = "以后给住户的通知都先写时间和地点", RIGHTED = "给住户的通知改成先写要他们做什么，时间放第二句", HIDDEN = "以后标题都用蓝色", SEEN = "以后落款都写物业服务中心";
 /** What the model draws out of each message, and the card it puts it on. */
@@ -127,7 +126,8 @@ test("what was said once is kept, used, put right, let in and out of a space, su
   await until("document.querySelector('[data-side-memory] [data-memory-edit=\"text\"]')"); await shot("walk-05-rests-on");
   const told = await say("再核对一遍");
   await open(told.work_id);
-  await until(`document.querySelector('[data-round="${told.run_id}"] [data-reading-key="noted-night"] summary')?.innerText.includes(${JSON.stringify(NIGHT)})`);
+  const notedNight = pageText("zh")("workbench.memory-page.noted-night-one", { text: "" }).split("「")[0]!;
+  await until(`document.querySelector('[data-round="${told.run_id}"] [data-reading-key="noted-night"] summary')?.innerText.includes(${JSON.stringify(notedNight)})`);
   await page.click(`[data-round="${told.run_id}"] [data-reading-key="noted-night"] summary`);
   await shot("walk-06-night-told");
 

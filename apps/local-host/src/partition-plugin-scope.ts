@@ -6,9 +6,9 @@ import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/
 import type { NotificationChannelDeclaration } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { listCatalogPartitions, partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, pluginLibraryFile, readSqliteStore, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { homeListeners } from "@molis-ai/molis-work-host-base";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
@@ -52,6 +52,12 @@ export function readPartitionReachSync(home: string, partitionId: string): Parti
       throw error;
     }
   });
+}
+
+/** Every partition the catalog lists by its id, those in the recycle bin among them, which no reach is read of; undefined when no catalog exists. */
+export function readPartitionsListed(home: string): ReadonlyMap<string, { readonly name: string; readonly recycled: boolean }> | undefined {
+  const catalog = path.join(home, "projects", "catalog.db");
+  return existsSync(catalog) ? new Map(readSqliteStore(catalog, listCatalogPartitions).map(({ project_id, display_name, recycled }) => [project_id, { name: display_name, recycled }])) : undefined;
 }
 
 /** The same of every live partition, the personal space among them; none when no catalog exists. */

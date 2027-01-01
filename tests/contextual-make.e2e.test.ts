@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -12,7 +12,7 @@ import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js"
 const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
 const LINES = ["17:30 在露台集合，领工作牌和手电筒", "18:00 两位同事去东门"];
 /** The first paragraph's words, selected as a person does: three clicks, one right after the other. */
-async function threeClicks({ command, sessionId }: Pick<NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, "command" | "sessionId">, frame: Awaited<ReturnType<typeof pluginFrameBrowser>>) {
+async function threeClicks({ command, sessionId }: Pick<NonNullable<Awaited<ReturnType<typeof openProject>>>, "command" | "sessionId">, frame: Awaited<ReturnType<typeof pluginFrameBrowser>>) {
   const at = await frame.point("[data-pages-editor] .ProseMirror > p");
   await Promise.all([1, 2, 3].flatMap(clickCount => ["mousePressed", "mouseReleased"].map(type =>
     command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount }, sessionId))));
@@ -20,7 +20,7 @@ async function threeClicks({ command, sessionId }: Pick<NonNullable<Awaited<Retu
 const PANEL = "document.querySelector('.mw-make')", CARD = "document.querySelector('.placement-toast')";
 
 test("selected words open what will be made, with what it needs; made on one press, moved, split, added to a document and taken back", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo", "inbox", "feed"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["pages", "todo", "inbox", "feed"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate, setViewport } = browser;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -253,7 +253,7 @@ test("selected words open what will be made, with what it needs; made on one pre
 });
 
 test("the same words selected again bring the bar back after something was made from them, in a page too busy to tell of each click", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["pages", "todo"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -276,7 +276,7 @@ test("the same words selected again bring the bar back after something was made 
 });
 
 test("a plugin's own page makes one from a sentence: drafted first, made on the second Enter, and the line it was written in is empty again", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["pages", "todo"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   const frame = await pluginFrameBrowser(t, browser, TODO);
@@ -297,7 +297,7 @@ test("a plugin's own page makes one from a sentence: drafted first, made on the 
 });
 
 test("the model's answer comes while the person is writing: words being composed stay theirs, untouched fields fill in, and asking again keeps both", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["pages", "todo"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   const frame = await pluginFrameBrowser(t, browser, TODO);

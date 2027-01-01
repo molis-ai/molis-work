@@ -24,8 +24,9 @@ for (const retry of [false, true]) test(`CUI-18: first message keeps its origina
     { urlPattern: "*/api/assistant/send", requestStage: "Request" },
   ]);
   try {
+    if (retry) await browser.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
-    await browser.waitFor("document.body.hasAttribute('data-home-start')");
+    await browser.waitFor(retry ? "document.querySelector('[data-home-group=start] .home-start__row')?.checkVisibility()" : "document.body.hasAttribute('data-home-start')");
     await browser.click("[data-assistant-composer] textarea");
     const methods = await barrier.next();
     assert.ok(methods.request.url.endsWith("/methods"));

@@ -87,7 +87,13 @@ export function createWorks({
     }
     paintList(); paintAim(); info.paintSum(); heading.drawHead();
   };
-  return { loadWorks, problem: () => failure };
+  // The list includes other projects. Share the read already in flight when the page opens.
+  async function firstConversation(project: string) {
+    if (worksRead) await worksRead;
+    return !failure && worksAt === host.route("/api/assistant/works") && session.project?.id === project
+      && !session.works.some(work => work.scope.project_id === project);
+  }
+  return { loadWorks, problem: () => failure, firstConversation };
 }
 
 interface WorkItemOptions {

@@ -262,9 +262,9 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
-  const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const session = { project: { id: "older-project" }, works: [] as typeof assistantWorkFixture[], curId: null as string | null };
   const removed: string[] = [], released: string[] = [];
-  const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
+  const { loadWorks, firstConversation } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
     session, streaming: () => false, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
@@ -275,17 +275,20 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const a = list.loadWorks(); route = "B"; const b = list.loadWorks(); route = "A"; const again = list.loadWorks();
   assert.deepEqual(pending.map(item => item.route), ["A", "B", "A"]);
   const work = assistantWorkFixture;
-  const older = { ...work, work_id: "older-work" };
+  const older = { ...work, work_id: "older-work", scope: { ...work.scope, project_id: session.project.id } };
+  const first = firstConversation(session.project.id);
   pending[2]!.resolve({ items: [work], next_cursor: "older" });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(pending[3]?.route, "A?cursor=older");
   pending[3]!.resolve({ items: [older], next_cursor: null }); await again;
+  assert.equal(await first, false, "the second page has this project's earlier conversation");
   pending[1]!.resolve({ items: [{ work_id: "foreign", draft: "" }] }); await b;
   pending[0]!.resolve({ items: [] }); await a;
   assert.deepEqual(list.read(), [work, older], "old replies cannot clear the latest work or unsent draft");
   list.edit(work.work_id, "new local text", 7);
   const refresh = list.loadWorks();
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
+  assert.equal(await firstConversation(session.project.id), true, "a conversation in a different project does not count");
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
   const pendingList = list.loadWorks();

@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -38,7 +37,7 @@ interface Options {
  */
 export function createHomeStart({ island, panel, session, signal, say, maximized }: Options) {
   const workspace = island.closest<HTMLElement>("[data-workspace]");
-  if (!workspace || document.body.classList.contains("arrival-page")) return { paint() {} };
+  if (!workspace || document.body.classList.contains("arrival-page")) return () => false;
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
   const hello = el("div", "home-hello"), name = el("h2", ""), offers = el("div", "home-offers"), why = el("p", "home-offer-why");
   hello.append(name); offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.home.start.ways")); why.setAttribute("aria-live", "polite");
@@ -52,12 +51,11 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
 
   const page = () => workspace.querySelector<HTMLElement>('[data-work-surface="home"]');
   const starts = () => [...page()?.querySelectorAll<HTMLElement>('[data-home-group="start"] .home-start__row') ?? []];
-  /** Nothing is on the page and nothing has been said: it is a project's own page, alone in front. */
-  const standing = () => {
-    const home = page(), body = document.body;
-    return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && wide.matches && starts().length && body.dataset.desktopSurface === "home" && body.dataset.projectId !== PERSONAL_SPACE_PROJECT_ID
-      && !maximized() && panel.hidden && !session.curId && !session.curEvent
-      && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]"));
+  // Where the box fits changes with the window. What the first message is for does not.
+  const emptyProject = () => {
+    const home = page();
+    return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && home.querySelector("[data-empty-project]")
+      && document.body.dataset.desktopSurface === "home" && !session.curId && !session.curEvent);
   };
   /** At rest the line says nothing: the page's own help stands where it always does. */
   const rest = () => { why.replaceChildren(); };
@@ -136,7 +134,8 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   const paint = () => {
     queued = false;
     if (signal.aborted) return;
-    const next = standing();
+    const next = wide.matches && !maximized() && panel.hidden && emptyProject()
+      && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]");
     // While the window is still opening, the bar's pieces are moving into place (craft-bar-in), and what is fixed inside a moving piece is
     // held to it, not to the window: the input goes to the middle once they stand, from where it then is.
     if (next && !on) {
@@ -175,5 +174,5 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     document.body.removeAttribute("data-home-start");
   }, { once: true });
   ask();
-  return { paint: ask };
+  return emptyProject;
 }

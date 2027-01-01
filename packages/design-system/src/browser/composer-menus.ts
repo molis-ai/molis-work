@@ -116,7 +116,8 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     menu.parentElement?.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
     if (typedMenu()) activate(rows()[0]);
     else if (focus || kept) {
-      const same = active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
+      const same = active?.composerCommand !== undefined ? menu.querySelector<HTMLElement>(`[data-composer-command="${active.composerCommand}"]`)
+        : active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
         .find(row => row.dataset.composerControl === active.composerControl && row.dataset.composerOption === active.composerOption);
       (same || menu.querySelector<HTMLElement>("[data-composer-query], [role^=menuitem]:not(:disabled)"))?.focus({ preventScroll: true });
     }
@@ -237,7 +238,7 @@ export function composerMenus(c: Composer): ComposerMenus {
     const menu = addMenu();
     if (!menu) return;
     if (c.picking) return show(menu, renderComposerPick(labels, c.picking.source, c.picking.query, c.picking.found), focus);
-    const commands = options.commands ?? [];
+    const commands = (!c.typed && c.open === menu ? c.shownCommands : undefined) ?? options.commands ?? [];
     if (c.typed) return show(menu, renderComposerCommands(labels, narrowComposerCommands(commands, c.typed), options.commandMenu, !c.typed.replace(/^[/、]/u, "").trim()), false, commands);
     const sourcesPart = !c.offersSources ? ("unavailable" as const)
       : parentPicker() ? ("parent" as const)

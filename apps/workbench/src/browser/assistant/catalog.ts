@@ -1,4 +1,4 @@
-import type { AssistantMaterial, AssistantMethod, AssistantSurfaceContext } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMaterial, AssistantMethod, AssistantMethodSelection, AssistantSurfaceContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerChoiceMention, ComposerCommand } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { createChoosers } from "./choosers.js";
@@ -99,25 +99,37 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
         const changed = unread !== wasUnread || JSON.stringify(next) !== JSON.stringify(rows);
         rows = next; rowsIn = true;
         const before = input.value.slice(0, input.selectionStart ?? input.value.length);
-        if (changed && document.activeElement === input && /^[/、][^\n]{0,80}$/u.test(before))
+        // A late catalog can open an empty menu. Leave the current choice alone until the person types again.
+        if (changed && document.activeElement === input && !input.hasAttribute("aria-activedescendant") && /^[/、][^\n]{0,80}$/u.test(before))
           input.dispatchEvent(new InputEvent("input", { bubbles: true, data: before.length === 1 ? before : null, inputType: "insertText" }));
       }).finally(() => { if (seq === catalogSeq) catalog = null; });
   };
   compose.addEventListener("focusin", (event) => { if (isInput(event) || !catalogReady()) void readCatalog(); });
   compose.addEventListener("pointerenter", () => { if (!catalogReady()) void readCatalog(); });
   compose.addEventListener("input", (event) => { if (!catalogReady() && ((event as InputEvent).data === "/" || (event as InputEvent).data === "、") && isInput(event)) void readCatalog(); });
-  const choose = (material: Omit<AssistantMaterial, "material_id" | "explicit">, same: (file: AssistantMaterial) => boolean) => () => {
-    if (!tray.files.some((file) => file.kind === material.kind && same(file))) tray.files.push({ material_id: material.kind + "-" + uuid(), explicit: true, ...material });
-    materials.paintMats(); input.focus();
-  };
   type Skill = Extract<AssistantMethod, { kind: "skill" }>["skill"];
   const selectable = (skill: Skill) => skill.user_invocable && skill.state !== "off";
+  // Focus can refresh the list between showing and picking a method. @ and / attach the same live reference.
+  const choose = (method: AssistantMethodSelection) => {
+    const partition = catalogFor, revision = tray.materialRevision;
+    return () => {
+      if (!catalogReady() || partition !== catalogFor || revision !== tray.materialRevision) return;
+      const key = method.kind === "skill" ? skillSelectionKey(method.ref) : null;
+      const same = (other: AssistantMethod | AssistantMethodSelection) => other.kind === "skill"
+        ? key !== null && skillSelectionKey("skill" in other ? other.skill.ref : other.ref) === key
+        : method.kind === "role" && other.plugin_id === method.plugin_id && other.role_id === method.role_id;
+      const current = rows.find(same);
+      if (!current || (current.kind === "skill" && !selectable(current.skill))) return;
+      const title = current.kind === "skill" ? readText("workbench.assistant-composer.method-title", { name: current.skill.name })
+        : readText("workbench.assistant-composer.role-material-title", { name: current.name });
+      if (!tray.files.some(file => file.kind === "method" && file.method && same(file.method))) tray.files.push({ material_id: "method-" + uuid(), explicit: true, kind: "method", title, method });
+      materials.paintMats(); input.focus();
+    };
+  };
   const skillCommand = (skill: Skill) => ({
     slash: readText("workbench.assistant-composer.method"), icon: "list" as const,
     label: skill.name + " · " + skill.pack.title, hint: skill.description || skill.name,
-    run: choose({ kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }),
-      method: { kind: "skill", ref: skill.ref } }, file => file.method?.kind === "skill"
-        && file.method.ref.install_id === skill.ref.install_id && file.method.ref.skill_id === skill.ref.skill_id),
+    run: choose({ kind: "skill", ref: skill.ref }),
   });
   // @ and / attach the same per-message reference. Never reuse an open menu after changing space or draft.
   async function mentions(query: string, signal: AbortSignal): Promise<ComposerChoiceMention[]> {
@@ -132,13 +144,7 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
       const command = skillCommand(row.skill);
       if (needle && ![command.label, command.hint, command.slash].some(text => text.toLocaleLowerCase().includes(needle))) continue;
       result.push({ title: row.skill.name, hint: row.skill.pack.title, group: command.slash, icon: command.icon,
-        pick() {
-          // Refocusing the editor can refresh the catalog between showing and picking a choice.
-          if (!sameDraft() || !catalogReady()) return;
-          const key = skillSelectionKey(row.skill.ref);
-          const current = rows.find(item => item.kind === "skill" && skillSelectionKey(item.skill.ref) === key);
-          if (current?.kind === "skill" && selectable(current.skill)) skillCommand(current.skill).run();
-        } });
+        pick: command.run });
     }
     // Keep room for folders and search hits when the person has typed only @.
     if (!needle) result.splice(6);
@@ -151,11 +157,9 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
       label: tab.getAttribute("aria-label") || "", hint: readText("workbench.work-line.at-hand-hint"), run: () => document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: tab.dataset.sideTool } })) })) : []),
     ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
       run: () => starters.useStarter(starter) })),
-    ...(catalogReady() ? rows : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
+    ...(catalogReady() ? rows : []).filter((row) => row.kind !== "skill" || selectable(row.skill)).map((row) => {
       if (row.kind === "skill") return skillCommand(row.skill);
-      return { slash: readText("workbench.assistant-composer.role-material"), icon: "user" as const, label: row.name + " · " + row.plugin_title, hint: row.summary || row.name, run: choose({ kind: "method", title: readText("workbench.assistant-composer.role-material-title", { name: row.name }),
-        method: { kind: "role", plugin_id: row.plugin_id, role_id: row.role_id } },
-        (file) => file.method?.kind === "role" && file.method.plugin_id === row.plugin_id && file.method.role_id === row.role_id) };
+      return { slash: readText("workbench.assistant-composer.role-material"), icon: "user" as const, label: row.name + " · " + row.plugin_title, hint: row.summary || row.name, run: choose({ kind: "role", plugin_id: row.plugin_id, role_id: row.role_id }) };
     }),
     ...(catalogReady() && unread ? [{ slash: readText("workbench.assistant-composer.method"), icon: "list" as const, label: readText("workbench.assistant-composer.catalog-unread"),
       hint: readText("common.control.retry"), run: () => void readCatalog() }] : []),

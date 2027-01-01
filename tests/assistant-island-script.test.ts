@@ -445,7 +445,7 @@ test("a page suggestion stays with the document the person saw", () => {
     detail: { request_id: (event as CustomEvent).detail.request_id, object_key: id, items: [{ key: "sum", label: "总结" }] },
   })));
   document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
-  const starters = assistantModule("catalog", { document, crypto, CustomEvent, window: { setTimeout }, clearTimeout }).createStarters({
+  const starters = assistantModule("catalog", { document, crypto, CustomEvent, window: { setTimeout }, clearTimeout, queueMicrotask }).createStarters({
     signal: scope.signal, heading: { paintEmpty: noop }, tray: {}, materials: { pageCtx: () => ({ object: { id } }) }, unavailable: () => calls.push("unavailable"),
   });
   const [first] = starters.startersFor();
@@ -466,7 +466,7 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const choices = assistantModule("choosers", { document }).createChoosers({ session, targeting, getWork: () => work, island: listener,
     api: (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })) });
   const menu = assistantModule("catalog", { document }).createCatalog({
-    choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
+    choices, compose: listener, session, tray: {}, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
   });
   const checkRequests = (partition: string) => {
     const asked = pending.splice(0);
@@ -520,15 +520,15 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   shown[0].pick();
   assert.deepEqual(files.map(file => file.method.ref.skill_id), ["second", "first"]);
   files.pop();
-  const active = await menu.mentions("first", signal);
+  const active = await menu.mentions("first", signal), slash = menu.commands()[0];
   firstState = "off";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a disabled skill cannot be attached from a stale menu");
   firstState = "manual";
   install = "replacement";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a different installation cannot stand in for the original");
   const reopened = await menu.mentions("review", signal);
   tray.materialRevision++;

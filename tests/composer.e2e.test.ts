@@ -732,11 +732,11 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   await page.wait(`document.querySelector('[data-composer-source]') && document.querySelector('[data-composer-command="1"]')`);
   await page.evaluate("globalThis.composerActions.reverse(); true");
   await page.click("[data-composer-command='0']");
-  await type("/"); await type("sum");
+  await type("/"); await type("other");
   await page.wait("document.querySelectorAll('[data-composer-command]').length === 1");
   await page.evaluate("globalThis.composerActions.reverse(); true");
   await c.key();
-  assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum", "other", "sum"]);
+  assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum", "other", "other"]);
   assert.equal((await state()).text, "");
   // UIC-07 B10-R2: remounting retains the pending send; this adapter aborts on release, so its text stays for retry.
   await type("迟到的结果");

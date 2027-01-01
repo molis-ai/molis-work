@@ -1,6 +1,7 @@
 import type { Runtime } from "@prologue/sdk";
 import { isPartStep } from "../dispatch/parts.js";
 import { followedOf } from "./prologue-followed-cell.js";
+import { WORK_STEP } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 /*
  * What a step of a conversation's board is, read off the board alone: whose it is, what it stands for, and where it comes.
@@ -16,7 +17,7 @@ export const JOB = "job.";
 export const isJobStep = (node: Pick<Node, "id">) => node.id.startsWith(JOB);
 
 /** The work's own step: its rounds stand on it while the work goes on. */
-export const ROOT = "work";
+export const ROOT = WORK_STEP;
 
 export const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 

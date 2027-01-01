@@ -14,6 +14,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { assertLayoutClean, layoutFindings, type LayoutFinding } from "./fixtures/layout-audit.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -655,6 +656,13 @@ test("118-3 the coding scene is all set without a folder and without an account,
   await enter(page);
   await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
+  const send = await sendBarrier(page, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  try {
+    await click("[data-assistant-composer] [data-composer-send]");
+    const request = await send.next(), body = JSON.parse(request.request.postData!);
+    assert.deepEqual([body.text, body.materials], [firstTask, []], "the chosen setup is already in place");
+    await send.drop(request);
+  } finally { await send.close(); }
 });
 
 test("118-2 every step can be passed over: a new project starts empty, one the person has is left as it is, and the first run is kept for later", { timeout: 120_000 }, async t => {

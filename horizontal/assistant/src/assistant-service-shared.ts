@@ -181,7 +181,7 @@ export function pageEventText(event: import("./assistant-inputs.js").PageEvent):
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
   page_event?: import("./assistant-inputs.js").PageEvent;
   /** An observer of this send can wait for naming and placement without holding up the conversation. */
-  onNaming?(done: Promise<import("./assistant-send.js").DraftedWorkTitle | undefined>): void;
+  onNaming?(done: ReturnType<typeof import("./assistant-send.js").titleWork>): void;
   /**
    * The person themselves, in this conversation in the workbench: words they typed and sent, or their press of 「接着做」 on its board. Only then
    * does a Send go on with a work they stopped (S-stopped-work-reopen). Set by the panel's door, never read from HTTP input.

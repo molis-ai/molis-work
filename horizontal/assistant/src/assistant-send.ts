@@ -331,10 +331,10 @@ export type AssistantWorkTitler = (request: string, control: { locale?: UiLangua
  * Writes an automatic title on a work in the background once it is created, never holding up the Send. It writes only while the work
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
  * Whether they will go on with it is kept by the same rule, whatever it is called by then, unless somebody said so before.
- * The promise covers reading the choices and applying the answer. A failure leaves no evidence of a completed placement decision.
+ * Placement and continuing the conversation are separate decisions. A failed placement cannot erase a successful naming answer.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void, matter?: OwnMatter): Promise<DraftedWorkTitle | undefined> {
+  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void, matter?: OwnMatter): Promise<{ goes_on: boolean | undefined; placement_known: boolean } | undefined> {
   const kept = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
@@ -342,8 +342,12 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
   };
   return (async () => {
     // Without them it is still named, and stays on the line by itself.
-    let unread = false;
-    const matters = control.asked && matter ? await matter.open().catch((error: unknown) => { unread = true; failed(error); return []; }) : [];
+    let placementKnown = true;
+    const unavailable = (error: unknown) => {
+      placementKnown = false;
+      if (!control.signal.aborted) failed(error);
+    };
+    const matters = control.asked && matter ? await matter.open().catch((error: unknown) => { unavailable(error); return []; }) : [];
     control.signal.throwIfAborted();
     const drafted = await titler(request, { ...control, actorId, projectId: workPartition(work), workId: work.work_id, ...(matters.length ? { matters } : {}) });
     control.signal.throwIfAborted();
@@ -353,7 +357,8 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
     const untouched = now.title === work.title && !now.renamed, goesOn = control.asked && drafted.goes_on && now.goes_on === undefined;
     if (untouched || goesOn) store.update(actorId, work.work_id, now.revision, { ...(untouched ? { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined } : {}), ...(goesOn ? { goes_on: true } : {}) }, false);
     if (untouched && !drafted.kept) onTitle?.(drafted.title);
-    if (own && matter) await matter.put(own);
-    return unread ? undefined : drafted;
+    if (own && matter) await matter.put(own).catch(unavailable);
+    control.signal.throwIfAborted();
+    return { goes_on: drafted.goes_on, placement_known: placementKnown };
   })().catch(error => { if (!control.signal.aborted) failed(error); return undefined; });
 }

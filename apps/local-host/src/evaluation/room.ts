@@ -12,7 +12,7 @@ import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedC
 import { EvaluationBenchFailure, collectTaskWork, makingCost, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_LINE_ACTIONS, ASSISTANT_WORK_KIND, type DraftedWorkTitle } from "@molis-ai/molis-work-service-assistant";
+import { ASSISTANT_LINE_ACTIONS, ASSISTANT_WORK_KIND, type titleWork } from "@molis-ai/molis-work-service-assistant";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { learningModel } from "../memory/memory-upkeep.js";
@@ -230,7 +230,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     // A question about what becomes of the conversation has it named as in the App: that call says whether the person goes on with it, and which work item it belongs to. The others go without.
     const asks = (check: "conversation_left_open" | "conversation_in_item") => sample.expectations.some(one => one.source === "deterministic" && one.rule.check === check);
     const looksAtIt = asks("conversation_left_open"), looksWhere = asks("conversation_in_item"), titler = hostWorkTitler(home, () => heldTextGeneration(home, model));
-    let naming: Promise<DraftedWorkTitle | undefined> | undefined;
+    let naming: ReturnType<typeof titleWork> | undefined;
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
       projectTitle: async () => PROJECT_NAME, ...(looksAtIt || looksWhere ? { workTitle: titler } : {}) });
     /** As the person's own line has it. Under way or waiting for them it is on the line in any case: then what was said of it when it was named. */
@@ -333,7 +333,11 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const took_ms = Date.now() - asked;
     const title = naming && signal ? await untilAborted(naming, signal) : await naming;
     const left_open = looksAtIt && work_id !== undefined ? await leftOpen(work_id, title?.goes_on) : undefined;
-    const in_items = looksWhere && work_id !== undefined && title ? await inItems(work_id) : undefined;
+    const in_items = looksWhere && work_id !== undefined && title?.placement_known ? await inItems(work_id).catch(() => {
+      // The answer and the state of the conversation stand even when its owner cannot report the final links.
+      signal?.throwIfAborted();
+      return undefined;
+    }) : undefined;
     const view = work_id === undefined ? undefined : await service.read(work_id), session_id = view?.work.session_id, last = view?.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.

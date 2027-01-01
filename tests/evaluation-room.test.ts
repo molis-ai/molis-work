@@ -467,26 +467,31 @@ test("122-4 the room waits for the actual placement even when the reply beats th
   const name = "办志愿者答谢会", text = "起草答谢会邀请函", given = await model(t);
   const question: EvaluationSampleView = { ...sample, initial_intent: text, task: { turns: [text],
     setup: ["清点器材", name].map(title => ({ provider_id: MAINLINE_PROVIDER_ID, capability_id: mainlineItemActions.create.capability_id, input: { name: title } })) },
-    expectations: [{ expectation_id: "placement", stage: "execution", description: "Use the existing item", source: "deterministic", rule: { check: "conversation_in_item", in_item: name } }] };
-  for (const mode of ["late", "none", "unreadable", "write failed"] as const) await t.test(mode, async sub => {
+    expectations: [{ expectation_id: "placement", stage: "execution", description: "Use the existing item", source: "deterministic", rule: { check: "conversation_in_item", in_item: name } },
+      { expectation_id: "ended", stage: "execution", description: "The work is finished", source: "deterministic", rule: { check: "conversation_left_open", left_open: false } }] };
+  for (const mode of ["late", "none", "unreadable", "write failed", "read back failed", "empty read back failed"] as const) await t.test(mode, async sub => {
     const room = isolatedEvalHome(), release = Promise.withResolvers<void>();
     sub.after(() => { release.resolve(); room.remove(); });
     const server = createServer(async (request, response) => {
       let raw = "";
       request.setEncoding("utf8");
       for await (const chunk of request) raw += chunk;
-      const title = requestAsWorkTitle(raw, mode === "none" ? undefined : name);
+      const title = requestAsWorkTitle(raw, mode === "none" || mode === "empty read back failed" ? undefined : name);
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(await cogniaModelResponse(title ?? "欢迎参加答谢会！").text());
+      response.end(await cogniaModelResponse(title ? JSON.stringify({ ...JSON.parse(title), goes_on: false }) : "欢迎参加答谢会！").text());
     });
     await listen(server);
     sub.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const invoke = ActionService.prototype.invoke, read = AssistantService.prototype.read;
-    let waiting = false, replyFirst = false, placed = false;
+    let waiting = false, replyFirst = false, placed = false, failedReadBack = false;
     sub.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<typeof invoke>) {
       const [caller, action] = args;
       if (mode === "write failed" && action.capability_id === mainlineItemActions.holdsBind.capability_id) throw new Error("cannot write placement");
+      if (action.capability_id === mainlineItemActions.holdsList.capability_id && (mode === "empty read back failed" || mode === "read back failed" && placed)) {
+        failedReadBack = true;
+        throw new Error("cannot read placement");
+      }
       const answer = await invoke.apply(this, args);
       if (action.capability_id === mainlineItemActions.read.capability_id && caller.for_model) {
         if (mode === "unreadable") throw new Error("item list unavailable");
@@ -507,7 +512,11 @@ test("122-4 the room waits for the actual placement even when the reply beats th
     assert.equal(answer.ended, "finished");
     assert.equal(replyFirst, mode === "late");
     assert.deepEqual(answer.in_items, mode === "late" ? [name] : mode === "none" ? [] : undefined);
-    assert.equal(placed, mode === "late");
+    assert.equal(failedReadBack, mode === "read back failed" || mode === "empty read back failed");
+    const joined = mode === "late" || mode === "read back failed";
+    assert.equal(placed, joined);
+    // On the line a conversation in an item has no independent status, even if its final links cannot be read.
+    assert.equal(answer.left_open, joined ? undefined : false, "only the stand-alone conversation is shown as ended");
   });
 });
 

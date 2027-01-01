@@ -528,9 +528,17 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const source = $<HTMLSelectElement>("[data-knowledge-import-source]"), account = $<HTMLSelectElement>("[data-knowledge-import-connection]");
   const address = $<HTMLInputElement>("[data-knowledge-import-url]"), note = $("[data-knowledge-import-connection-note]");
   let picked: PickedFile[] = [], active: ImportBatch | null = null, sources: ImportSources | undefined, reading = 0;
+  let sourceDisabled = true, accountDisabled = true;
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
   const controls = () => {
-    submit.disabled = !!active || (kind() === "online" ? account.disabled || !account.value : !picked.length);
+    const busy = active !== null;
+    source.disabled = busy || sourceDisabled;
+    account.disabled = busy || accountDisabled;
+    address.disabled = busy;
+    dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => { input.disabled = busy; });
+    const retry = note.querySelector?.<HTMLButtonElement>("[data-molis-failure-step='retry'], [data-knowledge-import-retry]");
+    if (retry) retry.disabled = busy;
+    submit.disabled = busy || (kind() === "online" ? accountDisabled || !account.value : !picked.length);
     cancel.disabled = active?.phase === "stopping";
     cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");
     if (active) dialog.setAttribute("aria-busy", "true"); else dialog.removeAttribute("aria-busy");
@@ -562,17 +570,17 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     const rows = !sources || !offer || problem ? [] : sources.connections.filter(row => row.service_id === offer.service_id && row.state === "connected");
     showChoices(account, rows.map(row => new Option(row.display_name, row.connection_id)),
       previous ?? (rows.length > 1 ? "" : undefined), uiText.text("common.connection-slot.choose-account-connection"));
-    account.disabled = !offer || !rows.length || sources?.sources?.[offer.source] === false;
+    accountDisabled = !offer || !rows.length || sources?.sources?.[offer.source] === false;
     note.textContent = problem ? offerProblemText(problem)
       : !offer && sources?.offered.length ? ""
-      : !offer || (rows.length && account.disabled) ? uiText.text("common.error.unavailable")
+      : !offer || (rows.length && accountDisabled) ? uiText.text("common.error.unavailable")
       : rows.length ? uiText.text("workbench.import.document-read-account-needs-read-access")
       : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
     controls();
   }
   async function connections() {
     const turn = ++reading;
-    source.disabled = account.disabled = true; controls();
+    sourceDisabled = accountDisabled = true; note.textContent = ""; controls();
     try {
       const next = await request()<ImportSources>(base + "/import/sources");
       if (turn !== reading) return;
@@ -581,10 +589,20 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       showChoices(source, next.offered.map(item => new Option(globalThis.say.text(item.label_ref), item.source)),
         sources ? same?.source ?? "" : undefined, uiText.text("workbench.artifacts.error.source-required"));
       sources = next;
-      source.disabled = !next.offered.length;
+      sourceDisabled = !next.offered.length;
       showAccounts(same ? account.value : undefined);
     } catch (error) {
-      if (turn === reading) note.textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
+      if (turn !== reading) return;
+      const fallback = uiText.text("workbench.import.connection-state-cannot-be-loaded");
+      if (typeof request().show === "function") request().show(note, error, fallback, { retry: () => void connections() });
+      else note.textContent = request().text(error, fallback);
+      if (!note.querySelector?.("[data-molis-failure-step='retry']")) {
+        const retry = button(uiText.text("common.control.retry"), "mw-btn--secondary");
+        retry.dataset.knowledgeImportRetry = "";
+        retry.addEventListener("click", () => void connections());
+        note.append?.(" ", retry);
+      }
+      controls();
     }
   }
   async function importOnline() {

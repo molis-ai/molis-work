@@ -51,7 +51,7 @@ function stepOf(step: AgentToolActivity, hide: (text: string) => string, home: s
 function roundsOf(rounds: readonly (AgentRunView | AgentSavedHistoryRun)[], hide: (text: string) => string): Round[] {
   const home = homedir(), messages = agentRoundMessages(rounds);
   return rounds.map(round => {
-    const said = messages.filter(({ run, kind, text }) => run.session_id === round.ref.session_id && run.run_id === round.ref.run_id && (kind === "user" || kind === "assistant") && text.trim())
+    const said = messages.filter(({ run, kind, text, steer }) => run.session_id === round.ref.session_id && run.run_id === round.ref.run_id && (kind === "user" || kind === "assistant") && steer?.state !== "withdrawn" && text.trim())
       .map(({ kind, text, sequence }) => ({ at: sequence ?? 0, part: { said: kind === "user" ? "person" as const : "agent" as const, text: hide(text) } }));
     const done = round.activity.flatMap(step => { const line = stepOf(step, hide, home); return line ? [{ at: step.sequence ?? 0, part: { steps: [line] } }] : []; });
     const parts: Part[] = [];

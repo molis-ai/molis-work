@@ -841,6 +841,48 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   assert.equal(synthesize.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles }));
 }));
 
+test("P1-24 Pages fragment offers filter blank targets in non-object granularities while preserving objects alignment", () => withPageText("zh", ["pages"], () => {
+  const provider = "94020ba8-1177-4976-a21a-f2ee58b702e2";
+  const blocks = preparePagesFragmentOffers({
+    request_id: "r-blank",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", version: 3 },
+      granularity: "blocks",
+      targets: [
+        { kind: "text_range", role: "paragraph", text: "First paragraph" },
+        { kind: "text_range", role: "paragraph", text: "" },
+        { kind: "text_range", role: "paragraph", text: "   \t  " },
+        { kind: "text_range", role: "paragraph", text: "Second paragraph" },
+      ],
+    },
+  }, "pages_document", provider);
+  const summarize = blocks.find(item => item.offer_id === "summarize")!;
+  assert.equal((summarize.input as { text: string }).text, "[Part 1]\nFirst paragraph\n\n[Part 2]\nSecond paragraph");
+
+  const singleNonBlank = preparePagesFragmentOffers({
+    request_id: "r-single",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", version: 3 },
+      granularity: "blocks",
+      targets: [
+        { kind: "text_range", role: "paragraph", text: "Only real text" },
+        { kind: "text_range", role: "paragraph", text: "   " },
+      ],
+    },
+  }, "pages_document", provider);
+  assert.equal((singleNonBlank.find(item => item.offer_id === "summarize")!.input as { text: string }).text, "Only real text");
+
+  const allBlank = preparePagesFragmentOffers({
+    request_id: "r-empty",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", version: 3 },
+      granularity: "blocks",
+      targets: [{ kind: "text_range", role: "paragraph", text: "" }, { kind: "text_range", role: "paragraph", text: "  " }],
+    },
+  }, "pages_document", provider);
+  assert.deepEqual(allBlank, []);
+}));
+
 test("整篇: a whole-object choice stays reachable from any part of the object, grouped last, never ranked or judged", () => {
   const withWhole = [...directory(), offers(pages, "pages.whole.offers", [
     choice("summarize", "organize", "pages.ai", { granularities: ["range", "blocks", "object"] }),

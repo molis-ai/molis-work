@@ -168,7 +168,7 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   const reading = (enabled: boolean) => setServiceSwitch(host.permissions!.service, WORKFLOWS, trips.project_id, "workflows:read", enabled);
   await reading(false);
   const closed = space(await ask("en"), trips);
-  assert.deepEqual([from(closed, WORKFLOWS), closed.issues], [[], ["Workflows can't be read right now, so whether it uses this can't be checked"]]);
+  assert.deepEqual([from(closed, WORKFLOWS), closed.issues], [[], ["Workflows can’t be read right now, so its usage couldn’t be checked"]]);
   await reading(true);
 
   // Where the plugin is off it is still installed: what names it there is told, and that it is off.
@@ -181,7 +181,7 @@ test("what uses a plugin is asked in every open space as the person: its steps, 
   const { usages } = await inTrips.actions.invoke(actionUsageActions.read, { plugin_id: TODO });
   assert.deepEqual(new Set(usages.map(usage => usage.source.provider_id)), new Set([WORKFLOWS, "system.surfaces", "system.projects", "system.characters", "system.action-usages"]));
   const agent = await host.actionClient(trips.reference).invoke({ ...await host.localPersonContext(trips.reference), actor_id: "agent:runtime", audience: "agent", principal: { kind: "assistant" }, locale: "en" } as ActionCallContext, actionUsageActions.read, { plugin_id: TODO }) as ActionUsagesResult;
-  assert.ok(agent.issues.includes("Some places aren't open to you here and weren't checked"), "the assistant cannot take the sidebar's silence for an answer");
+  assert.ok(agent.issues.includes("Some locations aren’t accessible to you and weren’t checked"), "the assistant cannot take the sidebar's silence for an answer");
   const person = await host.localPersonContext();
   const refused = (caller: object, code: string) => assert.rejects(host.homeActionClient().invoke(caller as ActionCallContext, actionUsageActions.plugin, { plugin_id: TODO }), { code });
   await refused({ ...person, delegated_by: WORKFLOWS }, "actions.plugin_permission");

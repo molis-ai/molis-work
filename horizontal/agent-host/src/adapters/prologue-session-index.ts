@@ -86,6 +86,8 @@ export interface SessionIndex {
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
+    /** This round is a sub-task's and the person themselves stopped it. */
+    stopped_by_person?: true;
     /** Only this parent attempt owns these exact new-child generation facts. */
     child_openings?: ChildOpeningFact[];
     /** Per-subagent attempt ceilings and retry origins recorded under the parent attempt (BL-051). */

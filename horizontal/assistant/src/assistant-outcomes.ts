@@ -4,7 +4,7 @@ import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, ty
 import { assistantWords, assistantErrors } from "./assistant-errors.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewLaterAnswer, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewLaterAnswer, type AgentReviewRemember, type AgentReviewRequest, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
@@ -243,16 +243,17 @@ export class AssistantOutcomes {
     if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if ((input.remember || input.later?.some(({ remember }) => remember)) && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    const later = boundary?.laterSteps, sameWork = (request: AgentReviewRequest) => {
+      const current = this.store.get(this.actorId, workId);
+      if (ownerOf(current) !== request.project_id || current.session_id !== work.session_id || current.archived !== work.archived || !isDeepStrictEqual(current.executor, work.executor)) {
+        throw assistantErrors.scope("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
+      }
+    };
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
-      assertCurrent: request => {
-        const current = this.store.get(this.actorId, workId);
-        if (ownerOf(current) !== request.project_id || current.session_id !== work.session_id || current.archived !== work.archived || !isDeepStrictEqual(current.executor, work.executor)) {
-          throw assistantErrors.scope("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
-        }
-        return boundary?.assertCurrent?.(request);
-      },
+      assertCurrent: request => { sameWork(request); return boundary?.assertCurrent?.(request); },
+      ...(later ? { laterSteps: { ...(later.beforeSave ? { beforeSave: later.beforeSave } : {}), assertCurrent: request => { sameWork(request); return later.assertCurrent?.(request); } } } : {}),
     });
     if (receipt.delivery_error) {
       throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });

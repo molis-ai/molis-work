@@ -12,6 +12,7 @@ import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { askInQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { SessionAsksPort, SessionFileChange } from "@molis-ai/molis-work-service-sessions";
 import type { AgentHostComposition } from "./agent-host-composition.js";
+import { localizedToolName } from "./sessions-tool-name.js";
 
 /** No installation asks here: the Host runs the tool for the person. */
 const INSTALL_ID = "system";
@@ -42,7 +43,8 @@ export function createHostSessionAsksPort(agents: () => AgentHostComposition | u
 }
 
 async function card({ ask, session }: Put): Promise<AgentPluginReviewDocument> {
-  const { wants, reason, rest, tool: name } = ask, folder = ask.directory ?? session.directory_path, tool = externalTool(session.entry_id)?.display_name ?? session.entry_id;
+  const { wants, reason, rest, tool: name } = ask, folder = ask.directory ?? session.directory_path;
+  const tool = localizedToolName(session.entry_id, externalTool(session.entry_id)?.display_name ?? session.entry_id);
   const field = (label: `workbench.${string}`, value: string | null | undefined): PluginReviewField[] => value ? [{ label_text: word(label), value }] : [];
   const more = [...field("workbench.sessions.control.ask-reason", reason), ...field("workbench.assistant-review.field.directory", folder), ...field("workbench.sessions.control.ask-rest", rest)];
   const says = { action_text: word("workbench.sessions.control.ask-from", { title: redactSecrets(session.title ?? tool) }), boundary_text: word("workbench.sessions.control.ask-once") };

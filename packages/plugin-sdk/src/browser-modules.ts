@@ -37,6 +37,7 @@ export { bindKanban } from "./browser/kanban.js";
 export { toolPage, type ToolPageManifest } from "./browser/tool-page.js";
 
 export {
+  accessLost,
   CONTENT_TAGS,
   NON_TEXT_TAGS,
   appendMoreButton,

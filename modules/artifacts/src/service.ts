@@ -41,7 +41,7 @@ export interface ArtifactEventInput {
 export type VersionStoreKind = "artifact" | "process_item";
 
 const STORE_EVENT_REASONS: Record<VersionStoreKind, { published: string; registered: string; archived: string }> = {
-  artifact: { published: "Plugin 发布了成果", registered: "Plugin 注册了新的成果版本", archived: "成果版本已归档" },
+  artifact: { published: "插件发布了成果", registered: "插件注册了新的成果版本", archived: "成果版本已归档" },
   process_item: { published: "插件记下了过程项", registered: "插件记下了过程项的新版本", archived: "过程项版本已归档" },
 };
 

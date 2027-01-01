@@ -37,15 +37,15 @@ final class Presence {
 
     /// Called on the input queue, without main.sync or an OS prompt; the host's last status is not current authority.
     func assertInputReady() throws {
-        for (name, allowed) in permissions() where !allowed { throw HelperError("permission.\(name)", "系统权限已被收回") }
+        for (name, allowed) in permissions() where !allowed { throw HelperError("permission.\(name)", "System permission was revoked") }
         let state = presence()
         if state["locked"] as? Bool == true || state["screensaver"] as? Bool == true || state["displays_asleep"] as? Bool == true
             || state["on_console"] as? Bool != true {
-            throw HelperError("presence.unavailable", "当前用户不在可操作的电脑前")
+            throw HelperError("presence.unavailable", "Console session is locked, asleep, or not active")
         }
         guard watching else {
             emit("watch_failed", [:])
-            throw HelperError("monitor.unavailable", "原输入监视已不可用")
+            throw HelperError("monitor.unavailable", "Input monitoring is unavailable")
         }
     }
 

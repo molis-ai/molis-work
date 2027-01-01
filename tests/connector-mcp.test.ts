@@ -712,7 +712,7 @@ test("MCP failure never registers a connection or exposes server error text", as
     const figma = connectorDirectory(await homeIntegrationRegistry(temp)).find(service => service.connector_id === "figma")!.method_options!.find(method => method.kind === "mcp")!;
     assert.equal(figma.mcp?.endpoint, "http://127.0.0.1:3845/mcp");
     assert.equal(figma.login_ready, false);
-    assert.match(figma.mcp?.note ?? "", /认证方式：无需鉴权/);
+    assert.match(figma.mcp?.note ?? "", /认证方式：无需认证/);
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -2160,7 +2160,7 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       assert.ok(guide, id);
       const links = guide.links.map(({ label, url }) => ({ label: text(label), url }));
       const connectedNote = guide.connected_note === undefined ? "" : text(guide.connected_note);
-      const authentication = original.auth === "none" ? "无需鉴权" : original.auth === "oauth" ? "OAuth" : original.auth === "bearer" ? "Bearer" : "OAuth 或 Bearer";
+      const authentication = original.auth === "none" ? "无需认证" : original.auth === "oauth" ? "OAuth" : original.auth === "bearer" ? "Bearer" : "OAuth 或 Bearer";
       assert.deepEqual(actual, { kind: "mcp", links, support: "in_app",
         login_ready: !original.stdio && original.auth !== "none" && !original.endpoint.includes("{") && original.registration !== "manual",
         mcp: { endpoint: original.endpoint, client_registration: original.registration ?? "dynamic",

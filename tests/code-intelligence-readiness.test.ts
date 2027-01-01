@@ -114,7 +114,7 @@ test("CLS-03 A4 scheme A: what each language uses is among what the round was pr
   assert.match(ready, /代码理解 · 已找到 2 种语言的工具/);
   assert.deepEqual(missingLanguages({ languages: [{ language: "rust", command: "rust-analyzer", state: "ready", source: "tools" }] }), []);
   assert.match(ready, /TypeScript<\/b><span[^>]*>在本机找到 typescript-language-server/);
-  assert.match(ready, /Rust<\/b><span[^>]*>在 Molis 工具目录找到 rust-analyzer/);
+  assert.match(ready, /Rust<\/b><span[^>]*>在 Molis Work 工具目录找到 rust-analyzer/);
 
   const missing = buildCodeIntelligenceHtml({ languages: [
     { language: "typescript", command: "typescript-language-server", state: "ready", source: "this_machine" },

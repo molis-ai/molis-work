@@ -183,7 +183,7 @@ test("outside tools are gone through page by page, by their own cursor, and what
   assert.deepEqual([among.conversations.map(one => one.conversation), among.next_cursor, asked], [["s000", "k3"], null, [null, "2"]]);
   const cut = ports(1, { outside: () => { throw new DOMException("over", "TimeoutError"); } }), late = AbortSignal.timeout;
   AbortSignal.timeout = () => AbortSignal.abort();
-  try { assert.deepEqual((await cut.find({ query: "幕布", from: "outside" })).sources, [{ name: "Outside tools", looked: "not", reason: "time" }]); } finally { AbortSignal.timeout = late; }
+  try { assert.deepEqual((await cut.find({ query: "幕布", from: "outside" })).sources, [{ name: "External tools", looked: "not", reason: "time" }]); } finally { AbortSignal.timeout = late; }
 });
 
 test("a discussion with a server of its own is looked through as far as it is here, and that is said", async () => {

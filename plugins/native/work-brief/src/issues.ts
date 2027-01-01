@@ -172,8 +172,9 @@ export class IssueWriter {
     const { rhythm_id: _id, enabled: _on, ...rest } = input, asking = input.rhythm_id && input.enabled === false && !Object.values(rest).some(value => value !== undefined) ? [] : (await this.#behind(authority)).map(one => one.plugin_id);
     const { rhythm, dropped, before } = await this.ports.write(store => {
       const at = this.stamp(), before = input.rhythm_id ? store.issues.rhythm(input.rhythm_id) : null;
-      if (!before && !(input.repeat && input.length)) throw input.rhythm_id ? workBriefErrors.not_found("Rhythm not found", { key: "work-brief.error.rhythm-missing" }) : workBriefErrors.invalid("A new rhythm needs repeat and length", { key: "work-brief.error.rhythm-incomplete" });
-      const next: Rhythm = { rhythm_id: before?.rhythm_id ?? input.rhythm_id ?? this.ports.newId("rhythm"), timing: input.repeat ?? before!.timing, length: input.length ?? before!.length,
+      if (input.rhythm_id && !before) throw workBriefErrors.not_found("Rhythm not found", { key: "work-brief.error.rhythm-missing" });
+      if (!before && !(input.repeat && input.length)) throw workBriefErrors.invalid("A new rhythm needs repeat and length", { key: "work-brief.error.rhythm-incomplete" });
+      const next: Rhythm = { rhythm_id: before?.rhythm_id ?? this.ports.newId("rhythm"), timing: input.repeat ?? before!.timing, length: input.length ?? before!.length,
         focus: (input.focus ?? before?.focus ?? "").trim(), enabled: input.enabled ?? before?.enabled ?? true, for_plugins: [...new Set([...before?.for_plugins ?? [], ...asking])], created_at: before?.created_at ?? at, updated_at: at };
       store.issues.keepRhythm(next);
       // Turned off, not one that is off already: writing one now leaves its rhythm as it is.
@@ -188,6 +189,7 @@ export class IssueWriter {
   /** Left alone from now on, also by what is being written: that has read it already (C-09). Only the person's own word turns one on again. */
   async readFrom(permission: PrivateRead, on: boolean, authority: IssueAuthority): Promise<void> {
     if (on && (await this.#behind(authority)).length) throw new ActionError("actions.forbidden", "Only the person has their own content read", { text_key: "common.error.forbidden" });
+    if (on && !this.ports.holds(permission)) throw workBriefErrors.conflict("Permission is turned off in settings", { key: "work-brief.error.read-not-held" });
     const dropped = await this.ports.write(store => store.issues.setRead(permission, on) && !on ? store.issues.dropWriting() : [], { before: () => authority.beforeEffect() });
     this.ports.changed(["self"]);
     await this.#ended(dropped, authority);
@@ -532,12 +534,15 @@ export function createIssueHandlers(writer: IssueWriter, ports: IssuePorts): Act
     bindActionHandler(issueActions.remove, async ({ rhythm_id }, caller) => ({ deleted: true as const, undo: await writer.remove(rhythm_id, authorityOf(caller)) })),
     bindActionHandler(issueActions.restore, async ({ undo }, caller) => { await writer.restore(undo, authorityOf(caller)); return { restored: true as const }; }),
     bindActionHandler(issueActions.read_from, async ({ permission, on }, caller) => { await writer.readFrom(permission, on, authorityOf(caller)); return { reads: writer.reads() }; }),
-    bindActionHandler(issueActions.running, () => ports.read(store => ({ items: store.issues.rhythms().filter(rhythm => rhythm.enabled).map((rhythm): SelfRunning => {
-      const kind = kindOf(rhythm.timing), title = t.text("work-brief.rhythm.running", { name: nameOf(kind) }), last = store.lastIssue(rhythm.rhythm_id)?.brief.created_at, failed = store.issues.failed().find(run => run.rhythm_id === rhythm.rhythm_id), [now] = store.issues.writing(rhythm.rhythm_id);
-      return { id: rhythm.rhythm_id, title, when: { rule: rhythm.timing }, next_at: writer.comes(rhythm), state: "on",
-        ...(now ? { last: { at: now.started_at, state: "running" as const } } : failed && failed.started_at > (last ?? "") ? { last: { at: failed.started_at, state: "failed" as const } } : last ? { last: { at: last, state: "done" as const } } : {}),
-        open: { kind: "item", surface: WORK_BRIEF_PLUGIN_ID, id: rhythm.rhythm_id, title, label: t.text("work-brief.directory.name") }, stop: { action: { capability_id: issueActions.setEnabled.capability_id }, input: { rhythm_id: rhythm.rhythm_id, enabled: false } } };
-    }) }))),
+    bindActionHandler(issueActions.running, () => {
+      const waiting = writer.waiting();
+      return ports.read(store => ({ items: store.issues.rhythms().filter(rhythm => rhythm.enabled).map((rhythm): SelfRunning => {
+        const kind = kindOf(rhythm.timing), title = t.text("work-brief.rhythm.running", { name: nameOf(kind) }), last = store.lastIssue(rhythm.rhythm_id)?.brief.created_at, failed = store.issues.failed().find(run => run.rhythm_id === rhythm.rhythm_id), [now] = store.issues.writing(rhythm.rhythm_id), next_at = writer.comes(rhythm, waiting), active = next_at !== null || Boolean(now);
+        return { id: rhythm.rhythm_id, title, when: { rule: rhythm.timing }, next_at, state: active ? "on" : "off",
+          ...(now ? { last: { at: now.started_at, state: "running" as const } } : failed && failed.started_at > (last ?? "") ? { last: { at: failed.started_at, state: "failed" as const } } : last ? { last: { at: last, state: "done" as const } } : {}),
+          open: { kind: "item", surface: WORK_BRIEF_PLUGIN_ID, id: rhythm.rhythm_id, title, label: t.text("work-brief.directory.name") }, ...(active ? { stop: { action: { capability_id: issueActions.setEnabled.capability_id }, input: { rhythm_id: rhythm.rhythm_id, enabled: false } } } : {}) };
+      }) }));
+    }),
     bindActionHandler(issueActions.write, async ({ rhythm_id }, caller) => ({ run: lineOf(await writer.writeNow(mustRhythm(rhythm_id), authorityOf(caller))) })),
     bindActionHandler(issueActions.stop, async ({ run_id }, caller) => ({ stopped: await writer.stop(run_id, authorityOf(caller)) })),
     bindActionHandler(issueActions.take, (input, caller) => {

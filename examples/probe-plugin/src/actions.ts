@@ -25,7 +25,7 @@ export const probeActions = {
     ...base, title: "Remove a probe note", description: "Undo an unchanged probe note.", permissions: [PROBE_WRITE], input_schema: remove,
     output_schema: objectSchema({ ok: { const: true } }), invalidates: ["search"] }),
   share: createActionDefinition<InferActionInput<typeof share>, { version_uuid: string; notified: boolean }>("probe.notes.share", "local_write", {
-    ...base, scheduling: "concurrent", title: "Share a probe note", description: "Fix a version of a note and send a notification.", permissions: [PROBE_WRITE, "artifact:write", "attention:write", "notifications:write"],
+    ...base, scheduling: "concurrent", title: "Share a probe note", description: "Save a fixed version of a note and send a notification.", permissions: [PROBE_WRITE, "artifact:write", "attention:write", "notifications:write"],
     input_schema: share, output_schema: objectSchema({ version_uuid: id, notified: { type: "boolean" } }) }),
   preview: defineArtifactPreviewAction("probe.notes.preview", "Probe note", ["artifact:read"]),
   search: defineSearchEntriesAction("probe.search.entries", kinds, "Probe notes", [PROBE_READ]),

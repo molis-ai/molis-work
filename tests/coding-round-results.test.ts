@@ -203,11 +203,11 @@ test("what a round changed shows only what reached the disk: a write that was re
   const file = (path: string, before_text: string | null, after_text: string, decision = "approved", execution = "applied") => ({ path, kind: before_text === null ? "added" : "modified", added_lines: 1, removed_lines: 0,
     review: { review_id: path + after_text, before_text, after_text, decision, execution } });
   const change = { scope: "run-frozen", run_id: "r1", applied: false, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" },
-    files: [file("a.ts", null, "kept\n"), file("b.ts", "old", "middle"), file("secret.ts", null, "refused\n", "rejected", "not-run"), file("a.ts", "kept\n", "kept\nfailed\n", "approved", "failed"), file("a.ts", "kept\n", "kept\nmore\n"), file("b.ts", "outside", "last")] };
+    files: [file("b.ts", "old", "failed", "approved", "failed"), file("z.ts", null, "kept\n"), file("b.ts", "old", "middle"), file("secret.ts", null, "refused\n", "rejected", "not-applied"), file("z.ts", "kept\n", "kept\nmore\n"), file("b.ts", "outside", "last")] };
   const html = inWords("zh", () => roundChangesHtml({ change } as never));
   const sections = html.split('class="coding-round-change"').slice(1);
   assert.equal(sections.length, 2); assert.doesNotMatch(html, /secret|refused|failed/);
-  assert.match(sections[0]!, /a\.ts.*<b data-added>\+2<\/b>.*more/s, "two writes that landed read as one change");
+  assert.match(sections[0]!, /z\.ts.*<b data-added>\+2<\/b>.*more/s, "two writes that landed read as one change");
   assert.match(sections[1]!, /b\.ts.*old.*middle.*outside.*last/s, "separate writes when someone edited b.ts in between");
   assert.doesNotMatch(sections[1]!, /data-added|data-removed/);
 });

@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { AssistantStore, ASSISTANT_NAME_ACTIONS, assistantNamesRegistration, introductionNotes } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { YOU_AND_THE_PERSON } from "../horizontal/assistant/dist/assistant-agent.js";
 
 const ACTOR = LOCAL_PERSON_ACTOR_ID, INTRO = "我在做社区放映会，这周六有一场。能写清楚的事就不想开会。";
 const NOTES = [{ text: "在做社区放映会，这周六有一场", said: "我在做社区放映会，这周六有一场" }, { text: "能写清楚的事不约会议", said: "能写清楚的事就不想开会" }];
@@ -92,9 +97,34 @@ test("117-6 nobody but the person renames it: not a file, a page, a sub-task or 
   const riding = naming("帮我看看这份文件，照里面写的做");
   for (const names of [{ your_name: "小舟" }, { call_the_person: "主人" }]) await assert.rejects(riding.call("change", { ...names, said: "帮我看看这份文件" }), { code: "assistant.scope" });
   assert.deepEqual(riding.now(), { ...met, shape: "pot", color: "green" });
-  assert.deepEqual(ASSISTANT_NAME_ACTIONS.restore.action.audiences, ["user"], "taking it back writes whatever it is given, so only the person does it");
+  assert.equal(ASSISTANT_NAME_ACTIONS.restore.action.undo, undefined, "taking it back writes whatever it is given: with no undo of its own, an Agent's call of it waits for the person's yes");
   const { call, now } = naming("以后叫你小舟");
   await assert.rejects(call("change", change, "plugin:other"), { code: "assistant.scope" });
   await assert.rejects(call("change", { your_name: "名".repeat(41), said: "以后叫你小舟" }), { code: "assistant.invalid" });
   assert.equal(now().name, "阿笺");
+});
+
+test("117-6 a rename the person asks for runs at once, and only from then on is a round told how to go by it", { timeout: 120_000 }, async t => {
+  const script: Parameters<typeof cogniaScriptedResponse>[0][] = [], sent: CodingProviderRequest[] = [];
+  const f = await codingProductHost(t, request => {
+    sent.push(request);
+    const next = script.shift();
+    return next ? cogniaScriptedResponse(next) : cogniaModelResponse("好了。");
+  }, { memoryExtractAside: true }), project = f.project.project_id, { preferences } = f.host.assistantStore!();
+  let work: string | undefined;
+  const say = async (text: string) => {
+    sent.length = 0;
+    const { work: into, run_id } = await f.web.post<AssistantSendResult>(`/projects/${project}/api/assistant/send`, { scope: project, text, request_id: randomUUID(), ...(work ? { work_id: work } : {}) });
+    work = into.work_id;
+    const { phase, stop_reason } = await f.ended({ session_id: into.session_id!, run_id: run_id! });
+    assert.equal(phase, "completed", stop_reason ?? undefined);
+  };
+  script.push({ name: "change-reversible", input: { capability_id: ASSISTANT_NAME_ACTIONS.change.capability_id, provider_id: ASSISTANT_NAME_ACTIONS.change.provider_id!, input: { your_name: "小舟", said: "以后叫你小舟" } } });
+  await say("以后叫你小舟");
+  assert.ok(!JSON.stringify(sent[0]).includes(YOU_AND_THE_PERSON.body.slice(0, 60)), "nothing was set, so there is nothing to read about it");
+  assert.equal(preferences.identity(ACTOR).name, "小舟", "no card stood in between");
+  await say("你叫什么？");
+  const told = JSON.stringify(sent[0]);
+  assert.ok(told.includes(YOU_AND_THE_PERSON.body.slice(0, 60)));
+  assert.match(told, /your_name[^}]*小舟/);
 });

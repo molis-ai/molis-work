@@ -362,10 +362,10 @@ test("the files a round wrote in its folder are one row under the answer, each n
   withPageText("zh", [], () => {
     const after = (steps: Parameters<typeof presentActivity>[0], folder?: string) => readRound(presentActivity(steps, true), folder ? { folder } : {}).after, plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const two = after([wrote("1", "src/signup.js"), wrote("2", "src/limits.js"), wrote("3", "src/signup.js"), wrote("4", "src/refused.js", "failed")], "网站");
-    assert.match(plain(two), /已更新 signup\.js和limits\.js 网站 查看改动/);
+    assert.match(plain(two), /已更新 signup\.js、limits\.js 网站 查看改动/);
     assert.ok(two.includes("files:r-1@3"), "opened again after another write, it is read again");
-    assert.match(plain(after(["a", "b", "c", "d"].map(name => wrote(name, `src/${name}.js`)), "网站")), /a\.js、b\.js和c\.js 等 4 个文件/);
-    assert.match(plain(after([wrote("1", "src/index.ts"), wrote("2", "test/index.ts"), wrote("3", "./src/index.ts")], "网站")), /已更新 src\/index\.ts和test\/index\.ts 网站/, "two of one name, and one file written two ways");
+    assert.match(plain(after(["a", "b", "c", "d"].map(name => wrote(name, `src/${name}.js`)), "网站")), /a\.js、b\.js、c\.js 等 4 个文件/);
+    assert.match(plain(after([wrote("1", "src/index.ts"), wrote("2", "test/index.ts"), wrote("3", "./src/index.ts")], "网站")), /已更新 src\/index\.ts、test\/index\.ts 网站/, "two of one name, and one file written two ways");
     assert.doesNotMatch(after([wrote("1", "src/signup.js")]), /查看改动/, "a round that had no folder of its own has nothing to read them from");
   });
 });

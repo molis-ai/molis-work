@@ -12,6 +12,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { type ChangeWaitRecords, createChangeWaitRecords } from "./assistant-change-waits.js";
+import { createWaitCheckRecords, type WaitCheckRecords } from "./assistant-wait-rights.js";
 import { createFollowUpRecords, type FollowUpRecords } from "./assistant-followups.js";
 import { applySqliteBaseline, homeTransaction, type openHomeBlockDatabase, type PartitionLibrary, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -508,6 +509,8 @@ export class AssistantStore extends AssistantStoreEntries {
   readonly followUps: FollowUpRecords;
   /** What the conversations wait for that is to appear or change (`ChangeWaits`). */
   readonly changeWaits: ChangeWaitRecords;
+  /** What its rounds that wait were given of the looks at something outside (`createWaitRights`). */
+  readonly waitChecks: WaitCheckRecords;
   /** The person's conversations as the system search lists them. */
   readonly searched: AssistantSearchIndex;
   /** The state the Host last saw each work in. */
@@ -528,6 +531,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.usage = new AssistantUsageLedger(db);
     this.followUps = createFollowUpRecords(db, workId => this.emitChange(workId));
     this.changeWaits = createChangeWaitRecords(db, workId => this.emitChange(workId));
+    this.waitChecks = createWaitCheckRecords(db);
     this.searched = createAssistantSearch(db);
     this.observed = createObservedWorkStates(db, now);
     this.notices = new PersonNotices(db, { changed: () => attentionChanged(null), now });

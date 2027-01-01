@@ -464,7 +464,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
   const selectPrompt = (runId: string) => state.activeRuns.get(runId)?.selectPrompt;
   const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
-    owner: async id => (await index.read(id).catch(() => undefined))?.owner });
+    owner: async id => (await index.read(id).catch(() => undefined))?.owner, round: async (id, run) => (await index.read(id))?.attempts.find(attempt => attempt.run_id === run) });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
     async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id, let_go: attempts.flatMap(one => one.let_go ? [one.let_go.wait_id] : []) }; },

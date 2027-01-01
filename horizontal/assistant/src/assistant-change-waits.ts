@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionView, type ActionSubjectContext, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionView, type ActionSubjectContext, findSubjectReaders, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { DueEntryRecord, DueExpiredRecord, DueSubscription, ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { PluginDueEntry } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -12,6 +12,7 @@ import { ARRIVED, ARRIVED_CANNOT_TELL, ARRIVED_NONE } from "./assistant-agent.js
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { type LookReads, readThing } from "./assistant-proactive-looks.js";
 import { workPartition } from "./assistant-service-shared.js";
+import { actionKey } from "./change-undos.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { type AssistantUsageLedger, CALL_USE, callUsage } from "./assistant-usage-ledger.js";
 
@@ -49,6 +50,7 @@ export type ChangeWaitProblem = "no_model" | "failed" | "unreadable";
 export interface ChangeWait {
   readonly change_id: string;
   readonly work_id: string;
+  readonly project_id: string;
   readonly created_at: string;
   /** What has to be there, in the words of the round that waits: all it is judged by. */
   readonly waits_for: string;
@@ -57,7 +59,10 @@ export interface ChangeWait {
   readonly title?: string;
   /** The owner's words for where the one object stands that end the wait, without a model. */
   readonly states?: readonly string[];
-  /** What the round that waits could do (`assistant-given.ts`): the one that goes on from it can do nothing else, whatever was let since. */
+  /**
+   * What the round that waits could do (`assistant-given.ts`): the one that goes on from it can do nothing else, whatever was let since. What the person took back
+   * while it waited is out of it for good (`createWaitRights`).
+   */
   readonly given: readonly string[];
   /** What changed and has not been looked at. */
   readonly pending: readonly Came[];
@@ -114,7 +119,7 @@ export interface ChangeWaitsPorts {
     last(partitionId: string, subject: Subject): ObjectChange | undefined;
     attach(owner: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void }): () => void;
   };
-  /** The project's own objects, as the person has them: which kinds tell of their changes. */
+  /** What of the project lists its objects and what reads one, as the person has them: which kinds tell of their changes, and what there is to take back. */
   kinds(work: StoredWork): Promise<readonly ActionView[]>;
   /** What the round under way may do at most, by the names of `assistant-given.ts`. */
   given(work: StoredWork): Promise<readonly string[]>;
@@ -130,6 +135,10 @@ export interface ChangeWaitsPorts {
   judge(work: StoredWork): AgentJudgment | undefined;
   /** Whether the person holds back all that runs by itself where the work is: nothing is judged meanwhile. */
   paused(work: StoredWork): boolean;
+  /** From here on it is noticed when the person takes one of these back (`createWaitRights`). */
+  hold(projectId: string, names: readonly string[]): void;
+  /** Ends these waits of the work and tells the person: what they were to be read by was taken back. */
+  end(work: StoredWork, changeIds: ReadonlySet<string>): Promise<void>;
   /** Has the work asked about once more whether it may go on from what is here. */
   goOn(work: StoredWork): void;
   /** How long changes that come together are gathered. */
@@ -142,6 +151,7 @@ const keyOf = ({ plugin_uuid, kind, id }: Subject) => JSON.stringify([plugin_uui
 /** The same change of the same object: changed once more, it is another. */
 const same = (one: ObjectChange) => (other: ObjectChange): boolean => one.at === other.at && keyOf(one.subject) === keyOf(other.subject);
 const objectOf = ({ subject, what, state, at }: ObjectChange, title?: string): ChangeWaitObject => ({ subject, ...(title ? { title } : {}), what, ...(state === undefined ? {} : { state }), at });
+const nameOf = ({ capability_id, provider }: ActionView): string => actionKey({ capability_id, provider_id: provider.provider_id });
 const isOne = (to: DueSubscription["to"]): to is Extract<DueSubscription["to"], object> & { readonly id: string } => to !== "project" && to.id !== undefined;
 /** Each object once, as it last changed; one that is new since it was last looked at stays new. */
 const merged = (pending: readonly Came[], more: readonly ObjectChange[]): Came[] => {
@@ -209,8 +219,10 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   /** What the Assistant may read there now. */
   async function access(work: StoredWork) {
     const reads = await ports.reads(work), views = await reads?.discover() ?? [], readers = ({ plugin_uuid, kind }: Subject) => findSubjectReaders(views, kind, { plugin_id: plugin_uuid });
-    return { reads, views, /** Nobody here reads things of its kind at all. */ unreadable: (subject: Subject) => !!reads && !readers(subject).length,
-      may: (subject: Subject) => !ports.keptFromAi(work, subject) && readers(subject).some(view => view.availability.available) };
+    /** Read by what the round that waits was given and was not taken back since, whatever else may be read by now. */
+    const withGiven = (given: readonly string[], subject: Subject) => readers(subject).filter(view => given.includes(nameOf(view)));
+    return { reads, views, withGiven, /** Nobody here reads things of its kind at all. */ unreadable: (subject: Subject) => !!reads && !readers(subject).length,
+      may: (subject: Subject, given?: readonly string[]) => !ports.keptFromAi(work, subject) && (given ? withGiven(given, subject) : readers(subject)).some(view => view.availability.available) };
   }
 
   /** What may be read and what is still waited for, as it stands now. */
@@ -294,7 +306,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       if (paused) { remind(wait, partition, at); continue; }
       if (!came) continue;
       // Where the one object stands is told only to who may read it.
-      if (isOne(wait.to) && !came.may(wait.to)) { if (wait.again_at && wait.again_at > at) remind(wait, partition, wait.again_at); else again(wait, partition, "unreadable"); continue; }
+      if (isOne(wait.to) && !came.may(wait.to, wait.given)) { if (wait.again_at && wait.again_at > at) remind(wait, partition, wait.again_at); else again(wait, partition, "unreadable"); continue; }
       const left = plain(wait, partition);
       if (left?.again_at && left.again_at > at) remind(left, partition, left.again_at);
       else if (left) due_now.push(left);
@@ -318,7 +330,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       for (let from = 0; from < changes.length; from += AT_ONCE) {
         const batch = changes.slice(from, from + AT_ONCE).filter(change => left().some(wait => wait.pending.some(same(change))));
         if (!batch.length) continue;
-        const { reads, views, unreadable } = await access(work), things: Thing[] = [], gone: ObjectChange[] = [], nobodys: ObjectChange[] = [];
+        const { reads, views, unreadable, withGiven } = await access(work), things: Thing[] = [], gone: ObjectChange[] = [], nobodys: ObjectChange[] = [];
         for (const [index, { change, context }] of (await Promise.all(batch.map(async change => ({ change, context: change.what === "gone" || ports.keptFromAi(work, change.subject) ? "gone" as const
           : reads && await readThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid) })))).entries()) {
           if (context === "gone") gone.push(change);
@@ -326,7 +338,11 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           else if (unreadable(change.subject)) nobodys.push(change);
         }
         // What was deleted since, or is kept from AI, is nothing that came; nor, where anything in the project may be it, what nobody here can read.
-        for (const wait of left()) { const nothing = wait.to === "project" ? [...gone, ...nobodys] : gone; if (nothing.length) looked(wait, nothing); }
+        // Nor what the round that waits was not given to read, though somebody reads it.
+        for (const wait of left()) {
+          const not_given = batch.filter(({ subject }) => !unreadable(subject) && !withGiven(wait.given, subject).length), nothing = [...gone, ...wait.to === "project" ? [...nobodys, ...not_given] : []];
+          if (nothing.length) looked(wait, nothing);
+        }
         if (things.length) await judge(work, judgment, left().map(wait => ({ ...wait, pending: changes.filter(one => wait.pending.some(same(one))) })), things, so_far);
       }
       if (so_far.alone.size) {
@@ -407,9 +423,20 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       await beforeEffect();
       const to: DueSubscription["to"] = owner ? { plugin_uuid: owner.plugin_uuid, kind: owner.kind, ...(id === undefined ? {} : { id }) } : "project";
       const change_id = randomUUID();
-      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(title ? { title } : {}), ...(states?.length ? { states: [...states] } : {}), given, pending: [], declined: [] });
+      records.add({ change_id, work_id: work.work_id, project_id: partition, created_at: now().toISOString(), waits_for, to, ...(title ? { title } : {}), ...(states?.length ? { states: [...states] } : {}), given, pending: [], declined: [] });
+      ports.hold(partition, given);
       due.subscribe(partition, change_id, { to, ...(since ? { since } : {}), not_of: work.work_id, ...QUIET });
       return { change_id };
+    },
+
+    /** What its waits were given is less now: one that can be read by nothing that is left of it is over, and giving it again brings it not back. */
+    async rightsChanged(workId: string): Promise<void> {
+      const work = workOf(workId), waits = records.of(workId).filter(({ answer }) => !answer);
+      if (!work || !waits.length) return;
+      // What nobody reads just now, as its plugin is off or being updated, was not taken back.
+      const views = await ports.kinds(work), readable = views.filter(({ action }) => isSubjectReader(action));
+      const over = waits.filter(({ to, given }) => { const readers = to === "project" ? readable : findSubjectReaders(views, to.kind, { plugin_id: to.plugin_uuid }); return readers.length > 0 && !readers.some(view => given.includes(nameOf(view))); });
+      if (over.length) await ports.end(work, new Set(over.map(({ change_id }) => change_id)));
     },
 
     /** What a round that goes on from these may do at most: what every round that began one of them could. */
@@ -445,6 +472,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         if (!wait.answer) due.subscribe(workPartition(work), wait.change_id, { to: wait.to, since: { at: wait.created_at }, not_of: wait.work_id, ...QUIET });
         soon(wait.work_id);
       }
+      // What was taken back just before the Host stopped.
+      for (const workId of new Set(records.all().map(({ work_id }) => work_id))) void queue.run(workId, () => this.rightsChanged(workId)).catch(error => { if (!stopped.signal.aborted) failures.failed(workId, error); });
       return off;
     },
     close(): void { stopped.abort(); for (const timer of gathering.values()) clearTimeout(timer); gathering.clear(); },

@@ -86,6 +86,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   due?: AssistantFollowUpPorts<StoredWork>["due"];
   /** The same registry's entries for what the conversations wait for that is to appear or change; without it nothing can be watched. */
   changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
+  /** Told as the person takes a permission back, whosever it was; answers how to stop. */
+  onRevoked?(listener: () => void): () => void;
   /** What of the side panel the person lets their AI use now. */
   surfaces?(): readonly import("./assistant-given.js").Surface[];
   /** One short judgment on the person's default text model, told apart from any round. None: no text model is set up. */
@@ -267,6 +269,9 @@ export const conversationWork = ({ work_id }: Pick<StoredWork, "work_id">): Piec
 
 /** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`, those a plugin makes for one of them too). */
 export const callingWork = (context: { readonly audit_actor_id?: string }): string | null => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
+
+/** Whether its conversation may wait for anything and go on by itself: one that is put away, stopped or not its own waits for nothing. */
+export const mayWait = (work: StoredWork): boolean => !work.archived && work.continuation_hold !== "stopped" && work.executor.kind === "assistant" && !work.reply_target;
 
 /** The partition chosen at work creation (spec R15). */
 export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {

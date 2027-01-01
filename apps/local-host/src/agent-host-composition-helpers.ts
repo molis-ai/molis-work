@@ -34,7 +34,7 @@ import {
 } from "@molis-ai/molis-work-service-models";
 import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
-import { agentContinuationStarts, workAuthorityCheck } from "./agent-continuation-starts.js";
+import { agentContinuationStarts, keptRoundsCheck, workAuthorityCheck } from "./agent-continuation-starts.js";
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
 import type { AgentWorks } from "./agent-works.js";
@@ -192,6 +192,7 @@ export function hostConditionChecks(options: AgentHostCompositionOptions, agentH
       return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },
     owned: [...assistantConnectionCheckers(home, options.localHost), externalSessionWait(options.localHost)],
+    given: keptRoundsCheck(options.localHost, async session_id => (await agentHost.adapter("prologue").readSession({ runtime_id: "prologue", session_id })).owner.plugin_id === ASSISTANT_PLUGIN_ID),
     // A job a plugin's conversation started is looked at as a round there could now, while that plugin runs; before that the look is not known yet.
     workAuthority: async at => {
       const session_id = conversationOfJob(at.node_id);

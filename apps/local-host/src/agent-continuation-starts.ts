@@ -111,6 +111,7 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
 
 // ── Background work authority lookup (S-27) ──────────────────────────────────────────────────────────────────────────
 
+type KeptRoundsPort = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["given"]>;
 type WorkAuthorityResolver = (at: { taskboard_id: string; node_id: string }) => Promise<{ actions: { client: AgentActionClient } } | undefined>;
 
 const workAuthorityResolvers = new WeakMap<object, WorkAuthorityResolver>();
@@ -128,6 +129,24 @@ export function workAuthorityCheck(owner: object): WorkAuthorityResolver {
     return resolve(at);
   };
 }
+
+// ── What the Assistant's rounds were given of the looks they wait on (S-27) ───────────────────────────────────────────
+
+const keptRounds = new WeakMap<object, KeptRoundsPort>();
+export function registerKeptRounds(owner: object, port: KeptRoundsPort): () => void {
+  keptRounds.set(owner, port);
+  return () => { if (keptRounds.get(owner) === port) keptRounds.delete(owner); };
+}
+/** The runtime's `checks.given` for `owner`: a conversation of anybody else's is nobody's here, and before the Assistant is there its looks cannot be told yet. */
+export const keptRoundsCheck = (owner: object, isAssistants: (sessionId: string) => Promise<boolean>): KeptRoundsPort => ({
+  keep: (round, look) => keptRounds.get(owner)?.keep(round, look),
+  async of(round) {
+    const port = keptRounds.get(owner);
+    if (port) return port.of(round);
+    if (await isAssistants(round.session_id)) throw new ActionError("actions.service_unavailable", "The Assistant is not there yet", { text_key: "common.error.unavailable" });
+    return undefined;
+  },
+});
 
 // ── Round skill catalog & delegation binding (S-skill-catalog, S-skill-delegation) ───────────────────────────────────
 

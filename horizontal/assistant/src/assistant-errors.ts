@@ -123,6 +123,7 @@ export type SavedFailure = ReturnType<typeof savedFailure>;
 export const handoffBlocked = (title: string, failure: SavedFailure, waited?: boolean) =>
   ({ ...assistantWords(waited ? "workbench.assistant-notice.waited-blocked" : "workbench.assistant-notice.handoff-blocked", { title }), failure });
 /** What it waited for is here, and the person has said something since that nobody has read: that may be just what changes it. */
+export const waitTakenBack = (title: string) => assistantWords("workbench.assistant-notice.waited-revoked", { title });
 export const unreadFirst = (title: string) => assistantWords("workbench.assistant-notice.waited-unread", { title });
 
 export const roundLimit = (count: number) => assistantWords("workbench.assistant-notice.handoff-auto-limit", { count });

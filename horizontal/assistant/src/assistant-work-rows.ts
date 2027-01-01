@@ -4,7 +4,7 @@ import type { StoredWork } from "./assistant-store.js";
 import { dropUndos } from "./change-undos.js";
 
 /** Everything a work keeps under its id, the work last. Reported usage stays in the person's daily statistics. */
-const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_work_cards", "assistant_followups", "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_change_waits", "assistant_works"] as const;
+const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_work_cards", "assistant_followups", "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_change_waits", "assistant_wait_checks", "assistant_works"] as const;
 
 /** Which account a work uses for each kind of service, as the person chose it there. */
 export const workConnectionsKey = (workId: string) => `connection-choice:${workId}`;

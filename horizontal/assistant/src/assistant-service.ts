@@ -1,6 +1,6 @@
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, SUBJECT_REFERENCE_TYPE, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -15,7 +15,7 @@ import { AssistantMaterialAccess, checkMaterialEdition } from "./assistant-attac
 import { AssistantContinuations } from "./assistant-continuations.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { waitTakenBack, assistantErrors } from "./assistant-errors.js";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import { AssistantFollowUps } from "./assistant-followups.js";
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
@@ -34,10 +34,11 @@ import { type ChangeWaits, createChangeWaits } from "./assistant-change-waits.js
 import { createProactiveLooks, type ProactiveLooks } from "./assistant-proactive-looks.js";
 import { createScheduledWorks, type ScheduledWorks } from "./assistant-scheduled.js";
 import { chooseCharacter, defaultCharacter, executeAssistantSend, type CreateWorkFn } from "./assistant-send.js";
-import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
+import { assertSendCurrent, checkText, mayWait, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { givenNow } from "./assistant-given.js";
+import { createWaitRights, type WaitRights } from "./assistant-wait-rights.js";
 import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
@@ -234,6 +235,7 @@ export class AssistantService extends AssistantRuntimeOperations {
   readonly gate: ProactiveGate;
   /** What the conversations wait for that is to appear or change (120-4). */
   readonly changeWaits: ChangeWaits;
+  readonly waitRights: WaitRights;
   /** What a conversation needs that a plugin has a piece of its work done in (`hostedPlace`). */
   readonly hosted: HostedPlacePorts;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
@@ -266,7 +268,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtasks: this.subtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, looks: this.looks, gate: this.gate, changeWaits: this.changeWaits, hosted: this.hosted } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtasks: this.subtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, looks: this.looks, gate: this.gate, waitRights: this.waitRights, changeWaits: this.changeWaits, hosted: this.hosted } = wired);
   }
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId).filter(work => !work.look), this.ports, this.reads, this.notices); }
@@ -460,7 +462,7 @@ function wireAssistantCollaborators(
     handedBack: (...args) => delegations.handedBack(...args), nothingBack: (...args) => delegations.nothingBack(...args),
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, "host", current, undefined, undefined,
       { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from }), ...givenBy(from.changes) })),
-    changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); ports.roundOver?.(work.work_id); changeWaits.soon(work.work_id); void delegations.roundEnded(current).catch(() => undefined); } });
+    changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); ports.roundOver?.(work.work_id); changeWaits.soon(work.work_id); void continuations.waits(current).then(waits => store.waitChecks.keepOnly(work.work_id, waits.flatMap(({ wait }) => wait.run_id ?? []))).catch(() => undefined); void delegations.roundEnded(current).catch(() => undefined); } });
   const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
     personUndo: (work, view, output) => service.outcomes.recordUndo(work, view, output),
@@ -531,7 +533,12 @@ function wireAssistantCollaborators(
   /** What the Assistant itself may read there now, with no round behind it. */
   const onlyReads = async (work: StoredWork) => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME);
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
-    kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length)) ?? [],
+    kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
+    hold: (projectId, names) => { for (const name of names) waitRights.hold(projectId, name); },
+    end: async (work, ids) => {
+      const ended = await continuations.withdraw(work, "The user took back the permission it was to be read with", { beforeEffect: async () => background.signal.throwIfAborted(), assertCurrent: () => background.signal.throwIfAborted() }, ({ wait }) => wait.conditions.some(({ change_id }) => change_id !== undefined && ids.has(change_id)));
+      if (ended.length) service.notices.held(work, waitTakenBack(work.title));
+    },
     given: async work => givenNow(store.get(actorId, work.work_id), await ports.authority(work), RUNTIME, { remembers: memory.remembering(work)?.incognito === false, surfaces: ports.surfaces?.() ?? [] }),
     reads: onlyReads, keptFromAi: (work, { kind, id }) => ports.keptFromAi?.(workPartition(work), { kind, id }) ?? false, paused, goOn: work => { void continuations.again(work).catch(error => hostLog.warn("assistant", "waited_not_asked_again", error)); }, judge: work => ports.judge?.(work),
     standing: async work => {
@@ -540,6 +547,15 @@ function wireAssistantCollaborators(
       return { open: new Set(waits.map(one => one.change_id)), waiting: new Set(waits.filter(one => one.waiting).map(one => one.change_id)), under_way: !!latest && !agentRoundOver(latest) };
     } });
   continuations.signal.addEventListener("abort", () => changeWaits.close(), { once: true });
+  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, authority: (work, run_id) => ports.authority(work, { source: "host", goes_on_from: [run_id] }),
+    workOf: session_id => {
+      const work = store.ofSession(actorId, session_id);
+      if (work && !mayWait(work)) throw new ActionError("actions.forbidden", "This conversation waits for nothing", { text_key: "workbench.assistant.error.work-unavailable" });
+      return work;
+    } });
+  waitRights.began();
+  const stopHearing = ports.onRevoked?.(() => { for (const workId of waitRights.takenBack()) void changeWaits.rightsChanged(workId).catch(error => hostLog.warn("assistant", "waits_not_ended", error)); });
+  if (stopHearing) continuations.signal.addEventListener("abort", stopHearing, { once: true });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), inLine: work => delegations.inLine(work), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
@@ -608,7 +624,7 @@ function wireAssistantCollaborators(
   store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),
     send: (...args) => service.send(...args), takeBack: (...args) => service.takeBack(...args) });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, looks, gate, changeWaits, hosted: forPlugins };
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, looks, gate, waitRights, changeWaits, hosted: forPlugins };
 }
 
 /**

@@ -131,7 +131,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
           const req = input instanceof Request ? input : null;
           const u = new URL(req ? req.url : String(input), location.href);
           const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
-          if (u.origin === origin && u.pathname === '/api/sessions/suggest') window.suggestionRequests = (window.suggestionRequests ?? 0) + 1;
+          if (u.origin === origin && u.pathname.endsWith('/api/sessions/suggest')) window.suggestionRequests = (window.suggestionRequests ?? 0) + 1;
           if (u.origin === origin && m === 'GET') {
             if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
             if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));

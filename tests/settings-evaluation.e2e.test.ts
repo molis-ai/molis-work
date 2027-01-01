@@ -1,21 +1,24 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import type { EvaluationRoundDetail, EvaluationRunView, EvaluationSampleListOutput } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { madePlugin, STUDIO_RESULTS, studioId, studioRound, studioRun } from "./fixtures/evaluation-studio-results.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // 63-2b: 设置 › 评测. Its program is fetched only by a page that shows it; a question of the person's own is kept word for word as they wrote it
 // (decision 91), and a round starts with what the sentence above its button says.
 
-// Keep the dedicated browser requirement and the previous ChromeHarness command timeout.
-const chrome = sharedGoalChrome({ executable: requiredHeadlessTestBrowser, commandTimeoutMs: 20_000 });
+// Share only a successful launch. ChromeHarness owns the profile, including cleanup on interruption.
+let browser: ChromeHarness | undefined;
+after(() => browser?.close());
 
 async function evaluationPage(t: TestContext, width = 1280, height = 860) {
   const home = await serveHomeRuntime(t);
-  const browser = await chrome.harness();
-  assert.ok(browser);
+  if (!browser || browser.ended) {
+    await browser?.close();
+    browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  }
   const context = await browser.context();
   t.after(() => context.close());
   const page = await context.page();

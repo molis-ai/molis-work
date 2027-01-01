@@ -39,7 +39,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
-import { subscribeShellEvents } from "../shell-event-stream.js";
+import { changedElsewhere, subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
@@ -395,17 +395,8 @@ function mountMainlineWidgets(
             heardElsewhere: (run) =>
               void subscribeShellEvents({
                 frame(frame) {
-                  if (frame.kind === "reset") run(null);
-                  // A late answer is for the project that asked, and no change of its own.
-                  else if (
-                    frame.partition_id !== null &&
-                    frame.partition_id !== page.project.project_id &&
-                    (frame.kind === "attention" ||
-                      (frame.kind === "invalidate" &&
-                        frame.topics.includes("mainline") &&
-                        frame.reader_partition_id === undefined))
-                  )
-                    run(frame.partition_id);
+                  const changed = changedElsewhere(frame, page.project.project_id);
+                  if (changed !== undefined) run(changed);
                 },
               }),
             column: {

@@ -767,6 +767,8 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       sessions = next; redraw();
     } catch (error) {
       if (signal.aborted || seq !== sessionsSeq) return;
+      // Nothing says it again: what was not read is asked for once more a little later.
+      sessionsMissed = true; clearTimeout(sessionsAgain); sessionsAgain = window.setTimeout(sessionsSeen, 60_000);
       if (!unsafeError(error) || sessions === undefined) return;
       sessions = undefined; if (visible()) redraw();
     } finally {
@@ -801,14 +803,14 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   }
   const life = new AbortController();
   cleanups.push(() => life.abort());
-  // The Host looks at the sessions and says when what is new in them changed. Nobody sees a page in the background: it reads them once it is looked at again.
-  let sessionsMissed = false;
+  // The Host looks at the sessions and says when anything this page shows of them changed. Nobody sees a page in the background: it reads them once it is looked at again.
+  let sessionsMissed = false, sessionsAgain = 0;
   const sessionsChanged = () => { sessionsMissed = document.hidden || !visible(); if (!sessionsMissed) void readSessions(); };
   const sessionsStream = subscribeShellEvents(platformChangeReader("sessions", sessionsChanged, undefined, host.projectKey));
   const sessionsSeen = () => { if (sessionsMissed) sessionsChanged(); };
   document.addEventListener("visibilitychange", sessionsSeen, { signal: life.signal });
   document.addEventListener("molis-work:place-changed", sessionsSeen, { signal: life.signal });
-  life.signal.addEventListener("abort", () => { sessionsStream.close(); sessionsRead?.abort(); sessionsRead = null; });
+  life.signal.addEventListener("abort", () => { clearTimeout(sessionsAgain); sessionsStream.close(); sessionsRead?.abort(); sessionsRead = null; });
   const clearSessionsAndReload = () => {
     sessionsRead?.abort(); sessionsRead = null; sessionsSeq++;
     if (sessions !== undefined) { sessions = undefined; if (visible()) redraw(); }

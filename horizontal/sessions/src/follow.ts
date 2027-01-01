@@ -53,6 +53,10 @@ export class SessionFollows {
   private readonly retryAt = new Map<string, number>();
   private readonly listeners = new Set<(read: SessionNewsRead) => void>();
   private readonly checkedListeners = new Set<(project_id: string) => void>();
+  private readonly changedListeners = new Set<(project_id: string) => void>();
+  /** What the last round saw of each project's sessions, and the projects that are told of at the end of this turn. */
+  private readonly shown = new Map<string, string>();
+  private readonly telling = new Set<string>();
   private closed = false;
 
   constructor(
@@ -72,7 +76,28 @@ export class SessionFollows {
     return () => { this.checkedListeners.delete(listener); };
   }
 
-  private say(read: SessionNewsRead): void { for (const listener of this.listeners) listener(read); }
+  /**
+   * Heard once anything a page shows of a project's sessions may have changed: what is new in them, whether one is at work, its name, which there
+   * are, and whether they are followed. Once a turn for each project, however many sessions it was.
+   */
+  onChanged(listener: (project_id: string) => void): () => void {
+    this.changedListeners.add(listener);
+    return () => { this.changedListeners.delete(listener); };
+  }
+
+  private tell(project_id: string): void {
+    if (!this.telling.size) setImmediate(() => {
+      const projects = [...this.telling];
+      this.telling.clear();
+      if (!this.closed) for (const project of projects) for (const listener of this.changedListeners) listener(project);
+    });
+    this.telling.add(project_id);
+  }
+
+  private say(read: SessionNewsRead): void {
+    for (const listener of this.listeners) listener(read);
+    this.tell(read.project_id);
+  }
   private sayOf(session: StoredExternalSessionRow, project_id: string): void {
     const news = this.store.news(session.session_key);
     if (news) this.say({ session, project_id, news, added: 0 });
@@ -115,6 +140,7 @@ export class SessionFollows {
   }
 
   purgeProject(projectId: string): void {
+    this.shown.delete(projectId);
     this.stopping.get(projectId)?.abort(new Error("Project deleted"));
     this.stopping.delete(projectId);
     for (const [sessionKey, entries] of [...this.inFlight]) {
@@ -138,6 +164,7 @@ export class SessionFollows {
       await caller.beforeEffect?.();
       caller.assert_authority_current?.();
       this.store.setFollow(project_id, true, nowIso(this.ports));
+      this.tell(project_id);
       this.check(undefined, other => other !== project_id).catch(() => { /* The next round looks again. */ });
     }
     return this.view(project_id);
@@ -154,6 +181,7 @@ export class SessionFollows {
     this.stopping.get(project_id)?.abort(new Error("No longer followed"));
     this.stopping.delete(project_id);
     for (const session of await filedSessions(project_id, this.store, this.ports)) this.sayOf(session, project_id);
+    this.tell(project_id);
     return {};
   }
 
@@ -260,6 +288,9 @@ export class SessionFollows {
     for (const { project_id } of followed) {
       const sessions = await filedSessions(project_id, this.store, this.ports);
       if (signal.aborted || this.closed) return;
+      // A session can come to a stop, be renamed or go without a word that is new. What a source that did not answer holds is seen by a later round.
+      const shown = JSON.stringify(sessions.map(({ session_key, title, activity, last_activity_at }) => [session_key, title, activity, last_activity_at]));
+      if (this.shown.get(project_id) !== shown) { this.shown.set(project_id, shown); this.tell(project_id); }
       if (this.store.follow(project_id)?.following && !sessions.some(one => this.looking.has(sourceKey(one.entry_id, one.location_key)))) {
         this.store.followChecked(project_id, nowIso(this.ports));
         for (const listener of this.checkedListeners) listener(project_id);

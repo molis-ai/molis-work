@@ -18,6 +18,18 @@ export function platformChangeReader(topic: PlatformShellTopic, refresh: () => v
   };
 }
 
+/**
+ * Which other project this word is a change of, for the page of `own` that shows theirs too: one by its id, `null` for any (the stream lost track, or
+ * who says it names none: the Assistant's store holds the work of every project), nothing where it is no change of theirs.
+ */
+export function changedElsewhere(frame: ShellEventFrame, own: string): string | null | undefined {
+  if (frame.kind === "reset") return null;
+  if (frame.kind === "attention") return frame.partition_id === own ? undefined : frame.partition_id;
+  // A late answer is for the project that asked, and no change of its own.
+  const told = frame.kind === "directory" || frame.kind === "invalidate" && frame.topics.includes("mainline") && frame.reader_partition_id === undefined;
+  return told && frame.partition_id !== null && frame.partition_id !== own ? frame.partition_id : undefined;
+}
+
 function parseShellCursor(value: string | null | undefined): [string, number] | null {
   if (typeof value !== "string") return null;
   const sep = value.indexOf(":");

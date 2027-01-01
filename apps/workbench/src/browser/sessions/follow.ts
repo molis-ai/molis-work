@@ -102,15 +102,15 @@ export function createSessionFollow({ el, projectId, shown, scope, changed, look
     // Before it is turned on, this is only what turning on will do.
     else if (input.dataset.followSwitch === "ai") { if (view?.since) void change(() => allow(input.checked)); else offerAi = input.checked; }
   }, { signal });
-  // Each time the Host has looked at the sessions, and not in between. A page nobody sees then reads them once it is before the person again.
+  // Each time the Host has looked at the sessions or something of them changed, and not in between. A page nobody sees then reads them once it is before the person again.
   let missed = false;
   const checked = () => {
     missed = document.hidden || !el.isConnected || !!el.closest("[data-surface-pool]");
-    if (missed || !view?.following || busy) return;
+    if (missed || !view || busy) return;
     void look().then(ok => { if (ok !== false) return refresh(); });
   };
   const caughtUp = () => { if (missed) checked(); };
-  const stream = subscribeShellEvents(platformChangeReader("sessions-checked", checked, undefined, projectId));
+  const stream = subscribeShellEvents(platformChangeReader("sessions-checked", checked, frame => frame.kind === "platform" && frame.topic === "sessions" && frame.partition_id === projectId, projectId));
   document.addEventListener("visibilitychange", caughtUp, { signal });
   document.addEventListener("molis-work:place-changed", caughtUp, { signal });
   signal?.addEventListener("abort", () => stream.close(), { once: true });

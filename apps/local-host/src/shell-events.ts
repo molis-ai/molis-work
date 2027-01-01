@@ -438,6 +438,9 @@ export class ShellEvents {
     const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
     // A hint pictures a move as it happens: a page that comes back later is never shown it, and it takes no place in the replay window.
     if (frame.kind !== "transfer_hint") {
+      // A platform word says only that its topic may have changed: of several a page missed, the last says it all, and the window stays for the rest.
+      const earlier = frame.kind === "platform" ? this.history.findIndex(({ frame: one }) => one.kind === "platform" && one.topic === frame.topic && one.partition_id === frame.partition_id) : -1;
+      if (earlier >= 0) this.history.splice(earlier, 1);
       this.history.push(entry);
       if (this.history.length > 256) this.forgotten = this.history.shift()!.frame.seq;
     }

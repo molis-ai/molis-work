@@ -586,7 +586,7 @@ test("P2-3: readLineNews and newsOfWhole return cursor: null (never 'null') when
   assert.deepEqual(populatedLines.added.map(e => e.position), ["l1"]);
 });
 
-test("the pages hear of each look at a followed project, also when nothing is new, and of none that was held back or never finished", async t => {
+test("the pages hear of each look at a followed project, also when nothing is new, and of none that was held back", async t => {
   const s = await setup(t), looked: string[] = [];
   const stop = s.service().follows.onChecked(project => { looked.push(project); });
   await s.said("one", "Said before");
@@ -603,4 +603,27 @@ test("the pages hear of each look at a followed project, also when nothing is ne
   assert.deepEqual(looked, ["web"], "no longer followed");
   stop(); await s.follow(); await s.round();
   assert.deepEqual(looked, ["web"]);
+});
+
+test("the pages hear of anything they show of a project's sessions, once however many it was: also one that comes to a stop, gets a name or leaves without a word that is new", async t => {
+  let thread = { id: "thread", title: "Check", cwd: "/tmp", updated_at: "2026-12-30T05:00:00Z", activity: "running" as "running" | "idle", parent_thread_id: null };
+  const s = await setup(t, () => ({ protocols: { codexThreadList: async () => ({ threads: [thread], next_cursor: null }), codexThreadRead: async () => ({ entries: [], activity: thread.activity, reached: "start" as const }) } }), ["codex"]);
+  const { session_key } = await s.row("thread"), changed: string[] = [], turn = () => new Promise(done => setImmediate(done));
+  const filed = (project_id: string) => s.service().attributionSet({ session_key, decision: { kind: "project", project_id } }, PERSON), since = async () => { await turn(); return changed.splice(0); };
+  await filed("web");
+  s.service().follows.onChanged(project => { changed.push(project); });
+  await s.follow(); await s.round(); await since();
+  await s.round();
+  assert.deepEqual(await since(), [], "nothing changed");
+  for (const next of [{ activity: "idle" as const }, { title: "Renamed" }]) {
+    thread = { ...thread, ...next }; s.later(5 * 60_000); await s.round();
+    assert.deepEqual([await since(), s.heard.filter(({ added }) => added).length], [["web"], 0], JSON.stringify(next));
+  }
+  await filed("other"); await s.round();
+  assert.deepEqual(await since(), ["web"], "it is filed elsewhere now");
+  await filed("web"); await s.round(); await since();
+  await s.service().follows.set({ following: false }, PERSON);
+  assert.deepEqual(await since(), ["web"]);
+  await s.service().follows.set({ following: true }, PERSON);
+  assert.deepEqual([...new Set(await since())], ["web"]);
 });

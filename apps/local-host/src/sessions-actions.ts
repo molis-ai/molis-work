@@ -139,8 +139,8 @@ export function createHostSessions(
 
   // The pages that show them read them again then, and ask nothing in between.
   service.follows.onChecked(project_id => platformChanged(homeDirectory, "sessions-checked", project_id));
+  service.follows.onChanged(project_id => platformChanged(homeDirectory, "sessions", project_id));
   service.follows.onNews(({ session, project_id, news, added }) => {
-    platformChanged(homeDirectory, "sessions", project_id);
     if (!added) return;
     try {
       liveObservation(homeDirectory)?.sink("sessions").bind({ kind: "background", entry: "background", actor_id: `tool:${session.entry_id}`, project_id }).record({

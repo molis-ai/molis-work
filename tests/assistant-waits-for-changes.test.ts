@@ -104,3 +104,24 @@ test("120-4 a wait the person calls off takes its watch along, and no conversati
   assert.match(refused, /may not|cannot|not allowed|refused|not yours/iu);
   assert.deepEqual(await c.waits(), []);
 });
+
+test("S-partition-wake-scope 120-4 what the conversation changes itself does not have it go on, and the same done by the person does", { timeout: 180_000 }, async t => {
+  const judged: string[] = [];
+  const makes = (title: string): Call => ({ name: "change-reversible", input: { capability_id: "todo.items.create", provider_id: TODO, input: { title } } });
+  const c = await world(t, [watch({ waits_for: "小王的报价", kind: "todo_item" }), waits("小王的报价"), "等着。", makes("问小王要报价"), "记下了。", "报价到了。"],
+    said => { judged.push(said); return { w1: keyOf(said, "小王的报价：三万") ?? "none" }; });
+  await c.say("小王的报价到了告诉我。");
+  await c.stands(1, "waiting");
+  await c.say("先记一条待办：问小王要报价。");
+  await c.stands(2, "waiting");
+  const db = (runningPartitionPlatformServices(c.f.home)!.due as unknown as { db: { prepare(sql: string): { all(): Record<string, unknown>[] } } }).db;
+  await until("the register has it", () => db.prepare("SELECT 1 FROM due_changes AS c JOIN due_change_works AS w USING (seq) WHERE c.subject_kind = 'todo_item' AND c.what = 'made' AND w.plugin_uuid = 'system.assistant-waits'").all().length === 1);
+  await c.quiet();
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual([judged, c.f.host.assistantStore!().changeWaits.of(c.id())[0]!.pending], [[], []], "its own to-do is nothing that came");
+  await c.call(TODO, "todo.items.create", { title: "小王的报价：三万" });
+  await c.quiet();
+  await c.stands(3, "completed");
+  assert.equal(judged.length, 1);
+  assert.ok(!judged[0]!.includes("问小王要报价"));
+});

@@ -21,8 +21,6 @@ import { type AssistantUsageLedger, CALL_USE, callUsage } from "./assistant-usag
  * changed; here it is told whether that is it: by the state its owner reports, or by one short judgment of what the Assistant may read. The runtime's look
  * only reads the answer kept here (`molis.change-arrived@1`, S-27), and the conversation goes on from its wait as from any other.
  */
-export const CHANGE_WAITS_DUE_OWNER = "system.assistant-waits";
-
 /** A while after the last change, and at most so long after the first while it goes on changing: what is being written is looked at once it is written. */
 const QUIET = { quiet_ms: 2 * 60_000, most_ms: 30 * 60_000 } as const;
 /** After "not this one" nothing more is asked of a model for it this long; what comes meanwhile is looked at together then. */
@@ -319,7 +317,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       const to: DueSubscription["to"] = owner ? { plugin_uuid: owner.plugin_uuid, kind: owner.kind, ...(id === undefined ? {} : { id }) } : "project";
       const change_id = randomUUID();
       records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(title ? { title } : {}), ...(states?.length ? { states: [...states] } : {}), pending: [], declined: [] });
-      due.subscribe(partition, change_id, { to, ...(since ? { since } : {}), ...QUIET });
+      due.subscribe(partition, change_id, { to, ...(since ? { since } : {}), not_of: work.work_id, ...QUIET });
       return { change_id };
     },
 
@@ -339,7 +337,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         const work = workOf(wait.work_id);
         if (!work) { records.drop(wait); continue; }
         // Said again as it is, which changes nothing where the register still has it.
-        if (!wait.answer) due.subscribe(workPartition(work), wait.change_id, { to: wait.to, since: { at: wait.created_at }, ...QUIET });
+        if (!wait.answer) due.subscribe(workPartition(work), wait.change_id, { to: wait.to, since: { at: wait.created_at }, not_of: wait.work_id, ...QUIET });
         soon(wait.work_id);
       }
       return off;

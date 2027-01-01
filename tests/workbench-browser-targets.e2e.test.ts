@@ -244,7 +244,9 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
       '[data-browser-action=reject]', '[data-browser-action=sites]', '.work-expand[data-dialog-open]'];
     return selectors.map(selector => {
       const target = document.querySelector(selector), box = target.getBoundingClientRect();
-      return [.1,.5,.9].flatMap(x => [.1,.5,.9].map(y => target.contains(document.elementFromPoint(box.left + x*box.width, box.top + y*box.height)))).filter(Boolean).length;
+      // A round key has no corners to reach: its nine points are taken inside the circle.
+      const at = getComputedStyle(target).borderRadius === "50%" || parseFloat(getComputedStyle(target).borderRadius) * 2 >= box.width ? [.25,.5,.75] : [.1,.5,.9];
+      return at.flatMap(x => at.map(y => target.contains(document.elementFromPoint(box.left + x*box.width, box.top + y*box.height)))).filter(Boolean).length;
     });
   })()`);
   assert.deepEqual(reachable, [9, 9, 9, 9, 9], "all three browser choices, site settings and Assistant minimise are physically reachable");

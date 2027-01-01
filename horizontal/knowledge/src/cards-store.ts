@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS knowledge_cards (
   card_id INTEGER PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, body TEXT NOT NULL,
   UNIQUE (project_id, kind, object_id)
 );
+CREATE INDEX IF NOT EXISTS knowledge_cards_excluded ON knowledge_cards (project_id) WHERE json_extract(body, '$.excluded') = 1;
 CREATE TABLE IF NOT EXISTS knowledge_usage (
   project_id TEXT NOT NULL, day TEXT NOT NULL, pieces INTEGER NOT NULL, chars INTEGER NOT NULL, extra_pieces INTEGER NOT NULL, extra_chars INTEGER NOT NULL,
   PRIMARY KEY (project_id, day)
@@ -214,8 +215,9 @@ function searchCards(index: DatabaseSync, projectId: string, query: string, limi
   if (!plan || limit < 1) return [];
   const found: KnowledgeCardMatch[] = [];
   // One pass over the ranking: `only` can pass over most of it, and a page at a time would match and rank it all again for each page.
+  // CROSS JOIN, here and below: the match is made once, not once for each card of the project.
   for (const row of prepareFtsStatement(index, `SELECT c.kind, c.object_id, c.title, c.text, bm25(knowledge_card_fts, 4.0, 1.0) AS rank FROM knowledge_card_fts
-    JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY rank, c.card_id`)
+    CROSS JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY rank, c.card_id`)
     .iterate(plan.expression, projectId) as Iterable<Row>) {
     const subject = { kind: String(row.kind), id: String(row.object_id) };
     if (only && !only(subject)) continue;
@@ -230,7 +232,7 @@ function searchCards(index: DatabaseSync, projectId: string, query: string, limi
 function relatedToCards(index: DatabaseSync, projectId: string, query: string, limit: number, only?: (subject: ActionSubject) => boolean): ActionSubject[] {
   const plan = relatedQueryPlan(query), found: ActionSubject[] = [];
   if (!plan || limit < 1) return found;
-  for (const row of prepareFtsStatement(index, `SELECT c.kind, c.object_id FROM knowledge_card_fts JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid
+  for (const row of prepareFtsStatement(index, `SELECT c.kind, c.object_id FROM knowledge_card_fts CROSS JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid
     WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY bm25(knowledge_card_fts, 4.0, 1.0), c.card_id`).iterate(plan, projectId) as Iterable<Row>) {
     const subject = { kind: String(row.kind), id: String(row.object_id) };
     if (only && !only(subject)) continue;

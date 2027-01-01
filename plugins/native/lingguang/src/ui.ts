@@ -96,6 +96,7 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
     .placement-bar > .placement-bar-where { max-width: none; padding: 0; color: var(--muted); }
     .placement-bar > :is(.placement-bar-access, .placement-bar-links) { display: none; }
     [data-lingguang-save-status], .lingguang-saved { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+    [data-lingguang-save-status][data-mw-state="failed"] { max-width: 100%; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
     .lingguang-saved svg { width: 12px; height: 12px; padding: 1px; border: 1px solid currentColor; border-radius: 50%; color: var(--tone-done); }
     [data-lingguang-save-status]:is(:empty, [data-mw-state=saved]), [data-lingguang-save-status][data-mw-state]:not([data-mw-state=saved]) + .lingguang-saved { display: none; }
     .mw-btn--link { padding: 0; }

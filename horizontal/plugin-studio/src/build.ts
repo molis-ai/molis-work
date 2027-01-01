@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, isDeliveredIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
@@ -85,7 +85,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | MovedProblem["code"];
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out" | MovedProblem["code"];
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -412,6 +412,7 @@ async function checkSources(root: string, out: string, authored: unknown, pages:
   // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
   if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
     text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out or shows them as they are. Give one to each that the person should read, write choices as oneOf with const and title_text, and point result_view.title_pointer at the answer itself.` });
+  for (const text of outOfReach(manifest)) result.warnings.push({ code: "assistant_left_out", file: PLUGIN_PACKAGE_FILES.manifest, text });
   // The interface asks for `zh`: a file for `zh-CN` alone answers nobody but the reader who falls back to it, and no error is read in a fallback.
   const languages = manifest.ui?.locales?.available ?? [];
   for (const tag of languages) if (tag.includes("-") && !languages.includes(tag.split("-")[0]!)) result.warnings.push({ code: "interface_text", file: `locales/${tag}.json`,
@@ -424,12 +425,34 @@ async function checkSources(root: string, out: string, authored: unknown, pages:
   }
 }
 
-/** What the actions a person may call answer with and have no word for: single values, at any depth, and the choices of one that has a word itself. */
+/**
+ * What the person can do with the plugin and their Assistant cannot. Some are the person's for a reason the Manifest shows: a part the platform asks
+ * for (`input_type`, `thread_source`, a delivered intake), and a decision of their own with what it is made from. Any other may be, which its author
+ * knows and the build does not.
+ */
+export function outOfReach(manifest: Pick<PluginManifest, "actions" | "ui">): string[] {
+  const actions = manifest.actions ?? [], decidedFrom = new Set(actions.map(({ action }) => action.trusted_decision_request?.capability_id));
+  const alone = actions.filter(({ capability_id, action }) => action.audiences.includes("user") && !action.audiences.includes("agent") && action.input_type === undefined && !action.thread_source
+    && !(action.intake && isDeliveredIntake(action.intake)) && !action.requires_trusted_decision && !decidedFrom.has(capability_id));
+  if (alone.length) return [`Only the person can use ${alone.map(({ capability_id }) => capability_id).join(", ")}: their Assistant cannot when they ask it to. Leave audiences out to open an action to both. Keep ["user"] only where an AI must not do it, and say why.`];
+  return manifest.ui.contributions.length && !actions.some(({ action }) => action.audiences.includes("agent"))
+    ? ["The page is all there is: the person's Assistant finds nothing here it could use for them. Put what the page does behind actions, also what it works out by itself, and have the page call them."] : [];
+}
+
+/** What the actions a person may call answer with and have no word for: single values, at any depth, the choices of one that has a word itself, and what holds others, which the page says them by. */
 export function answersUnnamed(manifest: Pick<PluginManifest, "actions">): { capability_id: string; unnamed: string[] }[] {
   type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly items?: Schema; readonly enum?: unknown; readonly title_text?: unknown };
-  const within = (schema: Schema | undefined, at = ""): string[] => Object.entries(schema?.properties ?? {}).flatMap(([key, one]) => one.properties || one.items ? within(one.items ?? one, `${at}${key}.`) : !one.title_text ? [`${at}${key}`] : Array.isArray(one.enum) ? [`${at}${key} (its choices)`] : []);
+  /** `whole`: this is the answer itself. The one thing in it is that thing, and the one list in it stands without its name. */
+  const within = (schema: Schema | undefined, at = "", whole = true): string[] => {
+    const parts = Object.entries(schema?.properties ?? {}), lists = parts.filter(([, one]) => one.items).length;
+    return parts.flatMap(([key, one]) => {
+      const name = `${at}${key}`, alone = whole && (one.items ? lists : parts.length) === 1;
+      if (!one.properties && !one.items) return !one.title_text ? [name] : Array.isArray(one.enum) ? [`${name} (its choices)`] : [];
+      return [...(alone || one.title_text ? [] : [name]), ...within(one.items ?? one, `${name}.`, alone && !one.items)];
+    });
+  };
   return (manifest.actions ?? []).flatMap(({ capability_id, action }) => {
-    const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer].map(one => one?.slice(1).replaceAll("/", "."));
+    const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer, action?.result_view?.truncated_pointer].map(one => one?.slice(1).replaceAll("/", "."));
     const unnamed = action?.audiences?.includes("user") && action.input_type === undefined ? within(action.output_schema as Schema | undefined).filter(name => !pointed.includes(name) && !/(?:^|\.)(?:id|next_cursor)$/u.test(name)) : [];
     return unnamed.length ? [{ capability_id, unnamed }] : [];
   });

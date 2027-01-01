@@ -1,8 +1,7 @@
-import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, numberArg, renderButton, renderMenu, renderMenuItem } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { displaySum } from "../display-sum.js";
 import type { DatasetTotal } from "../contract.js";
-import { appendMoreButton, required, textCell, uiText } from "./page.js";
+import { appendMoreButton, datasetUrl, required, uiText } from "./page.js";
 import { offerPutBack } from "./undo.js";
 import type { Column, Dataset, DatasetPage, Row } from "./types.js";
 
@@ -12,7 +11,7 @@ const emptyCells = (columns: readonly Column[]) => Object.fromEntries(columns.ma
 const unchangedLines = (before: string | undefined, value: string) => before?.replace(/\r\n?/g, "\n") === value ? before : value;
 
 const grouped = (value: number) => uiText.text("common.generated.formatted", { value: numberArg(value, "decimal") });
-function amount(sum: string): string {
+export function amount(sum: string): string {
   const figure = displaySum(sum);
   return typeof figure === "number" ? grouped(figure) : figure.decimal;
 }
@@ -39,47 +38,85 @@ function cellInput(column: Column, value: string, number: number): CellInput {
   return input;
 }
 
-function headCell(column: Column): HTMLTableCellElement {
+function headCell(column: Column, index: number): HTMLTableCellElement {
   const th = document.createElement("th");
   th.dataset.datasetColumn = "true";
   th.dataset.columnId = column.id;
   th.dataset.kind = column.type;
-  th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-fit data-column-name autocomplete="off"></textarea><div class="dataset-col-tools">'
-    + '<select class="mw-select" data-column-type>'
-    + '<option value="text">' + uiText("dataset.column.type-text") + '</option>'
-    + '<option value="number">' + uiText("dataset.column.type-number") + '</option>'
-    + '<option value="date">' + uiText("dataset.column.type-date") + '</option>'
-    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '">' + svgIcon("x") + '</button></div></div>';
-  required<HTMLTextAreaElement>(th, "[data-column-name]").value = column.name || "";
-  required<HTMLSelectElement>(th, "[data-column-type]").value = column.type || "text";
+  th.scope = "col";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.columnName = "";
+  button.value = column.name;
+  button.title = uiText.text("dataset.column.edit", { name: column.name, n: index + 1 });
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-haspopup", "dialog");
+  button.innerHTML = icon(column.type === "number" ? "hash" : column.type === "date" ? "calendar" : "text");
+  const label = document.createElement("span");
+  label.textContent = column.name;
+  button.append(label);
+  th.append(button);
   return th;
 }
 
 function tableHead(columns: readonly Column[]): HTMLTableSectionElement {
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  columns.forEach((column) => headRow.append(headCell(column)));
-  const addColumnCell = document.createElement("th");
-  addColumnCell.className = "dataset-add-column-cell";
-  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '">' + svgIcon("plus") + '</button>';
-  headRow.append(addColumnCell);
   thead.append(headRow);
+  const corner = document.createElement("th");
+  corner.setAttribute("aria-label", uiText.text("dataset.row.index"));
+  headRow.append(corner);
+  columns.forEach((column, index) => headRow.append(headCell(column, index)));
+  const add = document.createElement("th");
+  add.innerHTML = renderButton({ label: uiText.text("dataset.column.add"), icon: "plus", variant: "ghost", iconOnly: true,
+    attrs: { "data-dataset-add-column": true, "aria-haspopup": "dialog", title: uiText.text("dataset.column.add") } });
+  headRow.append(add);
   return thead;
 }
 
-function bodyRow(columns: readonly Column[], row: Row, number: number): HTMLTableRowElement {
+function rowActions(number: number, filtered: boolean): HTMLTableCellElement {
+  const cell = document.createElement("td"), id = `dataset-row-${number}`;
+  const label = uiText.text("dataset.row.actions", { row: numberArg(number, "decimal") });
+  const items = (filtered ? "" : renderMenuItem({ label: uiText.text("dataset.row.insert"), iconName: "plus", attrs: { "data-row-insert": true } }))
+    + renderMenuItem({ label: uiText.text("dataset.row.remove", { row: numberArg(number, "decimal") }), danger: true, iconName: "trash", attrs: { "data-row-remove": true } });
+  cell.innerHTML = renderButton({ label: grouped(number), variant: "ghost", attrs: { id: id + "-button", "data-row-actions": true, "data-anchored-menu": true,
+    popovertarget: id, "aria-label": label, title: label, "aria-controls": id, "aria-haspopup": "menu", "aria-expanded": "false" } })
+    + renderMenu({ items, labelledBy: id + "-button", className: "mw-anchored-menu", attrs: { id, popover: "auto" } });
+  return cell;
+}
+
+export function updateNumber(input: HTMLInputElement): void {
+  // Group exact values for reading only. Editing, selection, and saves always use the original input.
+  const display = input.nextElementSibling;
+  if (display?.matches(".dataset-number")) display.textContent = input.value ? amount(input.value) : "";
+}
+
+/** Undo may bring text back to a column now shown as a date or number. A native input would silently erase it. */
+export function drawCell(td: HTMLTableCellElement, column: Column, value: string, number: number): CellInput {
+  td.dataset.kind = column.type;
+  const input = cellInput(column, value, number);
+  td.replaceChildren(input);
+  if (input instanceof HTMLInputElement && input.type === "number") {
+    const display = document.createElement("span");
+    display.className = "dataset-number";
+    display.setAttribute("aria-hidden", "true");
+    td.append(display);
+    updateNumber(input);
+  }
+  return input;
+}
+
+function bodyRow(columns: readonly Column[], row: Row, number: number, filtered: boolean): HTMLTableRowElement {
   const tr = document.createElement("tr");
   tr.dataset.datasetRow = "true";
   tr.dataset.rowId = row.id;
+  tr.append(rowActions(number, filtered));
   columns.forEach((column) => {
     const td = document.createElement("td");
-    td.dataset.kind = column.type;
-    td.append(cellInput(column, row.cells?.[column.id] ?? "", number));
     tr.append(td);
+    drawCell(td, column, row.cells?.[column.id] ?? "", number);
   });
-  const remove = document.createElement("td");
-  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '">' + svgIcon("x") + '</button>';
-  tr.append(remove);
+  tr.append(document.createElement("td"));
   return tr;
 }
 
@@ -99,6 +136,7 @@ const sumOf = (totals: readonly DatasetTotal[], column: Column) => {
 function totalsRow(columns: readonly Column[], count: number, totals: readonly DatasetTotal[], filtered: boolean): HTMLTableRowElement {
   const line = document.createElement("tr");
   const label = uiText.text(filtered ? "dataset.total.label-all" : "dataset.total.label", { count: numberArg(count, "decimal") });
+  line.append(figure("", ""));
   columns.forEach((column, index) => {
     const sum = sumOf(totals, column);
     line.append(index ? figure(sum, column.type) : figure(sum ? `${label} · ${sum}` : label, ""));
@@ -116,8 +154,8 @@ export function installTable(page: DatasetPage): void {
 
   page.columnsFromDom = () => [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]")].map((cell, index) => ({
     id: cell.dataset.columnId ?? "",
-    name: unchangedLines(s.selected?.columns.find(column => column.id === cell.dataset.columnId)?.name, required<HTMLTextAreaElement>(cell, "[data-column-name]").value).trim() || uiText.text("dataset.column.default-name", { n: index + 1 }),
-    type: required<HTMLSelectElement>(cell, "[data-column-type]").value as Column["type"],
+    name: required<HTMLButtonElement>(cell, "[data-column-name]").value,
+    type: cell.dataset.kind as Column["type"],
     order: index + 1,
   }));
 
@@ -152,6 +190,13 @@ export function installTable(page: DatasetPage): void {
   page.renderTable = (record: Dataset) => {
     const { columns, rows, at } = record;
     const starting = !columns.length;
+    const widths = document.createElement("colgroup");
+    for (const [index, column] of [null, ...columns, null].entries()) {
+      const col = document.createElement("col");
+      col.className = !column ? "dataset-slot" : index === 1 ? "dataset-first" : column.type === "date" ? "dataset-date"
+        : column.type === "number" ? (column.name.length > 3 ? "dataset-amount" : "dataset-quantity") : "dataset-word";
+      widths.append(col);
+    }
     if (el.tableEmpty) el.tableEmpty.hidden = !starting;
     if (el.toolbar) el.toolbar.hidden = starting;
     if (starting) {
@@ -161,8 +206,8 @@ export function installTable(page: DatasetPage): void {
       return;
     }
     const body = document.createElement("tbody");
-    body.append(...rows.map((row, index) => bodyRow(columns, row, at.start + index + 1)));
-    el.tableEl.replaceChildren(tableHead(columns), body, document.createElement("tfoot"));
+    body.append(...rows.map((row, index) => bodyRow(columns, row, at.start + index + 1, Boolean(s.query))));
+    el.tableEl.replaceChildren(widths, tableHead(columns), body, document.createElement("tfoot"));
     const by = el.groupBy.value;
     el.groupBy.replaceChildren(...columns.map(column => new Option(uiText.text("dataset.group.by", { column: column.name }), column.id)));
     el.groupBy.value = columns.some(column => column.id === by) ? by : likelyGroup(columns)!.id;
@@ -176,7 +221,9 @@ export function installTable(page: DatasetPage): void {
     if (!table?.columns.length) return;
     const shown = el.tableEl.querySelectorAll("[data-dataset-row]").length, count = Math.max(table.at.row_count, table.at.start + shown);
     el.viewSwitch.querySelectorAll<HTMLElement>("[data-dataset-view]").forEach(button => button.setAttribute("aria-pressed", String((button.dataset.datasetView === "groups") === s.grouped)));
-    el.groupBy.hidden = !s.grouped;
+    required(el.workspace, "[data-group-choice]").hidden = !s.grouped;
+    required(el.workspace, ".dataset-append").hidden = s.grouped || (!shown && !s.query);
+    required(el.workspace, "[data-dataset-matches]").textContent = !s.grouped && s.query ? uiText.text("dataset.filter.matches", { count: numberArg(count, "decimal") }) : "";
     el.groupsEl.hidden = !s.grouped;
     const missed = !shown && Boolean(s.query);
     el.tableEl.hidden = s.grouped || missed;
@@ -184,7 +231,9 @@ export function installTable(page: DatasetPage): void {
     el.rowsEmpty.hidden = s.grouped || missed || shown > 0;
     // Offer filtering once there is something to filter through.
     const filter = el.filterInput.closest<HTMLElement>(".dataset-filter");
-    if (filter) filter.hidden = s.grouped || !(table.row_count >= 8 || el.filterInput.value);
+    const hide = s.grouped || !(table.row_count >= 8 || el.filterInput.value || s.query);
+    if (filter) filter.hidden = hide;
+    required(el.workspace, "[data-filter-toggle]").hidden = hide;
     el.pager.hidden = s.grouped || !(table.at.start || table.at.next_cursor !== null);
     required(el.pager, "[data-dataset-range]").textContent = uiText.text("dataset.pager.range", {
       from: numberArg(table.at.start + 1, "decimal"), to: numberArg(table.at.start + shown, "decimal"), count: numberArg(count, "decimal") });
@@ -226,47 +275,49 @@ export function installTable(page: DatasetPage): void {
     top.append(head);
     el.groupsEl.replaceChildren(top, body, end);
   };
-
-  page.renderVersions = (versions, append) => {
-    page.scope.assertCurrent();
-    if (!append) el.versionsEl.replaceChildren();
-    versions.forEach((item) => {
-      const row = document.createElement("div");
-      row.className = "dataset-version";
-      row.dataset.versionId = item.id;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "mw-btn mw-btn--ghost";
-      button.dataset.datasetRollback = "true";
-      button.textContent = uiText.text("dataset.version.rollback");
-      row.append(textCell("dataset-version-note", item.note || uiText.text("dataset.version.snapshot")),
-        textCell("dataset-version-time", uiText.text("common.generated.formatted", { value: dateArg(item.created_at, "datetime") })), button);
-      el.versionsEl.append(row);
-    });
-  };
 }
 
-/** Adds a column at the table's edge. The first column starts a grid with three empty rows. */
-export function addColumn(page: DatasetPage, open: Dataset): void {
+/** Adds or updates a column. The first column starts a grid with three empty rows. */
+export function applyColumn(page: DatasetPage, id: string | undefined, name: string, type: Column["type"]): void {
   const { el, s } = page;
-  const draft = page.readDraft();
-  const firstColumn = draft.columns.length === 0;
-  draft.columns.push({
-    id: "col-" + crypto.randomUUID(),
-    name: uiText.text("dataset.column.default-name", { n: draft.columns.length + 1 }),
-    type: "text",
-    order: draft.columns.length + 1,
-  });
+  if (!s.selected) return;
+  const draft = page.readDraft(), firstColumn = !draft.columns.length;
+  const index = id ? draft.columns.findIndex(column => column.id === id) : draft.columns.length;
+  if (index < 0) return;
+  draft.columns[index] = { id: id ?? "col-" + crypto.randomUUID(), name, type, order: index + 1 };
   if (firstColumn && draft.rows.length === 0) {
     for (let index = 0; index < 3; index += 1) draft.rows.push({ id: "row-" + crypto.randomUUID(), cells: emptyCells(draft.columns) });
   }
-  s.selected = { ...open, ...draft };
+  s.selected = { ...s.selected, ...draft };
   page.renderTable(s.selected);
-  const columns = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]");
-  const last = columns[columns.length - 1] as HTMLElement | undefined;
-  page.land(last);
-  last?.querySelector<HTMLInputElement>("[data-column-name]")?.select();
+  const cell = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]")[index];
+  page.land(cell);
+  const first = el.tableEl.querySelectorAll<HTMLElement>("tbody tr:first-child [data-cell]")[index];
+  (id || !first ? cell?.querySelector<HTMLElement>("[data-column-name]") : first)?.focus();
   page.queueSave();
+}
+
+/** A targeted insertion is persisted before re-reading the page so its next cursor still follows the last row shown. */
+export async function insertRow(page: DatasetPage, open: Dataset, button: HTMLElement): Promise<void> {
+  const { s, el } = page;
+  const anchor = button.closest<HTMLElement>("[data-dataset-row]")?.dataset.rowId;
+  const epoch = s.editorSeq;
+  if (!anchor || s.query || !el.tableEl.contains(button)) return;
+  await page.save();
+  if (!page.scope.alive || s.editorSeq !== epoch || !s.selected || s.query || !s.selected.rows.some(row => row.id === anchor)) return;
+  const id = "row-" + crypto.randomUUID(), { at, version } = s.selected;
+  const seq = s.pageSeq;
+  await page.request("POST", datasetUrl(page, open.id), { read_version: version, insert_after: anchor, rows: [{ id, cells: {} }] });
+  if (!page.scope.alive || epoch !== s.editorSeq || seq !== s.pageSeq) return;
+  // Keep the regular page size. A larger temporary page would skip a row on the way back from a later page.
+  if (!await page.turnTo({ cursor: at.cursor })) return;
+  if (!s.selected.rows.some(row => row.id === id) && s.selected.at.next_cursor) {
+    if (!await page.turnTo({ cursor: s.selected.at.next_cursor })) return;
+  }
+  void page.loadTotals();
+  const row = el.tableEl.querySelector<HTMLElement>(`[data-row-id="${id}"]`);
+  page.land(row);
+  row?.querySelector<HTMLElement>("[data-cell]")?.focus();
 }
 
 /** A new row goes under the last one, so that is the page shown, with nothing filtered out. */
@@ -288,12 +339,6 @@ export async function addRow(page: DatasetPage): Promise<void> {
   page.land(last);
   last?.querySelector<HTMLElement>("[data-cell]")?.focus();
   page.queueSave();
-}
-
-export function openPaste(page: DatasetPage): void {
-  const panel = page.el.bench.querySelector<HTMLDetailsElement>(".dataset-panel");
-  if (panel) panel.open = true;
-  page.el.csvInput.focus();
 }
 
 export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {
@@ -326,7 +371,7 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
 /** Enter goes on to the next cell, as in a sheet; Shift+Enter breaks the line inside one. */
 export function onCellKey(page: DatasetPage, event: KeyboardEvent): void {
   if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing || event.keyCode === 229) return;
-  const field = (event.target as Element).closest<CellInput>("[data-cell], [data-column-name]");
+  const field = (event.target as Element).closest<CellInput>("[data-cell]");
   if (!field) return;
   event.preventDefault();
   const cells = [...page.el.tableEl.querySelectorAll<CellInput>("[data-cell]")];

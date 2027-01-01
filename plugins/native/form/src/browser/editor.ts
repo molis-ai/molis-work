@@ -68,6 +68,7 @@ const applySavedQuestions = (page: FormPage, sent: readonly (Comparable & { read
   const onPage = new Map(current.map(draft => [draft.id ?? "", content(draft)]));
   const untouched = (id: string) => asSent.has(id) && onPage.get(id) === asSent.get(id);
   const kept = new Set(saved.questions.map(question => question.id));
+  const active = page.questionsEl.querySelector<HTMLElement>("[data-editing=true]")?.dataset.questionId;
   for (const [id, row] of rows) if (!kept.has(id) && untouched(id)) row.remove();
   let previous: HTMLElement | null = null;
   for (const question of saved.questions) {
@@ -88,6 +89,7 @@ const applySavedQuestions = (page: FormPage, sent: readonly (Comparable & { read
     }
     previous = row;
   }
+  editQuestion(page, active ? [...page.questionsEl.children].find(row => row.getAttribute("data-question-id") === active) : null);
 };
 
 /** The person edited a copy a save kept: it is their question now, no longer marked. */
@@ -121,7 +123,8 @@ export const fillOptions = (page: FormPage, row: Element, type: string | undefin
   if (!usesOptions(type)) return;
   const box = make("div", "form-option-list");
   (options !== undefined ? options : [{ label: "" }, { label: "" }]).forEach((option) => addOptionRow(page, box, option));
-  const add = make("button", "form-option-add", uiText.text("form.option.add"));
+  const add = make("button", "mw-btn mw-btn--link form-option-add");
+  add.innerHTML = svgIcon("plus") + uiText("form.option.add");
   add.type = "button";
   add.dataset.optionAdd = "true";
   optionsEl.append(box, add);
@@ -131,22 +134,34 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   const row = make("div", "form-question");
   row.dataset.formQuestion = "true";
   row.dataset.questionId = question.id;
-  row.innerHTML = '<textarea class="mw-textarea" rows="1" data-fit data-question-title autocomplete="off" aria-label="' + uiText("form.question.title-placeholder") + '"></textarea>'
-    + '<select class="mw-select" data-question-type aria-label="' + uiText("form.question.type") + '">'
-    + '<option value="text">' + uiText("form.type.text") + '</option>'
-    + '<option value="singleChoice">' + uiText("form.type.single") + '</option>'
-    + '<option value="multiChoice">' + uiText("form.type.multi") + '</option>'
-    + '<option value="dropdown">' + uiText("form.type.dropdown") + '</option>'
-    + '<option value="rating">' + uiText("form.type.rating") + '</option>'
-    + '<option value="date">' + uiText("form.type.date") + '</option>'
-    + '</select>'
-    + '<label class="mw-check-row"><input class="mw-check" type="checkbox" data-question-required><span>' + uiText("form.question.required") + '</span></label>'
-    + '<span class="form-question-move">'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="-1" aria-label="' + uiText("form.question.up") + '" title="' + uiText("form.question.up") + '">' + svgIcon("chevron-up") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="1" aria-label="' + uiText("form.question.down") + '" title="' + uiText("form.question.down") + '">' + svgIcon("chevron-down") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText("form.question.remove") + '" title="' + uiText("form.question.remove") + '">' + svgIcon("x") + '</button>'
-    + '</span>'
-    + '<div class="form-question-options" data-question-options></div>';
+  row.innerHTML = `<button type="button" class="form-brief" data-question-edit>
+      <span class="form-brief-title"></span>
+      <span class="form-brief-required"></span>
+      <span class="form-brief-type"></span>
+      <span class="form-brief-edit">${svgIcon("edit")}</span>
+      <span class="form-brief-options"></span>
+    </button>
+    <div class="form-fields">
+      <textarea class="mw-textarea" rows="1" data-fit data-question-title autocomplete="off" aria-label="${uiText("form.question.title-placeholder")}"></textarea>
+      <label class="mw-check-row"><input class="mw-check" type="checkbox" data-question-required><span>${uiText("form.question.required")}</span></label>
+      <select class="mw-select" data-question-type aria-label="${uiText("form.question.type")}">
+        <option value="text">${uiText("form.type.text")}</option>
+        <option value="singleChoice">${uiText("form.type.single")}</option>
+        <option value="multiChoice">${uiText("form.type.multi")}</option>
+        <option value="dropdown">${uiText("form.type.dropdown")}</option>
+        <option value="rating">${uiText("form.type.rating")}</option>
+        <option value="date">${uiText("form.type.date")}</option>
+      </select>
+      <details class="plugin-stage-more">
+        <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("form.more.aria")}">${svgIcon("more")}</summary>
+        <div class="plugin-stage-more-actions">
+          <button class="mw-btn mw-btn--ghost" type="button" data-question-move="-1">${svgIcon("chevron-up")}${uiText("form.question.up")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-question-move="1">${svgIcon("chevron-down")}${uiText("form.question.down")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-question-remove>${svgIcon("x")}${uiText("form.question.remove")}</button>
+        </div>
+      </details>
+      <div class="form-question-options" data-question-options></div>
+    </div>`;
   const title = row.querySelector<HTMLTextAreaElement>("[data-question-title]")!;
   title.placeholder = uiText.text("form.question.title-placeholder");
   title.value = question.title || "";
@@ -163,9 +178,45 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   return row;
 };
 
-const renderQuestions = (page: FormPage, questions: readonly FormQuestion[] | undefined) => {
+/** Keep live fields in place for autosave, caret, option IDs and undo. Only the inactive row's reading copy changes. */
+const summarize = (row: HTMLElement) => {
+  const type = row.querySelector<HTMLSelectElement>("[data-question-type]")!;
+  row.querySelector(".form-brief-title")!.textContent = row.querySelector<HTMLTextAreaElement>("[data-question-title]")!.value || uiText.text("form.result.untitled-question");
+  row.querySelector(".form-brief-required")!.textContent = row.querySelector<HTMLInputElement>("[data-question-required]")!.checked
+    ? uiText.text("form.question.required") : uiText.text("form.question.optional");
+  row.querySelector(".form-brief-type")!.textContent = type.selectedOptions[0]?.textContent ?? "";
+  const options = [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((node, i) =>
+    node.value || uiText.text("form.option.default-label", { n: i + 1 }));
+  row.querySelector(".form-brief-options")!.textContent = options.length ? globalThis.format.list.text(options) : "";
+};
+
+export const editQuestion = (page: FormPage, selected?: Element | null, focus = false) => {
+  const rows = [...page.questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")];
+  const active = selected ?? rows.find(row => row.dataset.editing === "true") ?? rows[0];
+  for (const row of rows) {
+    if (row === active) row.dataset.editing = "true";
+    else if (row.dataset.editing !== "false") {
+      row.dataset.editing = "false";
+      row.querySelector<HTMLDetailsElement>("details")!.open = false;
+      summarize(row);
+    }
+  }
+  if (!active) return;
+  const title = active.querySelector<HTMLTextAreaElement>("[data-question-title]")!;
+  window.molisFit?.(title);
+  if (focus) title.focus();
+};
+
+export const assist = (page: FormPage, show: boolean) => {
+  page.one("[data-form-assist]")!.hidden = !show;
+  page.one("[data-form-assist-toggle]")!.setAttribute("aria-expanded", String(show));
+  if (show) window.molisFit?.(page.aiPrompt);
+};
+
+const renderQuestions = (page: FormPage, questions: readonly FormQuestion[], keep?: string) => {
   page.questionsEl.replaceChildren();
-  (questions || []).forEach((question) => page.questionsEl.append(renderQuestion(page, question)));
+  for (const question of questions) page.questionsEl.append(renderQuestion(page, question));
+  editQuestion(page, keep ? [...page.questionsEl.children].find(row => row.getAttribute("data-question-id") === keep) : null);
 };
 
 // --- Directory list & editor lifecycle ---
@@ -184,13 +235,17 @@ export const formList = (page: FormPage) => createRecordList<DirectoryEntry>({
       dimmed: closed,
       cells: [
         textCell("plugin-stage-fact", uiText.text("form.list.question-count", { count: (record.questions || []).length })),
-        textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
+        textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText, { clockToday: true })),
         status,
       ],
       fixed: version => uiText.text("form.fixed.label", { version }),
     };
   },
-  drawn: () => { page.one<HTMLButtonElement>("[data-form-more]")!.hidden = page.directory.next === null; },
+  drawn: () => {
+    const complete = page.directory.next === null;
+    page.one<HTMLButtonElement>("[data-form-more]")!.hidden = complete;
+    page.one("[data-form-list-count]")!.textContent = complete ? String(page.directory.records.length) : "";
+  },
 });
 
 const resetEditing = (page: FormPage) => {
@@ -213,6 +268,11 @@ export const fillEditor = (page: FormPage, record: FormRecord, createdVersion?: 
     page.tables?.reset();
     page.resultDepth = DEFAULT_PAGE_SIZE;
     page.resultCursor = null;
+    page.resultIndex = 0;
+    page.resultTotal = 0;
+    page.one("[data-form-sources]")!.textContent = "";
+    page.one("[data-form-individual]")!.hidden = true;
+    page.statsEl.hidden = false;
     page.submissions = [];
     page.statistics = undefined;
     page.summaryEl.textContent = "";
@@ -235,11 +295,14 @@ export const fillEditor = (page: FormPage, record: FormRecord, createdVersion?: 
   window.molisFit?.(page.titleInput);
   page.descriptionInput.value = record.description || "";
   window.molisFit?.(page.descriptionInput);
-  renderQuestions(page, record.questions);
+  renderQuestions(page, record.questions, switching ? undefined : page.questionsEl.querySelector<HTMLElement>("[data-editing=true]")?.dataset.questionId);
   paintStatus(page, record);
   if (page.tab === "preview") renderPreview(page, record);
   page.rows.markSelected(record.id);
-  if (switching) { page.draft?.resume(); window.molisFit?.(page.aiPrompt); }
+  if (switching) {
+    page.draft?.resume();
+    assist(page, !record.questions.length || !!page.aiPrompt.value || !!page.one("[data-form-draft-ask]")?.childElementCount);
+  }
 };
 
 export const closeEditor = (page: FormPage) => {

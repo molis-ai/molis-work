@@ -71,6 +71,8 @@ export interface SessionIndex {
   checks_ended?: number;
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
   network_off?: true;
+  /** The sub-tasks the person stopped while no round was at work here, each by the attempt they stopped (`AgentSubagentsCapability.stoppedByPerson`). */
+  stopped_subtasks?: { subagent: string; key: string; run: string }[];
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
   /** What the person said of the writes in this conversation's tree nobody knew the outcome of, by effect. */
@@ -83,6 +85,8 @@ export interface SessionIndex {
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
+    /** This round is a sub-task's and the person themselves stopped it. */
+    stopped_by_person?: true;
     /** Only this parent attempt owns these exact new-child generation facts. */
     child_openings?: ChildOpeningFact[];
     /** Per-subagent attempt ceilings and retry origins recorded under the parent attempt (BL-051). */

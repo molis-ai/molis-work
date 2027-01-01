@@ -48,6 +48,17 @@ export async function carriesVendorKey(backend: Pick<MemoryBackendPort, "withCal
   const screened = await Promise.all(texts.map(one => typeof one === "string" && one !== "" ? backend.withCaller(caller).screen?.(one) : undefined));
   return screened.some(one => one?.vendor_key);
 }
+/** Without the messages that carry a provider's key. The runtime refuses a whole request over one of them (C-02): the others are still drawn on. */
+export async function withoutKeys<Source extends { readonly text: string }>(backend: Pick<MemoryBackendPort, "withCaller">, caller: MemoryCaller, sources: readonly Source[]): Promise<Source[]> {
+  const keyed = await Promise.all(sources.map(one => carriesVendorKey(backend, caller, [one.text])));
+  return sources.filter((_, index) => !keyed[index]);
+}
+/** A new conversation goes by its whole first message until it is named. Where that carries a provider's key, a memory does not say which conversation it is from. */
+export async function withoutKeyedTitle(backend: Pick<MemoryBackendPort, "withCaller">, caller: MemoryCaller): Promise<MemoryCaller> {
+  if (!await carriesVendorKey(backend, caller, [caller.work?.title])) return caller;
+  const { work: _work, ...rest } = caller;
+  return rest;
+}
 
 export const optSignal = (signal?: AbortSignal): { signal?: AbortSignal } =>
   signal ? { signal } : {};

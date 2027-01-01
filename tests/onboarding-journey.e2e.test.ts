@@ -14,6 +14,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { assertLayoutClean, layoutFindings, type LayoutFinding } from "./fixtures/layout-audit.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -304,6 +305,12 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await nextRange();
   assert.equal(await evaluate(table), "false");
   assert.deepEqual(page.round(await page.id()).sources.find(s => s.kind === "documents")!.excluded?.sort(), ["documents.md", "名单.csv"]);
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await evaluate("performance.clearResourceTimings()");
+  await click("[data-open-folder]"); await waitFor(on("materials"));
+  assert.equal(await evaluate("performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('/selection')).length"), 1);
+  const opened = page.round(await page.id());
+  assert.deepEqual([opened.previewed, opened.sources.find(s => s.kind === "custom")?.selected], [true, true]);
 });
 
 test("118-2 what the person brings is told apart by kind, a password-like file is asked about, and it all survives a reload", { timeout: 180_000 }, async t => {
@@ -655,6 +662,13 @@ test("118-3 the coding scene is all set without a folder and without an account,
   await enter(page);
   await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
+  const send = await sendBarrier(page, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  try {
+    await click("[data-assistant-composer] [data-composer-send]");
+    const request = await send.next(), body = JSON.parse(request.request.postData!);
+    assert.deepEqual([body.text, body.materials], [firstTask, []], "the chosen setup is already in place");
+    await send.drop(request);
+  } finally { await send.close(); }
 });
 
 test("118-2 every step can be passed over: a new project starts empty, one the person has is left as it is, and the first run is kept for later", { timeout: 120_000 }, async t => {
@@ -664,7 +678,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await go(`${NEW}&name=${encodeURIComponent(LONG_NAME)}`); await waitFor(on("ask"));
   assert.deepEqual(await evaluate(skipLabels), ["跳过，创建空项目", "跳过，创建空项目"]);
   await page.view(390);
-  assert.deepEqual(await evaluate(skipLabels), ["建空项目", "跳过，创建空项目"]);
+  assert.deepEqual(await evaluate(skipLabels), ["创建空项目", "跳过，创建空项目"]);
   await navigate(() => click("#cx-skip"));
   const [made] = (await page.projects()).filter(project => project.name === LONG_NAME);
   assert.equal(await evaluate("location.pathname"), `/projects/${made!.id}/`, "named as it was asked for in the project list");
@@ -753,6 +767,18 @@ test("connecting mail in the first run comes back to the first run", { timeout: 
   await navigate(() => click("[data-bring=mail]"));
   await waitFor(`${on("ask")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
   assert.deepEqual(await evaluate("[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length]"), ["first_run", 7]);
+
+  const id = page.seed(journey => {
+    journey.oauth_status = "connected";
+    journey.sources = [{ kind: "mail", selected: true, service_id: "gmail", connection_id: "office", days: 30 }];
+  });
+  const back = `${NEW}&journey=${id}&oauth=connected`;
+  await go(back); await waitFor(`${on("ask")} && !!document.querySelector('[data-remove=mail]')`);
+  await click("[data-remove=mail]");
+  await waitFor(`${on("ask")} && !document.querySelector('[data-remove=mail]')`);
+  await go(back); await waitFor(on("ask"));
+  assert.equal(await evaluate("!!document.querySelector('[data-remove=mail]')"), false);
+  assert.equal(page.round(id).sources.find(source => source.kind === "mail")?.selected, false);
 });
 
 test("files whose originals are gone are asked for again, and nothing else is lost", { timeout: 60_000 }, async t => {
@@ -822,7 +848,7 @@ test("118-2 writing is never interrupted: the field stays the same one through a
   assert.deepEqual(await evaluate("[window.field.isConnected, document.activeElement === window.field, window.field.value]"), [true, true, "十二月mo"]);
 });
 
-test("118-2 retrying a lost final adoption response opens the original project exactly once", { timeout: 90_000 }, async t => {
+test("118-2 losing both project creation and final adoption replies still opens just the original project", { timeout: 90_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
   const { go, waitFor, evaluate, click } = page;
@@ -832,22 +858,28 @@ test("118-2 retrying a lost final adoption response opens the original project e
   // Let the Host finish the real request, then lose its reply before the page can read it.
   await evaluate(`(() => {
     const send = window.fetch;
+    let lose = "/api/blueprints/apply";
     window.fetch = async (at, ...rest) => {
       const reply = await send(at, ...rest);
-      if (reply.ok && new URL(reply.url).pathname.endsWith("/adopt")) {
-        window.fetch = send;
+      if (reply.ok && new URL(reply.url).pathname.endsWith(lose)) {
+        if (lose === "/adopt") window.fetch = send; else lose = "/adopt";
         await reply.arrayBuffer();
         throw new TypeError("lost response");
       }
       return reply;
     };
   })()`);
-  await click("[data-action=adopt]");
-  await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
-  const completed = page.round(id);
-  assert.equal(completed.phase, "complete");
+  const applyAndWaitForRetry = async () => {
+    await click("[data-action=adopt]");
+    await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
+  };
+  await applyAndWaitForRetry();
+  assert.equal(await evaluate("!!document.querySelector('.ob-ticks [data-state=failed], .cx-error')"), false, "no failed steps or conflicting refresh instruction before setup");
   const created = await page.projects();
   assert.equal(created.length, before.length + 1);
+  await applyAndWaitForRetry();
+  const completed = page.round(id);
+  assert.equal(completed.phase, "complete");
   assert.ok(created.some(project => project.id === completed.project_id));
   await click("[data-action=adopt]");
   await enter(page);

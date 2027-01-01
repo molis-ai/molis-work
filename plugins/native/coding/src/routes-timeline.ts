@@ -142,7 +142,7 @@ const ROUTES: RouteMaker[] = [
         beforeWrite.assert_current();
         // Never replace a lost runtime reference with a new session: that would
         // silently lose history and could repeat effects after a restart.
-        const session = { ...record, state: "reconcile-required" as const };
+        const session = { ...record, priority, state: "reconcile-required" as const };
         return { session, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true, unreadable: true,
           error: errorCode(error) === "agent.session_unknown"
             ? codingText("coding.server.record-not-restored")
@@ -309,6 +309,19 @@ const ROUTES: RouteMaker[] = [
     return route("coding.background-stop", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       return { stopped: await codingActions(a.context, beforeWrite).invoke(agent.stopBackground, [record.runtime_id, text(request.params.taskId, "coding.field.background-command")]) };
+    });
+  },
+  (a) => {
+    const { route } = a;
+    return route("coding.end-session", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), actions = codingActions(a.context, beforeWrite);
+      if (!record.runtime_session_id) return { cancelled: 0 };
+      // The round first, so that it starts nothing more; what it left running on its own is stopped after it.
+      const { cancelled } = await actions.invoke(agent.endConversation, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]);
+      for (const command of await actions.invoke(agent.readBackground, [record.runtime_id, record.runtime_session_id])) {
+        if (command.state === "running") await actions.invoke(agent.stopBackground, [record.runtime_id, command.task_id]);
+      }
+      return { cancelled: cancelled.length };
     });
   },
 ];

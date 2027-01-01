@@ -1,7 +1,7 @@
 import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type PlacementRelationResult, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
+import { REVIEW_REFERENCE_SCHEMA, type PlacementRelationBindInput, type PlacementRelationResult, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
 import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
 import { SELF_RUNNING_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, type SelfRunning, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
@@ -87,7 +87,8 @@ export interface WorkLineEvent extends WorkEvent {
   suggestion?: WorkItemNextStep;
 }
 /** The line, with the task table its events were placed with (the caller's own rows and the table's own issues: one read for both). */
-export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string }
+/** `tasks`: this source answers for what the plugin has under way. */
+export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string; tasks?: true }
 export interface WorkLineReadResult { slices?: WorkLineSlice[]; events: WorkLineEvent[]; table: BackgroundTasksReadResult; issues: MainlineIssue[] }
 
 /** One command of one row, as the reader was given it. It is run only if the provider, asked again, still offers exactly this. */
@@ -323,7 +324,7 @@ export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, propertie
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
-const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
+const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume", "end"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
   required: ["role", "action", "input", "summary"] } as const;
 
 const count = { type: "integer", minimum: 0 } as const;
@@ -379,7 +380,7 @@ export const mainlineActions = {
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineReadRequest>()(WORK_LINE_READ_SCHEMA),
     output_schema: { type: "object", properties: { slices: { type: "array", items: { type: "object",
-      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, revision: { type: "string" } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id"] } },
+      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, revision: { type: "string" }, tasks: { const: true } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id"] } },
       events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"] } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
   contains: { capability_id: "mainline.line.contains", operation: "query", action: { ...metadata,
     title: "Check a work timeline event", description: "Check whether the object is still on a timeline the person can read within the current time range.",
@@ -424,10 +425,10 @@ export const mainlineActions = {
    * The command's action is then called as the caller, so its own audience, permissions and diagnostics apply; only the person may ask.
    */
   command: { capability_id: "background.tasks.command", operation: "command", action: { ...metadata,
-    title: "Control a background task", description: "Recheck that the task provider still offers this stop, pause or resume command, then invoke its specified action as the person.",
+    title: "Control a background task", description: "Recheck that the task provider still offers this stop, pause, resume or end command, then invoke its specified action as the person.",
     kind: "operation", effect: "local_write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"] } as const),
-    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
+    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume", "end"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
   /**
    * Answer what a task asks: the provider is asked again, and the answer is run only if the task still asks exactly this and still
    * offers it. The answer's action is the provider's own and is called as the caller; only the person may ask.
@@ -473,6 +474,10 @@ const reads = { ...metadata, kind: "query" as const, effect: "read" as const, au
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
 const writes = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const, "mcp" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
+/** Automatic placement is conditional. A person can still explicitly add another target. */
+export interface MainlineHoldRequest extends PlacementRelationBindInput { when?: "unplaced_and_open" }
+const bind = definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", { ...holds,
+  title: "Add to a work item", description: "Link an object to a work item without moving or copying it. Check readability as caller first. Multiple links are allowed. With when=unplaced_and_open, add only if the object has no links to items and the target is still open. Otherwise return current links without a change." });
 /** A part of the relation that changes it says how that is put back, beside what every relation answers. */
 const heldChange = <I>({ action, ...definition }: ActionDefinition<I, PlacementRelationResult>): ActionDefinition<I, PlacementRelationResult & { undo?: MainlineChange[] }> => ({ ...definition,
   action: { ...action, undo: revertUndo, output_schema: { type: "object", properties: { targets: subjects, undo: CHANGES_SCHEMA }, required: ["targets"] } } });
@@ -587,8 +592,8 @@ export const mainlineItemActions = {
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "Find containing items", description: "List the person's mainline items containing this object. A missing or unassigned object returns an empty list. Neither objects nor items change.", target: { kind: WORK_ITEM_KIND, noun: "Work item", noun_text: { key: "workbench.placement.noun.work-item" } } }),
-  holdsBind: heldChange(definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", { ...holds,
-    title: "Add to a work item", description: "Link an object to a mainline item without moving or copying it. It can be linked to multiple items. Check readability as caller first. Reject unreadable objects, missing items or a full item." })),
+  holdsBind: heldChange<MainlineHoldRequest>({ ...bind, action: { ...bind.action, input_schema: { ...bind.action.input_schema,
+    properties: { ...bind.action.input_schema.properties as object, when: { const: "unplaced_and_open" } } } } }),
   holdsRelease: heldChange(definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", { ...holds,
     title: "Remove from a work item", description: "Unlink an object from one mainline item. Do not delete or modify it. A missing link or item may return an idempotent result or a missing-item error." })),
   holdsCandidates: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "candidates", "mainline.holds.candidates", { ...holds, permissions: [MAINLINE_READ_PERMISSION],

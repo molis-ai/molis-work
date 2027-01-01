@@ -170,8 +170,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
 
     return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
   }
+  const follow = async () => await (await home.request(`/projects/${alpha.project_id}/api/sessions/follow`, { method: "POST", body: {} })).json() as ExternalSessionFollowView;
   const shared = context;
-  return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
+  return { ...await page(shared), anotherPage: () => page(shared), follow, userHome, alphaDir };
 }
 
 test("a session found by what was said in it, on the page of past conversations, opens at that sentence", { timeout: 120_000 }, async t => {
@@ -547,6 +548,8 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     } else {
       await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 50");
       if (entry === "paging") {
+        const { sessions, skipped, unfiled } = await ctx.follow();
+        assert.deepEqual([sessions, skipped, unfiled], [51, 0, 1], "follow counts the entire project, even before the next page opens");
         assert.ok(await evaluate("Boolean(document.querySelector('[data-sessions-page=next]:not(:disabled)'))"));
         await evaluate("document.querySelector('.sessions-head [data-session-organize]').click()");
         await waitFor("document.querySelectorAll('[data-org]').length === 50");
@@ -1456,7 +1459,7 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   await waitFor("(document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || '').includes('切回原账号')");
   const actions = await evaluate<string>("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || ''");
   assert.match(actions, /我已在终端切回原账号，重新核对/u);
-  assert.match(actions, /去读取范围改用新账号的连接/u);
+  assert.match(actions, /前往读取范围切换为新账号的连接/u);
   assert.ok(scope.scope_revision >= 0);
 });
 
@@ -1522,7 +1525,7 @@ test("SRB-21: failed draft save on dismiss offers close-without-saving escape so
 test("115-12: following is turned on once for the project; what is new is counted in the list and on the home, opens where they left off, and is gone once seen", { timeout: 180_000 }, async t => {
   const ctx = await setupSessionsBrowser(t);
   if (!ctx) return;
-  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx, { service } = home.host.sessions!;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir, follow } = ctx, { service } = home.host.sessions!;
   const say = (role: "user" | "assistant", text: string) => appendFile(path.join(userHome, ".claude", "projects", "p1", "sess-alpha.jsonl"),
     `${JSON.stringify({ type: role, uuid: randomUUID(), sessionId: "sess-alpha", cwd: alphaDir, timestamp: new Date().toISOString(), message: { role, content: text } })}\n`);
   const post = async (route: string, body: object) => assert.ok((await home.request(`/projects/${alpha.project_id}/api/sessions/${route}`, { method: "POST", body })).ok, route);
@@ -1543,7 +1546,6 @@ test("115-12: following is turned on once for the project; what is new is counte
   await click(".sessions-offer [data-follow-switch=ai]");
   await click("[data-follow-on]");
   await waitFor("document.querySelector('[data-follow-open]')?.checkVisibility() && !document.querySelector('.sessions-offer')");
-  const follow = async () => await (await home.request(`/projects/${alpha.project_id}/api/sessions/follow`, { method: "POST", body: {} })).json() as ExternalSessionFollowView;
   const { following, project_ai_read } = await follow();
   assert.deepEqual([following, project_ai_read], [true, false], "following is on, and the AI was kept out as they had it");
 
@@ -1571,7 +1573,7 @@ test("115-12: following is turned on once for the project; what is new is counte
   await waitFor("document.querySelector('[data-sessions-detail] .sessions-menu')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-detail] .sessions-menu').open = true");
   await click("[data-session-skip]");
-  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('不跟')");
+  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('未跟进')");
   assert.equal((await follow()).skipped, 1);
   await click("[data-sessions-back]");
   await click("[data-follow-open]");

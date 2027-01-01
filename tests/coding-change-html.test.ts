@@ -108,7 +108,7 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       for (const index of [9, -1]) {
         const body = changeView(data, index, false, "unified", locale);
         assert.match(body.html, /data-phase="unavailable"/);
-        assert.match(body.html, locale === "en" ? /This change isn’t in this turn/ : /本轮未找到此项改动/);
+        assert.match(body.html, locale === "en" ? /This change isn’t in this turn/ : /本轮未找到这项改动/);
         assert.match(body.html, locale === "en" ? /Return to Coding to check this turn’s record/ : /回到 Coding 查看本轮记录/);
         assert.equal(body.patch, "");
         assert.equal(body.view_mode, "write");

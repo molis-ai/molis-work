@@ -1,24 +1,25 @@
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
+import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
-import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionUndoResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Api, ReadText, Session, View } from "./types.js";
-import { workApiPath } from "./stage.js";
+import type { Journey } from "../onboarding/state.js";
 import { SCENE_WORD, unfinishedSceneStep } from "../scene-onboarding.js";
-import { atRest } from "./work-objects.js";
+import { skillStateText } from "../skill-client.js";
+import { setText, workApiPath } from "./stage.js";
+import { canContinue } from "./work-objects.js";
 
 const SAVE = "arrangement.proposal.save";
 interface Open { id: string; proposal: ArrangementProposal }
 interface Adoption {
   work_id: string; project: string; title: string; proposal: string; offers: number;
   state: "adopting" | "done" | "undoing" | "retry-undo" | "undone"; adoption_id?: string;
-  names: Map<string, string>; undoNotes?: string[];
+  names: Map<string, string>; notes?: string[];
 }
 interface Options { thread: HTMLElement; session: Session; readText: ReadText; signal: AbortSignal; api: Api; inPartition(id: string, path: string): string }
-type TextRef = { literal: string } | { key: string; owner?: string };
 
 const scenes = (project: string) => "/projects/" + encodeURIComponent(project) + "/api/blueprints/";
-const words = (ref: TextRef | undefined) => !ref ? "" : "literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref } as Parameters<typeof globalThis.say.text>[0]);
 const possible = (part: BlueprintPreviewPart) => part.decision !== "skip" && part.decision !== "needs_install";
 const sameProposal = (a: Open, b: Open) => a.id === b.id && JSON.stringify(a.proposal) === JSON.stringify(b.proposal);
 
@@ -32,7 +33,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   // The thread element is shared. Keep only the pending operation or its undo receipt with the work that owns it.
   const receipts = new Map<string, Adoption>();
   let previous: string | null = null, space: string | null = null, offers = 0;
-  let adopted: Adoption | undefined, problem = "", seq = 0, drawn = "";
+  let adopted: Adoption | undefined, problem = "", seq = 0;
   const node = document.createElement("section");
   node.className = "assistant-setup"; node.dataset.assistantSetup = ""; node.hidden = true;
 
@@ -41,40 +42,46 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   /** How many proposals this conversation has saved: it shows the card of the space only if it proposed one, and looks again when it proposes another. */
   const proposed = () => (session.view?.rounds ?? []).reduce((count, round) => count + round.activity.filter(item => item.capability_id === SAVE && item.state === "completed").length, 0);
 
-  const partName = (part: BlueprintPreviewPart) => {
-    const kind = part.proposal.kind, own = kind === "plugin" ? part.proposal.name : kind === "role" ? part.proposal.template.title : undefined;
-    return words((part.title ?? own) as TextRef | undefined) || part.part_id;
+  const chosen = (part: BlueprintPreviewPart) => possible(part) && !left.has(part.part_id);
+  const partName = ({ title, proposal, part_id }: BlueprintPreviewPart) => {
+    const own = proposal.kind === "role" ? proposal.template.title : proposal.kind === "connection" ? proposal.purpose : proposal.name;
+    const ref = title ?? own;
+    return (ref && ("literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref }))) || part_id;
   };
   const row = (part: BlueprintPreviewPart) => {
-    const kind = part.proposal.kind, name = partName(part);
-    const what = !possible(part) ? "workbench.assistant-setup.part-missing"
-      : kind === "plugin" ? "put_away" in part.proposal ? "workbench.assistant-setup.part-away" : part.decision === "reuse" ? "workbench.assistant-setup.part-kept" : "workbench.assistant-setup.part-open"
-        : kind === "role" ? "workbench.assistant-setup.part-role" : "workbench.assistant-setup.part-set";
-    const tick = renderCheckbox({ value: part.part_id, checked: possible(part) && !left.has(part.part_id), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id, "aria-label": name } });
+    const { proposal } = part, { kind } = proposal, name = partName(part);
+    const what = part.decision === "skip" && part.reason === "owner_disabled" ? "workbench.scene.owner_disabled"
+      : !possible(part) ? "workbench.assistant-setup.part-missing"
+      : kind === "skill" ? skillStateText[proposal.state]
+      : kind === "plugin" ? proposal.put_away ? "workbench.assistant-setup.part-away" : part.decision === "reuse" ? "workbench.assistant-setup.part-kept" : "workbench.assistant-setup.part-open"
+      : part.decision === "needs_connection" ? "workbench.scene.needs_connection" : part.decision === "reuse" ? "workbench.scene.reuse"
+      : kind === "role" ? "workbench.assistant-setup.part-role" : "workbench.assistant-setup.part-set";
+    const tick = renderCheckbox({ value: part.part_id, checked: chosen(part), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id } });
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
   };
 
+  const continuesTask = () => session.view && canContinue(session.view);
+  const adoptLabel = () => readText(continuesTask() ? "workbench.assistant-setup.adopt" : "workbench.arrange.plan.go");
   function paint() {
     const state = adopted?.state ?? "idle";
     let html = "";
     if (adopted?.adoption_id) {
-      const status = adopted.undoNotes?.map(esc).join("<br>") || esc(readText(state === "undone" ? "workbench.assistant-setup.undone" : "workbench.assistant-setup.done", { title: adopted.title }));
+      const status = adopted.notes?.map(esc).join("<br>") || esc(readText(state === "undone" ? "workbench.assistant-setup.undone" : "workbench.assistant-setup.done", { title: adopted.title }));
       html = `<p class="assistant-setup__done" role="status">${status}</p>`
         + (state === "undone" ? "" : renderButton({ variant: "ghost", label: readText(state === "retry-undo" ? "common.control.retry" : "common.control.undo"), loading: state === "undoing", attrs: { "data-setup-act": "undo" } }));
     } else if (open && !(aside && sameProposal(aside, open))) {
-      const { proposal } = open, chosen = preview ? preview.parts.filter(part => possible(part) && !left.has(part.part_id)).length : 0;
+      const { proposal } = open;
       html = `<h3 class="assistant-setup__title">${esc(proposal.title)}</h3><p class="assistant-setup__why">${esc(proposal.understanding)}</p>`
         + (preview ? `<ul class="assistant-setup__parts" aria-label="${esc(readText("workbench.assistant-setup.parts"))}">${preview.parts.map(row).join("")}</ul>` : problem ? "" : `<p class="assistant-setup__wait" role="status">${esc(readText("workbench.assistant-setup.reading"))}</p>`)
         + (proposal.gaps.length ? `<p class="assistant-setup__gaps">${esc(readText("workbench.assistant-setup.gaps", { list: globalThis.format.list.text(proposal.gaps) }))}</p>` : "")
         + (problem ? `<p class="assistant-setup__problem" role="alert">${esc(problem)}</p>` : "")
-        + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: readText("workbench.assistant-setup.adopt"), key: "↵", disabled: !preview || !chosen, loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
+        + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: adoptLabel(), disabled: !preview?.parts.some(chosen), loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
         + `${renderButton({ variant: "ghost", label: readText("workbench.assistant-setup.later"), disabled: state !== "idle", attrs: { "data-setup-act": "later" } })}</div>`;
     }
     node.hidden = !html;
-    if (html !== drawn) { drawn = html; node.innerHTML = html; }
-    // An open proposal stands after everything the conversation has said: it is its latest word on the space. Once taken it stays where
-    // it was taken, and what is said afterwards goes under it.
-    if (html && (!node.isConnected || (!adopted?.adoption_id && thread.lastElementChild !== node))) thread.append(node); else if (!html && node.isConnected) node.remove();
+    node.innerHTML = html;
+    // The conversation places rounds before this card. Moving it past the compact task list on every update loses keyboard focus.
+    if (!html) node.remove(); else if (!node.isConnected) thread.append(node);
   }
 
   async function look() {
@@ -88,12 +95,16 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       if (!found || [...receipts.values()].some(one => one.project === here && one.proposal === found.id)) {
         open = null; preview = null; paint(); return;
       }
-      if (open && sameProposal(open, found) && preview) { paint(); return; }
+      if (open && sameProposal(open, found) && preview) return;
       if (adopted) receipts.delete(adopted.work_id);
       adopted = undefined; open = found; preview = null; left = new Set(); problem = ""; paint();
       const { source } = found.proposal;
-      const part_ids = source.kind === "draft" ? (await molisWorkRequest<{ draft: { blueprint: { parts: { part_id: string }[] } } }>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id) : [];
+      const part_ids = source.kind === "draft"
+        ? (await molisWorkRequest<Pick<BlueprintDraftResult, "draft">>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id)
+        : (await molisWorkRequest<BlueprintLibraryResult>(scenes(here) + "library", { signal })).packs
+          .find(pack => pack.source.kind === source.kind && sceneIdOf(pack.source) === sceneIdOf(source))?.part_ids;
       if (mine !== seq) return;
+      if (!part_ids) { problem = readText("workbench.blueprints.error.package-unavailable"); paint(); return; }
       const read = await molisWorkRequest<BlueprintAdoptionPreviewResult>(scenes(here) + "preview", { body: { source, target: { kind: "current_project" }, part_ids }, signal });
       if (mine !== seq) return;
       preview = read; paint();
@@ -108,7 +119,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   async function goOn(receipt: Adoption, run: string) {
     const { work_id, project: space } = receipt, path = workApiPath(work_id);
     const current = () => session.curId === work_id && project() === space ? session.view : null;
-    const ready = (view: View) => view?.work.work_id === work_id && view.work.scope.project_id === space && view.rounds.at(-1)?.run_id === run && atRest(view);
+    const ready = (view: View) => view?.work.work_id === work_id && view.work.scope.project_id === space && view.rounds.at(-1)?.run_id === run && canContinue(view);
     // A cached view on switching back cannot override the read, nor the read a newer turn already visible.
     if (!current() && !ready(await api(path, "GET", undefined, inPartition(space, "/api/assistant" + path)))) return;
     const here = current();
@@ -118,20 +129,32 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     if (!signal.aborted) window.dispatchEvent(new CustomEvent(ASSISTANT_WENT_ON_EVENT, { detail: { work_id } }));
   }
 
+  function stepNotes(receipt: Adoption, steps: (BlueprintApplyStep | UndoStep)[]) {
+    return steps.flatMap(step => {
+      const name = receipt.names.get(step.part_id);
+      const reason = step.state === "skipped" ? step.reason : step.state === "applied" ? step.current : step.state;
+      if (!name || !reason || reason === "restored" || reason === "detached") return [];
+      return [name + " · " + readText(SCENE_WORD[reason])];
+    });
+  }
+
   async function adopt() {
     const here = project(), work_id = session.curId, run = session.view?.rounds.at(-1)?.run_id;
     if (!here || !work_id || !run || !open || !preview || adopted) return;
-    const taken = open, names = new Map(preview.parts.filter(part => possible(part) && !left.has(part.part_id)).map(part => [part.part_id, partName(part)]));
+    const resume = continuesTask(), taken = open, names = new Map(preview.parts.filter(chosen).map(part => [part.part_id, partName(part)]));
+    if (!names.size) return;
     const receipt: Adoption = { work_id, project: here, title: taken.proposal.title, proposal: taken.id, offers, names, state: "adopting" };
     receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; paint();
     try {
       const applied = await molisWorkRequest<BlueprintAdoptionApplyResult>(scenes(here) + "apply", { body: { preview_id: preview.preview_id, part_ids: [...names.keys()], request_id: taken.id + ":adopt" }, signal });
-      await molisWorkRequest("/api/onboarding/context/" + encodeURIComponent(taken.id) + "/adopt", { body: { adoption_id: applied.adoption_id }, signal });
+      const journey = await molisWorkRequest<Journey>("/api/onboarding/context/" + encodeURIComponent(taken.id) + "/adopt", { body: { adoption_id: applied.adoption_id }, signal });
       if (signal.aborted) return;
       receipt.adoption_id = applied.adoption_id; receipt.state = "done";
+      receipt.notes = stepNotes(receipt, applied.steps);
+      if (journey.phase !== "complete") receipt.notes.unshift(journey.error || readText("workbench.arrange.adopt.part-way"));
       if (adopted === receipt) { open = null; preview = null; paint(); }
       changed(receipt, "blueprints.adoption.apply");
-      void goOn(receipt, run).catch(() => { /* The setup stands; they can say it themselves. */ });
+      if (resume && journey.phase === "complete") void goOn(receipt, run).catch(() => { /* The setup stands; they can say it themselves. */ });
     } catch (error) {
       if (receipts.get(work_id) !== receipt || signal.aborted) return;
       receipts.delete(work_id);
@@ -149,16 +172,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     try {
       const { undo } = await molisWorkRequest<BlueprintAdoptionUndoResult>(scenes(receipt.project) + "revert", { body: { adoption_id: receipt.adoption_id, request_id: receipt.adoption_id + ":revert" }, signal });
       if (signal.aborted) return;
-      receipt.undoNotes = undo.steps.flatMap(step => {
-        const name = receipt.names.get(step.part_id);
-        if (!name || step.state === "restored" || step.state === "detached") return [];
-        return [name + " · " + readText(SCENE_WORD[step.state === "skipped" ? step.reason : step.state])];
-      });
+      receipt.notes = stepNotes(receipt, undo.steps);
       receipt.state = undo.steps.some(unfinishedSceneStep) ? "retry-undo" : "undone";
       changed(receipt, "blueprints.adoption.revert");
     } catch (error) {
       receipt.state = "retry-undo";
-      receipt.undoNotes = [molisWorkRequest.text(error)];
+      receipt.notes = [molisWorkRequest.text(error)];
     }
     if (receipt === adopted) paint();
   }
@@ -169,9 +188,9 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   }, { signal });
   node.addEventListener("change", event => {
     const part = (event.target as HTMLElement).closest<HTMLInputElement>("[data-setup-part]");
-    if (!part) return;
+    if (!part || !preview || adopted) return;
     if (part.checked) left.delete(part.dataset.setupPart!); else left.add(part.dataset.setupPart!);
-    paint();
+    node.querySelector<HTMLButtonElement>('[data-setup-act="adopt"]')!.disabled = !preview.parts.some(chosen);
   }, { signal });
 
   /** Called whenever the conversation is drawn: looks when another conversation came to the front or this one proposed again. */
@@ -182,7 +201,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       const receipt = previous && receipts.get(previous);
       adopted = receipt && receipt.project === here ? receipt : undefined;
       open = null; preview = null; problem = ""; aside = null; paint();
-    } else if (offers === count) { paint(); return; }
+    } else {
+      if (preview && !adopted && node.isConnected) {
+        setText(node.querySelector('[data-setup-act="adopt"] [data-slot="button-label"]')!, adoptLabel());
+      }
+      if (offers === count) return;
+    }
     offers = count; void look();
   };
   return { sync, forget: (id: string) => receipts.delete(id) };

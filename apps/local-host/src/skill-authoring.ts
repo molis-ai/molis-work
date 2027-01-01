@@ -23,6 +23,7 @@ import { SKILL_DRAFT_OUTPUT, type SkillFieldReply, type SkillModel } from "./age
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { CharacterScan, createCharacterDiscovery } from "./character-import-discovery.js";
+import { localizedToolName } from "./sessions-tool-name.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { textModelRequired, type HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import type { InstalledRelease } from "./installed-release.js";
@@ -140,7 +141,9 @@ export class SkillImportService {
   async preview(input: SkillImportPreviewRequest, who: Who, locale?: string): Promise<SkillImportPreview> {
     const source = input.source;
     const found = source.kind === "runtime" ? this.ports.scan(source.runtime_id) : this.directories.read(source.directory_id, who);
-    const sourceName = source.kind === "runtime" ? externalTool(source.runtime_id).display_name : readWorkbenchText("workbench.settings-skills.project-directory");
+    const sourceName = source.kind === "runtime"
+      ? localizedToolName(source.runtime_id, externalTool(source.runtime_id).display_name, locale)
+      : readWorkbenchText("workbench.settings-skills.project-directory", locale);
     if (!found) throw skillErrors.import_source_unavailable("Skill source unavailable", { key: "workbench.settings-skills.no-skills-found-in-this-source" });
     const plugin_id = sourcePluginUuid(sha256Hex(`${source.kind}\0${source.kind === "runtime" ? source.runtime_id : ""}\0${found.root}`));
     const isPersonal = who.project_id === PERSONAL_SPACE_PROJECT_ID;

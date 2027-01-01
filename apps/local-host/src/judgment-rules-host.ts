@@ -20,6 +20,7 @@ import {
   functionsErrors,
   FUNCTIONS_PROVIDER_ID,
   hashChoiceConfig,
+  readJudgmentNamesakes,
   ruleFunctionAction,
   type DeclaredRuleSubject,
   type DeclaredUseRule,
@@ -222,6 +223,11 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
   });
   let closed = false;
   return { service, close() { if (!closed) { service.close(); closed = true; } } };
+}
+
+/** Read-only namesake lookup for settings pages without opening a writable Functions database. */
+export function judgmentNamesakes(homeDirectory: string) {
+  return readJudgmentNamesakes(homeDirectory, record => declaredRuleTitle(homeDirectory, record));
 }
 
 export function withFunctionsService<T>(

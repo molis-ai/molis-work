@@ -190,6 +190,7 @@ export const diffManifest: PluginManifest = {
         refresh: { revalidate_on_visible: true },
         slot: "stage",
         title: "Diff",
+        title_text: { key: "diff.directory.name" },
         contribution_id: DIFF_UI_CONTRIBUTION_ID,
         icon: "git-compare",
         order: 40,

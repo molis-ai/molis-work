@@ -87,7 +87,7 @@ test("the person gives the page back, or turns the network on and has the page c
     // Offline, the round reads how to check a page and finds no browser. Its reply says so; the way on stands under it.
     assert.equal((await home.call(project, "/api/agent/network?session=" + run.session_id, { conversation_open: false })).status, 200);
     script = [() => ({ name: "read-round-text", input: { id: "methods", offset: 0 } }), request => {
-      const handle = /\\*"handle\\*":\\*"(s\d+)\\*",\\*"name\\*":\\*"(?:Check the changed page|检查改过的页面)/u.exec(heard(request))?.[1] ?? /\\*"(s\d+)\\*":\\*"(?:Check the changed page|检查改过的页面)/u.exec(heard(request))?.[1];
+      const handle = /\\*"handle\\*":\\*"(s\d+)\\*",\\*"name\\*":\\*"(?:Check the changed page|检查修改后的页面)/u.exec(heard(request))?.[1] ?? /\\*"(s\d+)\\*":\\*"(?:Check the changed page|检查修改后的页面)/u.exec(heard(request))?.[1];
       assert.ok(handle, "the Skill for checking a page is offered");
       return { name: "read-capability", input: { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [handle] } } };
     }];

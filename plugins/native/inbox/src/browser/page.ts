@@ -28,6 +28,8 @@ export interface InboxPage {
   readonly host: InboxHost;
   readonly root: HTMLElement;
   readonly state: InboxState;
+  /** Ends on leaving this entry or hiding the page, even when the same entry is opened again. */
+  readonly selection: AbortSignal;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
   all<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T[];
   /** Every row, in the list's order. */
@@ -38,7 +40,7 @@ export interface InboxPage {
   /** Reads these entries again and draws them (their rows and details); the open entry stays open. */
   refreshEntries(keys: readonly string[]): Promise<void>;
   /** Opens an entry in the reading page; `focus` puts the keyboard on its title. */
-  open(key: string, focus?: boolean): void;
+  open(key: string, focus?: boolean): boolean;
   /** Back to the list; `focusRow` puts the keyboard on the row that was open. */
   collapse(focusRow?: boolean): void;
   /** The view, the counts, the rows shown, the empty state and the pager, from the rows as they are now. */

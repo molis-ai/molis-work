@@ -399,7 +399,7 @@ export const issuesActions = {
   searchEntries: { ...searchSource, action: { ...searchSource.action, search_source: { kinds: searchKinds, refresh: {} } } },
   directoryList: defineDirectoryListAction("issues.directory.list", ["issues:read"]),
   // Saves a page's draft as a new record named by the person on that page.
-  capture: action<CreatedIssue>()("capture", "保存问题草稿", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: issueResult }),
+  capture: action<CreatedIssue>()("capture", "保存问题草稿", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: { ...issueResult, made: true } }),
   // Taking a new record back requires the one-time creation_token returned by issues.create / issues.capture and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
   discard: action<{ id: string; discarded: true }>()("discard", "撤销新建问题", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"], { removes_subject: true }),
   list: action<IssueListResult>()("list", "查看问题列表", "List the person's issues in the current space. Filter by type or ID and pass next_cursor as cursor to continue. Each row includes an image count.", "read", listInput, object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),

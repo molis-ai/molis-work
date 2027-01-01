@@ -63,7 +63,10 @@ function ownPlace(hit: Element | null, carried: Carried, ports: CarryPorts): { r
     if (off) {
       const all = await off(), left = all.filter(one => one.why), files = await Promise.all(all.filter(one => !one.why).map(one => one.file()));
       if (files.length) found.put({ files });
-      if (left.length) ports.refused(text("workbench.carry.left-out", { files: left.map(one => one.name).join(" · ") }), left[0]!.why);
+      if (left.length) {
+        const names = left.map(one => one.name);
+        ports.refused(text("workbench.carry.left-out", { files: globalThis.format?.list ? globalThis.format.list.text(names) : names.join(" · ") }), left[0]!.why);
+      }
       return;
     }
     const files = given?.map(one => one.file);

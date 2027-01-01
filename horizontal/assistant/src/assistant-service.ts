@@ -39,7 +39,7 @@ import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./as
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
 import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
-import { AssistantWorkReads, listWorkViews, readRoundChanges, readWorkView, type WorkSnapshotOptions } from "./assistant-work-reads.js";
+import { AssistantWorkReads, listWorkViews, readRoundChanges, readRoundFiles, readWorkView, type WorkSnapshotOptions } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantSubtaskReports, AssistantWorkSubtasks, subtaskInputSessions, type PartTakeBack } from "./assistant-work-subtasks.js";
 import { AssistantSubtasks } from "./assistant-subtasks.js";
 
@@ -146,6 +146,13 @@ abstract class AssistantRuntimeOperations {
     const actions = made?.views?.length ? await this.ports.scopeActions?.(work) : undefined;
     if (!made || !actions) throw assistantErrors.not_found("No changes to read for this result", { key: "common.error.not-found" });
     return readRoundChanges(actions, made);
+  }
+
+  /** The same for the files one of the Assistant's own rounds wrote in its folder. */
+  async fileChanges(workId: string, runId: string): Promise<AssistantChanges> {
+    const work = this.store.get(this.actorId, workId), round = this.store.round(work.work_id, runId);
+    if (!work.session_id || !round?.folder || round.executor === "plugin") throw assistantErrors.not_found("No changes to read for this result", { key: "common.error.not-found" });
+    return readRoundFiles(await this.ports.host(), work, runId);
   }
 
   /**
@@ -314,7 +321,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     } else if (control?.kind === "withdraw") {
       const access = assistantEndControl(this.store, work, caller);
       const beforeEffect = async () => access.beforeEffect();
-      await withdrawInput(work, this.store.rounds(work.work_id), control, {
+      await withdrawInput(work, this.store, control, {
         beforeEffect, assertCurrent: access.assertCurrent,
         executor: () => this.dispatcher.executorOf(work, { control: {
           beforeEffect, assert_authority_current: access.assertCurrent,
@@ -572,7 +579,8 @@ function wireAssistantCollaborators(
   // One an earlier Host left under way did not go on, and is not made up for.
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
-    changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, lately: async (project, since) => await ports.proactive?.lately(project, since) ?? { changed: [], by_hand: [] }, settleUse: () => usage.today(),
+    changes: async (project, since) => await ports.proactive?.changes(project, since) ?? null, byHand: async (project, since) => await ports.proactive?.byHand(project, since) ?? [],
+    settleUse: () => usage.today(),
     reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); },
     erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },
     apart: run => { void hostStarted(run).catch(error => { if (!background.signal.aborted) hostLog.warn("assistant", "earlier_look_kept", error); }); } });

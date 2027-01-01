@@ -70,6 +70,9 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   let delayNextFile: (() => Promise<void>) | undefined;
   /** The next request to this method and path is handled and its answer breaks off, or is `instead`. Broken before its head, Chrome would send the request again. */
   let lostAnswer: { request: string; instead?: { status: number; body: unknown } } | undefined;
+  /** The next request to this method and path is refused before anything is done. */
+  let refusal: { request: string; words: string } | undefined;
+  const refuse = (request: string, words: string) => { refusal = { request, words }; };
   const loseAnswer = (request: string, instead?: { status: number; body: unknown }) => { lostAnswer = { request, ...(instead ? { instead } : {}) }; };
   const delaySnapshot = () => {
     let ready!: () => void, release!: () => void;
@@ -105,7 +108,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
     // Drafts live with the platform, not with the page: another mount finds them.
     window.draftStore=window.draftStore||new Map();
     const drafts={read:async key=>draftStore.get(key)??null,write:async(key,value)=>{value===null?draftStore.delete(key):draftStore.set(key,value)},compareAndSwap:async(key,was,value)=>{if((draftStore.get(key)??null)!==was)return false;value===null?draftStore.delete(key):draftStore.set(key,value);return true}};
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,drafts,onRefresh:run=>{refreshers.push(run);return()=>{refreshers=refreshers.filter(item=>item!==run)}},${options.settings ? "scope:mountShelf(document.body),confirm:async asked=>{confirmed.push(asked.title);return true}," : ""}downloadAll:async files=>{for(const {blob,filename} of files)saved.push([filename,await blob.text()]);return saves},mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{open:async path=>window.openedFile=path,copy:async paths=>window.copiedFiles=paths}" : ""}});bootShelf();window.booted=true;`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,drafts,onRefresh:run=>{refreshers.push(run);return()=>{refreshers=refreshers.filter(item=>item!==run)}},${options.settings ? "scope:mountShelf(document.body)," : ""}downloadAll:async files=>{for(const {blob,filename} of files)saved.push([filename,await blob.text()]);return saves},confirm:async asked=>{confirmed.push(asked.title);return true},mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{open:async path=>window.openedFile=path,copy:async paths=>window.copiedFiles=paths}" : ""}});bootShelf();window.booted=true;`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -115,6 +118,11 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const bytes = Buffer.concat(chunks);
+      if (refusal && `${request.method} ${url.pathname}` === refusal.request) {
+        response.writeHead(409, { "content-type": "application/json" }); response.end(JSON.stringify({ error: refusal.words, code: "shelf.copy-busy" }));
+        refusal = undefined;
+        return;
+      }
       const result = await routes.handle({ method: request.method === "POST" ? "POST" : "GET", pathname: url.pathname, query: url.searchParams, body: bytes.length ? JSON.parse(bytes.toString("utf8")) : {} });
       if (!result) { response.writeHead(404); response.end(); return; }
       if (lostAnswer && `${request.method} ${url.pathname}`.startsWith(lostAnswer.request)) {
@@ -165,7 +173,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   else if (options.empty) await waitFor("document.querySelector('[data-shelf-list=materials] .shelf-ways') && document.querySelector('[data-shelf-bar] [data-shelf-act=pick]:enabled')");
   else await waitFor(`document.querySelector('[data-shelf-list=materials] [data-shelf-item]') && ${moreReady}`);
   refresh = () => evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
-  return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
+  return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer, refuse };
 }
 
 test("a short Shelf beside other blocks keeps a material within reach on desktop and touch", async t => {
@@ -632,6 +640,70 @@ test("an editor nobody sees never writes one material into another: left before 
   await untouched();
 });
 
+test("a copy or clip that could not be deleted says why in the list, and leaves what is open, being written or picked as it was", { timeout: 60_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor, loseAnswer, refuse } = browser, words = pageText("zh", "shelf");
+  const first = await shelf.admit({ filename: "第一份.md", bytes: Buffer.from("第一份原文"), mime: "text/markdown" });
+  const second = await shelf.admit({ filename: "第二份.md", bytes: Buffer.from("第二份原文"), mime: "text/markdown" });
+  const clips = [await shelf.addClipboard("第一段剪贴板"), await shelf.addClipboard("第二段剪贴板")].map(clip => clip!.clip_id);
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  const row = (id: string) => `document.querySelector('[data-shelf-item="${id}"],[data-shelf-clip="${id}"]')`;
+  const route = (id: string, what = "delete") => `POST /api/platform/shelf/${clips.includes(id) ? "clipboard" : "items"}/${id}/${what}`;
+  const hint = "document.querySelector('[data-shelf-bar-hint]')", folded = "document.querySelector('[data-shelf-stage-workspace]').hidden";
+  const busy = words("shelf.error.copy-busy"), said = (text: string) => waitFor(`${hint}.checkVisibility() && ${hint}.textContent.includes(${JSON.stringify(text)})`);
+  const remove = (id: string) => evaluate(`${row(id)}.querySelector('[data-shelf-row-action=delete]').click()`);
+  const pick = (id: string) => evaluate(`${row(id)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
+  const backspace = () => evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true, cancelable: true }))");
+  await waitFor(row(second.item_id));
+
+  // Nothing open: the reason stands over the list, and no page opens to say it.
+  refuse(route(first.item_id), busy);
+  await remove(first.item_id);
+  await said(busy);
+  assert.deepEqual(await evaluate(`[${folded}, Boolean(${row(first.item_id)})]`), [true, true]);
+
+  // Several picked: the one pressed is not open, so its reason must not wait in a folded page.
+  await pick(first.item_id); await pick(second.item_id);
+  refuse(route(second.item_id), busy);
+  await remove(second.item_id);
+  await said(busy);
+  assert.deepEqual(await evaluate(`[${folded}, document.querySelectorAll('[data-shelf-list=materials] .is-on').length]`), [true, 2]);
+  await evaluate("document.querySelector('[data-shelf-multi]').click()");
+  await evaluate("document.querySelector('[data-shelf-multi]').click()");
+
+  // Open and being written: the editor keeps what was typed.
+  await evaluate(`${row(first.item_id)}.click()`);
+  await waitFor("document.querySelector('[data-shelf-edit]')?.checkVisibility() && document.querySelector('[data-shelf-preview]').textContent.includes('第一份原文')");
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  const editor = "document.querySelector('[data-shelf-editor]')";
+  await waitFor(editor);
+  await evaluate(`(() => { ${editor}.value = '刚写的一句'; ${editor}.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  refuse(route(first.item_id, "hide"), busy);
+  await backspace();
+  await said(busy);
+  assert.equal(await evaluate(`${editor}?.value`), "刚写的一句");
+  await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+  await waitFor(`${row(second.item_id)}?.checkVisibility()`);
+
+  // No answer: nobody knows whether it is gone.
+  loseAnswer(route(second.item_id));
+  await remove(second.item_id);
+  await said("无法确认操作是否完成");
+
+  // Asked again and done: the reason goes with the row.
+  await remove(first.item_id);
+  await waitFor(`!${row(first.item_id)} && ${hint}.hidden`);
+
+  // Of several clips the ones already gone leave the list.
+  await evaluate("document.querySelector('[data-shelf-tab=clipboard]').click()");
+  await waitFor(`${row(clips[0]!)}?.checkVisibility()`);
+  await pick(clips[0]!); await pick(clips[1]!);
+  refuse(route(clips[1]!), busy);
+  await backspace();
+  await said(busy);
+  assert.deepEqual(await evaluate(`[Boolean(${row(clips[0]!)}), Boolean(${row(clips[1]!)})]`), [false, true]);
+});
+
 test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor } = browser;
@@ -793,7 +865,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   // The photo's format is this Mac's to read and not a model's: one action stays, the others say why they do not.
   await evaluate(`${row("IMG_0042.HEIC")}.click()`);
   await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
-  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」仅支持本机提取文字：当前模型无法读取该格式"]);
+  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」仅支持本机提取文字：当前模型无法读取此格式"]);
   await back();
 
   // A table's cells keep what was typed in them: the escapes the reader writes are never shown, and none of them opens a column.
@@ -827,7 +899,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await evaluate(`${row("资料")}.querySelector('.shelf-glyph').click()`);
   await waitFor("document.querySelector('[data-shelf-child=\"录音.m4a\"]')");
   await evaluate("document.querySelector('[data-shelf-child=\"录音.m4a\"]').click()");
-  await waitFor(`${shown}.includes('暂不支持在此预览该类型文件')`);
+  await waitFor(`${shown}.includes('暂不支持在此预览此类型文件')`);
   await back();
 
   await evaluate(`${row("报价.docx")}.click()`);

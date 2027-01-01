@@ -246,13 +246,13 @@ const fields = (manifest: DirectoryWordManifest) => [
     ];
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.workflow_content?.title_text === undefined ? []
-    : [["动作 " + capability_id + " 的 workflow_content.title_text", action.workflow_content.title_text] as const]),
+    : [["action " + capability_id + " workflow_content.title_text", action.workflow_content.title_text] as const]),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.composer_source?.title_text === undefined ? []
     : [["action " + capability_id + " composer_source.title_text", action.composer_source.title_text] as const]),
 ] satisfies ReadonlyArray<readonly [string, TextRef | undefined]>;
 
 const memoryGuideTexts = (place: string, guide: Pick<MemoryCardDeclaration, "name_text" | "keeps_text" | "open_when_text">) =>
-  (["name_text", "keeps_text", "open_when_text"] as const).flatMap(field => guide[field] === undefined ? [] : [[`${place} 的 ${field}`, guide[field]] as const]);
+  (["name_text", "keeps_text", "open_when_text"] as const).flatMap(field => guide[field] === undefined ? [] : [[`${place} ${field}`, guide[field]] as const]);
 
 const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.permissions ?? []).flatMap(({ permission, reason_text }) =>
@@ -267,13 +267,13 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ...(description_text === undefined ? [] : [[`notification channel ${channel_id} description_text`, description_text] as const]),
   ]),
   ...(manifest.memory?.categories ?? []).flatMap(({ cards, ...category }) => [
-    ...memoryGuideTexts(`记忆分类 ${category.category_id}`, category),
-    ...(cards ?? []).flatMap(card => memoryGuideTexts(`记忆卡片 ${category.category_id}/${card.card_id}`, card)),
+    ...memoryGuideTexts(`memory category ${category.category_id}`, category),
+    ...(cards ?? []).flatMap(card => memoryGuideTexts(`memory card ${category.category_id}/${card.card_id}`, card)),
   ]),
   ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
-    reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
+    reason_text === undefined ? [] : [[`memory read ${provider_id}/${category_id} reason_text`, reason_text] as const]),
   ...(manifest.prompts ?? []).flatMap(({ prompt_id, memory_cards }) => (memory_cards ?? []).flatMap(({ card_id, reason_text }) =>
-    reason_text === undefined ? [] : [[`提示词 ${prompt_id} 参考的卡片 ${card_id} 的 reason_text`, reason_text] as const])),
+    reason_text === undefined ? [] : [[`prompt ${prompt_id} memory card ${card_id} reason_text`, reason_text] as const])),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, trigger_text, description_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`judgment use ${use_id} title_text`, title_text] as const]),
     ...(trigger_text === undefined ? [] : [[`judgment use ${use_id} trigger_text`, trigger_text] as const]),

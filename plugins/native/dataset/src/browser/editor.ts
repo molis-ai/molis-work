@@ -82,8 +82,16 @@ function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
 function createVersionLoader(page: DatasetPage) {
   const { el, s, scope } = page;
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
-  const reset = () => { versionCount = 0; versionCursor = null; };
+  const reset = () => {
+    versionRead++;
+    versionCount = 0;
+    versionCursor = null;
+    el.versionsEl.replaceChildren();
+  };
   const load = async (id: string, signal?: AbortSignal, more = false) => {
+    // History holds whole tables. A new table also needs to know if a snapshot rules out discarding it.
+    const panel = el.workspace.dataset.panel;
+    if (panel !== "history" && panel !== "past" && !el.bench.hasAttribute("data-stage-new")) return reset();
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();
     if (more && versionCursor) query.set("cursor", versionCursor);
@@ -260,18 +268,19 @@ export function installEditor(page: DatasetPage): void {
   page.fillEditor = async (record, createdVersion) => {
     scope.assertCurrent();
     // Set this before loading history. A change that arrives during that read must not be undone.
-    el.bench.toggleAttribute("data-stage-new", record.version === createdVersion);
+    const fresh = record.version === createdVersion;
+    el.bench.toggleAttribute("data-stage-new", fresh);
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;
     s.saveRun = null;
     page.showNote("", false);
     s.editorSeq++;
-    if (s.selected?.id !== record.id) {
-      versions.reset();
-      s.totals = null;
-      s.grouped = false;
-    }
+    page.showPanel("grid", true);
+    s.grouped = false;
+    s.totals = null;
+    if (s.selected?.id !== record.id) el.groupBy.replaceChildren();
+    versions.reset();
     el.filterInput.value = s.query = "";
     s.removedRows.clear();
     el.bench.setAttribute("data-expanded", "true");
@@ -284,7 +293,7 @@ export function installEditor(page: DatasetPage): void {
     page.remember(record, true);
     fit();
     void page.loadTotals();
-    await versions.load(record.id);
+    if (fresh) await versions.load(record.id);
   };
 
   page.closeEditor = () => {
@@ -294,6 +303,8 @@ export function installEditor(page: DatasetPage): void {
     s.saveError = null;
     s.saveRun = null;
     s.editorSeq += 1;
+    page.showPanel("grid", true);
+    versions.reset();
     s.selected = s.read = null;
     saveWatcher.dispose();
     s.autosave = null;
@@ -306,6 +317,7 @@ export function installEditor(page: DatasetPage): void {
   };
 
   page.bringIn = (record, read = s.read ?? record, sent = read) => {
+    if (s.preview && record.version !== s.preview.read_version) page.showNote(uiText.text("dataset.preview.updated"));
     s.read = record;
     const before = page.readDraft(), next = afterSave(read, sent, before, record);
     // What came from elsewhere reaches the fields and the cells the person is not typing in.

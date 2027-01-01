@@ -9,7 +9,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { materialsActions, type MaterialRef, type MaterialsCaptureResult, type MaterialsPinnedResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { knowledgeActions, knowledgeManageActions, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, knowledgeManageActions, knowledgeStandingAction, type KnowledgeReceiptsResponse, type KnowledgeStandingResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { homeIntegrationRegistry, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -535,7 +535,7 @@ test("the Assistant is not given a document kept from AI, neither as the one ope
   await exclude(true);
   const picked = await send({ materials: [await hit(secret.id)] });
   assert.equal(picked.status, 400, JSON.stringify(picked.body));
-  assert.ok(picked.body.error?.includes("薪酬方案") && picked.body.error.includes("这份资料禁止 AI 读取"), `the person is told which one and why: ${JSON.stringify(picked.body)}`);
+  assert.ok(picked.body.error?.includes("薪酬方案") && picked.body.error.includes("这份资料已禁止 AI 读取"), `the person is told which one and why: ${JSON.stringify(picked.body)}`);
   const opened = await send(beside(subject, "薪酬方案"));
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
   await done(opened.body.work!.work_id);
@@ -764,7 +764,7 @@ test("P1-2: Assistant @ pick refuses an excluded summary-only search source with
   });
   const reply = await response.json() as { error?: string };
   assert.equal(response.status, 400, JSON.stringify(reply));
-  assert.ok(reply.error?.includes("绝密摘要") && reply.error.includes("这份资料禁止 AI 读取"), `expected clear AI-excluded refusal: ${JSON.stringify(reply)}`);
+  assert.ok(reply.error?.includes("绝密摘要") && reply.error.includes("这份资料已禁止 AI 读取"), `expected clear AI-excluded refusal: ${JSON.stringify(reply)}`);
   assert.equal(model.allRequests.length, 0, "summary-only excluded hit must never fall back to snippet or reach the model");
 });
 
@@ -1077,7 +1077,7 @@ test("P1-3 (1226): plugin materialReaders/sourceStands, assistant sourceStands, 
   await c.say("Continue after compaction.");
   assert.ok(!holds(c.requests.at(-1)!, "WORKSPACE_SECRET") && !holds(c.requests.at(-1)!, SECRET), "next round after compaction omits excluded workspace_file");
 
-  // Part B: Assistant sourceStands (knowledge.outline with for_model: true) & next-round withdrawal on a repeating series occurrence.
+  // Part B: Assistant sourceStands (knowledge.standing with for_model: true) & next-round withdrawal on a repeating series occurrence.
   const base = callerPlugin("seriesexcl", {});
   const entriesAction = defineSearchEntriesAction(`${base.id}.search.entries`, [{ kind: "series_note", title: "重复笔记", surface: base.id }], "重复笔记", []);
   const readerAction = defineSubjectContextAction(`${base.id}.subject.read`, "series_note", "series note", []);
@@ -1104,7 +1104,7 @@ test("P1-3 (1226): plugin materialReaders/sourceStands, assistant sourceStands, 
             ...readerAction,
             handle: async (_caller: ActionExecutionContext, rawInput: unknown): Promise<ActionSubjectContext> => {
               const id = (rawInput as { subject_id: string }).subject_id;
-              if (id !== "series-1" && !id.startsWith("series-1@")) throw new ActionError("actions.not_found", "Missing series note", { text_key: "common.error.not-found" });
+              if (id !== "series-1" && id !== "series-2" && !id.startsWith("series-1@")) throw new ActionError("actions.not_found", "Missing series note", { text_key: "common.error.not-found" });
               return { subject: { kind: "series_note", id }, revision: "r1", title: "每周保密例会", content: `SERIES_SECRET ${SECRET}`, truncated: false, next_cursor: null };
             },
           },
@@ -1149,6 +1149,8 @@ test("P1-3 (1226): plugin materialReaders/sourceStands, assistant sourceStands, 
   assert.ok((await client.invoke(person, knowledgeActions.outline, { subject: seriesOccurrence }) as { title: string }).title === "每周保密例会");
   await assert.rejects(client.invoke({ ...person, for_model: true }, knowledgeActions.outline, { subject: seriesOccurrence }), kept,
     "knowledge.outline with for_model: true must refuse series occurrence whose base series is excluded");
+  const standing = async (caller: ActionCallContext) => (await client.invoke(caller, knowledgeStandingAction, { subjects: [seriesOccurrence, { kind: "series_note", id: "series-2" }] }) as KnowledgeStandingResponse).standing.filter(({ refused }) => !refused).map(({ subject }) => subject.id);
+  assert.deepEqual([await standing(person), await standing({ ...person, for_model: true })], [[seriesOccurrence.id, "series-2"], ["series-2"]], "nor does it stand for a model, and another asked about with it does");
 
   // Round 2 in the same Assistant work must withdraw the earlier series occurrence opening before calling the model.
   const countBeforeRound2 = model.allRequests.length;

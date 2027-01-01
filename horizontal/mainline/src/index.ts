@@ -40,7 +40,7 @@ function openOf(value: unknown): OpenTarget | null {
   if (value.kind === "surface") return value.id === null ? { kind: "surface", surface: value.surface, id: null, title: value.title, label: value.label } : null;
   return (value.kind === "item" || value.kind === "group") && text(value.id, 400) ? { kind: value.kind, surface: value.surface, id: value.id, title: value.title, label: value.label } : null;
 }
-function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
+function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume", "end"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
   if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || !record(value.input) || !record(value.action)) return null;
   const { capability_id, provider_id } = value.action;
   if (!text(capability_id, 200) || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
@@ -335,7 +335,7 @@ export async function readWorkLine(caller: ActionCallContext, client: MainlineCl
   const revisions = new Map(answers.map(answer => [answer.view, answer.revision]));
   const slices = selected.flatMap(view => view.availability.available && view.provider.plugin_id && (isWorkEventSource(view) || isTaskSource(view)) ? [{
     ...referenceOf(view), plugin_uuid: view.provider.plugin_id, partition_id: view.provider.project_id ?? null,
-    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }),
+    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }), ...(isTaskSource(view) ? { tasks: true as const } : {}),
   }] : []);
   return { ...(slices.length ? { slices } : {}), events: rankWorkLineEvents(events), table, issues: [...issues, ...table.issues, ...scope?.issues ?? []] };
 }

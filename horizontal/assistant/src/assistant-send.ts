@@ -190,11 +190,14 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
-    if (!existing && ports.workTitle) titleWork(store, actorId, work, named, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
-      asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe,
-      ports.scopeActions && ports.refusedAction && ownMatter(work.work_id, { store, actorId, now: () => new Date(), refused: ports.refusedAction, runsUnasked: (one, view) => store.policies.runsUnasked(view, { kind: "assistant" }, workPartition(one)),
-        person: signal => ports.scopeActions!({ project_ref: partition }, undefined, signal ? AbortSignal.any([signal, deps.background.signal]) : deps.background.signal),
-        remembering: one => service.memory.rememberingState(one), keptFromAi: subject => ports.keptFromAi?.(partition.project_id, subject) ?? false }));
+    if (!existing && ports.workTitle) {
+      const naming = titleWork(store, actorId, work, named, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
+        asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe,
+        ports.scopeActions && ports.refusedAction && ownMatter(work.work_id, { store, actorId, now: () => new Date(), refused: ports.refusedAction, runsUnasked: (one, view) => store.policies.runsUnasked(view, { kind: "assistant" }, workPartition(one)),
+          person: signal => ports.scopeActions!({ project_ref: partition }, undefined, signal ? AbortSignal.any([signal, deps.background.signal]) : deps.background.signal),
+          remembering: one => service.memory.rememberingState(one), keptFromAi: subject => ports.keptFromAi?.(partition.project_id, subject) ?? false }));
+      caller.onNaming?.(naming);
+    }
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const workId = work.work_id, original = work;
@@ -328,28 +331,34 @@ export type AssistantWorkTitler = (request: string, control: { locale?: UiLangua
  * Writes an automatic title on a work in the background once it is created, never holding up the Send. It writes only while the work
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
  * Whether they will go on with it is kept by the same rule, whatever it is called by then, unless somebody said so before.
- * The same answer says which of their open work items it belongs to (`matter`), and it is put there.
+ * Placement and continuing the conversation are separate decisions. A failed placement cannot erase a successful naming answer.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void, matter?: OwnMatter): void {
+  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void, matter?: OwnMatter): Promise<{ goes_on: boolean | undefined; placement_known: boolean } | undefined> {
   const kept = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
     return now.archived ? null : now;
   };
-  void (async () => {
+  return (async () => {
     // Without them it is still named, and stays on the line by itself.
-    const matters = control.asked && matter ? await matter.open().catch((error: unknown) => { failed(error); return []; }) : [];
+    let placementKnown = true;
+    const unavailable = (error: unknown) => {
+      placementKnown = false;
+      if (!control.signal.aborted) failed(error);
+    };
+    const matters = control.asked && matter ? await matter.open().catch((error: unknown) => { unavailable(error); return []; }) : [];
     control.signal.throwIfAborted();
     const drafted = await titler(request, { ...control, actorId, projectId: workPartition(work), workId: work.work_id, ...(matters.length ? { matters } : {}) });
     control.signal.throwIfAborted();
     const now = drafted ? kept() : null;
     if (!drafted || !now) return;
     const own = matters.find(one => one.item_id === drafted.matter);
-    if (own) void matter!.put(own).catch((error: unknown) => { if (!control.signal.aborted) failed(error); });
     const untouched = now.title === work.title && !now.renamed, goesOn = control.asked && drafted.goes_on && now.goes_on === undefined;
-    if (!untouched && !goesOn) return;
-    store.update(actorId, work.work_id, now.revision, { ...(untouched ? { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined } : {}), ...(goesOn ? { goes_on: true } : {}) }, false);
+    if (untouched || goesOn) store.update(actorId, work.work_id, now.revision, { ...(untouched ? { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined } : {}), ...(goesOn ? { goes_on: true } : {}) }, false);
     if (untouched && !drafted.kept) onTitle?.(drafted.title);
-  })().catch(error => { if (!control.signal.aborted) failed(error); });
+    if (own && matter) await matter.put(own).catch(unavailable);
+    control.signal.throwIfAborted();
+    return { goes_on: drafted.goes_on, placement_known: placementKnown };
+  })().catch(error => { if (!control.signal.aborted) failed(error); return undefined; });
 }

@@ -38,9 +38,10 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
   try {
     const result = await api<{ priority: boolean; notified: string[]; paths: string[] }>(page, sessionPath(id) + "/priority", "POST", { on });
     if (!lifetime.alive) return;
-    if (s.current === id && s.loading) void readCurrent(page);
+    // A read started before the save may still be drawing the old mark.
+    const refreshed = s.current === id && s.loading && await readCurrent(page) === "read";
     if (here()) {
-      renderPriority(page, id, result.priority);
+      if (!refreshed) renderPriority(page, id, result.priority);
       saved = !on ? uiText.text("coding.priority.cleared") : result.notified.length
         ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one");
       if (s.sessionOnShow) status(page, saved);
@@ -49,7 +50,10 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
   } catch (error) {
     if (here() && s.sessionOnShow) status(page, { error, context: saved });
     // The mark is stored before other sessions are notified. Check it without sending another notification.
-    if (!saved && lifetime.alive && s.current === id) void readCurrent(page);
+    if (!saved && lifetime.alive && s.current === id) {
+      const checked = await readCurrent(page);
+      if (checked !== "read" && here()) renderPriority(page, "", false);
+    }
   } finally {
     s.prioritySaving.delete(id);
     if (here()) button.disabled = false;

@@ -6,7 +6,7 @@ import { createContext, runInContext } from "node:vm";
 import { fakeFailureView } from "./fixtures/page-request.js";
 import { MiniElement } from "./fixtures/mini-element.js";
 import { codingModule } from "./coding-piece.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 /** Whatever this test does not look at: it answers every read and call with itself. */
 const rest: any = new Proxy(function () {}, { get: (_target, key) => key === Symbol.toPrimitive ? () => "" : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : rest, set: () => true, apply: () => rest });
@@ -59,12 +59,17 @@ test("a late priority reply cannot retarget the next conversation's menu", async
   reply.resolve({ priority: true, notified: [] });
   await tick();
   assert.equal(message.textContent, "");
+  const reading = Promise.withResolvers<string>();
+  Object.assign(s, { loading: true, reading: reading.promise });
   button.click();
+  await tick();
+  assert.ok(button.disabled, "wait for the pending read before accepting another change");
+  reading.resolve("failed");
   await tick();
   assert.deepEqual(writes, [["/sessions/slides/priority", true], ["/sessions/signup/priority", true]]);
   assert.equal(button.getAttribute("aria-checked"), "true");
   assert.equal(button.disabled, false);
-  assert.ok(message.textContent.endsWith("session list unavailable"));
+  assert.equal(message.textContent, pageText("zh", "coding")("coding.priority.no-one") + " session list unavailable");
 });
 
 test("selecting a session closes its old reader but leaves one opened during refresh in place", async () => {

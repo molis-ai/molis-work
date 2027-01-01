@@ -20,7 +20,7 @@
 
 ## 端到端复查修复合同（2026-09-27，用户授权“全部修复”）
 
-修复结果：五项已修复，14 项定向回归及真实工作台复现验证通过，详见 [修复记录](review/e2e-audit/fixes.md)。
+修复结果：五项已修复，14 项定向回归及真实工作台复现验证通过，详见 [修复记录](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixes.md)。
 
 后续复查发现的五项问题以 `review/e2e-audit/report.md` 为证据，替代此前“无 P1”的判断。本轮全部修复：缓存话题跨页补齐、提交 A 不清除更新的草稿 B、本地会话失效后恢复原成员、390×400 下输入可达、搜索期间不覆盖阅读锚点。保留已确认的标签与分屏方向，目标仍为功能可用。
 
@@ -151,7 +151,7 @@ AI 使用现有 Prologue 能力与身份权限，作为按需的整理工具。�
 | 读游标与迁移 | 群/Thread 独立且单调的游标重启后保留；旧库迁移保留来源、回复、分享与外键完整性，重复迁移通过 |
 | 动效与尺寸 | 键盘调整、指针拖拽（584→647px）、默认比例恢复实操；减少动态为 0s；1600×1000 浅色、1280×800 深色、390×843 上下分屏均已打开截图检查 |
 
-最终截图：[桌面主群](review/desktop-light.png)、[深色话题](review/desktop-dark-thread.png)、[窄屏](review/mobile-light.png)。本轮使用当前源码启动隔离 local host；左侧测试项目未启用 Feed/Inbox/Sessions 的真实提示不属于聊天功能。没有改造左侧工作内容来匹配示意图。
+最终截图：[桌面主群](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/review/desktop-light.png)、[深色话题](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/review/desktop-dark-thread.png)、[窄屏](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/review/mobile-light.png)。本轮使用当前源码启动隔离 local host；左侧测试项目未启用 Feed/Inbox/Sessions 的真实提示不属于聊天功能。没有改造左侧工作内容来匹配示意图。
 
 上一轮 2026-09-27 独立最终评审曾为 **ship（功能可用的项目讨论切片）**；后续端到端复查发现五项缺陷，该判断已由本轮修复记录取代。评审重新打开上述三张最终截图并核对相关源码；工程和故障恢复证据来自本轮已运行检查，未重复 detector。不代表用户本人最终体验验收。
 
@@ -173,12 +173,12 @@ node scripts/workspace-packages.mjs
 
 ## 设计资产
 
-- **当前视觉提案**：[topic-tags.png](topic-tags.png)，精确提示词：[topic-tags.prompt.txt](topic-tags.prompt.txt)。内置 imagegen，全新构图与样例内容；公开话题标签、主群、自然对话，弱化目录和 dashboard 表达。已获得用户设计方向确认。
-- 历史文字索引版：[quiet-index.png](quiet-index.png)，提示词：[quiet-index.prompt.txt](quiet-index.prompt.txt)。用户认为仍然一般，已改为标签方向。
-- 历史三栏目录版：[thread-directory.png](thread-directory.png)，提示词：[thread-directory.prompt.txt](thread-directory.prompt.txt)。常驻 Thread 的产品语义保留，用户已否定此版密集杂乱的表达。
-- 历史消息内展开设计：[split-hifi.png](split-hifi.png)，提示词：[split-hifi.prompt.txt](split-hifi.prompt.txt)。该 Thread 组织形式已被常驻列表替代。
-- 历史分屏构图：[split.png](split.png)，提示词：[split.prompt.txt](split.prompt.txt)。仅分屏宿主关系保留，消息内展开 Thread 的结构已替代。
-- 历史单群浮窗：[default.png](default.png)，精确提示词：[default.prompt.txt](default.prompt.txt)。已被分屏方向替代。
-- 历史双栏浮窗：[dock.png](dock.png)，精确提示词：[dock.prompt.txt](dock.prompt.txt)。已被分屏方向替代。
-- 早期探索：[workstation.png](workstation.png)，提示词：[workstation.prompt.txt](workstation.prompt.txt)。**已被用户“不能全屏”的补充否定，不得作为布局或入口实现依据**；仅用作最新图的中性色与字体参考。
+- **当前视觉提案**：[topic-tags.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/topic-tags.png)，精确提示词：[topic-tags.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/topic-tags.prompt.txt)。内置 imagegen，全新构图与样例内容；公开话题标签、主群、自然对话，弱化目录和 dashboard 表达。已获得用户设计方向确认。
+- 历史文字索引版：[quiet-index.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/quiet-index.png)，提示词：[quiet-index.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/quiet-index.prompt.txt)。用户认为仍然一般，已改为标签方向。
+- 历史三栏目录版：[thread-directory.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/thread-directory.png)，提示词：[thread-directory.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/thread-directory.prompt.txt)。常驻 Thread 的产品语义保留，用户已否定此版密集杂乱的表达。
+- 历史消息内展开设计：[split-hifi.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/split-hifi.png)，提示词：[split-hifi.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/split-hifi.prompt.txt)。该 Thread 组织形式已被常驻列表替代。
+- 历史分屏构图：[split.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/split.png)，提示词：[split.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/split.prompt.txt)。仅分屏宿主关系保留，消息内展开 Thread 的结构已替代。
+- 历史单群浮窗：[default.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/default.png)，精确提示词：[default.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/default.prompt.txt)。已被分屏方向替代。
+- 历史双栏浮窗：[dock.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/dock.png)，精确提示词：[dock.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/dock.prompt.txt)。已被分屏方向替代。
+- 早期探索：[workstation.png](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/workstation.png)，提示词：[workstation.prompt.txt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-im/redesign-v2/workstation.prompt.txt)。**已被用户“不能全屏”的补充否定，不得作为布局或入口实现依据**；仅用作最新图的中性色与字体参考。
 - 已确认：一个项目主群，公开 Thread 以标签呈现；不再保留额外主题群或目录形式的开放问题。

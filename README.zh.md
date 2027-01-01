@@ -10,9 +10,7 @@ Goals 插件对付长程任务常见的失败：新 Session 看不到上一轮�
 
 Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其他已接入的 Harness，读写的是同一份 Goal。重大变化由你确认。不用追问模型，也能看到事情推进到哪里。
 
-它不捆绑模型：模型和密钥在设置里配置，助理和 Coding、Schedule、插件创作工作台等插件经同一 Home 的 Prologue Runtime 调用；外部 Harness 照常经 MCP 读写，Molis Work 不替你分派工作。
-
-更完整的推导见公众号文章（链接待发布）：*[placeholder — 公众号文章待发布]*。草稿：[从对话态事实到账本态事实](https://github.com/adeptify/article/blob/main/AI%E9%95%BF%E7%A8%8B%E4%BB%BB%E5%8A%A1-%E4%BB%8E%E5%AF%B9%E8%AF%9D%E6%80%81%E4%BA%8B%E5%AE%9E%E5%88%B0%E8%B4%A6%E6%9C%AC%E6%80%81%E4%BA%8B%E5%AE%9E.md)。
+模型和密钥由你在设置里配置。个人助理、插件创作台和 Coding、Schedule 等插件共用同一 Home 的 Prologue Runtime。外部 Harness 经 MCP 读写，自行调度任务。
 
 ## 在哪里用
 
@@ -22,20 +20,11 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 ### 现在的工作台
 
+在底栏切换项目、打开插件或给助理发消息。在桌面上，还可以用顶栏开关目录、切换标签页和分屏。下图用示例数据展示同一个项目在两种窗口宽度下的首页。
+
 <p align="center">
-  <img src="docs/screenshots/soft-workbench/home-zh.jpg" width="49%" alt="项目首页：今天的工作、横向日期条、正在推进的 Goal 与当天事件，右边是随手记和手边的内容">
-  <img src="docs/screenshots/soft-workbench/goals-zh.jpg" width="49%" alt="目标：Goal 以文档打开，左边是 Goal 树">
-</p>
-<p align="center">
-  <img src="docs/screenshots/soft-workbench/feed-zh.jpg" width="49%" alt="信息流：左边一列文章卡片，右边是阅读页">
-  <img src="docs/screenshots/soft-workbench/onboarding-zh.jpg" width="49%" alt="首次使用：一个窗口，左边是问题和选项，右边是实时预览">
-</p>
-<p align="center">
-  <img src="docs/screenshots/soft-workbench/home-dark-zh.jpg" width="66%" alt="深色模式下的项目首页">
-  <img src="docs/screenshots/soft-workbench/phone-zh.jpg" width="22%" alt="手机宽度下的项目首页与两行底栏">
-</p>
-<p align="center">
-  <sub>Soft Workbench 演示数据截图。当前工作台在顶部切换项目、打开插件，底部的事项线用于和助理对话、处理待办。详见<a href="docs/design/DESIGN.md">设计指南</a>。</sub>
+  <img src="docs/screenshots/soft-workbench/home-zh.jpg" width="74%" alt="周末露天放映会的项目首页，展示简报、待办和文档">
+  <img src="docs/screenshots/soft-workbench/phone-zh.jpg" width="23%" alt="同一个项目在窄屏上的简报和待办">
 </p>
 
 ## 核心功能
@@ -44,7 +33,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 ### 一个基座，按需添加插件
 
-个人空间和项目都可以在插件切换器里添加或移除内置插件，包括 Goals、Inbox、Feed、Schedule 和 Coding 一族（新项目不再默认安装 Goals，移除后数据保留、重新添加恢复）；Jelly（日历与笔记）、待办、Pages、灵光、Cognia 可以分别在个人空间和项目中启用，内容按分区保存。置物架由工作台提供，随时可在右栏打开。插件的能力登记在同一个动作目录，页面、助理、工作流和外部 MCP 客户端都从这里按授权调用。项目指导、可信用户决定、逐项认可和成果库由平台提供。下面几节介绍按需添加的 Goals 插件功能。
+个人空间和项目都可以在插件切换器里添加或移除内置插件，包括 Goals、Inbox、Feed、Schedule 和 Coding 一族（新项目不再默认安装 Goals，移除后数据保留、重新添加恢复）；Jelly（日历）、待办、Pages、灵光、Cognia 可以分别在个人空间和项目中启用，内容按分区保存。置物架由工作台提供，随时可在右栏打开。插件的能力登记在同一个动作目录，页面、助理、工作流和外部 MCP 客户端都从这里按授权调用。项目指导、可信用户决定、逐项认可和成果库由平台提供。下面几节介绍按需添加的 Goals 插件功能。
 
 ### 看清目标、已经做成了什么，以及下一步
 
@@ -84,16 +73,7 @@ macOS 上，顶部菜单栏的 Molis Work 图标提供快捷「打开／退出�
 
 ### macOS Desktop（待公开发布）
 
-截至 2026-11-07，产品与内置插件版本已复位为开发统一起点 0.1.0，尚未发布；开发机的真实 Home 已按这个起点干净重建。原 v0.3.0 候选保留为历史记录；已经发布的 GoalBoard v0.2.0 只有源码，不能用它代表本文的开发中功能。现在试用请按下节从源码运行。发布范围与验证缺口见 [0.1.0 候选记录](docs/releases/v0.1.0.md)。
-
-公开安装包发布后，从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件选择与你的 Mac 匹配的 DMG：
-
-- Apple Silicon（M1/M2/M3/M4…）：`macos-arm64`
-- Intel Mac：`macos-x64`
-
-打开 DMG，把 Molis Work 拖入 Applications 后直接启动。Desktop 已内置 Node 与 Molis Work Runtime；首次打开会把 Core 安装到 `~/.molis-work` 并启动同一套本地工作台，不要求先安装 Node、pnpm 或克隆仓库，并要求登录账号（这一次需要联网）。升级 App 不会改写已有项目和历史。
-
-未使用 Developer ID 签名和 Apple 公证的开发构建仍会触发 Gatekeeper，需要在“系统设置 → 隐私与安全性”中明确允许；正式发布流水线配置证书后会生成签名并公证的同名产物。
+要体验本仓库的功能，请从源码运行。安装包、更新与签名说明见[安装与维护](docs/installation.md)，发布范围和验证缺口见 [0.1.0 候选记录](docs/releases/v0.1.0.md)。
 
 ### 从源码体验
 
@@ -170,7 +150,7 @@ pnpm desktop:start:macos
 - [CLI 与开发](docs/cli-and-development.md)
 - [Plugin 开发 Skill](skills/molis-plugin-dev/SKILL.md)
 
-当前需求和剩余事项见[规格书索引](specs/README.md)与[统一待办](specs/BACKLOG.md)。历史 0.1.x Bug 卡台账保留在 Git 历史（`a45ddf09fc`，原 `docs/molis-work-bug-cards.md`），其中的工作流程已退役。
+当前需求和剩余事项见[规格书索引](specs/README.md)与[统一待办](specs/BACKLOG.md)。
 
 ## License
 

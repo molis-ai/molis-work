@@ -10,9 +10,7 @@ The Goals plugin is for a boring way long-running work fails: a new Session cann
 
 Molis Work keeps that record locally. Codex, Claude Code, OpenCode, or another connected Harness updates the same Goal. You confirm material changes. You can see how far the work has got without asking the model to recap.
 
-It does not ship a model: you configure models and keys in Settings, and the Assistant and plugins such as Coding, Schedule and the plugin studio run through the Home's one Prologue Runtime. External Harnesses still read and write through MCP; Molis Work does not dispatch work for you.
-
-The longer derivation (WeChat article, link forthcoming): *[placeholder — article link forthcoming]*. Draft: [From conversational facts to ledger facts](https://github.com/adeptify/article/blob/main/AI%E9%95%BF%E7%A8%8B%E4%BB%BB%E5%8A%A1-%E4%BB%8E%E5%AF%B9%E8%AF%9D%E6%80%81%E4%BA%8B%E5%AE%9E%E5%88%B0%E8%B4%A6%E6%9C%AC%E6%80%81%E4%BA%8B%E5%AE%9E.md).
+Configure models and keys in Settings. The Assistant, Plugin Studio and plugins such as Coding and Schedule share a single Prologue Runtime in each Home. External Harnesses read and write through MCP and handle their own task dispatch.
 
 ## Where you use it
 
@@ -22,20 +20,11 @@ The longer derivation (WeChat article, link forthcoming): *[placeholder — arti
 
 ### The workbench today
 
+Use the bottom bar to switch projects, open plugins or message the Assistant. On desktop, use the top bar for the directory, tabs and split panes. Both views below show the same project with sample data.
+
 <p align="center">
-  <img src="docs/screenshots/soft-workbench/home-en.jpg" width="49%" alt="Project home: today's work, a day strip, the Goal in progress and the day's events, with a note and things at hand in the margin">
-  <img src="docs/screenshots/soft-workbench/goals-en.jpg" width="49%" alt="Goals: a Goal opens as a document beside the Goal tree">
-</p>
-<p align="center">
-  <img src="docs/screenshots/soft-workbench/feed-en.jpg" width="49%" alt="Feed: a column of article cards beside a reading page">
-  <img src="docs/screenshots/soft-workbench/onboarding-en.jpg" width="49%" alt="First run: one window with the question on the left and a live preview on the right">
-</p>
-<p align="center">
-  <img src="docs/screenshots/soft-workbench/home-dark-en.jpg" width="66%" alt="Project home in Dark">
-  <img src="docs/screenshots/soft-workbench/phone-en.jpg" width="22%" alt="Project home at phone width with the two-row bottom bar">
-</p>
-<p align="center">
-  <sub>Soft Workbench with demo data. In the current workbench, use the top bar to switch projects and open plugins. The work line below keeps the Assistant and pending decisions in reach. See the <a href="docs/design/DESIGN.md">design guide</a>.</sub>
+  <img src="docs/screenshots/soft-workbench/home-en.jpg" width="74%" alt="Outdoor film night project home with a brief, to-dos and documents">
+  <img src="docs/screenshots/soft-workbench/phone-en.jpg" width="23%" alt="The same project brief and to-dos in a narrow window">
 </p>
 
 ## Core features
@@ -44,7 +33,7 @@ Plain use, and the problem each one is for.
 
 ### One base, plugins as you need them
 
-In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar and notes), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
+In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
 
 ### See the Goal, what is done, and what to do next
 
@@ -84,16 +73,7 @@ With no Runtime connected Molis Work is still a full workbench: plugins work as 
 
 ### macOS Desktop (not yet publicly released)
 
-As of 2026-11-07, the product and built-in plugin versions have been reset to 0.1.0 for the new development baseline. The real Home on the development machine has been rebuilt clean from this baseline; this candidate has still not been published. The earlier v0.3.0 candidate remains a historical record; the published GoalBoard v0.2.0 has source only and does not represent the development features described here. To try them now, run from source as described below. Release scope and validation gaps are in the [0.1.0 candidate record](docs/releases/v0.1.0.md).
-
-Once a public installer is released, choose a DMG for your Mac from the actual assets on [GitHub Releases](https://github.com/molis-ai/molis-work/releases):
-
-- Apple Silicon (M1/M2/M3/M4…): `macos-arm64`
-- Intel Mac: `macos-x64`
-
-Open the DMG, drag Molis Work into Applications, and launch it. Desktop includes Node and the Molis Work Runtime. On first launch it installs Core into `~/.molis-work` and starts the same local workbench, without requiring Node, pnpm, or a repository checkout, and asks you to sign in (the network is needed that once). App upgrades do not rewrite existing projects or history.
-
-Development builds that are not signed with Developer ID and notarized by Apple still trigger Gatekeeper and require explicit approval in System Settings → Privacy & Security. The release workflow produces signed and notarized artifacts once the repository has the Apple credentials.
+To try the features in this checkout, run from source. See [installation and maintenance](docs/installation.en.md) for desktop packages, updates and signing, and the [0.1.0 candidate record](docs/releases/v0.1.0.md) for scope and verification gaps.
 
 ### Run from source
 
@@ -170,7 +150,7 @@ Each architecture ships separately because Molis Work's PTY native addon must ma
 - [CLI & Development](docs/cli-and-development.md)
 - [Plugin Development Skill](skills/molis-plugin-dev/SKILL.md)
 
-For ongoing requirements and remaining work, see the [spec index](specs/README.md) and [backlog](specs/BACKLOG.md) (Chinese). Historical 0.1.x bug cards live in Git history (`a45ddf09fc`, former `docs/molis-work-bug-cards.md`); their workflows have been retired.
+For ongoing requirements and remaining work, see the [spec index](specs/README.md) and [backlog](specs/BACKLOG.md) (Chinese).
 
 ## License
 

@@ -9,7 +9,7 @@ import {
   renderMenuPath, renderPath, renderPathRail, renderPathStrip,
 } from "../../matters-parts.js";
 import { MATTER_CONTENT_STYLES } from "../../styles/matter-contents.js";
-import { createMatterContents } from "./related.js";
+import { changeMatterContents, createMatterContents } from "./related.js";
 import { MATTERS_STYLES } from "../../styles/matters.js";
 import type { MainlineContentEntryView } from "../mainline-ui.js";
 import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
@@ -260,10 +260,8 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
     } else if (entry?.state === "ok") openThing(data.mtOf!, entry);
   }
   else if (data.mtOut) {
-    const id = data.mtOf!, entry = things.get(id)?.find(one => subjectId(one.subject) === data.mtOut), to = { subject: entry?.subject, target: { kind: "work_item", id } };
-    if (entry) void change("/api/mainline/holds/release", to).then(done => {
-      if (done) host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to));
-    });
+    const id = data.mtOf!, entry = things.get(id)?.find(one => subjectId(one.subject) === data.mtOut);
+    if (entry) void changeMatterContents(host, entry.subject, { item_id: id, remove: true });
   }
   else if (data.mtPut) host.putIn(data.mtPut, matterThings(host.view.read(), things, data.mtPut));
   else if (data.mtAsk) editMatter(ports(), { id: data.mtAsk, type: "ask" });
@@ -565,21 +563,6 @@ async function makeInMatter(host: MattersHost, state: MattersState, id: string, 
   } catch (error) { host.toast(error, true); } finally { state.begun.delete(id); }
 }
 
-async function putSubjectIntoMatter(
-  host: MattersHost,
-  change: MattersControls["change"],
-  draw: MattersControls["draw"],
-  subject: ActionSubject,
-  to: { readonly item_id: string } | { readonly name: string },
-): Promise<void> {
-  try {
-    const made = "name" in to, target = made ? (await host.call<{ targets: ActionSubject[] }>("/api/mainline/holds/create", { subject, name: to.name })).targets[0]! : { kind: "work_item", id: to.item_id };
-    if (!made) await host.call("/api/mainline/holds/bind", { subject, target });
-    await host.view.refresh(); draw();
-    host.undoable(t.text("workbench.discussion.put-in-named", { name: itemName(host.view.read(), target.id) }), () => void (made ? change("/api/mainline/items/remove", { item_id: target.id }) : change("/api/mainline/holds/release", { subject, target })));
-  } catch (error) { host.toast(error, true); }
-}
-
 function paintMattersBeside(
   host: MattersHost,
   state: MattersState,
@@ -820,13 +803,12 @@ export function createMatters(host: MattersHost) {
     host.toast(t.text("workbench.mainline.created-toast", { name }));
     return item.item_id;
   };
-  const putInto = (subject: ActionSubject, to: { readonly item_id: string } | { readonly name: string }) => putSubjectIntoMatter(host, change, draw, subject, to);
   const choose = async (subject: ActionSubject, from: HTMLElement) => {
     if (host.view.state() !== "ready") await host.view.refresh();
     if (!from.isConnected) return;
     openChoices({ from, within: document.body, title: t.text("workbench.discussion.which-matter"), groups: [
-      view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
-      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
+      view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void changeMatterContents(host, subject, { item_id }) })),
+      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void changeMatterContents(host, subject, { name })) }]].filter(group => group.length) });
   };
   const ctrl: MattersControls = { host, state, path: viewedPath, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, closeRelated: () => related.close(), openThing, unfold, showItem, chooseDay, finish, leaveOpen, note, change,
     link(id) {

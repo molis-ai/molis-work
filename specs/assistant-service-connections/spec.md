@@ -36,7 +36,7 @@
 | 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)、[账号动作](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-account-actions.ts) |
 | 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/assistant/assistant-authority.ts) |
 
-现行实现可对照[连接目录](../../apps/local-host/src/connectors/directory.ts)、[CLI](../../apps/local-host/src/connectors/cli.ts)、[MCP 目录与调用](../../apps/local-host/src/connectors/outbound-mcp.ts)、[账号动作](../../apps/local-host/src/connectors/actions.ts)、[助理动作上下文](../../horizontal/assistant/src/assistant-round-actions.ts)和[连接授权](../../horizontal/assistant/src/assistant-work-connections.ts)。
+现行实现可对照[连接目录](../../horizontal/connectors/src/directory.ts)、[CLI](../../horizontal/connectors/src/cli.ts)、[MCP 目录与调用](../../horizontal/connectors/src/outbound-mcp.ts)、[账号动作](../../horizontal/connectors/src/actions.ts)、[助理动作上下文](../../horizontal/assistant/src/assistant-round-actions.ts)和[连接授权](../../horizontal/assistant/src/assistant-work-connections.ts)。
 
 ### 1.2 本次范围
 
@@ -350,7 +350,7 @@ Coding 的公开查询默认许可及项目/本次任务关闭沿 [B1、CNW-01�
 
 已完成[服务 × 实际方式 × 用户操作与存量引用盘点](coverage.md)，按处理器区分账号验证、已有业务操作及 MCP 动态能力；该表不成为运行时名单。
 
-先交付[交互切片](prototype/index.html)：在现有工作台与助理浮层的视觉语言中走通已有连接复用、新连接等待、本人操作、权限不足、失败重试、修改任务后接续与取消。服务响应及业务结果均明确标为演示，不输入秘密，不冒充真实授权。正式界面继续使用共享卡片与控件。
+[早期交互切片](https://github.com/molis-ai/molis-work/tree/28912ab82ac1a46d7a96c98df4efac20809bfc3c/specs/assistant-service-connections/prototype)用模拟响应走查已有连接复用、新连接等待、本人操作、权限不足、失败重试、修改任务后接续与取消，不能作为真实授权的证据。后续选择见[定样记录](../../docs/design/archive/service-connections/README.md)。现行入口见[连接卡片](../../apps/workbench/src/connection-need-card.ts)和[服务连接设置](../../apps/workbench/src/settings-connectors.ts)。
 
 首片后端仅修改连接 owner、MCP 协议和对应 HTTP 入口，补齐授权完成后共同目录自动刷新；连接结果不直接派出业务任务。授权尝试沿用 `connector_authorization_results` 的稳定请求 id 和一次性 state，取消以 owner 的待处理状态为准，回调在交换凭据、写入和正式提交前复核。取消先被接受时，迟到结果不能提交或将状态改回成功。已有会话表持有待提交配置与临时凭据引用，完成/取消后释放；不建立另一份授权数据库。成功的调用结果再经同一 `ConnectorMcpDirectory.remember` 派生可发现能力，拒绝或失败不登记。验证覆盖真实本机 MCP 协议、Agent 身份经动作目录调用、重复/过期回调、取消与令牌交换/发现交错和 Host 重建；不使用真实服务凭据。
 

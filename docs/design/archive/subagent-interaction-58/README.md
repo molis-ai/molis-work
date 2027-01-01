@@ -1,26 +1,12 @@
 # 58 · 子任务对话定样
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/subagent-interaction-58)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：2026-11-16，Codex（本机）58 主会话；按一骏补充的「子Agent的对话框就在浮窗里」完成消息与输入同在浮窗的第四版样稿。用户于 2026-11-16 明确答复「按这版继续实现」，确认原型 `9af2092b10`；正式产品验收仍待完成。公共组件已合入 `6359987103`，标本合审与最终门禁通过；正式产品本人验收仍未完成。本批原需求唯一入口为 [subagent-interaction §11](../../../../specs/archive/subagent-interaction/spec.md#11-第-58-批开工与定样2026-11-16)。
 
 沿第 32 批已选的 E 整体版：主助理对话保留在中间，右上角展开已有任务浮窗。点任务卡里的步骤，**只把右侧浮窗内容切成子任务对话**；左上角返回任务卡，嵌套子任务返回上级。主助理的内容、滚动位置和标签都不变，背后文档不换页。当前只落实这条用户指定动线，不再提供主窗切换的 A/B 选项。
 
 子 Agent 的消息区和输入框都在浮窗里，接收者固定为当前子任务；底部主输入框始终发给主助理，打开、切换、关闭浮窗都不重绑或重建主输入。两处复用同一统一输入实件，草稿和发送回执按对象隔离。请求发出后锁定原目标，迟到回执不改变当前阅读对象。打开子任务不启动执行。窄屏仍在同一浮窗里完成对话，主窗原内容保留在下方。
-
-## 打开
-
-在独立工作树根目录、Node 24.15.0 环境运行。已构建时无需重复全仓构建。
-
-```sh
-pnpm install --frozen-lockfile --offline
-pnpm build
-node docs/design/subagent-interaction-58/export.mjs
-python3 -m http.server 4458 --bind 127.0.0.1 --directory docs/design
-```
-
-- [任务卡：点步骤进入右侧子对话](http://127.0.0.1:4458/subagent-interaction-58/?task=parent&panel=task)
-- [直接看右侧子任务对话](http://127.0.0.1:4458/subagent-interaction-58/?task=copy&panel=task)
-
-参数 `lang=zh|en`、`theme=light|dark`；宽度随窗口适配。工具条在产品演示区域之外，可选正常、发送失败、结果未知、读取失败、收回、中断、审批和长对话。浏览器保留本样稿独立键下的草稿与演示消息；「重置演示」只清这些键。
 
 ## 实件与模拟边界
 
@@ -58,6 +44,6 @@ python3 -m http.server 4458 --bind 127.0.0.1 --directory docs/design
 
 ## 组件板实施（58，2026-11-16）
 
-第四版用户已确认。新增标本在 `/__ui/catalog#subtask-conversation`；D 轨已于 `3832788c5e` 通过标本。部件现移至 SDK 的 `ui/subtask-conversation.ts`，样式移至 design-system 的 `styles/subtask-conversation.ts`；组件板经公开 `createSubtaskConversation` 使用同一公共控制器，Workbench 只保留示例事实和展示编排。`node docs/design/subagent-interaction-58/board.mjs` 从当前构建生成本目录 `dist/board-zh.html` 与 `dist/board-en.html`，是同一组件板标本的独立预览，`?theme=dark` 看深色。
+第四版用户已确认。新增标本在 `/__ui/catalog#subtask-conversation`；D 轨已于 `3832788c5e` 通过标本。部件现移至 SDK 的 `ui/subtask-conversation.ts`，样式移至 design-system 的 `styles/subtask-conversation.ts`；组件板经公开 `createSubtaskConversation` 使用同一公共控制器，Workbench 只保留示例事实和展示编排。
 
 9 块标本（8 个任务状态 + 读取失败）的中英、深浅色、1440/1024/390 共 12 组合检查了布局、输入完整性和图标；使用当前组件板 settings.css 与默认字体。这里是标本视觉证据；公共控制器、真实 plugin-frame 的本地输入、原回执恢复和撤权由 `tests/subtask-conversation.e2e.test.ts`、`tests/composer-local-placement.e2e.test.ts` 与实际组件板回归另行验证。工程、真实双入口和本人验收仍分别记录，不以标本结论关闭整批。公共合同台首轮五项 P1 及处理方案已收进原需求 §11.6。

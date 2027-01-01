@@ -14,10 +14,10 @@
 | --- | --- | --- |
 | Manifest 已有 side 槽，宿主派生插件侧栏标签，独立同源 iframe 挂载 | [UI 合同](../../../packages/contracts/src/platform/ui.ts)、[侧栏壳](../../../apps/workbench/src/side-panel.ts)、[目录投影](../../../apps/workbench/src/plugin-catalog.ts) | 缺主区对象、选区与侧栏视图之间可校验的动态绑定和生命周期 |
 | 侧栏开关事件支持 tab / view / target；隐藏保留实例 | [侧栏壳](../../../apps/workbench/src/side-panel.ts)、[接入约定](../../../skills/molis-plugin-dev/ui.md) | target 不能代替完整上下文与权限合同；需要 ready 后补发及迟到消息丢弃 |
-| 主区已有标签、窗格与恢复；助理另外维护最多六个工作标签 | [主区标签](../../../apps/workbench/src/scripts/client/tab-workspace.ts)、[助理脚本](../../../apps/workbench/src/scripts/client/assistant-island.ts)、[底栏](../../../apps/workbench/src/assistant-dock.ts) | 缺同一 work 在底栏/主区间迁移的展示控制，不能复制两套会话状态 |
+| 主区已有标签、窗格与恢复；助理另外维护最多六个工作标签 | [主区标签](https://github.com/molis-ai/molis-work/blob/bc5be0cdab58a064fb4c8e6463c2ec265ea0572a/apps/workbench/src/scripts/client/tab-workspace.ts)、[助理脚本](../../../apps/workbench/src/scripts/client/assistant-island.ts)、[底栏](../../../apps/workbench/src/assistant-dock.ts) | 缺同一 work 在底栏/主区间迁移的展示控制，不能复制两套会话状态 |
 | Pages 评论为 comment mark 的 id/text，块备注为 node.attrs.note；编辑与预览用浮层 | [schema](../../../plugins/native/pages/src/schema.ts)、[命令](../../../plugins/native/pages/src/commands.ts)、[编辑器](../../../plugins/native/pages/src/editor-browser.ts) | 不是有作者、消息、运行归属的线程；单纯搬 DOM 不足以支持助理参与 |
-| Pages 持久化正文、文档版本与生成记录 | [Pages 合同](../../../packages/contracts/src/modules/pages.ts)、[存储](../../../plugins/native/pages/src/store.ts) | 缺线程、消息、锚点和幂等回复记录 |
-| 个人助理有 work / round、对象上下文及插件消息协议 | [助理合同](../../../packages/contracts/src/services/assistant.ts)、[服务](../../../apps/local-host/src/assistant/assistant-service.ts) | 现有 purpose: reply 是插件把结果交给助理，不是助理写入评论；不得反用 |
+| Pages 持久化正文、文档版本与生成记录 | [Pages 合同](https://github.com/molis-ai/molis-work/blob/6d2361652bd167d07815d930cd04f802967292a3/packages/contracts/src/modules/pages.ts)、[存储](../../../plugins/native/pages/src/store.ts) | 缺线程、消息、锚点和幂等回复记录 |
+| 个人助理有 work / round、对象上下文及插件消息协议 | [助理合同](../../../packages/contracts/src/services/assistant.ts)、[服务](https://github.com/molis-ai/molis-work/blob/9559afc7c27dd44ef797e36b2abcfc984b0bc68f/apps/local-host/src/assistant/assistant-service.ts) | 现有 purpose: reply 是插件把结果交给助理，不是助理写入评论；不得反用 |
 
 保留：Soft Workbench、底栏入口、既有 side 槽/主区标签、个人助理与 Home 唯一 Prologue Runtime、Pages 数据归属。替换：评论浮层的主要交互位置、助理只能在底部面板查看的限制。忽略：旧浮层尺寸和独立标签上限对主区的约束。
 
@@ -147,7 +147,7 @@
 
 ## 7. 切片范围与证据
 
-切片：[说明与运行入口](../../../docs/design/pages-assistant-surfaces/README.md)。只写 docs/design 和本 spec 及两份索引，不改生产源码、合同、真实 Home、发布包。不做账号/多人同步、通知中心、正文自动改写或通用 UI 引擎。
+切片：[说明与运行入口](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/pages-assistant-surfaces/README.md)。只写 docs/design 和本 spec 及两份索引，不改生产源码、合同、真实 Home、发布包。不做账号/多人同步、通知中心、正文自动改写或通用 UI 引擎。
 
 2026-10-13 在隔离工作树、回环静态服务中完成以下验证。浏览器为 Codex 内置浏览器，串行操作切片；未启动生产构建、生产浏览器用例批次或第二个 Home Runtime。复现步骤见切片 README，页面右上角可清空本切片示例后重走。
 

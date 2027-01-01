@@ -15,7 +15,7 @@
 
 | 引导完成页 | 助理新对话 |
 | --- | --- |
-| ![打开工作台前说明首条消息仍需确认](onboarding-ready.png) | ![早上好上方的 Molis Work 标志](assistant-new.png) |
+| [打开工作台前说明首条消息仍需确认](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/onboarding-ready.png) | [早上好上方的 Molis Work 标志](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/assistant-new.png) |
 
 ## 本轮代验通过（14 项）
 

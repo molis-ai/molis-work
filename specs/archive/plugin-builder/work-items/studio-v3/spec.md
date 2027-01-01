@@ -1,7 +1,7 @@
 # 插件创作台 v3：全部能力、统一 Skill、按模型能力伸缩的交付流程
 
 状态：方案已定（2026-09-27，用户拍板"全部按建议"），待执行。
-上游：[`../agent-built-plugins/spec.md`](../agent-built-plugins/spec.md)（D1–D12 与 §14 执行记录继续有效）。
+上游：[`../agent-built-plugins/spec.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/work-items/agent-built-plugins/spec.md)（D1–D12 与 §14 执行记录继续有效）。
 
 ## 1. 背景与目标
 

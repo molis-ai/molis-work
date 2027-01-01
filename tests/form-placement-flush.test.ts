@@ -57,6 +57,7 @@ function element(parts = new Map<string, Node>()): Node {
     addEventListener(type: string, fn: (event: unknown) => void) { node.listeners[type] = fn; },
     removeEventListener() {}, showModal() {}, close() {},
     offsetWidth: 0,
+    get childElementCount() { return node.children.length; },
     get lastElementChild(): Node { return node.children.at(-1) ?? node; },
   };
   return node;

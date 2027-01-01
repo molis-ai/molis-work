@@ -1,9 +1,9 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit.js";
+import { admitFiles, copyFiles, saveSettings } from "./admit.js";
 import { benchClick } from "./bench.js";
 import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
-import { beginSelection, actionOrder, clipById, itemById, renderBar, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, actionOrder, clipById, itemById, renderBar, showHintFailure, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, syncShelfContext, syncShelfStage, turnSlide } from "./preview.js";
 import { applySnapshot, stopEdit, paintLists, setMultiMode, updateFoot } from "./rows.js";
 import { cancelJob, runJob } from "./run.js";
@@ -361,7 +361,7 @@ export function installControls(page: ShelfPage): void {
   lifetime.listen(on("[data-shelf-copy-file]"), "click", async () => {
     if (!page.selected) return;
     try { await copyFiles(page, [page.selected]); }
-    catch (error) { if (!lifetime.alive) return; if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); }
+    catch (error) { showHintFailure(page, error); }
   });
   lifetime.listen(on("[data-shelf-prev]"), "click", () => turnSlide(page, -1));
   lifetime.listen(on("[data-shelf-next]"), "click", () => turnSlide(page, 1));
@@ -379,7 +379,7 @@ export function installControls(page: ShelfPage): void {
     if (!fileInput) return;
     const files = [...(fileInput.files || [])];
     try { if (files.length) await admitFiles(page, files); }
-    catch (error) { if (lifetime.alive) showAdmissionError(page, error); }
+    catch (error) { showHintFailure(page, error); }
     finally { fileInput.value = ""; }
   });
 }

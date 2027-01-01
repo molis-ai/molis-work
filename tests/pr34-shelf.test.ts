@@ -466,7 +466,9 @@ function makeShelfFixture() {
   readErr.setAttribute("data-shelf-read-error", "");
   readErr.hidden = true;
   bench.append(directory, note);
-  directory.append(readErr, stageWorkspace);
+  const list = doc.createElement("div");
+  list.className = "shelf-side-scroll";
+  directory.append(readErr, list, stageWorkspace);
   stageWorkspace.append(stage);
   stage.append(preview, bar, hint, choiceWrap, extra);
   doc.body.append(bench);
@@ -587,11 +589,13 @@ function makeShelfFixture() {
     dragSlot: "",
     dragOrder: null,
   };
-  return { doc, page, directory, bench, stageWorkspace, preview, bar, hint, seg, lifetime, abort };
+  /** The reason stands over the list, and nothing was opened to say it. */
+  const saidOverList = () => !hint.hidden && hint.parentElement === directory && stageWorkspace.hidden;
+  return { doc, page, directory, bench, stageWorkspace, preview, bar, hint, seg, lifetime, abort, saidOverList };
 }
 
 test("P1-39 directory paste-clip and sample surface failures via molisWorkRequest.show instead of swallowing", async () => {
-  const { page, directory, stageWorkspace, hint, lifetime } = makeShelfFixture();
+  const { page, directory, lifetime, saidOverList } = makeShelfFixture();
   const sampleError = Object.assign(new Error("sample boom"), { code: "shelf.failed" });
   const pasteError = Object.assign(new Error("clipboard denied"), { code: "shelf.denied" });
   const { realm, shown } = makeRealm(directory.closest("body") as unknown as FakeDocument ?? new FakeDocument(), async (url) => {
@@ -611,10 +615,9 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   directory.append(pasteBtn);
   page.host.pickMaterialText = async () => { throw pasteError; };
   await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
-  assert.equal(stageWorkspace.hidden, false, "stage expands so the paste failure is visible even when collapsed");
+  assert.ok(saidOverList(), "the paste failure is visible while the stage is folded");
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, pasteError);
-  assert.equal(hint.hidden, false);
 
   shown.length = 0;
   const sampleBtn = doc.createElement("button");
@@ -659,7 +662,7 @@ test("Shelf ignores a file URL but accepts notes starting with File:", async () 
 });
 
 test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort", async () => {
-  const { doc, page, stageWorkspace } = makeShelfFixture();
+  const { doc, page, saidOverList } = makeShelfFixture();
   const pasteError = new Error("paste failed");
   const { realm, shown } = makeRealm(doc, async () => { throw pasteError; });
   const { installDocument } = await loadShelfModule<{ installDocument(p: typeof page): void }>("document", realm);
@@ -669,7 +672,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
   const event = new FakeEvent("keydown", { code: "KeyV", ctrlKey: true, key: "v" });
   await doc.dispatch(event);
   assert.equal(event.defaultPrevented, true);
-  assert.equal(stageWorkspace.hidden, false);
+  assert.ok(saidOverList());
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, pasteError);
 
@@ -680,7 +683,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
 });
 
 test("P1-39 empty list sample and inline use-material actions surface failures via molisWorkRequest.show without unhandled rejections", async () => {
-  const { doc, page, hint, stageWorkspace } = makeShelfFixture();
+  const { doc, page, hint, saidOverList } = makeShelfFixture();
   const sampleError = new Error("sample write failed");
   const useError = new Error("use-material failed");
   const { realm, shown } = makeRealm(doc, async (url) => {
@@ -696,7 +699,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
   installDirectory(page);
   page.directory.append(sampleBtn);
   await page.directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
-  assert.equal(stageWorkspace.hidden, false);
+  assert.ok(saidOverList());
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);
 

@@ -1,10 +1,10 @@
 import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { clearShelfSelection } from "./bench.js";
-import { admitFiles, admitSource, copySelection, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard, showAdmissionError } from "./admit.js";
+import { admitFiles, admitSource, copySelection, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard } from "./admit.js";
 import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
-import { hasFile, itemById, items, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { hasFile, itemById, items, showHintFailure, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { putClick } from "./put.js";
 import { applySnapshot, paintLists, setMultiMode } from "./rows.js";
 
@@ -31,7 +31,7 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
     event.preventDefault();
     hideMenu();
     try { await shelveClipboard(page); }
-    catch (error) { showAdmissionError(page, error); }
+    catch (error) { showHintFailure(page, error); }
     return true;
   }
   const tab = closest(event, "[data-shelf-tab]")?.dataset.shelfTab;
@@ -60,7 +60,7 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
     try {
       if (page.selClip) await joinClips(page, [...page.clipSelection]);
       else await copySelection(page);
-    } catch (error) { showAdmissionError(page, error); }
+    } catch (error) { showHintFailure(page, error); }
     return true;
   }
   if (closest(event, "[data-shelf-sample]")) {
@@ -70,7 +70,7 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
       const payload = await post<SnapshotAnswer>(page, "/sample");
       applySnapshot(page, payload.snapshot, payload.item?.item_id);
     } catch (error) {
-      showAdmissionError(page, error);
+      showHintFailure(page, error);
     }
     return true;
   }
@@ -101,6 +101,7 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
       : item.group === "result" ? uiText.text("shelf.rows.delete-copy-result") : uiText.text("shelf.rows.delete-copy-material") } : {}),
     tone: "danger", confirmLabel: action.getAttribute("aria-label") ?? action.textContent!,
   })) return;
+  page.stickyHint = "";
   const change = async (path: string) => applySnapshot(page, (await post<SnapshotAnswer>(page, path)).snapshot);
   try {
     if (what === "hide" && shelfItem) await change("/items/" + encodeURIComponent(id) + "/hide");
@@ -109,7 +110,7 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
     else if (what === "join" && shelfClip) await joinClips(page, page.clipSelection.has(id) && page.clipSelection.size > 1 ? [...page.clipSelection] : [id]);
     else if (what === "copy") await (shelfItem ? copyShelfItem(page, id) : makeClipCurrent(page, id, action));
   } catch (error) {
-    showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"));
+    showHintFailure(page, error);
   }
 }
 
@@ -161,7 +162,7 @@ function openItem(page: ShelfPage, id: string): void {
   const item = itemById(page, id);
   if (!item || !hasFile(item)) return;
   const opened = page.host.nativeFiles?.open(item.relative_path);
-  if (opened) { opened.catch((error) => showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"))); return; }
+  if (opened) { opened.catch((error) => showHintFailure(page, error)); return; }
   const detail = { tab: "files", target: { subject: { kind: "shelf_item", id: item.item_id }, title: item.name }, focus: true };
   document.dispatchEvent(new CustomEvent("molis:side-open", { detail, cancelable: true }));
 }
@@ -179,7 +180,7 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
   try {
     await makeClipCurrent(page, row.dataset.shelfClip, row.querySelector<HTMLElement>("[data-shelf-row-action=copy]")!);
   } catch (error) {
-    showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"));
+    showHintFailure(page, error);
   }
 }
 
@@ -193,7 +194,7 @@ function carryOut(page: ShelfPage, event: Event): void {
   if (!native || !takeaway.length) return;
   event.preventDefault();
   native.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id))
-    .catch((error) => { if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); });
+    .catch((error) => showHintFailure(page, error));
 }
 
 async function findLocalFiles(page: ShelfPage): Promise<void> {
@@ -207,9 +208,7 @@ async function findLocalFiles(page: ShelfPage): Promise<void> {
     paintLists(page);
   } catch (error) {
     // A rejected search has no file to open. Keep the field available for another trusted click.
-    if (!page.lifetime.alive || isAbort(error)) return;
-    page.stickyHint = { error };
-    renderBar(page, page.lastBarKind);
+    showHintFailure(page, error);
   }
 }
 

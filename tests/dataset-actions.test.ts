@@ -744,6 +744,7 @@ async function mountDatasetClient(
   vm.runInContext(pageTextScriptForPacks(locale, packs), ctx);
   const toasts: Array<{ text: string; undo?: () => void }> = [];
   const drafts = new Map<string, string>();
+  let refresh: (context: { signal: AbortSignal }) => Promise<void>;
   const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
   const api = `/projects/${encodeURIComponent(project.project_id)}/api`;
   let pageId: string | undefined;
@@ -776,7 +777,7 @@ async function mountDatasetClient(
       dialog.showModal();
     }),
     download: async () => true,
-    onRefresh: () => () => undefined,
+    onRefresh: (read: typeof refresh) => { refresh = read; return () => undefined; },
     mountPluginClient: () => ({
       get alive() { return alive; },
       signal: life.signal,
@@ -816,6 +817,10 @@ async function mountDatasetClient(
     columns()[index]!.click();
     columnForm.querySelector("[data-column-remove]")!.click();
   };
+  const history = async () => {
+    bench.querySelector("[data-open-history]")!.click();
+    await wait(() => ready() && find("stage-workspace").dataset.panel === "history", "history open");
+  };
   const openImport = async () => {
     find("paste-open").click();
     await wait(() => ready() && find("stage-workspace").dataset.panel === "csv", "open import");
@@ -841,7 +846,7 @@ async function mountDatasetClient(
     detail: { mode: "move", from: { kind: "dataset", id: a.id }, to: { kind: "dataset" } } });
   await wait(() => !!entry(a.id), "initial dataset list");
   return { bench, a, b, readStored, elsewhere, removeElsewhere, wait, receipts, toasts, find, ready, saved, rows, cells, columns, check,
-    entry, open, move, nameColumn, removeColumn, openImport, preview, pickFile, file: (source: Parameters<typeof finishFile>[0]) => pickFile()(source), words: readText, saving: () => saving };
+    entry, open, move, nameColumn, removeColumn, openImport, preview, pickFile, history, refresh: () => refresh({ signal: life.signal }), file: (source: Parameters<typeof finishFile>[0]) => pickFile()(source), words: readText, saving: () => saving };
 }
 
 function typeValue(field: MiniElement, value: string) {
@@ -980,6 +985,7 @@ test("unsubmitted CSV, column requests and version notes follow their table, inc
 test("DPRV-04 a version note and a column queued during a save keep the words at each press", async t => {
   const f = await holdSave(t, "confirmed");
   await f.open();
+  await f.history();
   typeValue(f.find("title"), "送货清单");
   await f.wait(f.first.waiting, "saving the title");
   const note = f.find("version-note"), name = f.find("ai-prompt");
@@ -1000,6 +1006,7 @@ test("DPRV-04 a version stays saved when its history refresh fails, and the next
   const f = await interruptRefresh(t, "/versions", "/versions", "history-read", snapshot);
   const { find, ready } = f;
   await f.open();
+  await f.history();
   const input = find("version-note");
   typeValue(input, "初稿");
   find("snapshot").click();
@@ -1011,7 +1018,8 @@ test("DPRV-04 a version stays saved when its history refresh fails, and the next
   assert.ok(find("note").querySelector('[data-molis-call-id="history-read"]'));
   assert.ok(find("note").textContent.startsWith(f.words("dataset.version.refresh-failed")));
   find("reload").click();
-  await f.wait(() => ready() && !!find("rollback"), "history read again");
+  await f.wait(ready, "reload");
+  await f.history();
   assert.deepEqual(f.bench.querySelectorAll(".dataset-version-note").map(node => node.textContent), ["初稿"]);
   assert.equal(f.writes.length, 1);
   assert.equal(input.value, "下一稿");
@@ -1217,10 +1225,10 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
   assert.equal(f.find("title").value, "表 B");
 });
 
-test("Dataset history does not show a previous table's snapshots when the next read fails", { timeout: 45_000 }, async t => {
-  let failed = "", attempts = 0;
+test("Dataset reads snapshots on demand, refreshes visible history and retries without showing the previous table", { timeout: 45_000 }, async t => {
+  let attempts = 0;
   const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
-    if (failed && url.includes(failed) && ++attempts < 3) throw new Error("versions unavailable");
+    if (url.includes("/versions") && ++attempts === 2) throw new Error("versions unavailable");
     return next();
   } });
   f.elsewhere(db => {
@@ -1229,20 +1237,32 @@ test("Dataset history does not show a previous table's snapshots when the next r
   });
   const idle = () => f.bench.getAttribute("aria-busy") === "false";
   const version = () => f.bench.querySelector(".dataset-version-note")?.textContent;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  const open = async (table: typeof f.a) => {
+    f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
+    await f.wait(() => idle() && f.bench.querySelector("[data-dataset-title]")!.value === table.title, table.title);
+    assert.equal(version(), undefined);
+  };
+  const history = () => f.bench.querySelector("[data-open-history]")!.click();
+  await open(f.a);
+  await f.refresh();
+  assert.equal(attempts, 0);
+  history();
   await f.wait(() => idle() && version() === "A 快照", "A has a snapshot");
-  failed = `/datasets/${f.b.id}/versions`;
-  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
-  await f.wait(() => idle() && attempts === 1, "B history fails");
-  assert.equal(version(), undefined);
-  f.bench.querySelector("[data-open-history]")!.click();
-  await f.wait(() => idle() && attempts === 2, "B history still unavailable");
+  f.bench.querySelector("[data-panel-back]")!.click();
+  await open(f.b);
+  assert.equal(attempts, 1);
+  history();
+  await f.wait(() => idle() && attempts === 2, "B history unavailable");
   assert.equal(f.bench.querySelector("[data-version-preview]"), null);
   assert.equal(f.bench.querySelector("[data-dataset-note]")!.hidden, false);
   f.bench.querySelector("[data-panel-back]")!.click();
-  f.bench.querySelector("[data-open-history]")!.click();
+  history();
   await f.wait(() => idle() && version() === "B 快照", "opening again reads B's history");
   assert.equal(f.bench.querySelectorAll("[data-version-preview]").length, 1);
+  f.elsewhere(db => db.saveVersion(f.b.id, "B 新快照"));
+  await f.refresh();
+  assert.equal(f.bench.querySelectorAll("[data-version-preview]").length, 2);
+  assert.equal(version(), "B 新快照");
 });
 
 test("Dataset previews spreadsheet escapes exactly as imported, and restores a columnless draft with its title and description", { timeout: 45_000 }, async t => {
@@ -1435,7 +1455,7 @@ test("DPRV-03 an unanswered column request for a long title remains visible afte
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
 
-for (const failedRead of ["/rows", "/versions", "/datasets"]) {
+for (const failedRead of ["/rows", "/datasets"]) {
   test("Dataset keeps the CSV receipt and Undo when a subsequent read fails at " + failedRead, { timeout: 45_000 }, async t => {
     const receipt = holdPageRequest(t);
     const f = await interruptRefresh(t, "/import-csv", failedRead, "dataset-refresh", receipt);
@@ -1464,18 +1484,17 @@ for (const failedRead of ["/rows", "/versions", "/datasets"]) {
   });
 }
 
-for (const operation of ["restore", "undo"]) for (const failedRead of ["/rows", "/versions"]) {
-  test("Dataset keeps the confirmed " + operation + " when reading " + failedRead + " fails", { timeout: 45_000 }, async t => {
-    const f = await interruptRefresh(t, "/rollback", failedRead, "dataset-after-restore");
+for (const operation of ["restore", "undo"]) {
+  test("Dataset keeps the confirmed " + operation + " when reading rows fails", { timeout: 45_000 }, async t => {
+    const f = await interruptRefresh(t, "/rollback", "/rows", "dataset-after-restore");
     const { find, ready } = f;
     await f.open();
     const csv = "Name\nFirst";
     await f.preview(csv);
     find("import").click();
-    await f.wait(() => ready() && f.toasts.length === 1 && !!find("rollback"), "initial replacement");
+    await f.wait(() => ready() && f.toasts.length === 1, "initial replacement");
     if (operation === "restore") {
-      f.bench.querySelector("[data-open-history]")!.click();
-      await f.wait(() => ready() && find("stage-workspace").dataset.panel === "history", "history open");
+      await f.history();
       f.bench.querySelector("[data-version-preview]")!.click();
       find("rollback").click();
     } else f.toasts[0]!.undo!();
@@ -1484,7 +1503,7 @@ for (const operation of ["restore", "undo"]) for (const failedRead of ["/rows", 
     assert.equal(f.writes.length, 1);
     assert.equal(f.toasts[1]?.text, f.words("dataset.version.rolled-back"));
     assert.ok(f.bench.querySelector('[data-molis-call-id="dataset-after-restore"]'));
-    assert.equal(find("stage-workspace").hidden, failedRead === "/rows");
+    assert.equal(find("stage-workspace").hidden, true);
     if (operation === "restore") {
       f.toasts[1]!.undo!();
       await f.wait(() => ready() && f.writes.length === 2, "undo the confirmed restore");
@@ -2024,14 +2043,17 @@ test("123-2: a save that finds another writer's change takes away only the row t
 });
 
 test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes editor even if data-stage-new clears mid-flight", { timeout: 45_000 }, async t => {
-  let clearedDuringDelete = false, editBeforeList = false;
+  let clearedDuringDelete = false, beforeOpen: "edit" | "snapshot" | undefined;
   const f = await mountDatasetClient(t, {
     intercept: async (url, init, next) => {
       const result = await next();
       const path = new URL(url, "http://localhost").pathname;
-      if (editBeforeList && init.method === "POST" && path.endsWith("/datasets")) {
+      if (beforeOpen && init.method === "POST" && path.endsWith("/datasets")) {
         const { dataset } = result as { dataset: DatasetTable };
-        f.elsewhere(db => db.edit(dataset.id, { read_version: dataset.version, title: "协作者已编辑" }));
+        f.elsewhere(db => {
+          if (beforeOpen === "snapshot") db.saveVersion(dataset.id, "协作者的快照");
+          else db.edit(dataset.id, { read_version: dataset.version, title: "协作者已编辑" });
+        });
       }
       if (init.method === "POST" && path.endsWith("/delete")) {
         clearedDuringDelete = true;
@@ -2041,10 +2063,12 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
     },
   });
   const workspace = f.find("stage-workspace"), dialog = f.find("confirm");
-  const create = async () => {
+  const create = async (other?: typeof beforeOpen) => {
+    beforeOpen = other;
     const count = f.receipts.length;
     f.find("new").click();
-    await f.wait(() => f.ready() && !workspace.hidden && (editBeforeList || f.bench.hasAttribute("data-stage-new")) && f.receipts.length > count, "new table opens");
+    await f.wait(() => f.ready() && !workspace.hidden && f.receipts.length > count, "new table opens");
+    assert.equal(f.bench.hasAttribute("data-stage-new"), !other);
     return (f.receipts.at(-1) as { object: { id: string } }).object.id;
   };
   const confirm = async (action: MiniElement) => {
@@ -2070,8 +2094,6 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   await f.wait(() => f.ready() && workspace.hidden, "delete closes editor even if the stage flag changed");
   assert.ok(clearedDuringDelete);
   assert.equal(f.entry(second), null);
-  editBeforeList = true;
-  const third = await create();
-  assert.equal(f.bench.hasAttribute("data-stage-new"), false);
-  assert.equal(f.readStored(third).title, "协作者已编辑");
+  assert.equal(f.readStored(await create("edit")).title, "协作者已编辑");
+  await create("snapshot");
 });

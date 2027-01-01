@@ -104,6 +104,9 @@ function createVersionLoader(page: DatasetPage) {
     el.versionsEl.replaceChildren();
   };
   const load = async (id: string, signal?: AbortSignal, more = false) => {
+    // History holds whole tables. A new table also needs to know if a snapshot rules out discarding it.
+    const panel = el.workspace.dataset.panel;
+    if (panel !== "history" && panel !== "past" && !el.bench.hasAttribute("data-stage-new")) return reset();
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();
     if (more && versionCursor) query.set("cursor", versionCursor);
@@ -335,7 +338,8 @@ export function installEditor(page: DatasetPage): void {
   page.fillEditor = async (record, createdVersion) => {
     scope.assertCurrent();
     // Set this before loading history. A change that arrives during that read must not be undone.
-    el.bench.toggleAttribute("data-stage-new", record.version === createdVersion);
+    const fresh = record.version === createdVersion;
+    el.bench.toggleAttribute("data-stage-new", fresh);
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;
@@ -348,9 +352,9 @@ export function installEditor(page: DatasetPage): void {
     const switching = s.selected?.id !== record.id;
     if (switching) {
       tools.clear();
-      versions.reset();
       el.groupBy.replaceChildren();
     }
+    versions.reset();
     el.filterInput.value = s.query = "";
     s.removedRows.clear();
     el.bench.setAttribute("data-expanded", "true");
@@ -364,7 +368,7 @@ export function installEditor(page: DatasetPage): void {
     page.remember(record, true);
     fit();
     void page.loadTotals();
-    await Promise.all([versions.load(record.id), switching && tools.restore(record.id)]);
+    await Promise.all([fresh && versions.load(record.id), switching && tools.restore(record.id)]);
   };
 
   page.closeEditor = discardDrafts => {
@@ -375,6 +379,7 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     s.editorSeq += 1;
     page.showPanel("grid", true);
+    versions.reset();
     tools.clear(discardDrafts);
     s.selected = s.read = s.pendingCheck = null;
     saveWatcher.dispose();

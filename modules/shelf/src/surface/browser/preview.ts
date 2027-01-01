@@ -3,10 +3,10 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { clipLabel, editableFile } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
-import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
+import { escText, escapeAttr, post, readText } from "./dom.js";
 import { showSlide, type DocumentView } from "./slides.js";
 import { usePane } from "./material-use.js";
-import { beginSelection, cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isChildPreview, isEditable, isFailed, itemById, releaseRun, renderBar, stageBusy, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isChildPreview, isEditable, isFailed, itemById, releaseRun, renderBar, stageBusy, showHintFailure, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -125,13 +125,6 @@ export const reading: Reading = {
     if (ext === "json") return '<pre class="shelf-code"><code>' + escText(text) + "</code></pre>";
     return '<pre class="' + (item.kind === "text" ? "shelf-plain" : "shelf-code") + '">' + escText(text) + "</pre>";
   },
-};
-
-/** Shows why something could not be read, in the preview. */
-export const showProblem = (page: ShelfPage, title: string, error: unknown): void => {
-  if (isAbort(error)) return;
-  page.preview.innerHTML = '<div class="shelf-preview-inner shelf-doc"><h1 class="shelf-title">' + escText(title) + '</h1><p></p></div>';
-  showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
 function failedPane(page: ShelfPage, item: Item): string {
@@ -581,9 +574,7 @@ export async function startEdit(page: ShelfPage): Promise<void> {
     page.editing = true;
     paintPreview(page);
   } catch (error) {
-    if (!page.lifetime.alive) return;
-    if (!isAbort(error)) page.stickyHint = { error };
-    renderBar(page, page.lastBarKind);
+    showHintFailure(page, error);
   } finally {
     page.editLoading = false;
     if (button) button.disabled = false;

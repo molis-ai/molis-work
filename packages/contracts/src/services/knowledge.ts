@@ -1,6 +1,6 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
-import { type ActionDefinition, type ActionSubject, ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, searchRevisionOf, type SearchOpenTarget } from "../platform/actions.js";
+import { type ActionDefinition, type ActionErrorKind, type ActionSubject, ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, searchRevisionOf, type SearchOpenTarget } from "../platform/actions.js";
 import type { SearchQueryStatus } from "./search.js";
 
 export const KNOWLEDGE_PROVIDER_ID = "system.knowledge";
@@ -128,6 +128,17 @@ export interface KnowledgeSearchResponse {
 export interface KnowledgeSection { anchor: string; title: string; level: number; parent: string | null; start: number; line: number; length: number; summary: string | null }
 /** One piece, by its subject or its ref. */
 export interface KnowledgeOutlineRequest { subject: KnowledgePieceName }
+/** Pieces an earlier round of a conversation was told of, asked about together. */
+export interface KnowledgeStandingRequest { subjects: ActionSubject[] }
+/** Whether a piece can still be read by who asks. `refused`: what its refusal said, which tells an archived piece (`state`) from one nobody can vouch for just now. */
+export interface KnowledgeStanding { subject: ActionSubject; refused: { code: string; kind: ActionErrorKind | null; state: string | null } | null }
+/**
+ * A piece kept from AI is left out of an answer to a model, as from any list. `waiting`: of several asked about, those not answered for within
+ * `KNOWLEDGE_STANDING_WAIT_MS`. Nothing is known of them yet; one asked about alone is waited for.
+ */
+export interface KnowledgeStandingResponse { standing: KnowledgeStanding[]; waiting: ActionSubject[] }
+/** How long an answer about several pieces is held for the slowest of them: so no piece goes by another's owner, and no answer is older than this when it comes. */
+export const KNOWLEDGE_STANDING_WAIT_MS = 500;
 export interface KnowledgeOutline {
   subject: ActionSubject;
   revision: string;
@@ -467,6 +478,17 @@ export const knowledgeManageActions = /* @__PURE__ */ (() => ({
     input_schema: inputSchemaFor<KnowledgeReceiptsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, limit: { type: "integer", minimum: 1 }, offset: count } }),
     output_schema: { type: "object", properties: { receipts: { type: "array", items: receipt }, total: count }, required: ["receipts", "total"] } } } as ActionDefinition<KnowledgeReceiptsRequest, KnowledgeReceiptsResponse>,
 }))();
+
+/**
+ * Asked by the platform's own code before a conversation goes on, never offered to a model or an MCP client (`AgentStartAuthority.sourceStands`).
+ * It is made with the caller's own authority, and says no more than a read of the piece refused or answered.
+ */
+export const knowledgeStandingAction = { capability_id: "knowledge.standing", operation: "query", action: { ...metadata, audiences: ["user", "plugin"], reads_project: true,
+  title: "Check that earlier materials are still readable", description: "For each material a conversation was told of, report whether it can still be read: its owner says it is active and answers a read of its heading. No text is returned.",
+  input_schema: inputSchemaFor<KnowledgeStandingRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, items: ACTION_SUBJECT_SCHEMA } }, required: ["subjects"] }),
+  output_schema: { type: "object", properties: { standing: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA,
+    refused: { type: ["object", "null"], properties: { code: text, kind: nullableText, state: nullableText }, required: ["code", "kind", "state"] } }, required: ["subject", "refused"] } },
+    waiting: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["standing", "waiting"] } } } as ActionDefinition<KnowledgeStandingRequest, KnowledgeStandingResponse>;
 
 /** What holds the pieces a round was given still current until it leaves. */
 export interface KnowledgeDispatchControl {

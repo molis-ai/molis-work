@@ -58,7 +58,10 @@ class FakeElement extends MiniElement {
 }
 class FakeInput extends FakeElement { constructor() { super("input"); } }
 class FakeTextarea extends FakeElement { constructor() { super("textarea"); } }
-class FakeSelect extends FakeElement { constructor() { super("select"); } }
+class FakeSelect extends FakeElement {
+  constructor() { super("select"); }
+  get selectedOptions() { return this.querySelectorAll("option").filter(option => option.value === this.value); }
+}
 class FakeLabel extends FakeElement { constructor() { super("label"); } }
 class FakeOption extends FakeElement { constructor(text: string, value: string) { super("option"); this.textContent = text; this.value = value; } }
 const createFakeElement = (tag: string): FakeElement => tag === "input" ? new FakeInput() : tag === "textarea" ? new FakeTextarea() : tag === "select" ? new FakeSelect() : tag === "label" ? new FakeLabel() : new FakeElement(tag);

@@ -46,6 +46,7 @@
 - `shelf.subject.read` 需要 `shelf:read`，支持分页读取文字副本。读取文档用 `shelf.documents.read`，还需 `materials:read`。页面通过 `host.loadMedia` 预览 PDF 和支持的图片，其他文档可查看抽取出的文字。查看 PPTX 时，页面通过 `shelf.documents.read` 的 `slide` 参数按演示顺序读取当前页文字。无字的页面也保留页码。第一页可显示文件内已有、不超过 512 KiB 的 PNG 或 JPEG 封面。预览不访问外链，封面不发给模型。提取、比较和模型读取仍使用全文。
 - 编辑通过 `shelf.items.edit` 写入。单人本机保存时，`expected_content_hash` 仅供核对。多端并发仍由 `compareAndSet` 保护（S-139、C-12）。个人空间只同步可同步的材料、结果和终态任务。设置、剪贴板、原件路径和运行回执留在本机。
 - 置物架用 [shelfErrors](src/errors.ts) 声明错误，SDK 根据 `kind` 返回 HTTP 状态。界面在显示时解析词典键和参数。模型不可用时沿用模型服务的错误与恢复操作。后台任务按独立的 `job_id` 查询或取消。
+- 列表里的删除、隐藏、复制和粘贴失败，都用 `showHintFailure` 写进提示行：打开着材料时在工具条上，折叠时在列表上方。不打开页面，也不改正在看或正在写的内容。
 
 ## 本地开发
 

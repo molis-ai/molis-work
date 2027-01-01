@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { joinClips, saveSettings } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
-import { beginSelection, chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, chosenOption, items, recipeForAct, renderBar, shortcutFor, showHintFailure, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, focusEditor, paintPreview, syncShelfStage } from "./preview.js";
 import { putClick } from "./put.js";
 import { applySnapshot, stopEdit, paintLists } from "./rows.js";
@@ -162,10 +162,7 @@ const actClick: Handler = async (page, event) => {
       if (ids.length) await joinClips(page, ids);
     }
   } catch (error) {
-    if (page.lifetime.alive && !isAbort(error)) {
-      page.stickyHint = { error };
-      renderBar(page, page.lastBarKind);
-    }
+    showHintFailure(page, error);
   }
   return true;
 };

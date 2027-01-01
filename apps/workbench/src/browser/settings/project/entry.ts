@@ -166,6 +166,7 @@ interface DeleteParts {
   options: HTMLButtonElement[];
   busyNotice: HTMLElement;
   title: Element;
+  description: Element;
   formBody: HTMLElement;
   kept: HTMLElement;
   actions: HTMLElement;
@@ -178,7 +179,7 @@ interface DeleteState {
   cleanupPending: boolean;
   unsure: boolean;
   deletionKey: string | null;
-  asks: boolean | null;
+  output: "empty" | "unknown" | "has_files" | "shared" | null;
   choice: string | null;
   scopeTurn: number;
 }
@@ -199,6 +200,7 @@ function queryDeleteParts(dialog: HTMLDialogElement): DeleteParts {
     options: [...question.querySelectorAll<HTMLButtonElement>("[data-ix-option]")],
     busyNotice: dialog.querySelector<HTMLElement>("[data-project-delete-busy]")!,
     title: dialog.querySelector("header h2")!,
+    description: dialog.querySelector(".runtime-plan-body > p[id]")!,
     formBody: dialog.querySelector<HTMLElement>(".runtime-plan-body:not([data-project-delete-kept])")!,
     kept: dialog.querySelector<HTMLElement>("[data-project-delete-kept]")!,
     actions: dialog.querySelector<HTMLElement>("[data-project-delete-actions]")!,
@@ -207,34 +209,38 @@ function queryDeleteParts(dialog: HTMLDialogElement): DeleteParts {
   };
 }
 
-function canDelete(parts: DeleteParts, state: DeleteState): boolean {
-  return !state.busy && state.asks !== null && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
+function canSubmitDelete(parts: DeleteParts, state: DeleteState) {
+  return !state.busy && state.output !== null && (state.cleanupPending || (state.output === "has_files" ? state.choice !== null : parts.confirmation.checked));
 }
 
 function paintDeleteDialog(parts: DeleteParts, state: DeleteState) {
+  const asks = state.output === "has_files";
   const locked = state.cleanupPending || state.unsure;
-  const ready = canDelete(parts, state);
-  parts.question.hidden = !state.asks;
-  parts.confirmRow.hidden = state.asks !== false;
+  parts.question.hidden = !asks;
+  parts.confirmRow.hidden = state.output === null || asks;
   parts.options.forEach((option) => {
     const on = option.dataset.ixOption === state.choice;
     option.setAttribute("aria-checked", on ? "true" : "false");
     option.tabIndex = on || (state.choice === null && option === parts.options[0]) ? 0 : -1;
     option.disabled = state.busy || locked;
   });
-  parts.confirmation.disabled = state.asks !== false || state.busy || locked;
+  parts.confirmation.disabled = parts.confirmRow.hidden || state.busy || locked;
   parts.keepInstead.disabled = state.busy || locked;
   if (state.cleanupPending) parts.busyNotice.hidden = true;
-  parts.submit.disabled = !ready;
+  parts.submit.disabled = !canSubmitDelete(parts, state);
+  const summary = state.output === "shared"
+    ? globalThis.t.text("workbench.project-settings.delete-project-shared")
+    : globalThis.t.text("workbench.project-settings-folds.delete-project-data");
+  if (parts.description.textContent !== summary) parts.description.textContent = summary;
   const label = state.cleanupPending
     ? globalThis.t.text("workbench.project-settings.retry-cleanup")
-    : state.asks && state.choice === "delete"
+    : asks && state.choice === "delete"
       ? globalThis.t.text("workbench.project-settings-folds.delete-project-files")
-      : state.asks && state.choice === "keep"
+      : asks && state.choice === "keep"
         ? globalThis.t.text("workbench.project-settings-folds.delete-project-keep-files")
         : globalThis.t.text("workbench.project-settings-folds.confirm-project-deletion");
   const action = state.busy ? globalThis.t.text("workbench.project-settings.deleting")
-    : state.asks === null && parts.error.hidden ? globalThis.t.text("common.reading.checking") : label;
+    : state.output === null && parts.error.hidden ? globalThis.t.text("common.reading.checking") : label;
   if (parts.submit.textContent !== action) parts.submit.textContent = action;
 }
 
@@ -246,7 +252,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     cleanupPending: false,
     unsure: false,
     deletionKey: null,
-    asks: null,
+    output: null,
     choice: null,
     scopeTurn: 0,
   };
@@ -276,7 +282,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
   const loadScope = () => {
     const turn = ++state.scopeTurn;
     const language = document.documentElement.dataset.uiLanguageTag;
-    return molisWorkRequest<{ owners: { label: string }[]; default_output: string }>(
+    return molisWorkRequest<{ owners: { label: string }[]; default_output: DeleteState["output"] }>(
       "/api/settings/projects/" + encodeURIComponent(parts.form.dataset.projectDelete!) + "/delete-scope",
     )
       .then((result) => {
@@ -284,7 +290,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
         if (document.documentElement.dataset.uiLanguageTag === language)
           parts.names.textContent = globalThis.format.list.text(result.owners.map((owner) => owner.label));
         if (!state.deletionKey) {
-          state.asks = result.default_output === "has_files";
+          state.output = result.default_output;
           paint();
         }
       })
@@ -300,6 +306,9 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     parts.formBody.hidden = parts.actions.hidden = true;
     parts.kept.hidden = parts.done.hidden = false;
     parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-path]")!.textContent = path;
+    const note = parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-note]")!;
+    if (state.output === "shared" || state.choice === "delete")
+      note.textContent = globalThis.t.text("workbench.project-settings.shared-output-kept");
     state.busy = true;
     requestAnimationFrame(() => parts.done.querySelector("a")?.focus({ preventScroll: true }));
   };
@@ -326,7 +335,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     if (!state.deletionKey) {
       parts.confirmation.checked = false;
       state.choice = null;
-      state.asks = null;
+      state.output = null;
       parts.error.hidden = parts.busyNotice.hidden = true;
       parts.title.textContent = globalThis.t.text("workbench.project-settings-folds.delete-project");
     }
@@ -348,8 +357,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
 }
 
 async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (path: string) => void, paint: () => void) {
-  const ready = canDelete(parts, state);
-  if (!ready) return;
+  if (!canSubmitDelete(parts, state)) return;
   state.deletionKey ||= crypto.randomUUID();
   state.busy = true;
   parts.cancel.disabled = true;
@@ -362,7 +370,7 @@ async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (p
         body: {
           delete_confirmed: true,
           idempotency_key: state.deletionKey,
-          ...(state.asks && state.choice ? { output_files: state.choice } : {}),
+          ...(state.output === "has_files" && state.choice ? { output_files: state.choice } : {}),
         },
         fallback: globalThis.t.text("workbench.project-settings.could-not-delete-project"),
       },

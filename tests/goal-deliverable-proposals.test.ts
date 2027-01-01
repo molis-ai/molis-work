@@ -5,7 +5,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createGoalsDeliverableActionHandlers, goalsArtifactInputActions, goalsDeliverableActions, type GoalDeliverable } from "@molis-ai/molis-work-plugin-goals";
-import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -16,10 +17,10 @@ test("deliverables from anyone but the person are proposals the person confirms 
   const ledger = createContextLedger(db, { authorize: () => true });
   const firstId = "9e41426d-e76b-45fb-94d4-34ea215a1571", secondId = "40affac2-b30f-4cbc-af1d-a0f1a2a72fdc";
   const versions = new Map([[firstId, { title: "计划", version: 1 }], [secondId, { title: "计划终稿", version: 2 }]]);
-  const pinned: string[] = [], changes: InvalidateTarget[] = [];
+  const pinned: string[] = [], changes: PluginInvalidateTarget[] = [], told: string[] = [];
   const actions = new ActionService();
   actions.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", project_id: "project" },
-    definitions: [...Object.values(goalsDeliverableActions), ...Object.values(goalsArtifactInputActions)], handlers: createGoalsDeliverableActionHandlers({ projectId: "board", goalExists: id => id === "G1", ledger, invalidate: target => changes.push(target),
+    definitions: [...Object.values(goalsDeliverableActions), ...Object.values(goalsArtifactInputActions)], handlers: createGoalsDeliverableActionHandlers({ projectId: "board", goalExists: id => id === "G1", ledger, invalidate: target => changes.push(target), changed: goal => told.push(goal),
       read: body => body(), write: async (caller, body) => { await caller.beforeEffect(); return body(); },
       readArtifact: async (_caller, ref) => versions.has(ref.version_uuid) ? { ...versions.get(ref.version_uuid)!, artifact_type_id: "doc", availability: "available", lifecycle_state: "active" } : null,
       pin: async (_caller, subject) => { pinned.push(subject.id); return { version_uuid: secondId }; },
@@ -33,7 +34,8 @@ test("deliverables from anyone but the person are proposals the person confirms 
   const proposed = await actions.invoke(assistant, goalsDeliverableActions.add, { goal_id: "G1", reference: { version_uuid: firstId }, reason: "这是验收时用的版本" }) as { deliverable: GoalDeliverable; replayed: boolean };
   assert.deepEqual([proposed.deliverable.proposed, proposed.deliverable.reason, proposed.replayed], [true, "这是验收时用的版本", false]);
   assert.equal((await actions.invoke(assistant, goalsDeliverableActions.add, { goal_id: "G1", reference: { version_uuid: firstId } }) as { replayed: boolean }).replayed, true);
-  assert.deepEqual(changes, [{ topics: ["view:stage"], subjects: [{ kind: "goal", id: "G1" }] }], "the first link reached its Goal and the replay sent no second notification");
+  assert.deepEqual(told, ["G1"], "whoever waits for the Goal is told once, with the write");
+  assert.deepEqual(changes, [{ topics: ["view:stage"], subjects: [{ kind: "goal", id: "G1" }], objects: "same" }], "the first link reached its Goal and the replay sent no second notification");
   assert.deepEqual(await list(), [[firstId, true, "这是验收时用的版本"]]);
   assert.equal(ledger.query.list({ actor_id: "web-user", scope: { kind: "personal", id: "board" } }, { type: "goal.output" }).length, 0, "a proposal is not a goal.output");
 

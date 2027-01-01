@@ -36,7 +36,6 @@ export async function fork(page: Page, run_id?: string): Promise<void> {
   try {
     const { session } = await api<{ session: SessionRecord }>(page, sessionPath(id) + "/fork", "POST", run_id === undefined ? {} : { run_id });
     noteSessionChange(page, session);
-    s.state = { ...s.state, sessions: [session, ...s.state.sessions.filter(item => item.session_id !== session.session_id)] };
     drawForkLines(page);
     openBeside(page, session);
     await refreshState(page);
@@ -133,7 +132,7 @@ export async function ownFolder(page: Page, place: HTMLElement): Promise<NonNull
     });
     if (!made || s.current !== id || s.workspaceId !== parent) return null;
     await workIn(page, { worktree_id: made.worktree_id, canonical_path: made.canonical_path });
-    return s.worktree;
+    return s.current === id && s.workspaceId === parent && s.worktree?.worktree_id === made.worktree_id ? s.worktree : null;
   } finally {
     gone();
     over.abort();

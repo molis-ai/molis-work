@@ -64,12 +64,12 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
 }
 
 /** Starts a round for the words in the composer, once the person has said who goes first when other work names the same files. */
-export async function startFromComposer(page: Page, id: string, task: string, selection: RoundSelection, intent: string, modelValue: string, command_prompt?: true, check?: () => void) {
+export async function startFromComposer(page: Page, id: string, task: string, selection: RoundSelection, intent: string, modelValue: string, command_prompt?: true, check?: (approvedWorktree?: string) => void) {
   // Another session already working on the same files in this directory: the person decides who goes first.
   const { overlaps, separable = false } = await api<{ overlaps: Overlap[]; separable?: boolean }>(page, sessionPath(id) + "/scope-check", "POST", { task, workspace_id: selection.workspace_id, worktree_id: selection.worktree_id });
   check?.();
   const choice = overlaps.length ? await askOverlap(page, overlaps, separable) : null;
-  check?.();
+  check?.(choice?.kind === "folder" ? choice.worktree_id : undefined);
   if (choice?.kind === "cancel") {
     status(page, uiText.text("coding.overlap.not-sent"));
     // No round will refresh the branch after cancellation. Git may have changed while the person was choosing.

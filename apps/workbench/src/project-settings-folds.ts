@@ -155,7 +155,7 @@ function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitiv
         actions: [{ label: uiText.text("workbench.project-settings-folds.keep-files-instead"), variant: "secondary", attrs: { "data-project-delete-keep-instead": true } }] })}<p class="settings-form-error" data-project-delete-error role="alert" hidden></p></div>
       <div class="runtime-plan-body project-delete-kept" data-project-delete-kept hidden><div class="project-delete-kept__box"><div class="project-delete-kept__title">${uiIcon("folder")}<span>${uiText("workbench.project-settings-folds.default-output-folder-stays-mac")}</span></div>
         <div class="project-delete-kept__path"><code data-project-delete-kept-path></code>${renderButton({ label: uiText.text("workbench.project-settings-folds.copy-location"), icon: "copy", variant: "secondary", size: "sm", attrs: { "data-project-delete-copy": true } })}</div></div>
-        <p>${uiText("workbench.project-settings-folds.folder-named-project-s-number-molis-work-won")}</p></div>
+        <p data-project-delete-kept-note>${uiText("workbench.project-settings-folds.folder-named-project-s-number-molis-work-won")}</p></div>
       <footer data-project-delete-actions><button class="mw-btn mw-btn--secondary" type="button" data-project-delete-cancel autofocus>${uiText("common.control.cancel")}</button><button class="mw-btn mw-btn--danger project-delete-button" type="submit" disabled>${uiText("workbench.project-settings-folds.confirm-project-deletion")}</button></footer>
       <footer data-project-delete-done hidden><a class="mw-btn mw-btn--primary" href="/" data-project-delete-home>${uiText("workbench.project-settings-folds.back-projects")}</a></footer>
     </form>

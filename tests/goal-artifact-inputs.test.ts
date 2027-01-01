@@ -122,7 +122,7 @@ test("inputs from anyone but the person are proposals, kept apart from deliverab
   const actions = new ActionService();
   actions.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", project_id: "project" },
     definitions: [...Object.values(goalsDeliverableActions), ...Object.values(goalsArtifactInputActions)],
-    handlers: createGoalsDeliverableActionHandlers({ projectId: "board", goalExists: id => id === "G1", ledger, invalidate: () => {},
+    handlers: createGoalsDeliverableActionHandlers({ projectId: "board", goalExists: id => id === "G1", ledger, invalidate: () => {}, changed: () => {},
       readArtifact: async () => ({ title: "资料", version: 1, artifact_type_id: "doc", availability: "available", lifecycle_state: "active" }),
       read: body => body(), write: (_caller, body) => Promise.resolve(body()),
       pin: async () => { throw new Error("not used"); }, pinnableKinds: async () => [], boundObjects: async () => ({ items: [], next_cursor: null }) }) });

@@ -38,7 +38,7 @@ test("Goal input receipts retain opaque locators and snapshots, refuse a Goal of
   insertBoard(db, "project-a");
   insertGoal(db, "goal-a");
   try {
-    const inputs = new GoalInputBindings(db);
+    const inputs = new GoalInputBindings(db, () => undefined);
     const record: GoalInputBindingRecord = { binding_id: "binding-a", project_id: "project-a", goal_id: "goal-a",
       input_name: "Product requirements", source_type: "url", source_ref: "https://example.com/requirements",
       snapshot_digest: "sha256:existing-snapshot", state: "confirmed", reason: "User chose this source",
@@ -66,7 +66,7 @@ test("a proposed input becomes the accepter's once, and one taken off is never a
   insertBoard(db, "project-a");
   insertGoal(db, "goal-a");
   try {
-    const inputs = new GoalInputBindings(db);
+    const inputs = new GoalInputBindings(db, () => undefined);
     const proposed: GoalInputBindingRecord = { binding_id: "binding-a", project_id: "project-a", goal_id: "goal-a", input_name: "A message",
       source_type: "plugin_object", source_ref: "message:item-a", snapshot_digest: null, state: "proposed", reason: "Proposed", created_by: "runtime-a", created_at: "2026-09-01T10:00:00Z" };
     inputs.register(proposed);

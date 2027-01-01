@@ -9,7 +9,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { asideReply } from "./fixtures/background-calls.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_OPEN, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_OPEN, CODING_SEND, codingAdd, codingType } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -60,6 +60,9 @@ async function talk(t: TestContext, { width = 1440, height = 900, lang = "zh" as
   for (const task of [FIRST, SECOND + "短信用这个 key 试：" + KEY]) assert.equal((await home.ended(await start(task))).phase, "completed");
   if (file) {
     await mkdir(join(home.directory, "src"), { recursive: true });
+    const commands = join(home.directory, ".molis", "commands");
+    await mkdir(commands, { recursive: true });
+    await writeFile(join(commands, "dropdown.md"), `把 $ARGUMENTS ${DROPDOWN}`);
     await writeFile(join(home.directory, file), "export const sessions = [];\n");
     for (const args of [["init", "-b", "main"], ["config", "user.name", "Fixture"], ["config", "user.email", "fixture@example.invalid"], ["add", "."], ["commit", "-m", "base"]]) await exec("git", args, { cwd: home.directory });
   }
@@ -267,7 +270,8 @@ test("115-5: where both would change one file the person says which way, over th
   await c.receiver(words("coding.session.new-fork"));
   const ownButton = 'document.querySelector("[data-coding-fork-folder=own]")';
   await right.waitFor(`${ownButton}?.checkVisibility()`, 20_000);
-  await c.say(`把 ${file} ${DROPDOWN}`);
+  await c.page.evaluate(codingAdd("dropdown"));
+  await c.say(file);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
   assert.equal(await right.evaluate(`${asked}.querySelector("h3").textContent`), words("coding.overlap.title", { title: "报名页场次选择", paths: "signup.tsx" }));

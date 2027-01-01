@@ -149,6 +149,7 @@ export function createGoalEventConfiguration(context: GoalsCommandContext, recor
         reason: "",
         payload,
         at,
+        goals: { changed: [goal.goal_id] },
       });
       records.workEvents.insertWorkEvent({
         event_id: eventId,
@@ -339,6 +340,7 @@ export function createGoalEventReporting(context: GoalsCommandContext, records: 
             fields: item.fields,
           },
           at,
+          goals: { changed: [goal.goal_id] },
         });
         const event: StoredWorkEvent = {
           event_id: eventId,

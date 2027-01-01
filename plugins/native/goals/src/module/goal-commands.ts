@@ -17,17 +17,17 @@ export function createConfirmedRelationCommands(context: GoalsCommandContext) {
         const reason = relation.reason || input.reason;
         if (relation.action === "deactivate") {
           const current = (relation.relation_id
-            ? repository.db.prepare(`SELECT relation_id FROM goal_relations WHERE relation_id = ? AND state = 'active'
+            ? repository.db.prepare(`SELECT relation_id, from_goal_id, to_goal_id FROM goal_relations WHERE relation_id = ? AND state = 'active'
                 AND from_goal_id = ? AND to_goal_id = ? AND type = ?`).get(relation.relation_id, relation.from_goal_id, relation.to_goal_id, relation.type)
-            : repository.db.prepare(`SELECT relation_id FROM goal_relations
+            : repository.db.prepare(`SELECT relation_id, from_goal_id, to_goal_id FROM goal_relations
                 WHERE from_goal_id = ? AND to_goal_id = ? AND type = ? AND state = 'active'
-                ORDER BY relation_id LIMIT 1`).get(relation.from_goal_id, relation.to_goal_id, relation.type)) as { relation_id: string } | undefined;
+                ORDER BY relation_id LIMIT 1`).get(relation.from_goal_id, relation.to_goal_id, relation.type)) as { relation_id: string; from_goal_id: string; to_goal_id: string } | undefined;
           if (!current) throw goalErrors["goals.goal_tree_proposal.relation_not_active"]("Relation to deactivate is missing or inactive", { key: "goals.error.goal-tree-proposal.relation-not-active" });
           const relationId = current.relation_id;
           repository.db.prepare("UPDATE goal_relations SET state = 'inactive', deactivated_at = ? WHERE relation_id = ?").run(at, relationId);
           repository.appendEvent({ eventId: randomUUID(), projectId, actorId, at, reason,
             type: "relation.deactivated_from_tree_proposal", objectType: "relation", objectId: relationId,
-            payload: { proposal_item_id: input.source_item_id } });
+            payload: { proposal_item_id: input.source_item_id }, goals: { changed: [current.from_goal_id, current.to_goal_id] } });
           materialized.push({ relation_id: relationId });
           continue;
         }
@@ -42,7 +42,7 @@ export function createConfirmedRelationCommands(context: GoalsCommandContext) {
         repository.appendEvent({ eventId: randomUUID(), projectId, actorId, at, reason,
           type: "relation.added_from_tree_proposal", objectType: "relation", objectId: relationId,
           payload: { proposal_item_id: input.source_item_id, from_goal_id: relation.from_goal_id,
-            to_goal_id: relation.to_goal_id, type: relation.type } });
+            to_goal_id: relation.to_goal_id, type: relation.type }, goals: { changed: [relation.from_goal_id, relation.to_goal_id] } });
         materialized.push({ relation_id: relationId });
       }
       return materialized;
@@ -86,6 +86,7 @@ export function createMolisWorkCommands(context: GoalsCommandContext, workStatus
         reason: "",
         payload: {},
         at,
+        goals: {},
       });
       const outcome = { project_id: input.project_id, observed_event_cursor: cursor };
       context.remember(
@@ -138,6 +139,8 @@ export function createMolisWorkCommands(context: GoalsCommandContext, workStatus
         reason: reasonText,
         payload: {},
         at: now,
+        // Which goal the project points at is the board's; the goal is as it was.
+        goals: {},
       });
       const outcome = { active_goal_id: input.goal_id, observed_event_cursor: cursor,
         ...(previous === input.goal_id ? {} : { restore: { kind: "active" as const, goal_id: input.goal_id, previous_goal_id: previous } }) };
@@ -196,6 +199,7 @@ export function createGoalCommands(context: GoalsCommandContext, lifecycle: Goal
         reason: write.reason ?? "",
         payload: { definition_state: definitionState, decomposition_state: decompositionState },
         at,
+        goals: { made: [goalId] },
       });
       const goal = repository.getGoal(goalId);
       if (!goal) throw new Error("Cannot read goal after insert");
@@ -277,6 +281,7 @@ export function createGoalCommands(context: GoalsCommandContext, lifecycle: Goal
         reason: relationReason,
         payload: { ...input, reason: relationReason },
         at,
+        goals: { changed: [input.from_goal_id, input.to_goal_id] },
       });
       const outcome = { relation_id: relationId, observed_event_cursor: cursor };
       context.remember(
@@ -328,6 +333,7 @@ export function createGoalCommands(context: GoalsCommandContext, lifecycle: Goal
           type: relation.type,
         },
         at,
+        goals: { changed: [relation.from_goal_id, relation.to_goal_id] },
       });
       const updated = repository.getRelation(projectId, input.relation_id);
       if (!updated) throw new Error("Cannot read relation after deactivation");

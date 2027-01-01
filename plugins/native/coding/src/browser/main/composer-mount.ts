@@ -159,7 +159,7 @@ class Unready extends Error {
 }
 
 /** Starts a round for the composer's words, with these materials and pictures and the page's other choices as they stand; false when it was called off. */
-async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined, check?: () => void): Promise<boolean> {
+async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined, check?: (approvedWorktree?: string) => void): Promise<boolean> {
   const { refs, s } = page;
   if (!s.stateLoaded) {
     await refreshState(page);
@@ -207,8 +207,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   const run = roundActive(page) ? s.lastRun! : null, task = command?.task ?? input.text;
   const runId = run?.ref.run_id;
   const current = command?.current;
-  const check = current ? () => {
-    if (!current()) throw new Unready(s.current === id && refs.prompts?.required() || readText("coding.composer.cancelled"));
+  const check = current ? (approvedWorktree?: string) => {
+    if (!current(approvedWorktree)) throw new Unready(s.current === id && refs.prompts?.required() || readText("coding.composer.cancelled"));
   } : undefined;
   // Pictures go with the task of a new round; words sent into a round under way carry none (the round's own were fixed when it began).
   const images = refs.images?.take(input.materials) ?? [];

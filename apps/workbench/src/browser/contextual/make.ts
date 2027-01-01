@@ -306,7 +306,7 @@ function createMakeOperations(
       go("", { intake_id: place.intake, plugin_id: place.plugin });
     } catch (error) { state.saving = false; say(error); ui.draw(); }
   }
-  return { stop, draft, again, make, release, leaveSplit, put, find, stopFinding, look, pick, go, turnOn };
+  return { stop, draft, again, make, release, put, find, stopFinding, look, pick, go, turnOn };
 }
 
 function bindMakePanelEvents(

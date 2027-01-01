@@ -46,7 +46,7 @@ export interface PromptCommands {
    * The task this send carries, the chosen command filled with `words`; null when none is chosen. `sent`: it was taken, so its chip goes, but
    * not one chosen meanwhile for the next.
    */
-  take(words: string): { readonly task: string; verify?(): Promise<void>; current?(): boolean; sent(): void } | null;
+  take(words: string): { readonly task: string; verify?(): Promise<void>; current?(approvedWorktree?: string): boolean; sent(): void } | null;
 }
 
 export function promptCommands(page: Page): PromptCommands {
@@ -157,8 +157,8 @@ export function promptCommands(page: Page): PromptCommands {
       return { task: fillPromptCommand(one, typed),
         ...(one.origin === "builtin" ? {} : {
           async verify() { const loaded = load(0); checked = read; await loaded; },
-          current: () => page.lifetime.alive && page.lifetime.visible && id === s.current && generation === s.generation && workspaceId === s.workspaceId
-            && worktree === s.worktree?.worktree_id && checked === read && now() === one && !required(),
+          current: (approvedWorktree = worktree) => page.lifetime.alive && page.lifetime.visible && id === s.current && generation === s.generation && workspaceId === s.workspaceId
+            && approvedWorktree === s.worktree?.worktree_id && checked === read && now() === one && !required(),
         }),
         sent() { if (chosen.get(id) !== one) return; chosen.delete(id); if (id === s.current) refs.composer?.refresh("lines"); } };
     },

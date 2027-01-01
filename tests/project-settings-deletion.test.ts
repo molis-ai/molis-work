@@ -436,15 +436,33 @@ test("SSC-23 the settings page asks about the default output directory only when
   assert.equal(replay.status, 200);
   assert.deepEqual(await replay.json(), { ...keptAnswer, replayed: true });
 
-  // Deleted: the folder and the copies of it that writers worked in go with the project, another project's stay, and the same key without that choice is another request.
-  const draft = join(outputs, other.project_id, "draft.md");
-  await mkdir(dirname(draft), { recursive: true });
-  await writeFile(draft, "a draft\n");
   const copyOf = async (projectId: string) => {
     const at = join(vcsDerivedNamespace(join(outputs, projectId), "install-git"), "writer-1");
     await mkdir(at, { recursive: true }); await writeFile(join(at, "draft.md"), "a writer's copy\n");
     return at;
   };
+  // The person had already chosen deletion when a second project started using this folder.
+  const shared = await withCatalog({ homeDirectory }, catalog => catalog.createProject({ display_name: "Roadshow", actor_id: "test-user" }));
+  const plan = join(outputs, shared.project_id, "plan.md");
+  await mkdir(dirname(plan), { recursive: true });
+  await writeFile(plan, "Friday");
+  const sharedCopy = await copyOf(shared.project_id);
+  assert.equal(await scope(shared.project_id), "has_files");
+  await withCatalog({ homeDirectory }, catalog => linkOutputFolder(catalog, other.project_id, dirname(plan)));
+  const choice = await scope(shared.project_id);
+  const stale = { ...keptBody, output_files: "delete", idempotency_key: "output-files-shared" };
+  const keptShared = await (await post(deletePath(shared.project_id), stale)).json() as Answer;
+  assert.equal(keptShared.deletion.cleanup_state, "complete");
+  assert.equal(existsSync(shared.database_path), false);
+  assert.equal(await readFile(plan, "utf8"), "Friday");
+  assert.equal(choice, "shared");
+  assert.equal(keptShared.kept_output_directory, dirname(plan));
+  assert.equal(keptShared.deletion.owner_steps.some(step => step.owner_id === "project-output"), false);
+
+  // Deleted: the folder and the copies of it that writers worked in go with the project, another project's stay, and the same key without that choice is another request.
+  const draft = join(outputs, other.project_id, "draft.md");
+  await mkdir(dirname(draft), { recursive: true });
+  await writeFile(draft, "a draft\n");
   const copy = await copyOf(other.project_id), neighbour = await copyOf(project.project_id);
   const deletedBody = { delete_confirmed: true, idempotency_key: "output-files-deleted", output_files: "delete" };
   const deleted = await post(deletePath(other.project_id), deletedBody);
@@ -458,6 +476,10 @@ test("SSC-23 the settings page asks about the default output directory only when
   const kept2 = await post(deletePath(other.project_id), { ...deletedBody, output_files: "keep" });
   assert.equal(kept2.status, 400);
   assert.equal((await kept2.json() as { code?: string }).code, "catalog.deletion_idempotency_conflict");
+  // The last link is gone. Replaying the old request must never schedule a fresh file deletion.
+  assert.deepEqual(await (await post(deletePath(shared.project_id), stale)).json(), { ...keptShared, replayed: true });
+  assert.equal(await readFile(plan, "utf8"), "Friday");
+  assert.equal(await readFile(join(sharedCopy, "draft.md"), "utf8"), "a writer's copy\n");
 });
 
 test("project-runtime treats ENOENT during concurrent project deletion the same as SQLITE_CANTOPEN", async t => {

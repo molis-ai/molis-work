@@ -1,5 +1,6 @@
 import { actionErrorKind, pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable, sha256Json, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import type { Page, InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object , goalAction } from "./contract/goal-actions.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseArtifactSubjectId, ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference, isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -241,7 +242,9 @@ export const goalsArtifactInputActions = {
 export interface GoalArtifactHeader { version: number; title: string; artifact_type_id: string; availability: string; lifecycle_state: string }
 
 export interface GoalDeliverablePorts {
-  invalidate(target: InvalidateTarget): void;
+  invalidate(target: PluginInvalidateTarget): void;
+  /** Inside a write window: what a goal takes or delivers changed, which is in no journal (`GoalChanges`). */
+  changed(goalId: string): void;
   readonly projectId: string;
   /** Current directory membership; archived or trashed Goals are unavailable. */
   goalExists(goalId: string): boolean;
@@ -272,10 +275,14 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
   });
   const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[], refused: (error: unknown) => null = error => { throw error; }): Promise<Headers> => new Map(await Promise.all(
     [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference).catch(refused)] as const)));
-  const changed = (caller: ActionExecutionContext, goalId: string) => {
+  /** Writes links of one goal in one window. Where that changed something, the goal is told with the write, and the page reads it again. */
+  const writeLinks = async <T>(caller: ActionExecutionContext, goalId: string, body: () => T, did: (value: T) => boolean): Promise<T> => {
+    const value = await ports.write(caller, () => { requireGoal(goalId); const done = body(); if (did(done)) ports.changed(goalId); return done; });
+    if (!did(value)) return value;
     caller.signal?.throwIfAborted();
     caller.assert_authority_current?.();
-    ports.invalidate({ topics: ["view:stage"], subjects: [{ kind: "goal", id: goalId }] });
+    ports.invalidate({ topics: ["view:stage"], subjects: [{ kind: "goal", id: goalId }], objects: "same" });
+    return value;
   };
   const refOf = (edge: ContextEdge): ArtifactReference => ({ version_uuid: edge.target.id });
   const edgeKey = (type: string, goalId: string, ref: ArtifactReference) => `${type}:${goalId}:${artifactSubjectId(ref)}`;
@@ -341,15 +348,10 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     bindActionHandler(actions.add, async (value, caller) => {
       ports.read(() => requireGoal(value.goal_id));
       const headers = await headersOf(caller, [value.reference]);
-      const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.record(caller, value.goal_id, value.reference, value.reason, headers); });
-      if (!result.replayed) changed(caller, value.goal_id);
-      return result;
+      return writeLinks(caller, value.goal_id, () => role.record(caller, value.goal_id, value.reference, value.reason, headers), ({ replayed }) => !replayed);
     }),
-    bindActionHandler(actions.remove, async (value, caller) => {
-      const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.remove(caller, value.goal_id, value.reference, value.recorded_at); });
-      if (result.removed) changed(caller, value.goal_id);
-      return result;
-    }),
+    bindActionHandler(actions.remove, (value, caller) =>
+      writeLinks(caller, value.goal_id, () => role.remove(caller, value.goal_id, value.reference, value.recorded_at), ({ removed }) => removed)),
     bindActionHandler(actions.list, (input, caller) => role.list(caller, input)),
   ];
   /** Fixing goes through the owner of the object (it may wait), and the link is written after, once the caller is still allowed to. */
@@ -359,16 +361,13 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const reference = await ports.pin(caller, value.subject);
     const headers = await headersOf(caller, [reference]);
     caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-    const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.record(caller, value.goal_id, reference, value.reason, headers); });
-    if (!result.replayed) changed(caller, value.goal_id);
-    return result;
+    return writeLinks(caller, value.goal_id, () => role.record(caller, value.goal_id, reference, value.reason, headers), ({ replayed }) => !replayed);
   });
   return [
     ...bindLinks(goalsDeliverableActions, outputs),
     ...bindLinks(goalsArtifactInputActions, inputs),
     bindActionHandler(goalsDeliverableActions.restore, async ({ goal_id, links: ended }, caller) => {
-      await ports.write(caller, () => {
-        requireGoal(goal_id);
+      await writeLinks(caller, goal_id, () => {
         const at = access(caller), roles = ended.map(link => ({ link, role: link.role === "output" ? OUTPUT_ROLE : INPUT_ROLE }));
         // A confirmed link is the person's word; an AI putting one back by itself cannot give it.
         if (!isDirectGoalHuman(caller) && ended.some(link => !link.proposed)) throw new ActionError("actions.forbidden", "Only a direct user action may put back a confirmed artifact link", { text_key: "goals.error.input-person-only" });
@@ -378,8 +377,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
           ports.ledger.commands.put(at, { key: edgeKey(type, goal_id, link.reference), type, cause: link.cause, source: goalRef(goal_id, at.scope),
             target: { module: "artifacts", id: link.reference.version_uuid, version: null, scope: at.scope }, recorded_at: link.recorded_at });
         }
-      });
-      changed(caller, goal_id);
+      }, () => ended.length > 0);
       return { restored: ended.length };
     }),
     bindPin(goalsDeliverableActions.pin, outputs),

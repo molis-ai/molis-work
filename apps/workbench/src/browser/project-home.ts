@@ -379,8 +379,8 @@ async function arrangeHomeLayout(
   },
 ): Promise<void> {
   const before = shared[0];
-  // A prepared edit carries its layout even after leaving releases the view.
-  if (shared[3] || !before && page.beforeRows === undefined) return;
+  // Leaving releases the view. Finish queued writes (including undo) before reading it back.
+  if (shared[3] || !before && change.change === "read") return;
   const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay | null) => JSON.stringify(rowOverridesOf(display?.layout?.layout));
   const priorRows = page.beforeRows ?? rows(before);
   const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
@@ -685,13 +685,11 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     if (layoutMoved && !shared[3] && !waiting.length) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.
-  const waiting: (() => Promise<void> | void)[] = [];
+  const waiting: (() => Promise<void>)[] = [];
   let turning: Promise<void> | undefined;
-  async function inTurn(step: () => Promise<void> | void): Promise<void> {
+  function inTurn(step: () => Promise<void>) {
     waiting.push(step);
-    if (turning) return;
-    turning = drain();
-    await turning;
+    if (!turning) return turning = drain();
   }
   async function drain() {
     try { while (waiting.length) await waiting.shift()!(); } finally { turning = undefined; }
@@ -1003,10 +1001,14 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   async function act(key: string, focus: HTMLElement) {
     if (!visible() || (clicking && !clicking.signal.aborted)) return;
     if (key === "adjust" || key === "layout:done") return customize(key === "adjust");
-    if (key === "layout:undo" || key === "layout:reset") { own.flush(); 
-      // What could not be saved is the last change: taking it back is leaving it, and what the Host has stands.
-      if (key === "layout:undo" && unsaved) return inTurn(async () => { unsaved = null; await arrange({ change: "read" }); redraw(); });
-      return inTurn(() => arrange({ change: key === "layout:undo" ? "undo" : "reset" })); }
+    if (key === "layout:undo" || key === "layout:reset") {
+      own.flush();
+      return inTurn(async () => {
+        // Only now do we know if the previous change was saved. Discarding a failed edit must not undo the earlier save.
+        if (key === "layout:undo" && unsaved) { unsaved = null; await arrange({ change: "read" }); redraw(); }
+        else await arrange({ change: key === "layout:undo" ? "undo" : "reset" });
+      });
+    }
     if (key === "layout:save-again") return inTurn(async () => { if (unsaved) await arrange({ change: "save", ...unsaved }); });
     if (own.act(key)) return;
     if (key.startsWith("ask:")) return askFor(key);

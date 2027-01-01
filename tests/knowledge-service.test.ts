@@ -96,12 +96,12 @@ test("one piece whose owner never answers takes none of its kind with it: it is 
   }
 });
 
-test("more pieces than one answer has time for are answered for in a few, never each in a call of its own", async () => {
+test("more pieces than one answer has time for are asked about together again", async () => {
   const docs = slowDocuments(), ids = Array.from({ length: 100 }, (_, n) => `D${n}`);
   for (const id of ids) docs.takes.set(id, 30);
   docs.archived.add("D99");
   assert.deepEqual(await docs.gone(ids, 30_000, "any"), ["D99"]);
-  assert.ok(docs.calls.length > 1 && docs.calls.length < 15, String(docs.calls.length));
+  assert.ok(docs.calls[1]!.length > 1 && docs.calls[1]!.length < 100, String(docs.calls.map(call => call.length)));
 });
 
 test("an owner that gives up by itself says nothing of its piece, and ends nothing for the others", async () => {

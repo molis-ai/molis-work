@@ -258,6 +258,15 @@ test("sources asked about at once go to the knowledge service in one call for ea
   assert.deepEqual(calls.at(-1), [{ kind: "page", id: "2" }], "what is asked later is asked anew");
 });
 
+test("sources that are answered for one at a time are asked about together a few times only, and then each alone", async () => {
+  const calls: number[] = [], stands = standsInKnowledge(async ({ subjects }) => {
+    calls.push(subjects.length);
+    return { standing: [{ subject: subjects[0]!, refused: null }], waiting: subjects.slice(1) };
+  });
+  await Promise.all(Array.from({ length: 10 }, (_, id) => stands({ kind: "page", id: String(id) })));
+  assert.deepEqual(calls, [10, 9, 8, 7, 1, 1, 1, 1, 1, 1]);
+});
+
 test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } };
   const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream" | "cancelled", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });

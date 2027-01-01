@@ -11,7 +11,7 @@
 - `knowledge.outline`: the section tree with a one-sentence summary for each section.
 - `knowledge.read`: one stretch of the original, by section together with its subsections, by line or by position.
 - `knowledge.grep`: searches line by line for literal text and alternative words. The range is the named material, a path pattern in the working folder, or the whole project; it may report only which files have a match. When only one file is named, `from_line` continues from the last `next_line`.
-- `knowledge.standing`: whether each of several pieces can still be read, and if not, what the refusal said. Only the platform's own code asks it, as the person or the plugin whose conversation goes on (`user`, `plugin`), before what was told of them is sent to a model again. It returns no text.
+- `knowledge.standing`: whether each of several pieces can still be read, and if not, what the refusal said. Only the platform's own code asks it, as the person or the plugin whose conversation goes on (`user`, `plugin`), before what was told of them is sent to a model again. It returns no text. Of several, those not answered for within half a second are named in `waiting` and asked about again; one asked about alone is waited for.
 - `knowledge.glob`: finds files in the project's working folder by path pattern. It reads through the Host's working folder, under the caller's authorization.
 - `knowledge.locate`: the project's text model reads the section tree of the material the caller named, and picks sections by title and summary. The caller may use `max_data_chars` to set this call's material budget, and `omitted` reports the number of whole sections beyond the budget. If the budget is left out, the full section tree is given.
 

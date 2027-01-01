@@ -292,7 +292,7 @@ export class KnowledgeService {
     } else await all;
     throwIfAborted(access);
     const answer = { standing: subjects.flatMap(subject => said.get(subject) ?? []), waiting: subjects.filter(subject => !said.has(subject)) };
-    over.abort();
+    over.abort(new ActionError("actions.cancelled", "Asked about again in a later call", { text_key: "common.error.cancelled" }));
     return answer;
   }
 

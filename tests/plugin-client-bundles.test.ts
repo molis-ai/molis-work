@@ -1,5 +1,7 @@
 import { buildSync, transformSync } from "esbuild";
 import { runInNewContext } from "node:vm";
+import { setImmediate as settled } from "node:timers/promises";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 // Consolidated parameterized client-bundle contract test for all 16 native plugin/module browser bundles
 // (replaces 16 duplicate `tests/*-client-bundle.test.ts` files with a single shared `scanTree` pass; Batch 113.1 P2-14).
@@ -448,31 +450,7 @@ test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bu
 });
 
 test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a newer turn shrinks to a single file", async () => {
-  class StubElement {
-    disabled = false;
-    hidden = false;
-    textContent = "";
-    innerHTML = "";
-    dataset: Record<string, string> = {};
-    private readonly attrs = new Map<string, string>();
-    constructor(private readonly selector?: string, private readonly children: Record<string, StubElement> = {}) {}
-    matches(query: string) { return query === this.selector; }
-    querySelector(query: string) { return this.children[query] ?? null; }
-    querySelectorAll() { return []; }
-    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
-    replaceChildren() { this.innerHTML = ""; }
-    append() {}
-    addEventListener() {}
-    closest(query: string) { return query === this.selector ? this : null; }
-  }
-  const reload = new StubElement("[data-companion-refresh]");
-  const body = new StubElement("[data-companion-content]");
-  const note = new StubElement("[data-companion-status]");
-  const root = new StubElement("[data-companion]", {
-    "[data-companion-list]": new StubElement("[data-companion-list]"),
-    "[data-companion-refresh]": reload, "[data-companion-content]": body, "[data-companion-status]": note, "[data-diff-sources]": new StubElement("[data-diff-sources]"),
-  });
-  const listeners = new Map<string, (event: unknown) => void>();
+  const root = new MiniElement("body");
   const requested: string[] = [];
   let singleFile = false;
   let deliver!: (event: RefreshEvent) => void | Promise<void>;
@@ -492,7 +470,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     } };
   };
   const factory = runInNewContext(pageTextScript("zh", "diff") + "\n" + pageClientScript("diff"), {
-    AbortSignal, HTMLElement: StubElement, window: {}, setTimeout, clearTimeout,
+    AbortSignal, Element: MiniElement, HTMLElement: MiniElement, window: new EventTarget(), setTimeout, clearTimeout,
     document: { documentElement: { lang: "zh" }, createTextNode: (v: string) => v },
     molisWorkRequest: Object.assign(request, { show(_node: unknown, error: unknown) { throw error; } }),
   });
@@ -502,24 +480,25 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     pluginRoute: (path: string) => path,
     mountPluginClient: () => ({
       alive: true, visible: true,
-      listen: (target: unknown, name: string, cb: (event: unknown) => void) => { if (target === root) listeners.set(name, cb); },
+      listen: (target: MiniElement, name: string, cb: (event: unknown) => void) => target.addEventListener(name, cb),
       whenVisible: (start: (signal: AbortSignal) => void) => { start(new AbortController().signal); return () => {}; },
       own() {},
       assertCurrent(signal?: AbortSignal) { signal?.throwIfAborted(); },
     }),
   });
-  await new Promise(resolve => setImmediate(resolve));
-  const fileBtn = new StubElement('[data-action="code.show-file"]');
-  fileBtn.dataset.changeIndex = "1";
-  listeners.get("click")?.({ target: fileBtn });
-  await new Promise(resolve => setImmediate(resolve));
+  await settled();
+  const reload = root.querySelector("[data-companion-refresh]")!, body = root.querySelector("[data-companion-content]")!;
+  const copy = root.querySelector("[data-diff-copy]")!;
+  body.querySelector('[data-action="code.show-file"][data-change-index="1"]')!.click();
+  assert.equal(copy.disabled, true, "the previous file cannot be copied while switching");
+  await settled();
+  assert.equal(copy.disabled, false);
   singleFile = true;
-  listeners.get("click")?.({ target: reload });
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  reload.click();
+  await settled();
   assert.deepEqual(requested, ["/state?change_index=0", "/state?change_index=1", "/state?change_index=1", "/state?change_index=0"]);
-  assert.ok(body.innerHTML.includes("only.ts diff"));
-  const current = body.innerHTML;
+  assert.ok(body.textContent.includes("only.ts diff"));
+  const current = body.textContent;
   const signal = new AbortController().signal;
   await deliver({ trigger: "invalidated", target: { topics: ["view:comparison"] }, signal });
   assert.equal(requested.at(-1), "/state?change_index=0");
@@ -527,7 +506,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   late = held.promise;
   const pending = deliver({ trigger: "invalidated", signal: revoked.signal });
   revoked.abort(); held.resolve(); await pending;
-  assert.equal(body.innerHTML, current, "a late comparison cannot repaint after revocation");
+  assert.equal(body.textContent, current, "a late comparison cannot repaint after revocation");
   late = undefined;
   await deliver({ trigger: "manual", signal });
   assert.equal(reload.disabled, false);

@@ -38,6 +38,7 @@ import {
   stopPluginOnce,
   uninstallPluginOnce,
   endPluginTrial,
+  forgetEarlierPlugin,
   upgradePluginRecord,
   validateManifest,
   type RuntimeOptions,
@@ -231,6 +232,10 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   endTrial(...[installId, expected, assertCurrent]: Parameters<PluginRuntimeApi["endTrial"]>): Promise<PluginInstanceRecord> {
     return endPluginTrial(this.state, installId, expected, assertCurrent);
+  }
+
+  forgetEarlier(...[installId, expected, what, assertCurrent]: Parameters<PluginRuntimeApi["forgetEarlier"]>): Promise<PluginInstanceRecord> {
+    return forgetEarlierPlugin(this.state, installId, expected, what, assertCurrent);
   }
 
   holds(installId: string, permission: string): boolean {

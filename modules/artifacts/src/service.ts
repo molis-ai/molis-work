@@ -285,7 +285,7 @@ export class ArtifactsService<
         objectId: `${record.artifact_id}@${record.version}`,
         reason: latest ? STORE_EVENT_REASONS[this.kind].registered : STORE_EVENT_REASONS[this.kind].published,
         payload: {
-          artifact_id: record.artifact_id, version: record.version, artifact_type_id: record.artifact_type_id,
+          artifact_id: record.artifact_id, version: record.version, version_uuid: record.version_uuid, artifact_type_id: record.artifact_type_id,
           schema_version: record.schema_version, content_digest: record.content_digest,
         },
         at,

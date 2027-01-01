@@ -10,7 +10,7 @@ import type {
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
-import { requestSkills, setSkillState, type SkillSetting } from "../skill-client.js";
+import { requestSkills, setSkillState, skillStateText, type SkillSetting } from "../skill-client.js";
 
 interface InstallReplies {
   "skills/import/directory": { status: "cancelled" } | { status: "selected"; directory_id: string };
@@ -31,11 +31,6 @@ const installApi = <K extends keyof InstallReplies>(project: string, path: K, bo
     { body },
   );
 
-const STATES = {
-  off: "workbench.skill-picks.state-off",
-  auto: "workbench.skill-picks.state-auto",
-  manual: "workbench.skill-picks.state-manual",
-};
 const CHANGE = {
   added: "workbench.settings.add",
   body_changed: "workbench.settings-skills.body-changed",
@@ -104,7 +99,7 @@ const stateControls = (
       value: state,
       checked: skill.state === state,
     });
-    label.append(radio, el("span", "", readText(STATES[state])));
+    label.append(radio, el("span", "", readText(skillStateText[state])));
     if (!compact) {
       label.append(
         el(

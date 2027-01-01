@@ -4,7 +4,8 @@ import { assertPassiveProjectAvailable } from "./directory-access.js";
 import { homeActionProvider } from "./home-actions.js";
 import { surfaceActionProvider } from "./surface-actions.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
-import { precompileActionSchemas } from "@molis-ai/molis-work-kernel";
+import { precompileActionSchemas, runningHandlerWork } from "@molis-ai/molis-work-kernel";
+import { currentPluginInvocation, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { openProjectWorkspaceProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import { artifactActionProvider } from "./artifact-actions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -16,7 +17,9 @@ import { releaseInstalledPlugins } from "./installed-plugin-host.js";
 import { randomUUID } from "node:crypto";
 import { LocalSqliteJournal, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { LocalHost, LocalHostOptions } from "./local-host.js";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
+import { partitionObjectsChanged } from "./partition-platform-services.js";
 import { openProjectVersionStores } from "./project-version-stores.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
 import { type WorkspacePathCheck } from "./project-capabilities.js";
@@ -71,7 +74,13 @@ export function projectRuntimeFactory(parts: ProjectRuntimeParts): LocalHostOpti
       options.onRuntimeOpen?.(reference); await parts.local.observation?.projectOpened(reference.project_id);
       const store = new LocalProjectDatabase(reference.storage_key, { homeStorage });
       const clock = options.clock ?? (() => new Date());
-      const versions = openProjectVersionStores(store, clock, projectId => parts.local.search?.changed(ARTIFACTS_PROVIDER_ID, projectId), options.homeDirectory);
+      const versions = openProjectVersionStores(store, clock, (projectId, change) => {
+        parts.local.search?.changed(ARTIFACTS_PROVIDER_ID, projectId);
+        if (!options.homeDirectory || !change) return;
+        const { version_uuid, ...became } = change;
+        partitionObjectsChanged(options.homeDirectory, projectId, ARTIFACTS_PROVIDER_ID, [{ kind: ARTIFACT_SUBJECT_KIND, id: version_uuid }],
+          workBehind(runningHandlerWork() ?? currentPluginInvocation()?.caller), became);
+      }, options.homeDirectory);
       const runtime: MolisWorkProjectRuntime = { store, ...versions, project_id: reference.project_id };
       try {
         // The per-partition plugins' installation records are the Home install table's, for every reader of this partition (batch 107).

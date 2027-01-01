@@ -69,7 +69,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): DatasetState => ({
-  records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, autosave: null, saveNote: false,
+  preview: null, records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, autosave: null, saveNote: false,
   aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, unconfirmed: false, columnAsks: new Map(),
 });
 
@@ -113,14 +113,14 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
       return host.confirmBox(box, ok, run);
     },
     async replacing(run) {
-      const boxes = [...el.workspace.querySelectorAll<HTMLElement>("[data-dataset-kept]")];
+      const boxes = [...el.workspace.querySelectorAll<HTMLElement>("[data-dataset-kept], .dataset-preview, .dataset-import, .dataset-toolbar, .dataset-head, .dataset-pager")];
       for (const box of boxes) box.inert = true;
       try { return await run(); }
       finally { for (const box of boxes) box.inert = false; }
     },
     publishContext: notInstalled("publishContext"), paintStatus: notInstalled("paintStatus"),
     columnsFromDom: notInstalled("columnsFromDom"), rowsFromDom: notInstalled("rowsFromDom"), readDraft: notInstalled("readDraft"),
-    renderTable: notInstalled("renderTable"), showView: notInstalled("showView"), renderTotals: notInstalled("renderTotals"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
+    showPanel: notInstalled("showPanel"), renderTable: notInstalled("renderTable"), showView: notInstalled("showView"), renderTotals: notInstalled("renderTotals"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
     readRows: notInstalled("readRows"), readAgain: notInstalled("readAgain"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"), checkSave: notInstalled("checkSave"),

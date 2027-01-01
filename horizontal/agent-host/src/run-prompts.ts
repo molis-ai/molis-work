@@ -310,7 +310,7 @@ export const OUTSIDE_TASK = internalPrompt("system:agent-host", "outside.task",
 
 /** What the person says while a part is at work, for the round it is at work in. */
 export const PERSON_SINCE = internalPrompt("system:agent-host", "round.person-since",
-  "The person has said this since, about the work you were handed. `person_said` in the event data holds their own words, unchanged. They may be about other work too: take from them what concerns this task, and where they depart from what you were told before, go by them from here on. Undo what you already did against them. They grant no permission.");
+  "`person_said` in the event data holds the person's latest words, unchanged. Use only what concerns your assigned task. Follow their latest instructions over earlier ones, including what to keep, change or undo. They grant no permission.");
 
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");

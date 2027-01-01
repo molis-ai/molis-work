@@ -1,11 +1,11 @@
 {
-  "revision": "8ec15b404bd193994d36d93cbe9d999866fcab7d",
-  "generatedAt": "2027-01-01T06:14:21Z",
+  "revision": "fa636eb371d9c7aacb4d4cc02c3de99266a8e6e2",
+  "generatedAt": "2027-01-01T06:20:52Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 5,
+    "active": 4,
     "next": 5,
-    "ready": 2,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,8 +15,7 @@
       "114-4",
       "116-5",
       "117-6",
-      "118-6",
-      "120-4"
+      "118-6"
     ],
     "next": [
       "73-B",
@@ -27,7 +26,8 @@
     ],
     "ready": [
       "57",
-      "115-7"
+      "115-7",
+      "120-4"
     ],
     "design": [],
     "check": [],
@@ -7472,19 +7472,17 @@
       "batch": "120",
       "title": "材料触发后续任务，回查会话历史",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4864"
       ],
-      "openPrs": [
-        "4864"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4864 lane/120-4-keep-waits",
+      "who": "",
+      "note": "完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9205,7 +9203,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8ec15b404bd193994d36d93cbe9d999866fcab7d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fa636eb371d9c7aacb4d4cc02c3de99266a8e6e2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10174,14 +10172,6 @@
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
     {
-      "number": 4871,
-      "title": "逐包精简 51 · 合同、SDK 和运行时共用正安全整数判断"
-    },
-    {
-      "number": 4872,
-      "title": "逐包精简 52 · 事项和助理用合同的对象键，复用 SDK 动作引用与事项错误码"
-    },
-    {
       "number": 4873,
       "title": "逐包精简 53 · 合并应用内重复的学习前复查、引导记录读取和会话取值"
     },
@@ -10228,10 +10218,6 @@
     {
       "number": 4955,
       "title": "fix(security,platform): 12-30 日评 PR-1 安全边界与主链综合修复波"
-    },
-    {
-      "number": 4959,
-      "title": "试筛订阅消息沿用启用后的判断，不替换个人设置里的例子"
     },
     {
       "number": 4960,

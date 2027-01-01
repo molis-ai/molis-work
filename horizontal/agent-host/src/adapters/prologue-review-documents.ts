@@ -200,7 +200,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       background: review.background === true, outlivesRun: review.outlivesRun === true, ...(directory ? { workspacePath: directory } : {}) };
     // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
     // Nor for one in a round whose every change is the person's to see: the person's checks are asked each time there too, whatever the tier
-    // (S-assistant-round-folder, user 2026-12-23).
+    // (S-assistant-round-folder).
     const mayKeep = Boolean(directory && attempt?.frozen.directory?.realpath_verified && !directories?.review_each_change && run?.stop && run.usePolicy && deps.runtime.capabilities.sandbox === "present");
     // One of the person's checks answers to the switch they turned it on with, and to nothing else (S-42).
     const checked = await deps.folderChecks.review(review, mayKeep), check = checked?.check;

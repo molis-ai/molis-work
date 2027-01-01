@@ -101,7 +101,7 @@ test("VOICE-02: words that come back to a changed draft wait for the person, and
   assert.equal(await c.page.evaluate("document.querySelector('.mw-voice__state').textContent"), "<b>说的话</b>", "shown as it was said");
   assert.equal(await c.sendable(), false);
   await c.shot("ready");
-  await c.caret(1);
+  await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).setSelectionRange(1, 2, 'backward')`);
   await c.act("insert");
   assert.equal(await c.text(), "甲<b>说的话</b>乙");
 });
@@ -204,18 +204,18 @@ test("VOICE-08: a page that takes the input while recording lets the recording g
 
 test("VOICE-09: the words go where the caret was when the recording began, not when the card opened", { timeout: 120_000 }, async t => {
   const c = await open(t, { introduced: false }); if (!c) return;
-  await c.type("甲乙");
+  await c.type("甲乙丁");
   await c.caret(0);
   await c.mic();
   await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
-  await c.caret(2);
+  await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).setSelectionRange(1, 2, 'forward')`);
   await c.act("begin");
   await c.page.wait("voice.sent.some(one => one.type === 'start')");
   await c.tell({ type: "recording", route: DEVICE, seconds: 1, level: 0.5 });
   await c.act("finish");
   await c.tell({ type: "text", text: "丙" });
   await c.page.wait("!document.querySelector('.mw-voice')");
-  assert.equal(await c.text(), "甲乙丙");
+  assert.equal(await c.text(), "甲乙丙丁");
 });
 
 test("VOICE-10: while the person speaks the bar is one row with what they can do next", { timeout: 120_000 }, async t => {

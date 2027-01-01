@@ -7,7 +7,7 @@ import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mount as mountContext } from "../contextual/entry.js";
-import { forgetFirstTask, readFirstTask } from "../first-task.js";
+import { readFirstTask } from "../first-task.js";
 import { materialsReader } from "../materials/reader.js";
 import { mountMaterialsStage } from "../materials/reader.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -234,8 +234,8 @@ function mountHomeAndDeferred(
     project.project_id && pluginPanel && pluginCircle
       ? globalThis.molisWorkHomeView?.mountStartEntries({
           root: pluginPanel,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: (suffix, body, signal, readOnly) =>
+            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
           navigationFrom: () => tw?.positionNavigationFrom!(pluginCircle) ?? (() => false),
           receipt: showToast,
           close: () => barMenus.close(),
@@ -422,6 +422,8 @@ function mountAssistantAndSurfaces(
   const positionRead: NonNullable<Host["positionRead"]> = (path, body, signal) =>
     molisWorkRequest(route(path), { body, signal });
   refs.assistantIsland = createAssistant({
+    firstTask: readFirstTask(project.project_id),
+    homeReady: refs.projectHome?.ready,
     translate: readText,
     showToast,
     route,
@@ -448,9 +450,6 @@ function mountAssistantAndSurfaces(
     project: { id: project.project_id, title: project.display_name },
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
-  // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
-  const firstTask = readFirstTask(project.project_id);
-  if (firstTask) void refs.assistantIsland?.offer(firstTask).then((settled) => { if (settled) forgetFirstTask(); });
   mountContext(
     {
       translate: readText,

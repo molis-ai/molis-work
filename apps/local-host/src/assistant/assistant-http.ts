@@ -534,7 +534,7 @@ export const assistantPanelActions = {
     // Captured before any await: a finished answer must not clear another window's later save.
     const draft = command.kind === "answer" ? questionDrafts(store).read(input.work_id)[command.pending_id] : undefined;
     const beforeEffect = async () => { await control.beforeEffect(); };
-    const result = await service.subtasks.command(ref, sent, { control: { ...control, beforeEffect }, stillCurrent: () => { caller.signal?.throwIfAborted(); return true; },
+    const result = await service.subtasks.command(ref, sent, { control: { ...control, beforeEffect }, ...(!entry.page && isDirectLocalPerson(caller) ? { by_person: true as const } : {}), stillCurrent: () => { caller.signal?.throwIfAborted(); return true; },
       send: { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry), beforeStart: beforeEffect, assertBeforeStart: control.assertCurrent, allowConnectionChoice: !entry.page,
         ...(said ? { original_input: said, ...(!entry.page && isDirectLocalPerson(caller) ? { own_act: true as const } : {}) } : {}) } });
     if (command.kind === "answer" && result.state === "applied" && draft && matchesDraft(draft, command)) {

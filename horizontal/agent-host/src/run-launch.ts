@@ -45,6 +45,7 @@ import {
   ROLE_SKILLS_PROMPT,
   SKILL_BINDINGS,
   STOPPED_ROUND,
+  SUBTASK_STOPPED,
   WORK_POLICIES,
   assembledSkills,
   importedCharacterInstructions,
@@ -218,8 +219,11 @@ async function bindStartSession(
   if (part && !lead && state.request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
   const handing = state.request.action_gateway ? await ctx.host.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !authority.one_call, () => questionsRef.current) : undefined;
   if (handing) resolvedTextMaterials.push(...handing.materials);
-  const undone = authority.undone?.([session_id, ...session.continues ? [session.continues.session_id] : []]);
+  const sessions = [session_id, ...session.continues ? [session.continues.session_id] : []], undone = authority.undone?.(sessions);
   if (undone) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.undone, title: undone.title, text: undone.text }));
+  const stopped = await adapter.subagents?.stoppedByPerson?.(sessions);
+  if (stopped) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.stopped, title: "Sub-tasks the person stopped",
+    ...led(SUBTASK_STOPPED, { text: JSON.stringify({ source: "subtasks-stopped", subtasks: stopped.subtasks }) }, HOST_MATERIALS.stopped) }));
   const done_when = handouts?.session(session_id)?.done_when;
   if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));
   // What whoever started it tells the person of what goes on from it stays theirs to tell: as a wait of it is over, also where the person did not let
@@ -239,7 +243,7 @@ async function bindStartSession(
     const record = await stoppedRoundMaterial({ adapter, reviews: ctx.reviews }, state.request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
     resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
   }
-  return { adapter, role, place, session, handouts, work, childSlot, character, execution, characterTools, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
+  return { adapter, role, place, session, handouts, work, childSlot, character, execution, characterTools, checkReturn, opens, part, handing, undone, stopped, caller_tells, pieces_of_work, validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
 }
 
 type BoundSession = Awaited<ReturnType<typeof bindStartSession>>;
@@ -402,7 +406,7 @@ export async function launchAgentRun(
     const bound = await bindStartSession(ctx, runtimeId, prep, authority, questionsRef);
     const caps = await freezeStartCapabilities(ctx, runtimeId, prep, bound, authority);
     const { state: { request }, dispatch, resolvedTextMaterials, saw_pick } = prep;
-    const { adapter, role, place, session, handouts, work, childSlot, character, execution, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
+    const { adapter, role, place, session, handouts, work, childSlot, character, execution, checkReturn, opens, part, handing, undone, stopped, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
     const { skills, actionRefs, memory, context, source, actions, gateway, memoryLookup, lookups, mcp, sources, compaction, subagents, hostTools } = caps;
     const { session_id } = session.session, { conversation: rules } = authority.manifest;
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(item => [item.child_run.run_id, item]));
@@ -488,6 +492,7 @@ export async function launchAgentRun(
     eachListener("agent-host", "round_begun", ctx.hearing, hear => hear(handle.ref));
     // Not kept, it is told once more.
     eachListener("agent-host", "undone_told", undone ? [undone] : [], one => { one.told(); });
+    await stopped?.told().catch(() => undefined);
     return handle;
   } catch (error) { kept?.release(); disposeDispatch(); throw error; }
 }

@@ -340,6 +340,8 @@ export function changeArrivedChecker(ports: {
 
 /** Its plugin does not run just now: what it would say has not come yet. */
 const NOT_THERE: CheckerResult = { status: "pending", note: "unavailable" };
+/** What its availability says then. Any other reason may never pass: an account or a server that is gone, a refusal. */
+const NOT_RUNNING: ReadonlySet<string | undefined> = new Set(["actions.plugin_disabled", "actions.plugin_unavailable", "actions.provider_changed", "actions.provider_stopped", "actions.stopped"]);
 
 /** Which action one of the round's tool names is, where the round has such a tool. A gateway round has one for every read: the action is in its input, as the model calls it. */
 async function namedAction(round: Remembered, { tool, input = {} }: { tool: string; input?: unknown }): Promise<{ readonly ref: ExactActionReference; readonly through?: Record<string, unknown> } | undefined> {
@@ -367,7 +369,7 @@ async function readableAction(round: Remembered, { tool, input = {} }: { tool: s
   }
   // Looked at again and again, a query that asks a model (it declares model:invoke) would spend on every look (coordinator 2026-10-16).
   if (view.action.permissions.includes("model:invoke")) return { refused: NOT_READ, reason: TOOL_PROMPTS.waitModel };
-  if (!view.availability.available) return { answer: kept ? NOT_THERE : { status: "unknown", note: "unavailable" } };
+  if (!view.availability.available) return { answer: kept && NOT_RUNNING.has(view.availability.code) ? NOT_THERE : { status: "unknown", note: "unavailable" } };
   // The person may turn the network off and on again while it waits: nothing goes out meanwhile, and the wait goes on. Not "unknown": the
   // SDK stops looking, and calls the condition failed, after a few of those in a row.
   if (!round.online() && await actionReaches(round.actions.client, view)) return { answer: { status: "pending", note: "network_off" }, reason: GATEWAY_FEEDBACK.networkOff };
@@ -475,6 +477,8 @@ export function createPrologueConditionCheckers(deps: {
     if (checker === ACTION_QUERY_CHECKER.id) {
       const query = params as { tool: string; input?: unknown }, found = await readableAction(round!, query).catch(() => undefined);
       if (found && "reason" in found) return found.reason;
+      // What its round could do cannot be told just now, and is not written down as if it could.
+      if (!found && ports.given) return TOOL_PROMPTS.waitLater;
       // Also where its plugin does not run just now: the wait stands, and is looked at once it does.
       const named = await namedAction(round!, query);
       if (named) keep({ action: named.ref });

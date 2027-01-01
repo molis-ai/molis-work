@@ -1,6 +1,6 @@
 import { ActionError, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentStartAuthority, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { limited } from "./assistant-given.js";
@@ -32,8 +32,8 @@ export function createWaitCheckRecords(db: ReturnType<typeof openHomeSqliteDatab
   };
 }
 
-/** As the permission service tells of it: what was taken back from whom. */
-export interface TakenBack { readonly capability: string }
+/** As the permission service tells of it: what was taken back, and where. */
+export interface TakenBack { readonly scopeKey: string; readonly capability: string }
 export interface WaitRights extends GivenPort {
   /** What was refused while no Host ran. Answers the works that had something of it. */
   began(): readonly string[];
@@ -46,28 +46,39 @@ export function createWaitRights(ports: {
   /** The conversation of that session, while it may wait; throws where it may not. None: no conversation of the Assistant's. */
   workOf(sessionId: string): StoredWork | undefined;
   authority(work: StoredWork, runId: string): Promise<AgentStartAuthority>;
-  /** Which of the project's folders is at that place now: one that was let go and added again is another. */
-  folderAt(projectId: string, canonicalPath: string): string | undefined;
+  /** Which of the project's folders is at that place now: one that was taken out and added again has another `id`. */
+  folderAt(projectId: string, canonicalPath: string): { readonly id: string; readonly workspace_id: string } | undefined;
+  /** Whether that was the project's own default location, let go as the person chose another default: nothing was taken back. */
+  letGo(projectId: string, folder: { readonly workspace_id: string; readonly canonical_path: string }): boolean;
   /** Whether anybody there offers that action now, whoever may call it. */
   offered(work: StoredWork, action: ExactActionReference): Promise<boolean>;
   readonly runtime: string;
 }): WaitRights {
   const { store: { waitChecks: records, policies } } = ports;
-  const folderKey = (path: string, id: string | undefined) => JSON.stringify(["folder", path, id ?? null]);
-  const keyOf = (project: string, look: Look): string => "folder" in look ? folderKey(look.folder, ports.folderAt(project, look.folder)) : actionKey(look.action);
-  const folderOf = (key: string): readonly [path: string, id: string | null] | undefined => { const [kind, path, id] = JSON.parse(key) as [string, string, string | null]; return kind === "folder" ? [path, id] : undefined; };
+  interface Folder { readonly folder: string; readonly id: string; readonly workspace_id: string }
+  const keyOf = (project: string, look: Look): string | undefined => {
+    if (!("folder" in look)) return actionKey(look.action);
+    const at = ports.folderAt(project, look.folder);
+    return at && JSON.stringify({ folder: look.folder, ...at } satisfies Folder);
+  };
+  const folderOf = (key: string): Folder | undefined => { const said = JSON.parse(key) as Folder | readonly string[]; return "folder" in said ? said : undefined; };
+  const stands = (project: string, { folder, id, workspace_id }: Folder): boolean => { const at = ports.folderAt(project, folder); return at ? at.id === id : ports.letGo(project, { workspace_id, canonical_path: folder }); };
   const strike = (gone: (project: string, key: string) => boolean): readonly string[] => [...new Set(records.all().flatMap(({ project_id, look }) => gone(project_id, look) ? records.strike(project_id, look) : []))];
   return {
     keep({ session_id, run_id }, look) {
       const work = ports.workOf(session_id);
-      if (work) records.keep(run_id, work, keyOf(workPartition(work), look));
+      const key = work && keyOf(workPartition(work), look);
+      if (key) records.keep(run_id, work, key);
     },
     async of({ session_id, run_id }) {
       const work = ports.workOf(session_id);
       if (!work) return undefined;
       const authority = limited(await ports.authority(work, run_id), work.limited_to), as_given = ports.store.round(work.work_id, run_id)?.report_only ? reportOnlyAuthority(authority) : authority;
       const client: AgentActionClient | undefined = await as_given.actions?.(ports.runtime);
-      return { may: look => records.of(run_id).includes(keyOf(workPartition(work), look)), offered: action => ports.offered(work, action),
+      return { may: look => records.of(run_id).some(key => {
+        const kept = folderOf(key);
+        return "folder" in look ? !!kept && kept.folder === look.folder && stands(workPartition(work), kept) : key === actionKey(look.action);
+      }), offered: action => ports.offered(work, action),
         ...(client ? { actions: { client } } : {}), ...(as_given.readCharacter ? { readCharacter: ref => as_given.readCharacter!(ref, ports.actorId) } : {}), actor_id: ports.actorId,
         assertCurrent: () => {
           if (ports.workOf(session_id)?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation waits no more", { text_key: "common.error.forbidden" });
@@ -76,6 +87,9 @@ export function createWaitRights(ports: {
     },
     // A folder that was taken out meanwhile is another at the next look, by its id.
     began: () => strike((project, key) => !folderOf(key) && policies.refused(project, key)),
-    takenBack: event => strike((project, key) => { const folder = folderOf(key); return folder ? folder[1] !== null && event.capability === capability.dirWrite(folder[1]) : policies.concerns(event.capability, key) && policies.refused(project, key); }),
+    takenBack: event => strike((project, key) => {
+      const folder = folderOf(key);
+      return folder ? event.scopeKey === permissionScopeKey({ kind: "partition", partitionId: project }) && event.capability === capability.dirWrite(folder.workspace_id) : policies.concerns(event, project, key) && policies.refused(project, key);
+    }),
   };
 }

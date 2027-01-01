@@ -340,7 +340,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         if (!batch.length) continue;
         const { reads, views, unreadable, readsOf } = await access(work), things: Thing[] = [], gone: ObjectChange[] = [], nobodys: ObjectChange[] = [];
         for (const [index, { change, context }] of (await Promise.all(batch.map(async change => ({ change, context: change.what === "gone" || ports.keptFromAi(work, change.subject) ? "gone" as const
-          : reads && await readThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid) })))).entries()) {
+          : reads && left().some(wait => wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await readThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid) })))).entries()) {
           if (context === "gone") gone.push(change);
           else if (context) things.push({ key: `t${from + index + 1}`, change, context });
           else if (unreadable(change.subject)) nobodys.push(change);
@@ -351,7 +351,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           const not_its = batch.filter(({ subject }) => !unreadable(subject) && !readsOf(subject, wait).length), nothing = [...gone, ...wait.to === "project" ? [...nobodys, ...not_its] : []];
           if (nothing.length) looked(wait, nothing);
         }
-        if (things.length) await judge(work, judgment, left().map(wait => ({ ...wait, pending: changes.filter(one => wait.pending.some(same(one))) })), things, so_far);
+        // What the wait rests on reads none of its kind just now, though something else does (its plugin reads it by another name since): it is not asked about.
+        if (things.length) await judge(work, judgment, left().map(wait => ({ ...wait, pending: changes.filter(one => wait.pending.some(same(one)) && readsOf(one.subject, wait).length) })), things, so_far);
       }
       if (so_far.alone.size) {
         const { may, waiting } = await now_so(work);
@@ -387,7 +388,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         failures.failed(workId, error);
         // Whether it still waits could not be told just now: what changed is kept, and looked at later.
         const work = workOf(workId);
-        if (work) for (const wait of records.of(workId)) if (!wait.answer && wait.pending.length) remind(wait, workPartition(work), later(TRY_AGAIN_MS));
+        if (work) for (const wait of records.of(workId)) if (!wait.answer && (wait.pending.length || !ports.rests_on.of(wait.change_id).length)) remind(wait, workPartition(work), later(TRY_AGAIN_MS));
       });
     }, ports.gather_ms ?? GATHER_MS);
     timer.unref();

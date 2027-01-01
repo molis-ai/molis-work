@@ -224,6 +224,9 @@ const keyOfPermission = (name: string): string => {
   return reference ? actionKey(reference) : name.slice(ACTION_PREFIX.length);
 };
 
+/** As the permission service names an action: of its plugin, and whoever offers it. */
+const namesOf = (key: string): readonly string[] => { const name = permissionOf(key), reference = actionReferenceOfGrant(name); return reference ? [name, capability.action(reference.capability_id)] : [name]; };
+
 type Answered = ReadonlyMap<string, string>;
 
 /**
@@ -276,18 +279,18 @@ export class AssistantActionPolicies {
     }).verdict === "allow";
   }
 
-  /** Whether the Assistant is refused this action there as things stand. To be asked each time is no refusal, nor is one for a single object. */
+  /**
+   * Whether the person refuses the Assistant this action there, or every AI, as their answers are stored. That it cannot be used for the moment (a team that is not
+   * reached yet, a plugin that is off) is no such answer, nor is one to be asked each time or one for a single object.
+   */
   refused(projectId: string, key: string): boolean {
-    const reference = actionReferenceOfGrant(permissionOf(key));
-    return !!reference && this.service().check({
-      scope: { kind: "partition", partitionId: projectId }, subject: permissionSubjectOf({ kind: "assistant" }), caller: { principal: { kind: "assistant" }, project_id: projectId },
-      capability: capability.action(reference.capability_id), provider_id: reference.provider_id, effect: "read", by_agent: { undoable: true },
-    }).verdict === "deny";
+    const service = this.service(), names = namesOf(key);
+    return [permissionScopeKey(HOME_SCOPE), permissionScopeKey({ kind: "partition", partitionId: projectId })].some(scopeKey => [ASSISTANT_SUBJECT, ALL_AGENTS_SUBJECT_KEY]
+      .some(subjectKey => service.listGrantsSync({ scopeKey, subjectKey, capabilityPrefix: ACTION_PREFIX, effect: "deny" }).some(row => names.includes(row.capability))));
   }
-  /** Whether what was taken back can be this action's: its own grant, or one that is no single action's. */
-  concerns(taken: string, key: string): boolean {
-    const name = permissionOf(key), reference = actionReferenceOfGrant(name);
-    return !taken.startsWith(ACTION_PREFIX) ? !taken.startsWith(capability.dirWrite("")) : taken === name || !!reference && taken === capability.action(reference.capability_id);
+  /** Whether what was taken back can be this action's there. */
+  concerns(taken: { readonly scopeKey: string; readonly capability: string }, projectId: string, key: string): boolean {
+    return [permissionScopeKey(HOME_SCOPE), permissionScopeKey({ kind: "partition", partitionId: projectId })].includes(taken.scopeKey as never) && namesOf(key).includes(taken.capability);
   }
 
   /** For one round of the Assistant in a project. */

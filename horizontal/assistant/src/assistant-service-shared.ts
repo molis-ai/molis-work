@@ -89,7 +89,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** Told as the person takes a permission back, whosever it was; answers how to stop. */
   onRevoked?(listener: (event: import("./assistant-wait-rights.js").TakenBack) => void): () => void;
   /** Which of the project's folders is at that place now. */
-  folderAt?(projectId: string, canonicalPath: string): string | undefined;
+  folderAt?(projectId: string, canonicalPath: string): { readonly id: string; readonly workspace_id: string } | undefined;
+  /** Whether that is the project's own default location, let go for another default (`assistantFolderReplaced`). */
+  folderLetGo?(projectId: string, folder: { readonly workspace_id: string; readonly canonical_path: string }): boolean;
   /** What of the side panel the person lets their AI use now. */
   surfaces?(): readonly import("./assistant-given.js").Surface[];
   /** One short judgment on the person's default text model, told apart from any round. Refused with `actions.model_required` while none is set up. */

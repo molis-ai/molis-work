@@ -111,9 +111,12 @@ export class HostHomeCatalog {
     };
   }
 
-  /** The id of the project's folder at that place, the default location it was given included; one that was taken out and added again is another. */
-  projectFolderAt(projectId: string, canonicalPath: string): string | undefined {
-    return this.web?.access.read(current => current.projectDirectories(projectId).directories.find(folder => folder.canonical_path === canonicalPath)?.workspace_id);
+  /** Which of the project's folders is at that place. One the person put there is known by that, so that it is another once it was taken out and added again. */
+  projectFolderAt(projectId: string, canonicalPath: string): { readonly id: string; readonly workspace_id: string } | undefined {
+    return this.web?.access.read(current => {
+      const folder = current.projectDirectories(projectId).directories.find(one => one.canonical_path === canonicalPath);
+      return folder && { id: current.personInputDirectories(projectId).folders.find(one => one.id === folder.workspace_id)?.membership ?? folder.workspace_id, workspace_id: folder.workspace_id };
+    });
   }
 
   /** The default folder of a project or of the personal space, when the Assistant may read it now. */

@@ -32,7 +32,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   // The thread element is shared. Keep only the pending operation or its undo receipt with the work that owns it.
   const receipts = new Map<string, Adoption>();
   let previous: string | null = null, space: string | null = null, offers = 0;
-  let adopted: Adoption | undefined, problem = "", seq = 0, drawn = "";
+  let adopted: Adoption | undefined, problem = "", seq = 0;
   const node = document.createElement("section");
   node.className = "assistant-setup"; node.dataset.assistantSetup = ""; node.hidden = true;
 
@@ -41,6 +41,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   /** How many proposals this conversation has saved: it shows the card of the space only if it proposed one, and looks again when it proposes another. */
   const proposed = () => (session.view?.rounds ?? []).reduce((count, round) => count + round.activity.filter(item => item.capability_id === SAVE && item.state === "completed").length, 0);
 
+  const chosen = (part: BlueprintPreviewPart) => possible(part) && !left.has(part.part_id);
   const row = (part: BlueprintPreviewPart) => {
     const { proposal } = part, { kind } = proposal;
     const own = kind === "role" ? proposal.template.title : kind === "connection" ? proposal.purpose : proposal.name;
@@ -51,7 +52,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       : kind === "plugin" ? proposal.put_away ? "workbench.assistant-setup.part-away" : part.decision === "reuse" ? "workbench.assistant-setup.part-kept" : "workbench.assistant-setup.part-open"
       : part.decision === "needs_connection" ? "workbench.scene.needs_connection" : part.decision === "reuse" ? "workbench.scene.reuse"
       : kind === "role" ? "workbench.assistant-setup.part-role" : "workbench.assistant-setup.part-set";
-    const tick = renderCheckbox({ value: part.part_id, checked: possible(part) && !left.has(part.part_id), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id } });
+    const tick = renderCheckbox({ value: part.part_id, checked: chosen(part), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id } });
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
   };
 
@@ -62,19 +63,23 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       html = `<p class="assistant-setup__done" role="status">${esc(readText(state === "undone" ? "workbench.assistant-setup.undone" : "workbench.assistant-setup.done", { title: adopted.title }))}</p>`
         + (state === "undone" ? "" : renderButton({ variant: "ghost", label: readText("common.control.undo"), loading: state === "undoing", attrs: { "data-setup-act": "undo" } }));
     } else if (open && !(aside && sameProposal(aside, open))) {
-      const { proposal } = open, chosen = preview ? preview.parts.filter(part => possible(part) && !left.has(part.part_id)).length : 0;
+      const { proposal } = open;
       html = `<h3 class="assistant-setup__title">${esc(proposal.title)}</h3><p class="assistant-setup__why">${esc(proposal.understanding)}</p>`
         + (preview ? `<ul class="assistant-setup__parts" aria-label="${esc(readText("workbench.assistant-setup.parts"))}">${preview.parts.map(row).join("")}</ul>` : problem ? "" : `<p class="assistant-setup__wait" role="status">${esc(readText("workbench.assistant-setup.reading"))}</p>`)
         + (proposal.gaps.length ? `<p class="assistant-setup__gaps">${esc(readText("workbench.assistant-setup.gaps", { list: globalThis.format.list.text(proposal.gaps) }))}</p>` : "")
         + (problem ? `<p class="assistant-setup__problem" role="alert">${esc(problem)}</p>` : "")
-        + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: readText("workbench.assistant-setup.adopt"), key: "↵", disabled: !preview || !chosen, loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
+        + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: readText("workbench.assistant-setup.adopt"), disabled: !preview?.parts.some(chosen), loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
         + `${renderButton({ variant: "ghost", label: readText("workbench.assistant-setup.later"), disabled: state !== "idle", attrs: { "data-setup-act": "later" } })}</div>`;
     }
     node.hidden = !html;
-    if (html !== drawn) { drawn = html; node.innerHTML = html; }
+    node.innerHTML = html;
+    place();
+  }
+
+  function place() {
     // An open proposal stands after everything the conversation has said: it is its latest word on the space. Once taken it stays where
     // it was taken, and what is said afterwards goes under it.
-    if (html && (!node.isConnected || (!adopted?.adoption_id && thread.lastElementChild !== node))) thread.append(node); else if (!html && node.isConnected) node.remove();
+    if (!node.hidden && (!node.isConnected || (!adopted?.adoption_id && thread.lastElementChild !== node))) thread.append(node); else if (node.hidden && node.isConnected) node.remove();
   }
 
   async function look() {
@@ -88,7 +93,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       if (!found || [...receipts.values()].some(one => one.project === here && one.proposal === found.id)) {
         open = null; preview = null; paint(); return;
       }
-      if (open && sameProposal(open, found) && preview) { paint(); return; }
+      if (open && sameProposal(open, found) && preview) { place(); return; }
       if (adopted) receipts.delete(adopted.work_id);
       adopted = undefined; open = found; preview = null; left = new Set(); problem = ""; paint();
       const { source } = found.proposal;
@@ -125,7 +130,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   async function adopt() {
     const here = project(), work_id = session.curId, run = session.view?.rounds.at(-1)?.run_id;
     if (!here || !work_id || !run || !open || !preview || adopted) return;
-    const taken = open, part_ids = preview.parts.filter(part => possible(part) && !left.has(part.part_id)).map(part => part.part_id);
+    const taken = open, part_ids = preview.parts.filter(chosen).map(part => part.part_id);
     const receipt: Adoption = { work_id, project: here, title: taken.proposal.title, proposal: taken.id, offers, state: "adopting" };
     receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; paint();
     try {
@@ -165,9 +170,9 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   }, { signal });
   node.addEventListener("change", event => {
     const part = (event.target as HTMLElement).closest<HTMLInputElement>("[data-setup-part]");
-    if (!part) return;
+    if (!part || !preview || adopted) return;
     if (part.checked) left.delete(part.dataset.setupPart!); else left.add(part.dataset.setupPart!);
-    paint();
+    node.querySelector<HTMLButtonElement>('[data-setup-act="adopt"]')!.disabled = !preview.parts.some(chosen);
   }, { signal });
 
   /** Called whenever the conversation is drawn: looks when another conversation came to the front or this one proposed again. */
@@ -178,7 +183,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       const receipt = previous && receipts.get(previous);
       adopted = receipt && receipt.project === here ? receipt : undefined;
       open = null; preview = null; problem = ""; aside = null; paint();
-    } else if (offers === count) { paint(); return; }
+    } else if (offers === count) { place(); return; }
     offers = count; void look();
   };
   return { sync, forget: (id: string) => receipts.delete(id) };

@@ -636,7 +636,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     if (speakerIn(buildId)?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA uses this browser", { key: "workbench.plugin-studio.error.qa-only" });
     const own = sandboxed(caller, buildId), preview = await sandbox().preview(own, caller.signal);
     if (!preview.ok || !preview.preview_url || !preview.has_client) {
-      throw studioErrors.qa_browser_page(preview.problems.map(({ text }) => text).join("\n") || "The draft has no page: src/client.ts is missing", { key: "workbench.plugin-studio.error.qa-browser-page" }, { problems: preview.problems });
+      throw studioErrors.qa_browser_page(preview.problems.map(({ text, detail }) => detail ? `${text} ${detail}` : text).join("\n") || "The draft has no page: src/client.ts is missing", { key: "workbench.plugin-studio.error.qa-browser-page" }, { problems: preview.problems });
     }
     return { own, address: preview.preview_url, call: { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) } };
   };

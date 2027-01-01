@@ -28,7 +28,7 @@ import { PluginPackageStore } from "../plugin-package-store.js";
 import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
-import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
+import { isMainStage, stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { rehearseOn } from "./rehearsal.js";
 import { copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
@@ -353,6 +353,14 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
 /** The contribution that draws the draft's stage, or its first one: what opens in the preview. */
 export const previewContribution = (manifest: PluginManifest, contributions: readonly UiPageContribution[]): UiPageContribution | undefined =>
   contributions.find(item => item.descriptor.contribution_id === stageContributionId(manifest)) ?? contributions[0];
+
+/** The page that opens the plugin, where the Host would not find it: the draft starts all the same, and then opens neither here nor installed. */
+function lostPage(manifest: PluginManifest, views: readonly UiPageContribution[], locale: string | null): StudioSandboxProblem | undefined {
+  const id = stageContributionId(manifest), view = views.find(({ descriptor }) => descriptor.contribution_id === id);
+  const surface = view && (stageOpeningView(manifest)?.stage_surfaces ?? ["workbench"]).find(name => !isMainStage(view, name));
+  return surface === undefined ? undefined : { ...problemOf("page-surface", "workbench.plugin-studio.error.page-surface", locale),
+    detail: `${id} must declare exactly one surface ${JSON.stringify({ surface_id: surface, target_slot_id: "workbench.main", format: "declarative-html" })}. It declares ${JSON.stringify(view!.descriptor.surfaces ?? [])}.` };
+}
 
 /** One stage or object read, by the rules and in the shape of `handlePluginStageDataHttp`. A sandbox has no artifacts and no other plugins. */
 async function readRunningStage(running: Running, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall> {
@@ -775,6 +783,11 @@ class StudioSandbox implements StudioSandboxPort {
       if (replaced()) {
         await this.#remove(current);
         return reset();
+      }
+      const lost = lostPage(manifest, current.plugin!.contribution.views ?? [], draft.locale);
+      if (lost) {
+        await this.#remove(current);
+        return failed(lost);
       }
       // The person's own tables are in it before anyone looks at it.
       const placed = await draft.tables?.place((capability_id, input) => invokeRunningSandbox(current, draft.locale, { capability_id, input }, "tester", signal), signal) ?? [];

@@ -3772,6 +3772,7 @@
     "workbench.plugin-studio.error.sandbox-stopped": "The sandbox has stopped. Reopen the preview.",
     "workbench.plugin-studio.error.stage-failed": "The files for the test run couldn’t be prepared. Check the build and try again.",
     "workbench.plugin-studio.error.start-failed": "The plugin couldn’t start in the sandbox. Check its startup file and build again.",
+    "workbench.plugin-studio.error.page-surface": "The page’s display location isn’t declared correctly, so the plugin can’t open. Fix the declaration and build again.",
     "workbench.plugin-studio.error.wrong-draft": "This build belongs to a different plugin. Check the plugin description and rebuild this draft.",
     "workbench.plugin-studio.preview.failed": "Could not open this page in the preview",
     "workbench.plugin-studio.preview.unavailable": "This feature becomes available after installing the plugin. The preview supports only the plugin’s own actions.",

@@ -497,10 +497,11 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
   assert.equal(drafts.list().length, beforeCount, "aborted create must insert zero draft rows");
 });
 
+const MAIN_STAGE = { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" };
 const STAGED_NOTES = `
 export default { start(context: any) {
   const notes: string[] = [];
-  const surfaces = [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }];
+  const surfaces = SURFACES;
   return { views: [{ descriptor: { contribution_id: "CONTRIBUTION", kind: "primary-page", label: "Notes", slots: [], surfaces } }], actions: [
     { capability_id: "staged.add", version: 1, handle(_caller: any, input: any) { notes.push(input.text); return notes.length; } },
     { capability_id: "staged.list", version: 1, handle(_caller: any, input: any) { return { rows: notes, input }; } },
@@ -508,18 +509,24 @@ export default { start(context: any) {
 } };
 `;
 
-test("the preview reads its stage and hears of changes only from its own live sandbox, by the installed page's rules", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
-  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Staged notes");
-  const folders = drafts.folders(draft.build_uuid), contribution = draft.plugin_uuid + ".main";
+/** Writes a draft whose page is drawn from a first read, and says where its page stands as `surfaces` has it. */
+function writeStagedNotes(folder: string, pluginUuid: string, surfaces: readonly object[] = [MAIN_STAGE]): void {
+  const contribution = pluginUuid + ".main";
   const action = (capability_id: string, operation: string, effect: string) => ({ capability_id, operation, action: {
     local_id: capability_id, title: capability_id, description: capability_id, scope: "project", audiences: ["user", "agent"], subject_kinds: [], permissions: [],
     kind: operation === "query" ? "query" : "operation", effect, input_schema: { type: "object" }, output_schema: {},
   } });
-  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), databases: undefined, permissions: [{ permission: "ui:register", reason: "views" }],
+  writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...manifest(pluginUuid), databases: undefined, permissions: [{ permission: "ui:register", reason: "views" }],
     actions: [action("staged.add", "command", "local_write"), action("staged.list", "query", "read")],
     ui: { contributions: [contribution], views: [{ view_id: "main", slot: "stage", title: "Notes", contribution_id: contribution, stage_data: { action: "staged.list", read_input: ["cursor"] } }] } }));
-  writeFileSync(join(folders.draft, "src/index.ts"), STAGED_NOTES.replace("CONTRIBUTION", contribution));
+  writeFileSync(join(folder, "src/index.ts"), STAGED_NOTES.replace("CONTRIBUTION", contribution).replace("SURFACES", JSON.stringify(surfaces)));
+}
+
+test("the preview reads its stage and hears of changes only from its own live sandbox, by the installed page's rules", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Staged notes");
+  const folders = drafts.folders(draft.build_uuid);
+  writeStagedNotes(folders.draft, draft.plugin_uuid);
   const built = await drafts.build(draft.build_uuid);
   assert.equal(built.ok, true, JSON.stringify(built.errors));
   const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
@@ -567,6 +574,22 @@ test("the preview reads its stage and hears of changes only from its own live sa
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("a page the Host would not find is named as the draft starts, with what its page has to declare", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  for (const surfaces of [[], [{ ...MAIN_STAGE, surface_id: "main" }], [{ ...MAIN_STAGE, target_slot_id: "workbench.side" }], [MAIN_STAGE, { ...MAIN_STAGE, target_slot_id: "workbench.side" }]]) {
+    const draft = await drafts.create("Lost page"), folders = drafts.folders(draft.build_uuid);
+    writeStagedNotes(folders.draft, draft.plugin_uuid, surfaces);
+    assert.equal((await drafts.build(draft.build_uuid)).ok, true);
+    const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" }, report = await sandbox.start(where);
+    assert.equal(report.ok, false);
+    assert.equal(report.problems[0]!.code, "page-surface");
+    assert.ok(report.problems[0]!.detail?.includes(JSON.stringify(MAIN_STAGE)) && report.problems[0]!.detail.includes(JSON.stringify(surfaces)), report.problems[0]!.detail);
+    assert.equal(sandbox.running(where), null);
+    assert.deepEqual((await sandbox.preview(where)).problems, report.problems);
   }
 });
 

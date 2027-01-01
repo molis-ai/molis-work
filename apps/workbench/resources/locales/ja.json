@@ -3476,6 +3476,7 @@
     "workbench.plugin-studio.error.sandbox-stopped": "サンドボックスが停止しました。プレビューを開き直してください。",
     "workbench.plugin-studio.error.stage-failed": "テストに必要なファイルを準備できませんでした。ビルド結果を確認してから、もう一度お試しください。",
     "workbench.plugin-studio.error.start-failed": "サンドボックスでプラグインを起動できませんでした。起動ファイルを確認してから、もう一度ビルドしてください。",
+    "workbench.plugin-studio.error.page-surface": "ページの表示場所の宣言が正しくないため、プラグインを開けません。宣言を修正してから、もう一度ビルドしてください。",
     "workbench.plugin-studio.error.wrong-draft": "別のプラグインのビルド結果です。プラグインの説明を確認し、この下書きをもう一度ビルドしてください。",
     "workbench.plugin-studio.preview.failed": "このページをプレビューで開けませんでした",
     "workbench.plugin-studio.preview.unavailable": "この機能はプラグインをインストールした後に利用できます。プレビューではこのプラグイン自身の操作のみ使用できます。",

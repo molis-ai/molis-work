@@ -57,7 +57,7 @@ export class SessionHandoffs {
     if (!pick) throw errors.handoff_unprepared("No text model is available", { key: "common.error.model-required" });
     const entries: ExternalSessionEntry[] = [];
     for await (const page of this.pages(input.session_key, caller)) entries.push(...page.filter(entry => entry.role === "you" || entry.role === "tool"));
-    const draft = await pick(entries.map(entry => ({ who: entry.role === "you" ? "person" as const : "tool" as const, text: redactSecrets(entry.text) })), caller.signal ?? AbortSignal.any([]), async () => {
+    const draft = await pick(entries.map(entry => ({ who: entry.role === "you" ? "person" as const : "tool" as const, text: entry.text })), caller.signal ?? AbortSignal.any([]), async () => {
       // The person may have taken the tool out of reach while its record was read (S-sessions-recheck-before-return).
       await this.control.checked(input.session_key, caller);
       await caller.beforeEffect?.();
@@ -216,7 +216,7 @@ export class SessionHandoffs {
 
   private async *conversation(sessionKey: string, caller: SessionsCaller): AsyncGenerator<string> {
     for await (const page of this.pages(sessionKey, caller)) {
-      yield page.map(entry => `## ${entry.role}${entry.at ? ` · ${entry.at}` : ""}\n\n${redactSecrets(entry.text)}\n`).join("\n");
+      yield page.map(entry => `## ${entry.role}${entry.at ? ` · ${entry.at}` : ""}\n\n${entry.text}\n`).join("\n");
     }
   }
 

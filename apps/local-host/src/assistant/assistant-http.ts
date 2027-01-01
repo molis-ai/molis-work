@@ -206,7 +206,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: ports.workTitle ?? hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
-    setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
+    setupMaterial: (work, offered) => assistantSetupMaterial(ports.homeDirectory, work, offered),
     host: async () => { await ports.agentReady(); return ports.agentHost; },
     // The platform memory, registered with this Home's Agent service (the Assistant is one of its consumers).
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
@@ -334,8 +334,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
     try {
-      const above = run && ports.agentHost.above(run.session_id), work = above && store.ofSession(WEB_ACTOR, above);
-      if (work) store.workChanged(work.work_id);
+      const seen = new Set<string>();
+      for (let at = run && ports.agentHost.above(run.session_id); at && !seen.has(at); at = ports.agentHost.above(at)) {
+        seen.add(at);
+        const work = store.ofSession(WEB_ACTOR, at) ?? store.carriedIn(WEB_ACTOR, at);
+        if (work) store.workChanged(work.work_id);
+      }
     } catch (error) { hostLog.warn("assistant", "asked_below_not_told", error, { review_id }); }
   };
   const { reviews } = ports.agentHost, stopAskedBelow = [reviews.observe(askedBelow), reviews.observeSettlement(askedBelow)];

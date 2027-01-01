@@ -2,7 +2,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { type AgentBoardCell, type AgentHandout, WORK_STEP } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentChosenTaker, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { boardsOf, calledBack, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
@@ -36,6 +36,7 @@ const refusal = {
   gone: () => agentErrors.handout_changed("Helper can no longer be sent on", { key: "workbench.prologue.error.subtask-changed" }, { reason: "delegateGone" }),
   leave: () => agentErrors.handout_scope("Nobody let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
   step: () => agentErrors.handout_state("No step to hand out from", { key: "workbench.agent-host.error.handout-no-step" }, { reason: "delegateStep" }),
+  helperStep: () => agentErrors.handout_state("The round does not hold the step this helper was sent off from", { key: "workbench.agent-host.error.handout-no-step" }, { reason: "delegateHelperStep" }),
   materials: (limit: number) => agentErrors.handout_limit("Too many delegated materials", { key: "workbench.agent-host.error.handout-materials", args: { limit } }, { reason: "delegateMaterials", limit }),
 };
 
@@ -185,13 +186,18 @@ export class Dispatches {
     const { run, child } = found, { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
     if (!child_run || child.state === "running") throw refusal.running();
     if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
+    // A work goes on from what its helpers bring only by the step they were sent off from. A round that stands elsewhere, or on none beside an earlier wait, would call one back for nobody.
+    if (from.board && from.session_id) {
+      const { boards } = await boardsOf(this.scene), works = (await boards.read(from.board)).some(node => node.node_id === WORK_STEP && node.session_id === from.session_id);
+      if (works && boards.sentFrom(from.board, child_run.run_id) !== boards.standing(from.board, from.session_id)) throw refusal.helperStep();
+    }
     const result = await this.scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
     if (result.state !== "applied") throw refusal.gone();
     return { work_id: id, title, state: "running", follow_ups: budget?.attempt ?? 1 };
   }
 
   /** The person's yes for what a later round of this conversation is to hand to other plugins (`permitAhead`). */
-  ahead(from: DispatchConversation, asked: { readonly title: string; readonly brief: string }, wanted: readonly string[], signal?: AbortSignal, sending?: Parameters<typeof permitAhead>[5]): Promise<() => Promise<string[]>> {
+  ahead(from: DispatchConversation, asked: { readonly title: string; readonly brief: string; readonly folder?: string }, wanted: readonly string[], signal?: AbortSignal, sending?: Parameters<typeof permitAhead>[5]): Promise<() => Promise<string[]>> {
     return permitAhead(this.scene, from, asked, wanted, signal, sending);
   }
 
@@ -353,7 +359,7 @@ export class Dispatches {
           const look = async (snapshot?: readonly AgentBoardCell[]) => {
             const nodes = snapshot ?? await boards.read(board);
             // Yield to the same hand-back as an idle parent, even if another selected part is still working.
-            if (!selected.length && !tools.length || tools.some(handout => outside!.state(handout, partSteps(nodes, handout.node_id)) !== "running") || nodes.some(node => !node.parent && node.continuation?.state === "eligible")
+            if (!selected.length && !tools.length || tools.some(handout => outside!.state(handout, partSteps(nodes, handout.node_id)) !== "running") || nodes.some(node => node.session_id === session_id && node.continuation?.state === "eligible")
               || selected.some(({ handout }) => !openSteps(partSteps(nodes, handout.node_id)).length)) finish();
           };
           const offBoard = boards.watch(board, nodes => { void look(nodes).catch(finish); });
@@ -534,5 +540,5 @@ const NO_CHECK = checked(() => {});
 /** The person stopped it, or what it waited for: it stays so until they go on with it themselves. */
 const stopped = ({ held }: DispatchConversation, steps: readonly AgentBoardCell[]) => held === "stopped" || lastEnded(steps)?.ended_by_person !== undefined;
 
-/** While a part is in one of these there is nothing to say of it yet; in any other it waits for its turn or the person, or its outcome is not known. */
-const WAITS_ALONE: readonly string[] = ["idle", "running", "completed", "failed", "stopped", "cancelled"];
+/** While a part is in one of these there is nothing to say of it yet, one that goes on by itself once something is there included; in any other it waits for its turn or the person, or its outcome is not known. */
+const WAITS_ALONE: readonly string[] = ["idle", "running", "waiting", "completed", "failed", "stopped", "cancelled"];

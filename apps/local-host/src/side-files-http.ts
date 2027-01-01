@@ -664,7 +664,7 @@ export async function stageArtifacts(
     return { subject_id, outputs: items.length, items, proposed_outputs: outputs.filter(entry => entry.proposal).map(stageArtifactLink),
       inputs: linked.filter(entry => entry.relationship === "input").map(stageArtifactLink) };
   } catch (error) {
-    if (!(error instanceof ActionError) || !["actions.plugin_disabled", "actions.forbidden", "actions.missing"].includes(error.code)) throw error;
+    if (!(error instanceof ActionError) || !["actions.plugin_disabled", "actions.forbidden", "actions.missing", "artifacts.links_unread"].includes(error.code)) throw error;
     return { subject_id, outputs: 0, items: [], proposed_outputs: [], inputs: [], unavailable: localizeWebErrorMessage(error, "common.error.unavailable") };
   }
 }

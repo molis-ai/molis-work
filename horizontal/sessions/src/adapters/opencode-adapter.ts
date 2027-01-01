@@ -1,10 +1,9 @@
 import type { ExternalToolAccess } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { sessionsErrors as errors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, recordItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { sessionSourceFailure, type AdapterDiscoveryBatch, type AdapterSourceContext, type ExternalSessionSourceAdapter } from "../ports.js";
 import { buildCliResumeTarget, isValidNativeId, makeEntry, newsOfWhole, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript, type ParsedTranscriptResult } from "./shared.js";
 
-const records = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 const recordAt = (value: unknown, key: string): Record<string, unknown> => (isRecord(value) && isRecord(value[key]) ? value[key] : {});
 
 /** What the route's command says, in the words of the version that is installed. */
@@ -33,12 +32,12 @@ const step = (name: unknown, status: unknown, given: unknown, output: string): S
 /** One message as 2.x exports it. */
 function said(message: Record<string, unknown>): Said[] {
   switch (message.type) {
-    case "user": return [...words("you", message.text), ...records(message.files).map(() => NOT_READ)];
+    case "user": return [...words("you", message.text), ...recordItems(message.files).map(() => NOT_READ)];
     case "shell": return [step("shell", message.status, { command: message.command }, typeof message.output === "string" ? message.output : "")];
-    case "assistant": return records(message.content).flatMap(part => {
+    case "assistant": return recordItems(message.content).flatMap(part => {
       if (part.type !== "tool") return part.type === "text" ? words("tool", part.text) : [];
       const state = recordAt(part, "state"), error = recordAt(state, "error").message;
-      return [step(part.name, state.status, state.input, typeof error === "string" ? error : records(state.content).map(({ text }) => (typeof text === "string" ? text : "")).filter(Boolean).join("\n"))];
+      return [step(part.name, state.status, state.input, typeof error === "string" ? error : recordItems(state.content).map(({ text }) => (typeof text === "string" ? text : "")).filter(Boolean).join("\n"))];
     });
     default: return [];
   }
@@ -47,7 +46,7 @@ function said(message: Record<string, unknown>): Said[] {
 /** The same as 1.x exports it: a message's `info`, and its parts beside it. */
 function saidBefore(message: Record<string, unknown>): Said[] {
   const person = recordAt(message, "info").role === "user";
-  return records(message.parts).flatMap(part => {
+  return recordItems(message.parts).flatMap(part => {
     // Added by the program to what the person wrote.
     if (part.synthetic === true) return [];
     if (part.type === "text") return words(person ? "you" : "tool", part.text);
@@ -66,7 +65,7 @@ async function transcript(context: AdapterSourceContext, nativeId: string, signa
   if (!isRecord(exported) || !Array.isArray(exported.messages)) throw errors.version_unreadable("Unsupported OpenCode export", { key: "workbench.sessions.reason-version-mismatch" });
   const entries: ExternalSessionEntry[] = [], entry_segments: Array<readonly string[] | undefined> = [];
   let over: true | null = null;
-  for (const message of records(exported.messages)) {
+  for (const message of recordItems(exported.messages)) {
     const info = isRecord(message.info) ? message.info : message, at = normalizeIsoTimestamp(recordAt(info, "time").created);
     (isRecord(message.info) ? saidBefore(message) : said(message)).forEach(({ segments, ...entry }, part) => {
       entries.push(makeEntry({ ...entry, position: `${String(info.id)}:${part}`, at }));
@@ -83,7 +82,7 @@ export const opencodeAdapter: ExternalSessionSourceAdapter = {
     if (cursor !== null) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
     const { said: listed } = await ask(context, context.tool.sessions.discover, signal), rows = isRecord(listed) ? listed.data : listed;
     if (!Array.isArray(rows)) throw sessionSourceFailure("parse_error", "Unexpected session list from OpenCode", false);
-    const sessions = records(rows).flatMap((row): AdapterDiscoveryBatch["sessions"] => {
+    const sessions = recordItems(rows).flatMap((row): AdapterDiscoveryBatch["sessions"] => {
       const time = recordAt(row, "time"), updated = normalizeIsoTimestamp(time.updated ?? row.time_updated), parent = row.parentID ?? row.parent_id, directory = recordAt(row, "location").directory ?? row.directory;
       if (!isValidNativeId(row.id) || !updated) return [];
       const subagent = isValidNativeId(parent);

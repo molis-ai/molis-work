@@ -369,7 +369,7 @@ export function renderNoteEditor(state: JellyState): string {
     ? button(uiText.text("jelly.note.previous"), { "data-jelly-note-step": "-1", disabled: index === 0 }, { icon: "chevron-up", iconOnly: true })
       + `<span class="jelly-position">${index + 1} / ${order.length}</span>`
       + button(uiText.text("jelly.note.next"), { "data-jelly-note-step": "1", disabled: index === order.length - 1 }, { icon: "chevron-down", iconOnly: true }) : "";
-  const back = state.fromDay ? shortDate(state.selected) : uiText.text("jelly.note.list");
+  const back = state.fromDay ? shortDate(state.fromDay.day) : uiText.text("jelly.note.list");
   const title = state.noteRead
     ? `<h1>${esc(state.note.title ?? state.note.note?.title ?? "") || uiText("jelly.note.untitled")}</h1>`
     : `<textarea rows="1" class="mw-textarea jelly-note-title" aria-label="${uiText("jelly.note.title")}" placeholder="${uiText("jelly.field.title")}" data-fit data-draft-kept data-jelly-note-title></textarea>`;

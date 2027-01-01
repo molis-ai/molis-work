@@ -1,4 +1,5 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import type { AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingErrors } from "./words.js";
@@ -40,6 +41,11 @@ export interface CodingPlanContent {
   steps: CodingPlanStep[];
   blockers: string;
   change_reason: string;
+}
+
+/** The source round's version only, without its execution reference, board or actions. */
+export interface CodingSavedRound extends AgentSavedHistoryRun {
+  readonly original_plan?: { revision: number; content: CodingPlanContent } | { error: string };
 }
 
 export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" | "human"): CodingPlanContent {

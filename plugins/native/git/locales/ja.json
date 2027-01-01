@@ -592,6 +592,8 @@
     "git.pr.elsewhere": "リモートは {host} にあります。現在 PR 作成に対応しているのは GitHub のみです。",
     "git.pr.opened": "PR を作成しました：{url}",
     "git.error.pr-elsewhere": "このブランチのプッシュ先は GitHub ではないため、PR を作成できません。",
+    "git.signing.manual-copy": "下の公開鍵を手動でコピーしてください。",
+    "git.signing.copy-failed": "コピーできませんでした",
     "git.signing.open": "署名と PR コメント…",
     "git.signing.title": "署名と PR コメント",
     "git.signing.scope": "このプロジェクトのみ",

@@ -141,7 +141,7 @@ export async function permitFor(scene: DispatchScene, from: DispatchConversation
  * the person may be asked about then: not let for good, or with several folders to choose from. `sending`: nobody is asked in that round at all (`asksNobody`),
  * so what the plugin would send out of that folder is put to them now, with the same yes.
  */
-export async function permitAhead(scene: DispatchScene, from: DispatchConversation, asked: Pick<Asked, "title" | "brief">, wanted: readonly string[], signal?: AbortSignal, sending?: { readonly workspace_id: string | null }): Promise<() => Promise<string[]>> {
+export async function permitAhead(scene: DispatchScene, from: DispatchConversation, asked: Pick<Asked, "title" | "brief"> & { readonly folder?: string }, wanted: readonly string[], signal?: AbortSignal, sending?: { readonly workspace_id: string | null }): Promise<() => Promise<string[]>> {
   const takers = new Map<string, DispatchTaker>(), tools: string[] = [];
   for (const id of new Set(wanted)) {
     // Another tool is started only where somebody is there to be asked, so for one they are always asked then.
@@ -153,7 +153,7 @@ export async function permitAhead(scene: DispatchScene, from: DispatchConversati
     for (const to of takers.values()) {
       const key = `ahead:${to.plugin_id}`, let_go = async () => {
         const lets = (await maySend(scene, from, to))(), sends = sending && await scene.takers!.sends?.(from.space, to.plugin_id, sending.workspace_id).catch(() => undefined);
-        return lets && !sends || (await ask(scene, from, to, { ...asked, later: true, sends }, { folder: null }, lets, signal)).lasting;
+        return lets && !sends || (await ask(scene, from, to, { ...asked, later: true, sends }, { folder: asked.folder ?? null }, lets, signal)).lasting;
       };
       const lets = await let_go().then(yes => { scene.failures.worked(key); return yes; }, (error: unknown) => {
         // That turn is set by now: a no, a stop, or a card that could not be shown only means they are asked then.

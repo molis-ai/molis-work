@@ -271,13 +271,18 @@ function leftEntry(left: LeftAgreements): AuthorizationEntry {
     source: { kind: "person", actor_id: actor }, recent_use_at: null, reason: t.text("workbench.authorization.uninstalled-plugin-note") };
 }
 
+const isInstalledComputerGrant = (name: string): boolean =>
+  name !== capability.pluginContext && !name.startsWith(`${capability.pluginContext}:`)
+  && (name.startsWith("local:") || name.startsWith(capability.service("")) || name.startsWith(capability.pluginDir(""))
+    || name.startsWith(capability.readPredecessor("" as never)) || name.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX));
+
 /** One row for each installed plugin that holds something of this computer: it is agreed to with the install, and goes by turning the plugin off. */
 function installedEntries(home: string, stored: readonly PermissionGrantRecord[], held: readonly HeldInstall[]): AuthorizationEntry[] {
   const installed = new Set(held.filter(entry => entry.record.state !== "uninstalled").map(entry => entry.record.plugin_id));
   const holding = new Map<string, string[]>();
   for (const { subjectKey, capability: name, effect } of stored) {
     const uuid = subjectKey.startsWith(PLUGIN_PREFIX) ? subjectKey.slice(PLUGIN_PREFIX.length) : undefined;
-    if (effect !== "allow" || !uuid || !installed.has(uuid) || !name.startsWith("local:") && !name.startsWith(capability.service("")) && !name.startsWith(PLUGIN_PREFIX)) continue;
+    if (effect !== "allow" || !uuid || !installed.has(uuid) || !isInstalledComputerGrant(name)) continue;
     holding.set(uuid, [...holding.get(uuid) ?? [], name]);
   }
   return [...holding].map(([uuid, names]) => ({ owner: "plugin", id: uuid, expected: uuid, project_id: null, title: pluginTitle(home, uuid, held), actor: uuid, scope: [],

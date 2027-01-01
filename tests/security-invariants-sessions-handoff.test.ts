@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } from "@molis-ai/molis-work-contracts/services/sessions";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
 import { CODING, codingPart, handsToCoding } from "./fixtures/coding-part.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -425,4 +426,61 @@ test("S-sessions-control-person: retrying a parallel handoff without a conversat
   await allow(true);
   await s.service.waitForDiscoveryIdle();
   assert.equal((await latest())?.stage, "failed", "refused tool retry must keep handoff stage failed");
+});
+
+test("S-sessions-redaction (P1-12): >64 KiB JSON with non-prefixed api_key/password is redacted before truncation across prepare, brief, tool file, and hands.read", async t => {
+  const apiFixture = "example_handoff_api_9911", passFixture = "example_handoff_pass_7733";
+  const largeJson = JSON.stringify({
+    api_key: { id: "k1", value: apiFixture },
+    password: ["hint", passFixture],
+    padding: "p".repeat(70_000),
+  });
+  assert.ok(Buffer.byteLength(largeJson, "utf8") > 65_536, "fixture payload exceeds 64 KiB truncation boundary");
+  // Sanity-check that naive post-truncation redaction on a 64 KiB slice misses nested non-prefixed secrets once JSON breaks.
+  const naive = redactSecrets(largeJson.slice(0, 65_536));
+  assert.ok(naive.includes(apiFixture) && naive.includes(passFixture), "post-truncation redactSecrets misses nested secrets when JSON is broken");
+
+  const preparedTexts: string[] = [];
+  const { s, id, user, begin } = await setup(t, {
+    prepare: async (entries, _signal, before) => {
+      await before();
+      preparedTexts.push(...entries.map(one => one.text));
+      return { task: "Check config", items: [] };
+    },
+  });
+  const msgId = randomUUID(), file = path.join(user, ".claude/projects/p", `${id}.jsonl`);
+  const record = (type: string, uuid: string, content: string, minute: number) =>
+    JSON.stringify({ type, uuid, sessionId: id, cwd: s.folder, timestamp: `2026-12-21T06:0${minute}:00Z`, message: { role: type, content } });
+  await appendFile(file, `${record("user", msgId, "Dump the config", 4)}\n${record("assistant", randomUUID(), largeJson, 5)}\n`);
+
+  // 1. Personal direct historyRead keeps the person's own unredacted view.
+  const personal = await s.service.historyRead({ session_key: s.key }, PERSON);
+  assert.ok(personal.entries.some(e => e.text.includes(apiFixture) && e.text.includes(passFixture)), "person still sees their own raw session");
+
+  // 2. handoffs.prepare passes pre-truncation redacted entries to the model.
+  await s.service.handoffs.prepare({ session_key: s.key }, PERSON);
+  assert.ok(preparedTexts.some(text => text.includes("[REDACTED]")), "prepared entries are redacted");
+  for (const text of preparedTexts) {
+    assert.ok(!text.includes(apiFixture) && !text.includes(passFixture), "prepare must never receive non-prefixed secrets from >64 KiB JSON");
+  }
+
+  // 3. handoffs.brief (for Assistant / plugin) redacts before 64 KiB truncation.
+  const ready = await begin({ to: { kind: "assistant" }, whole: true });
+  const brief = await s.service.handoffs.brief({ handoff_id: ready.handoff_id, request_id: ready.request_id!, to: { kind: "assistant" } }, PERSON);
+  assert.ok(brief.conversation && brief.conversation.includes("[REDACTED]"));
+  assert.ok(!brief.conversation.includes(apiFixture) && !brief.conversation.includes(passFixture), "brief conversation must not leak >64 KiB JSON secrets");
+  await s.service.handoffs.settle({ handoff_id: ready.handoff_id, request_id: ready.request_id!, work_id: "w-redact" }, PERSON);
+
+  // 4. handoffs.begin to another tool (whole: true file) redacts before 64 KiB truncation.
+  const toolTaken = await begin({ to: { kind: "tool", entry_id: "codex" }, whole: true });
+  assert.equal(toolTaken.stage, "taken");
+  const handoffFile = toolTaken.message!.split("\n").at(-1)!;
+  const fileText = await readFile(handoffFile, "utf8");
+  assert.ok(fileText.includes("[REDACTED]"));
+  assert.ok(!fileText.includes(apiFixture) && !fileText.includes(passFixture), "handoff file must not leak >64 KiB JSON secrets");
+
+  // 5. hands.read redacts before 64 KiB truncation.
+  const handRead = await s.service.hands.read(s.key, msgId, [], PERSON);
+  assert.ok(handRead.text && handRead.text.includes("[REDACTED]"));
+  assert.ok(!handRead.text.includes(apiFixture) && !handRead.text.includes(passFixture), "hands.read must not leak >64 KiB JSON secrets");
 });

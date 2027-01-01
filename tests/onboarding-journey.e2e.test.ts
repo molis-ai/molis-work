@@ -297,6 +297,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await nextRange();
   assert.equal(await evaluate(table), null, "the table is outside the seven-day range");
   await untick(page, "document");
+  assert.equal(await evaluate("document.querySelector('[data-action=read]').disabled"), true, "no file is selected");
   await nextRange();
   assert.equal(await evaluate(table), "false");
   assert.deepEqual(page.round(await page.id()).sources.find(s => s.kind === "documents")!.excluded?.sort(), ["documents.md", "名单.csv"]);
@@ -337,7 +338,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 7");
   const group = '[data-group="source:chat"]', venue = '[data-file="chat"][data-path="场地.txt"]';
   await click(group);
-  await waitFor("!document.querySelector('[data-file=chat]:checked')");
+  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('[data-file=chat]:checked')`);
   await click(venue);
   await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
   await everyWidth("materials");

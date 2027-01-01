@@ -291,21 +291,26 @@ test("JPRV-07 a directory row keeps its destination view through each way of ope
 
 // DGT-01
 test("partial directory reads keep available rows, withhold counts and retry the same filter", async () => {
+  const text = pageTextForPacks("en", [shippedPagePack("workbench", "en")]);
+  const partialLabel = text("workbench.directory.partial");
+  const noMatchLabel = text("workbench.directory.no-match");
+  const oneResult = text("workbench.directory.count", { n: 1 });
+  const twoResults = text("workbench.directory.count", { n: 2 });
   const { list, requests, send } = directoryReader();
   await requests.shift()!.reply("One", "Two");
   send("click", { dirFilter: "status", dirValue: "unread" });
   const filtered = requests.shift()!;
   await filtered.partial("One");
   assert.ok(list.innerHTML.includes("One") && !list.innerHTML.includes("Two"));
-  assert.ok(list.innerHTML.includes("Retry") && !list.innerHTML.includes("1 result"));
+  assert.ok(list.innerHTML.includes(partialLabel) && !list.innerHTML.includes(oneResult));
   send("click", { directoryRetry: "notes" });
   const retry = requests.shift()!;
   assert.deepEqual(retry.query, filtered.query);
   await retry.partial();
-  assert.ok(list.innerHTML.includes("Retry") && !list.innerHTML.includes("No matches"));
+  assert.ok(list.innerHTML.includes(partialLabel) && !list.innerHTML.includes(noMatchLabel));
   send("click", { directoryRetry: "notes" });
   await requests.shift()!.reply("One", "Two");
-  assert.ok(list.innerHTML.includes("2 results") && !list.innerHTML.includes("Retry"));
+  assert.ok(list.innerHTML.includes(twoResults) && !list.innerHTML.includes(partialLabel));
 });
 
 test("an opened result belongs only to the displayed filter and expires on leaving, even during a refresh", async () => {

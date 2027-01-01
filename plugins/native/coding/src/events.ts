@@ -4,7 +4,7 @@ import type { PluginEventType } from "@molis-ai/molis-work-contracts/platform/pl
 import { planningFields, validPlanningInput, type CodingPlanDraft } from "./plans.js";
 import { parseCodingPlan } from "./active-steps.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CODING_ACTIVE_STATES, endedCodingSessions, refreshCodingSavedHistory } from "./store.js";
+import { CODING_ACTIVE_STATES, codingHistorySessions, needsCodingHistory, refreshCodingSavedHistory } from "./store.js";
 import type { PluginSyncProjector, SyncSectionsDefinition, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -38,8 +38,8 @@ export const codingEventTypes = [codingRunUpdatedType] as const;
 // Merged from session-replication.ts
 export const CODING_CONTENT_REPLICA_ID='coding_content';
 const errors=defineErrorCodes('coding',{sync_invalid:'invalid',sync_active:'unavailable'});
-const sessionColumns=['session_id','title','untitled','state','archived','goal_id','runtime_id','runtime_session_id','created_at','updated_at','steps_json','background_json'];
-const privateColumns=['state','runtime_id','runtime_session_id','steps_json','background_json'] as const;
+const sessionColumns=['session_id','title','untitled','state','archived','goal_id','runtime_id','runtime_session_id','has_inherited_rounds','created_at','updated_at','steps_json','background_json'];
+const privateColumns=['state','runtime_id','runtime_session_id','has_inherited_rounds','steps_json','background_json'] as const;
 const invalid=():never=>{throw errors.sync_invalid("Invalid session sync content or owner", { key: "common.error.invalid" });};
 const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
 const text=(value:unknown,max=200):value is string=>nonblank(value)&&value.length<=max;
@@ -65,13 +65,13 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
       {name:'coding_saved_history',columns:['session_id','source_id','archive_json'],keys:['session_id','source_id'],record:OF_SESSION},
       {name:'coding_inputs',columns:['session_id','revision','draft','questions_json'],keys:['session_id'],record:OF_SESSION},
     ],journalTypes:[],receiptOperations:[],sequenceFields:[],
-    project(rows){for(const row of rows.coding_sessions!)if(row.runtime_session_id!==null&&['done','failed','stopped','cancelled'].includes(String(row.state))&&!rows.coding_saved_history!.some(archive=>archive.session_id===row.session_id&&archive.source_id===row.runtime_session_id))throw errors.sync_active("Session history export is pending", { key: "coding.error.sync-history-pending" }, {sync_waiting:true});return {coding_saved_history:rows.coding_saved_history!,coding_plan_versions:[],coding_input_versions:[],coding_sessions:rows.coding_sessions!.map(row=>({...row,state:'idle',runtime_session_id:null,steps_json:null,background_json:null})),
+    project(rows){for(const row of rows.coding_sessions!)if(needsCodingHistory(row)&&!rows.coding_saved_history!.some(archive=>archive.session_id===row.session_id&&archive.source_id===row.runtime_session_id))throw errors.sync_active("Session history export is pending", { key: "coding.error.sync-history-pending" }, {sync_waiting:true});return {coding_saved_history:rows.coding_saved_history!,coding_plan_versions:[],coding_input_versions:[],coding_sessions:rows.coding_sessions!.map(row=>({...row,state:'idle',runtime_session_id:null,has_inherited_rounds:0,steps_json:null,background_json:null})),
       coding_plan_drafts:rows.coding_plan_drafts!.map(row=>({...row,revision:0,draft_json:JSON.stringify(portablePlan(String(row.draft_json)))})),coding_inputs:rows.coding_inputs!.map(row=>({...row,revision:0}))};},
     validate(rows){
       if(rows.coding_plan_versions!.length||rows.coding_input_versions!.length)invalid();const ids=new Set<string>();
       for(const row of rows.coding_sessions!){
         if(!text(row.session_id)||typeof row.title!=='string'||(row.untitled===1?row.title!=='':!nonblank(row.title))||row.state!=='idle'||!text(row.runtime_id)
-          ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.untitled!==0&&row.untitled!==1
+          ||row.runtime_session_id!==null||row.has_inherited_rounds!==0||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.untitled!==0&&row.untitled!==1
           ||row.goal_id!==null&&!text(row.goal_id)||!isIsoTimestamp(row.created_at)||!isIsoTimestamp(row.updated_at))invalid();ids.add(String(row.session_id));
       }
       for(const row of rows.coding_saved_history!){if(!ids.has(String(row.session_id))||typeof row.archive_json!=='string'||!text(row.source_id,500)||!validateHistory)invalid();if(validateHistory!(String(row.archive_json)).sessionId!==row.source_id)invalid();}
@@ -134,7 +134,7 @@ export const codingSyncProjection: PluginSyncProjector = (_id, scope) => {
   return { sections: codingSections(json => savedHistory.validate(json)), async prepareUploads() {
     const failed: { key: string; error: unknown }[] = [];
     scope.authorize();
-    for (const sessionId of endedCodingSessions(database)) {
+    for (const sessionId of codingHistorySessions(database)) {
       try { await refreshCodingSavedHistory(database, (runtime, id) => savedHistory.read(runtime, id), scope.authorize, json => savedHistory.validate(json), sessionId); }
       catch (error) {
         scope.authorize();

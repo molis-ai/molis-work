@@ -216,6 +216,8 @@ export interface RuntimeOptions {
   installationChanged?: () => void;
   /** The Host's permission service for the platform services a plugin uses (batch 113 P3). */
   servicePermits?: PluginServicePermits;
+  /** The Home whose permission service that is, by its `homeKey`: only a grant revoked there ends the calls under way here (C-09). Without one, every revocation does. */
+  home?: string;
   /** Register the activation's services before publishing it. A refusal fails this start. */
   registerIntegrations?: (definition: PluginDefinition, activation: PluginStartContext) => void;
   actions?: PluginRuntimeActions;
@@ -283,7 +285,7 @@ export function revokeRuntimeContext(s: RuntimeState, installId: string, retainF
 
 function activateContext(s: RuntimeState, record: PluginInstanceRecord, definition: PluginDefinition): PluginStartContext {
   revokeRuntimeContext(s, record.install_id);
-  const activation = createActivationContext(record, definition, resolveActionProviderId(record), s.startedAt, s.options.servicePermits);
+  const activation = createActivationContext(record, definition, resolveActionProviderId(record), s.startedAt, s.options.servicePermits, s.options.home);
   s.contexts.set(record.install_id, activation);
   return activation.context;
 }

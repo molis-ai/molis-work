@@ -1,6 +1,6 @@
 {
-  "revision": "c5fb1e05663dab33f5aefc159e561441dca9457d",
-  "generatedAt": "2027-01-01T20:56:09Z",
+  "revision": "a855391e96b4b1edb549b07a3a0a3b37a34ecc1a",
+  "generatedAt": "2027-01-01T21:05:30Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9209,7 +9209,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c5fb1e05663dab33f5aefc159e561441dca9457d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a855391e96b4b1edb549b07a3a0a3b37a34ecc1a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10198,10 +10198,6 @@
       "title": "测试：共用假页面、触屏切换和一次启动，删掉门禁已守着的源码扫描（第 5～8 批）"
     },
     {
-      "number": 5090,
-      "title": "测试 · Feed 收件箱只在晋升场景创建示例目标"
-    },
-    {
       "number": 5095,
       "title": "测试 · 直接检查规则编辑器刷新与焦点，删除三项打包字符串检查"
     },
@@ -10216,6 +10212,14 @@
     {
       "number": 5099,
       "title": "打开目录或助理时，问卷内容保持在窗口中线"
+    },
+    {
+      "number": 5100,
+      "title": "测试 · 让引导场景选择用例保存建议对应的项目用途"
+    },
+    {
+      "number": 5101,
+      "title": "测试 · 置物架删除回执丢失时核对完整提示和单次请求"
     }
   ]
 }

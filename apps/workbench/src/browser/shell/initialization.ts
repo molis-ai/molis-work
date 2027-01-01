@@ -423,7 +423,7 @@ function mountAssistantAndSurfaces(
     molisWorkRequest(route(path), { body, signal });
   refs.assistantIsland = createAssistant({
     firstTask: readFirstTask(project.project_id),
-    homeReady: () => refs.projectHome?.ready(),
+    homeReady: refs.projectHome?.ready,
     translate: readText,
     showToast,
     route,

@@ -43,7 +43,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   hello.append(name); offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.home.start.ways")); why.setAttribute("aria-live", "polite");
   const wide = matchMedia("(min-width: 761px)");
   let on = false, queued = false, settled = false, shown = "", moving: Animation[] = [];
-  let packs: Pack[] = [], packsOf = "", unused: Promise<boolean> | undefined, opening = false;
+  let packs: Pack[] = [], packsOf = "", suggestSetup: Promise<boolean> | undefined, opening = false;
   /** The page has said what it holds at least once: before that, nothing here can tell an empty project from one not read yet. */
   let read = false;
   /** Opened from the list just now: the input is seen going to its place, as the list's own leaving was seen. A page opened any other way finds it there. */
@@ -88,14 +88,15 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   /** The setups this computer carries for a project, read once for the project in front. Unread, the page's own row still leads to them. */
   const readPacks = () => {
     const project = document.body.dataset.projectId ?? "";
-    if (!project || packsOf === project) return unused;
+    if (!project) return false;
+    if (packsOf === project) return suggestSetup;
     packsOf = project; packs = [];
-    return unused = molisWorkRequest<BlueprintLibraryResult>("/projects/" + encodeURIComponent(project) + "/api/blueprints/library", { signal }).then(result => {
+    return suggestSetup = molisWorkRequest<BlueprintLibraryResult>("/projects/" + encodeURIComponent(project) + "/api/blueprints/library", { signal }).then(result => {
       if (packsOf !== project) return false;
       packs = result.packs.filter(pack => pack.source.kind === "package" && pack.place !== "personal" && !pack.in_use).slice(0, NAMED);
       ask();
       return !result.packs.some(pack => pack.in_use);
-    }, () => false);
+    }, () => true); // A missing list of templates does not waive review of the first task.
   };
   const paintOffers = () => {
     const rows = starts(), signature = [...rows.map(row => row.textContent), ...packs.map(pack => sceneIdOf(pack.source))].join("\n");

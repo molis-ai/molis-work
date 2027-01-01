@@ -1459,9 +1459,8 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   advanceTimers(800);
   await waitIdle();
   assert.equal(noteSaves.at(-1)?.body, "日程备注");
-  assert.equal(noteSaves.at(-1)?.day, undefined, "a calendar body edit cannot override the date");
   const daily = notes[0]!;
-  assert.equal(daily.day, today);
+  assert.deepEqual([noteSaves.at(-1)?.day, daily.day], [undefined, today], "a calendar body edit cannot override the date");
   await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
   await waitIdle();
   assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);

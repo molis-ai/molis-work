@@ -71,7 +71,7 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved, app
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) },
     location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (space ? "&project=project&tidy" : named && "&name=" + encodeURIComponent(named)), assign: (path: string) => routes.push(path) }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
-    molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)),
+    molisWorkRequest: Object.assign(async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)), { text: (error: Error) => error.message }),
   };
   for (const [name, value] of Object.entries(globals)) {
     const had = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -136,7 +136,9 @@ for (const resume of ["retry", "reload"]) test(`ONB-28 ${resume} after a lost cr
   await assert.rejects(flow.adopt(), /lost reply/);
   assert.equal(previews.length, 1);
   const plan = planView({ ...flow, selection: round.selection, page: round.page, choices: round.choices } as unknown as PlanHost);
-  assert.match(plan.left, /data-state="waiting"/);
+  assert.equal(flow.adopting().state, "unconfirmed");
+  assert.ok(plan.left.includes("workbench.arrange.adopt.unconfirmed"));
+  assert.match(plan.actions ?? "", /data-action="adopt"/);
   assert.doesNotMatch(plan.left, /data-state="failed"/);
   const continued = resume === "reload" ? round.open().flow : flow;
   if (resume === "reload") { await continued.load(); await round.read(); }

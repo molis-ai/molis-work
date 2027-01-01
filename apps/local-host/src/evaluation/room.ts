@@ -12,7 +12,8 @@ import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedC
 import { EvaluationBenchFailure, collectTaskWork, makingCost, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_LINE_ACTIONS, ASSISTANT_WORK_KIND } from "@molis-ai/molis-work-service-assistant";
+import { ASSISTANT_LINE_ACTIONS, ASSISTANT_WORK_KIND, type DraftedWorkTitle } from "@molis-ai/molis-work-service-assistant";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { learningModel } from "../memory/memory-upkeep.js";
 import { ModelProviderStore, createModelProviderTables, heldTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
@@ -35,8 +36,6 @@ export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
 /** How long one message may take the Assistant. A round that waits on nothing and still goes on past it is stopped. */
 const TURN_MS = 6 * 60_000;
 const LOOK_AGAIN_MS = 120;
-/** How long the platform has to put a conversation in the item it was said to belong to. */
-const PUT_IN_MS = 5_000;
 
 /** The naming decision can stand in only while this conversation is visibly under way or waiting. */
 export function conversationLeftOpen({ events, issues }: Pick<WorkLineReadResult, "events" | "issues">, workId: string, said: boolean | undefined): boolean | undefined {
@@ -231,28 +230,21 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     // A question about what becomes of the conversation has it named as in the App: that call says whether the person goes on with it, and which work item it belongs to. The others go without.
     const asks = (check: "conversation_left_open" | "conversation_in_item") => sample.expectations.some(one => one.source === "deterministic" && one.rule.check === check);
     const looksAtIt = asks("conversation_left_open"), looksWhere = asks("conversation_in_item"), titler = hostWorkTitler(home, () => heldTextGeneration(home, model));
-    let naming: ReturnType<typeof titler> | undefined;
+    let naming: Promise<DraftedWorkTitle | undefined> | undefined;
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
-      projectTitle: async () => PROJECT_NAME, ...(looksAtIt || looksWhere ? { workTitle: (...asked: Parameters<typeof titler>) => naming = titler(...asked) } : {}) });
+      projectTitle: async () => PROJECT_NAME, ...(looksAtIt || looksWhere ? { workTitle: titler } : {}) });
     /** As the person's own line has it. Under way or waiting for them it is on the line in any case: then what was said of it when it was named. */
-    const leftOpen = async (work_id: string): Promise<boolean | undefined> => {
-      const said = (await naming?.catch(() => null))?.goes_on;
-      // What was said is written down right after.
-      await new Promise(resolve => setImmediate(resolve));
+    const leftOpen = async (work_id: string, said: boolean | undefined): Promise<boolean | undefined> => {
       const line = await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), mainlineActions.line, workLineWindow()) as WorkLineReadResult;
       return conversationLeftOpen(line, work_id, said);
     };
-    /** The work items it is in, whoever put it there. The platform puts it in the one it was said to belong to right after it is named. */
+    /** Read the actual relationships once all placement work has settled, whoever put it there. */
     const inItems = async (work_id: string): Promise<string[]> => {
-      const matter = (await naming?.catch(() => null))?.matter, client = host.actionClient(reference), person = await host.localPersonContext(reference, signal);
-      for (const until = Date.now() + PUT_IN_MS; ;) {
-        const { targets } = await client.invoke(person, { capability_id: mainlineItemActions.holdsList.capability_id, provider_id: MAINLINE_PROVIDER_ID }, { subject: { kind: ASSISTANT_WORK_KIND, id: work_id } }) as { targets: ActionSubject[] };
-        if (matter === undefined || targets.length || Date.now() > until) {
-          const { mainline: { items } } = await client.invoke(person, { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}) as MainlineReadResult;
-          return targets.map(({ id }) => items.find(item => item.item_id === id)?.name ?? id);
-        }
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
+      const client = host.actionClient(reference), person = await host.localPersonContext(reference, signal);
+      const { targets } = await client.invoke(person, { capability_id: mainlineItemActions.holdsList.capability_id, provider_id: MAINLINE_PROVIDER_ID }, { subject: { kind: ASSISTANT_WORK_KIND, id: work_id } }) as { targets: ActionSubject[] };
+      if (!targets.length) return [];
+      const { mainline: { items } } = await client.invoke(person, { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}) as MainlineReadResult;
+      return targets.map(({ id }) => items.find(item => item.item_id === id)?.name ?? id);
     };
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
@@ -280,6 +272,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     /** One message as the person sends it, and what the Assistant makes of it. */
     const say = async (text: string, work_id: string | undefined, more: Partial<Parameters<typeof service.send>[0]> = {}, earlier = false) => {
       const request_id = randomUUID(), sent = await service.send({ text, request_id, ...(work_id ? { work_id } : { scope: project }), ...more }, { project_ref: reference,
+        ...(!earlier && (looksAtIt || looksWhere) ? { onNaming(done) { naming = done; } } : {}),
         // The person's own words, as their page sends them: without this nothing is learned of them. A question's own message is sent without it, as
         // every question was shipped.
         ...(earlier ? { original_input: { input_id: request_id, text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } } : {}) });
@@ -337,7 +330,10 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}));
       if (ended === "timed_out" || ended === "failed") break;
     }
-    const took_ms = Date.now() - asked, left_open = looksAtIt && work_id !== undefined ? await leftOpen(work_id) : undefined, in_items = looksWhere && work_id !== undefined ? await inItems(work_id) : undefined;
+    const took_ms = Date.now() - asked;
+    const title = naming && signal ? await untilAborted(naming, signal) : await naming;
+    const left_open = looksAtIt && work_id !== undefined ? await leftOpen(work_id, title?.goes_on) : undefined;
+    const in_items = looksWhere && work_id !== undefined && title ? await inItems(work_id) : undefined;
     const view = work_id === undefined ? undefined : await service.read(work_id), session_id = view?.work.session_id, last = view?.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.

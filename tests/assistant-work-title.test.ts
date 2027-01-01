@@ -95,9 +95,9 @@ test("a conversation the person asked for themselves is put in the item the answ
   const store = new AssistantStore(new DatabaseSync(":memory:")), matters = [{ item_id: "i-1", name: "答谢会" }];
   const titled = async ({ asked = true, matter = "i-1", open = async () => matters, meanwhile }: { asked?: boolean; matter?: string; open?: () => Promise<typeof matters>; meanwhile?: (id: string) => void }) => {
     const work = store.create({ actor_id: "web-user", title: "邀请函", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }), put: string[] = [], failed: unknown[] = [], given: unknown[] = [];
-    titleWork(store, "web-user", work, "邀请函", async (_request, control) => { given.push(control.matters); meanwhile?.(work.work_id); return { title: "起草邀请函", matter }; }, { signal: new AbortController().signal, asked }, error => failed.push(error), undefined,
+    const result = await titleWork(store, "web-user", work, "邀请函", async (_request, control) => { given.push(control.matters); meanwhile?.(work.work_id); return { title: "起草邀请函", matter }; }, { signal: new AbortController().signal, asked }, error => failed.push(error), undefined,
       { open, put: async one => { put.push(one.item_id); throw new Error("the mainline is away"); } });
-    await new Promise<void>(resolve => { setTimeout(resolve, 5); });
+    if (failed.length) assert.equal(result, undefined, "a failed read or write cannot establish an empty placement");
     return { title: store.get("web-user", work.work_id).title, put, given, failed: failed.length };
   };
   assert.deepEqual(await titled({}), { title: "起草邀请函", put: ["i-1"], given: [matters], failed: 1 });

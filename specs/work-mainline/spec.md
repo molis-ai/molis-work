@@ -294,6 +294,7 @@
 - 同一人、项目和时段里，主线列表、事件卡以及任务归属校验按同一条规则判断对话是否在线上。已经归入事项的旧对话不能凭「还要继续」跨期单列。本人标为完成时，按实际列出的时间筛选，不改原回复的时间。
 - 标为完成、放回或撤销后页面立即更新。写入前发出的读取不能把页面改回去。写入后重新读到其他窗口的新决定，即使中间那次状态没读到，也要跟上。单个插件的刷新不能代表助理已经重新读过。
 - 主线事件或任务有来源读取失败，助理能区分「没查全」与「确实没有」。继续遵守无痕、插件代问和只给名字的约束。评测以本人的对话事件为证，只有确认仍在进行或等待回答时才参考起名判断。目标事件缺失时保留证据不足。
+- 评测问到对话归属时，等本次读取候选、起名和自动归入结束后，按实际保存的关系判分。即使答复早于候选名单也一样。读写失败或尚未得到结果时保留证据不足，只有确定没有归入才记为空。日常发送不等起名。以 `tests/evaluation-room.test.ts` 和 `tests/assistant-work-title.test.ts` 复验。
 - 复核助理、主线、工作台和评测房间的现有路径，不新增存储或模型调用。分别运行 `node scripts/run-tests.mjs tests/assistant-line.test.ts tests/assistant-work-line.test.ts tests/matters-away.test.ts` 和 `node scripts/run-tests.mjs tests/evaluation-room.test.ts tests/work-bar-after-press.test.ts tests/mainline-line-read.test.ts`。
 
 ## 11. 第 37 批开工前检查（37-1 与 37-2 共用，2026-11-23）

@@ -79,7 +79,13 @@ export interface Ui {
 /** What the person changed of a workflow, as a save takes it; `start: null` takes the start away. */
 export interface Patch { readonly title?: string; readonly steps?: readonly WorkflowStep[]; readonly start?: WorkflowStart | null }
 /** What was changed here and is not stored yet. `error`: why the last save did not go through; `again`: it is on its way once more. */
-export interface Held { readonly patch: Patch; readonly error?: unknown; readonly again?: boolean }
+export interface Held {
+  readonly patch: Patch;
+  readonly error?: unknown;
+  readonly again?: boolean;
+  /** The patch itself was stored; only reading back `gaps` and `auto` has not succeeded yet. */
+  readonly read?: true;
+}
 
 export interface WorkflowsPage {
   readonly host: WorkflowsHost;
@@ -113,6 +119,8 @@ export interface WorkflowsPage {
   saving: Promise<unknown>;
   /** By workflow, until it is stored. It stands over whatever is read meanwhile, and goes out whole with the next save: sending the same words twice changes nothing. */
   readonly held: Map<string, Held>;
+  /** Raised when discarded edits are given up, so stale in-flight saves cannot resurrect them. */
+  readonly saveGen: Map<string, number>;
   readonly reviews: Map<string, { run: string; text: string }>;
   reading?: string;
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
@@ -128,7 +136,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
-    nav: 0, asks: null, saving: Promise.resolve(), held: new Map(), reviews: new Map(), typed: null };
+    nav: 0, asks: null, saving: Promise.resolve(), held: new Map(), saveGen: new Map(), reviews: new Map(), typed: null };
 }
 
 export function mountWorkflows(root: HTMLElement): void {

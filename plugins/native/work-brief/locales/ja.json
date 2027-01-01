@@ -432,6 +432,7 @@
     "work-brief.request.joined": "次のプロジェクトの概要も見てください：{names}。",
     "work-brief.issues.unsaved": "未保存",
     "work-brief.error.issue-source": "このブリーフの情報源のひとつを識別できないため、受け取りませんでした。",
+    "work-brief.error.read-not-held": "この権限は設定でオフになっています。先に設定で許可してください。",
     "work-brief.request.later": "前回から新しい変化がなければ、ないと伝えてください。",
     "work-brief.issues.choose-reads": "読むものを選ぶ",
     "work-brief.issues.reads-all": "ここの定時設定すべてに共通です。オフのものは読まず、できた回にそう示します。",

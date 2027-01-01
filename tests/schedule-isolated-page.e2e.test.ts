@@ -10,6 +10,7 @@ import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainli
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { untilPasses } from "./fixtures/until-passes.js";
@@ -26,8 +27,8 @@ async function shot(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrows
 }
 
 /** The Schedule page of a Home with no text model unless `model` stands for one, with its actions called the way the Assistant or an MCP client calls them. */
-async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBrowser>[3] = null) {
-  const browser = await openGoalBrowser(t, true, undefined, model, undefined, undefined, { chrome });
+async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBrowser>[3] = null, prepareHome?: (home: string) => Promise<void>) {
+  const browser = await openGoalBrowser(t, true, undefined, model, undefined, undefined, { chrome, prepareHome });
   if (!browser) return null;
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -391,7 +392,9 @@ test("117-5 what the Assistant looks over by itself is one row, and stopping it 
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {
   const asked: string[] = [];
   let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, hand_to: null, unclear: null };
-  const page = await schedulePage(t, async prompt => { asked.push(JSON.stringify(prompt)); return JSON.stringify(answer); }); if (!page) return;
+  const reply = async (prompt: unknown) => { asked.push(JSON.stringify(prompt)); return JSON.stringify(answer); };
+  // Schedule reads a task through the plugin model. The shared recurrence editor uses the configured Home model.
+  const page = await schedulePage(t, reply, async home => { await recordingTextModel(t, home, reply); }); if (!page) return;
   const { child, browser } = page, field = "document.querySelector('[data-schedule-sentence] [name=sentence]')", said = "每天早上 8 点看一眼周六的天气";
   const say = async (text: string) => {
     await child.evaluate(`${field}.value = ${JSON.stringify(text)}`);

@@ -97,6 +97,7 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     answer: () => run(() => flow.answer()),
     decide: () => run(() => flow.decide()),
     again: () => run(() => flow.again()),
+    "space-again": flow.readSpace,
     "read-again": () => run(() => flow.readAgain()),
     "say-more": () => { const words = document.querySelector<HTMLTextAreaElement>("#ob-more")?.value.trim(); if (words) return run(() => flow.tell(words)); },
     "plan-again": () => run(() => flow.showPlan()),

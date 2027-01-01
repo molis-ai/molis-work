@@ -707,7 +707,8 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await waitFor("document.querySelector('[data-control=resend]')");
 });
 
-test("a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
+for (const parallel of [false, true]) test(parallel ? "a stalled handoff returns to the original project and keeps only the chosen notes" :
+  "a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { withTools: true });
   if (!ctx) return;
   const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx;
@@ -725,7 +726,32 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   await evaluate("[...document.querySelectorAll('[data-session-key]')].find(row => row.textContent.includes('Fix contrast')).click()");
   await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
   const key = await evaluate<string>("JSON.parse(document.querySelector('[data-sessions-detail]').dataset.assistantContext).object.id");
-  await home.host.sessions!.service.control.send({ session_key: key, message_id: crypto.randomUUID(), text: "slow" }, { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
+  const person = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] } as const;
+  const service = home.host.sessions!.service;
+  await service.control.send({ session_key: key, message_id: crypto.randomUUID(), text: parallel ? "deaf" : "slow" }, person);
+  if (parallel) {
+    while ((await service.control.read({ session_key: key }, person)).working_on === null) await new Promise(resolve => setTimeout(resolve, 25));
+    const chosen = { handoff_id: randomUUID(), session_key: key, project_id: alpha.project_id, task: "Keep the icon", carried: ["Check 320 px", "Keep  contrast"], whole: false };
+    await service.handoffs.begin({ ...chosen, original: "stop", to: { kind: "tool", entry_id: "codex" } }, person);
+    await goto(`/projects/${ctx.beta.project_id}/?openPlugin=sessions&openItem=${encodeURIComponent(key)}`, 390, 844);
+    await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+    await evaluate("document.querySelector('[data-session-handoff]').click()");
+    // The original tool ignores the stop request. Wait for the actual stalled state.
+    await waitFor("document.querySelector('[data-handoff=return-project]')?.checkVisibility()", 55_000);
+    assert.equal(await evaluate("!!document.querySelector('[data-handoff=go-parallel]')"), false);
+    await Promise.all([ctx.harness.event("Page.loadEventFired", (_params, sid) => sid === ctx.sessionId, 30_000), press("return-project")]);
+    await waitFor("document.querySelector('[data-handoff=go-parallel]')?.checkVisibility()");
+    assert.equal(await evaluate("document.body.dataset.projectId"), alpha.project_id);
+    const read = async () => (await service.handoffs.read({ session_key: key }, person)).handoff!;
+    assert.equal((await read()).stage, "stopping", "returning alone hands nothing over");
+    await press("go-parallel");
+    await waitFor(says("Codex 已接收"));
+    const { handoff_id, session_key, project_id, task, carried, whole, original, to, message } = await read();
+    assert.equal(message, "Keep the icon\n\n- Check 320 px\n- Keep  contrast");
+    assert.deepEqual({ handoff_id, session_key, project_id, task, carried, whole, original, to }, { ...chosen, original: "parallel", to: { kind: "tool", entry_id: "codex" } });
+    await service.control.stop({ session_key: key, force: true }, person);
+    return;
+  }
   await evaluate("document.querySelector('[data-session-handoff]').click()");
   // Without a model the person writes the line; until then nothing can be handed over.
   await waitFor("document.querySelector('[data-handoff-task]') && !document.querySelector('.sessions-handoff-waiting')");

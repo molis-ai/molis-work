@@ -98,11 +98,13 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
   const folder = tidy || existing || document.body.dataset.onboardingMode === "first_run" ? "" : `<button type="button" class="su-folder" data-open-folder ${native ? 'data-bring="custom"' : 'data-choose="directory"'}>${glyph("folder")}<span>${esc(say("workbench.arrange.or-folder"))}</span></button>`;
   const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
     + (tidy ? "" : sourceMenu(host) + (native ? "" : picker("directory")) + picker("files") + picker("chat"));
-  return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host.space()) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
+  return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
 }
 
 /** The project as it is now, said the way the person would look at it: what is open, who helps, nothing else. */
-export function stateCard(space: Space | null): string {
+export function stateCard(host: AskHost): string {
+  const { spaceError } = host.page, space = host.space();
+  if (spaceError) return sideCard(say("workbench.arrange.tidy.now"), errorLine(failureText(spaceError)) + btn({ label: say("common.control.retry"), attrs: { "data-action": "space-again" } }));
   if (!space) return sideCard(say("workbench.arrange.tidy.now"), `<div class="ob-plan"><p class="ob-quiet" role="status">${esc(say("workbench.arrange.tidy.reading"))}</p></div>`);
   return sideCard(say("workbench.arrange.tidy.now"), `<div class="ob-plan"><p>${esc(space.plugins.length ? say("workbench.arrange.tidy.open-n", { n: space.plugins.length }) : say("workbench.arrange.tidy.open-none"))} ${
     space.plugins.map(plugin => chip({ label: plugin.name })).join(" ")}</p><p>${esc(space.roles.length ? say("workbench.arrange.tidy.roles", { roles: globalThis.format.list(space.roles) }) : say("workbench.arrange.tidy.roles-none"))}</p></div>`);

@@ -173,12 +173,14 @@ export function bindReadingChanges(root: HTMLElement, changes?: ReadingChanges):
 }
 
 /**
- * Puts a record that is drawn whole (`renderStepWork`) in its place: what the person had opened of it is open again. `of`: whose record it is; for another
+ * Puts a record that is drawn whole (`renderStepWork`) in its place: what the person had opened of it is open again, and the control they were on in hand. `of`: whose record it is; for another
  * one, what opens together with it does (`along`).
  */
 export function putRecord(place: HTMLElement, html: string, of: string): void {
   const open = new Set(Array.from(place.querySelectorAll<HTMLElement>("[data-made-changes][aria-expanded=true]"), button => button.dataset.madeChanges)), fresh = place.dataset.recordOf !== of;
+  const held = place.contains(document.activeElement) ? document.activeElement : null;
   place.dataset.recordOf = of;
   place.innerHTML = html;
+  if (held && !fresh) Array.from(place.querySelectorAll<HTMLElement>(CONTROL)).find(control => control.className === held.className && control.textContent === held.textContent)?.focus({ preventScroll: true });
   for (const button of place.querySelectorAll<HTMLElement>("[data-made-changes]")) if (fresh ? button.dataset.opensAlong !== undefined : open.has(button.dataset.madeChanges)) button.click();
 }

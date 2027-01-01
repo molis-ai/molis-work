@@ -116,10 +116,10 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
     // The comparison of a round's changes can be read once the round is over.
     ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
   if (place.dataset.drawn !== html) {
-    const writing = place.contains(document.activeElement) && document.activeElement instanceof HTMLTextAreaElement;
+    const held = place.contains(document.activeElement);
     place.dataset.drawn = html;
     putRecord(place, html, task.id);
-    keepSaying(page, place, writing);
+    keepSaying(page, place, held);
     place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { s.stepWork = null; drawRecords(page); });
     place.querySelector("[data-step-work-there]")?.addEventListener("click", () => { if (there) openThere(page, there, task.title); });
   }

@@ -52,6 +52,7 @@
       }
     },
     "coding.outcome.all-passed": "All passed",
+    "coding.outcome.helper-ran": "Run by a sub-task",
     "coding.outcome.yours": "Your check",
     "coding.outcome.errors": {
       "plural_arg": "count",

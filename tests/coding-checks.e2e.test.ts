@@ -87,7 +87,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     const evidence = "document.querySelector('[data-coding-verdict] .coding-verdict-evidence')?.innerText";
     const pending = say("coding.checks.unseen", { count: 1 }), failed = say("coding.checks.failed", { name: "Page rules" });
     const review = async () => {
-      await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
+      const after = `[data-run="${first.run_id}"] [data-coding-after]`, files = after + ' [data-made-changes^="behind:made:"]';
+      if (await frame.evaluate(`document.querySelector(${JSON.stringify(files)}).getAttribute("aria-expanded")`) === "false") await frame.click(files);
+      await frame.click(after + " .mw-turn-end__foot [data-coding-change-open]");
       await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
     };
     await review();

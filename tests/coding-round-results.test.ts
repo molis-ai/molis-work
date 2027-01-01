@@ -1,4 +1,4 @@
-import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { helpersRan, roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -522,4 +522,17 @@ test("115-7: what it said before it was told of what was left is read among its 
   // Words with a step after them were said on the way.
   const onTheWay = ended([...activity.slice(0, 2), step("r", "read", "b.ts", "completed", { sequence: 27 }), activity[2]!], { turns: run.turns });
   assert.deepEqual(shown(onTheWay), ["ask", "first", "last"]);
+});
+
+test("what a sub-task ran counts for the round, with whose it was; what the round ran again itself afterwards is the round's to tell", () => {
+  const at = (minute: number) => `2026-09-21T00:0${minute}:00Z`, helpers = (...activity: ReturnType<typeof command>[]) => [{ session_id: "c", run: { activity } }];
+  const handed = (...more: ReturnType<typeof command>[]) => ended([wrote("w"), step("s", "subagent", "补测试", "completed", { child_run: { session_id: "c", run_id: "c1" }, at: at(3) } as never), ...more]);
+  const failed = helpers(wrote("x", "b.ts"), command("y", "pnpm test signup", 1, { output: "seat is taken" })), { left, act, line: said, html } = ending(handed(), { helpers: failed });
+  assert.deepEqual([left, act, said], [["pnpm test signup 没过 子任务跑的 · 退出码 1"], ["让它接着修"], ["a.ts"]]);
+  assert.match(html, /seat is taken/);
+  assert.equal(inWords("zh", () => fixWords(roundChecks(handed()), [], helpersRan({ run: handed(), children: failed }))), "pnpm test signup 没过，接着修。");
+  assert.deepEqual(ending(handed(command("z", "pnpm test signup", 0, { at: at(5) })), { helpers: failed }), { ...ending(handed(command("z", "pnpm test signup", 0, { at: at(5) }))), left: [], act: [] });
+  const passed = ending(handed(), { helpers: helpers(wrote("x", "b.ts"), command("l", "pnpm lint", 0), command("y", "pnpm test signup", 0)) });
+  assert.deepEqual([passed.left, passed.line], [[], ["a.ts", "pnpm test signup 通过"]]);
+  assert.deepEqual(ending(handed()).line, ["a.ts"], "with no record of it at hand nothing is said of what it ran");
 });

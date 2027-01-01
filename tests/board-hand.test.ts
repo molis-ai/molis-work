@@ -260,24 +260,25 @@ test("words for a step that had begun meanwhile are kept, ready to be added as a
   assert.deepEqual([hand.at, hand.words, hand.said?.problem, hand.over], ["+", undefined, undefined, undefined], "the line is there for the next one, and the round was told");
 });
 
-test("the head of a step's record says who did it, what changed with its lines, and how each command ended", () => {
-  const work = { files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1 }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 };
-  const html = renderStepWork({ who: "评审者", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
-  assert.match(html, /执行方：评审者/);
-  assert.match(html, /修改了 1 个文件[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12[^]*−3/);
-  assert.ok(html.includes(t.text("common.board.work.commands", { count: 3 })));
-  assert.match(html, /npm test[^]*data-tone="error">[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中</);
-  assert.ok(html.includes('data-tone="error">' + t.text("common.board.work.exit", { code: 1 }) + '<'));
-  assert.match(html, /另有 2 条记录无法读取。/);
-  assert.doesNotMatch(renderStepWork({ who: "AI", work }), /<button/, "no way in where the page has no comparison");
-  assert.match(renderStepWork({ who: "AI", work: { files: [], commands: [] } }), /未修改文件，也未运行命令。/);
+test("a step's record says what it is, who did it, what changed, how each command ended and what they say of it, each in its place", () => {
+  const work = { generation: 2, ended: "succeeded", run_id: "run-1", said: "都<好>了。", files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1, unpassed: true, output: "1 <failed>" }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 } as const;
+  const html = renderStepWork({ title: "修<好>", who: "评审者", acceptance: "测试都过", verdict: "<i>你来定</i>", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
+  assert.match(html, /<h2>修&lt;好&gt;<\/h2><span>评审者<\/span>[^]*测试都过[^]*它说做完了，但 npm test 没过。[^]*改了[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12 −3[^]*跑了[^]*npm test[^]*data-failed>失败（退出码 1）[^]*1 &lt;failed&gt;[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中<[^]*另有 2 条记录无法读取。[^]*它说[^]*都&lt;好&gt;了。[^]*<i>你来定<\/i>/);
+  assert.match(html, /data-made-changes="step-output:run-1:2:0"[^>]*data-opens-along/, "what is left is read at once");
+  const bare = (more: object = {}) => renderStepWork({ title: "a", who: "AI", work: { generation: 1, files: [], commands: [], ...more } });
+  assert.doesNotMatch(bare({ files: work.files }), /<button/, "no way in where the page has no comparison");
+  assert.match(bare(), /未修改文件，也未运行命令。/);
+  assert.doesNotMatch(bare({ commands: [{ command: "grep x", end: 1 }], ended: "succeeded" }), /它说做完了|data-failed/, "a look around that found nothing is no failure");
+  // Whose each is, is said where it was not all one's.
+  const helped = [{ path: "b.ts", added_lines: 1, removed_lines: 0, helper: true }];
+  assert.match(bare({ files: [...work.files, ...helped] }), /b\.ts<\/b><small>子任务写的/);
+  assert.doesNotMatch(bare({ files: helped }), /子任务写的/);
   // What another plugin did is that plugin's to tell: here it is said where to look, never that nothing was done.
-  const elsewhere = { files: [], commands: [], elsewhere: true } as const;
-  const there = renderStepWork({ who: "画<图>", work: elsewhere, there: { plugin: "画<图>" } });
-  assert.match(there, /执行方：画&lt;图&gt;[^]*这一步在 画&lt;图&gt; 中完成，详情请到 画&lt;图&gt; 查看。/);
+  const elsewhere = { generation: 1, files: [], commands: [], elsewhere: true } as const;
+  const there = renderStepWork({ title: "a", who: "画<图>", work: elsewhere, there: { plugin: "画<图>" } });
+  assert.match(there, /画&lt;图&gt;[^]*这一步在 画&lt;图&gt; 中完成，详情请到 画&lt;图&gt; 查看。/);
   assert.doesNotMatch(there, /未修改文件|<button/);
-  assert.match(renderStepWork({ who: "AI", work: elsewhere, there: { plugin: "Coding", open: { label: "在Coding里打开", attrs: { "data-step-work-there": "" } } } }), /<button[^>]*data-step-work-there[^]*在Coding里打开/);
-  const mixed = renderStepWork({ who: "AI", work: { ...work, elsewhere: true } });
-  assert.match(mixed, /修改了 1 个文件[^]*此步骤的部分操作在其他插件中完成，此处无法显示。/);
-  assert.match(renderStepWork({ who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*重试/);
+  assert.match(renderStepWork({ title: "a", who: "AI", work: elsewhere, there: { plugin: "Coding", open: { label: "在Coding里打开", attrs: { "data-step-work-there": "" } } } }), /<button[^>]*data-step-work-there[^]*在Coding里打开/);
+  assert.match(renderStepWork({ title: "a", who: "AI", work: { ...work, elsewhere: true } }), /改了[^]*此步骤的部分操作在其他插件中完成，此处无法显示。/);
+  assert.match(renderStepWork({ title: "a", who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*重试/);
 });

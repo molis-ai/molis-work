@@ -40,6 +40,7 @@
     "coding.outcome.failed-before": "変更前から不合格",
     "coding.outcome.checks": "チェック {count} 件",
     "coding.outcome.all-passed": "すべて合格",
+    "coding.outcome.helper-ran": "サブタスクが実行",
     "coding.outcome.yours": "設定したチェック",
     "coding.outcome.errors": "{file} にコードエラー {count} 件",
     "coding.outcome.errors-in-files": "{files}にコードエラー {count} 件",

@@ -291,7 +291,7 @@ function stepsOf(run: WriteRun): Placed<WorkStep>[] {
  * A sub-task's steps keep their own order and stand together in the round, for its record has no times. One that changed files stands where it ended: the
  * change was there only then. One that only looked stands where it was sent off: what the round changed after that, it may not have seen.
  */
-function workOf({ run, children = [] }: WorkRound): WorkStep[] {
+function workOf({ run, children = [] }: WorkRound, theirs?: { add(step: WorkStep, session: string): void }): WorkStep[] {
   const beside = children.flatMap(({ session_id, run: child }) => {
     const steps = stepsOf(child), start = run.activity.map(item => item.child_run?.session_id).lastIndexOf(session_id), step = run.activity[start];
     let index = start;
@@ -299,9 +299,26 @@ function workOf({ run, children = [] }: WorkRound): WorkStep[] {
       const after = step && step.state !== "started" && step.at ? run.activity.findIndex((item, at) => at > start && Boolean(item.at) && item.at! > step.at!) : -1;
       index = after < 0 ? run.activity.length : after - 0.5;
     } else if (start < 0) return [];
+    for (const { step } of steps) theirs?.add(step, session_id);
     return steps.map(one => ({ step: one.step, index }));
   });
   return inOrder([...stepsOf(run), ...beside]).map(({ step }) => step);
+}
+
+/** A command a sub-task ran that came to a result. */
+export interface HelperCommand extends Pick<CommandCheck, "command" | "end" | "stale" | "failed_before"> { readonly session_id: string }
+
+/**
+ * What the sub-tasks of a round ran since its first change, each command line by its newest run, for what the round came to. One the round ran again itself
+ * afterwards is its own to tell.
+ */
+export function helpersRan(round: WorkRound): readonly HelperCommand[] {
+  const by = new Map<WorkStep, string>();
+  const steps = workOf(round, { add(step: WorkStep, session: string) { by.set(step, session); } });
+  const changes = steps.flatMap((step, at) => step.kind === "change" ? [at] : []), first = changes[0], last = changes.at(-1);
+  if (first === undefined || last === undefined) return [];
+  const ran = steps.flatMap((step, at) => step.kind === "command" && cameToResult(step) ? [{ ...step, key: step.command || step.key, at, session: by.get(step) }] : []);
+  return newestSince(ran, first).flatMap(one => one.session === undefined ? [] : [{ command: one.command, end: one.end, stale: one.at < last, failed_before: failedBefore(ran, one, first), session_id: one.session }]);
 }
 
 /** The person took it back themselves, so its not running says nothing of the work. */
@@ -312,7 +329,7 @@ const TAKEN_BACK: ReadonlySet<AgentCheckRun["reason"]> = new Set<AgentCheckRun["
  * ends as a failed test does. Nothing when no file changed.
  */
 export function unsettledWork(rounds: readonly WorkRound[]): AgentUnsettledItem[] {
-  const steps = rounds.flatMap(workOf);
+  const steps = rounds.flatMap(round => workOf(round));
   const changes = steps.flatMap((step, at) => step.kind === "change" ? [{ ...step, at }] : []), first = changes[0]?.at, last = changes.at(-1)?.at;
   if (first === undefined || last === undefined) return [];
   const own = steps.flatMap((step, at) => step.kind === "own" ? [{ run: step.run, at }] : []);

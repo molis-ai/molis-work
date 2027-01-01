@@ -32,25 +32,28 @@ export function verdictHtml(page: Page, task: AgentBoardTask, work: ReadStep): s
   return handed + `<div class="coding-step-verdict">${left ? press(uiText.text("coding.outcome.fix"), "fix", "secondary") + (done ? press(uiText.text("coding.verdict.accept-anyway"), "accepted") : "") : press(uiText.text("coding.verdict.accept"), "accepted", "secondary")}${left && done ? "" : press(uiText.text("coding.verdict.needs-work"), "say")}</div>`;
 }
 
-/** Drawn anew, the line has the words being written in it again, and the keyboard where it was; `to`: it goes there. */
-export function keepSaying(page: Page, place: HTMLElement, held: boolean): void {
+/** The keyboard goes to what the person can do next: the line they write in, else what they can press. */
+function land(place: HTMLElement): void {
   const field = place.querySelector<HTMLTextAreaElement>(SAY);
-  if (!field || !page.s.stepSaying) return;
-  field.value = readStoredText(draftKey(page, page.s.stepSaying), "session") ?? "";
-  window.molisFit?.(field);
-  if (held) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); }
+  (field ?? place.querySelector<HTMLElement>("[data-step-verdict]") ?? place).focus({ preventScroll: true });
+  field?.setSelectionRange(field.value.length, field.value.length);
+}
+
+/** Drawn anew, the line has the words being written in it again. `held`: the keyboard was in the record, and stays there. */
+export function keepSaying(page: Page, place: HTMLElement, held: boolean): void {
+  const field = page.s.stepSaying ? place.querySelector<HTMLTextAreaElement>(SAY) : null;
+  if (field) { field.value = readStoredText(draftKey(page, page.s.stepSaying), "session") ?? ""; window.molisFit?.(field); }
+  if (held && !place.contains(document.activeElement)) land(place);
 }
 
 /** `shown`: the step whose record is on show, as it was last read. */
 export function mountVerdict(page: Page, place: HTMLElement, shown: () => { readonly task: AgentBoardTask; readonly work: ReadStep } | undefined, redraw: () => void): void {
   const { lifetime, s } = page;
   let busy = false;
-  /** The keyboard goes to what the person can do next. */
-  const landed = () => (place.querySelector<HTMLElement>(SAY) ?? place.querySelector<HTMLElement>("[data-step-verdict]"))?.focus({ preventScroll: true });
   const save = async (task: string, action: StepVerdict["status"] | "none", generation: number, notes = "") => {
-    await api(page, sessionPath(s.current) + `/steps/${encodeURIComponent(task)}/verdict`, "POST", { action, notes, generation });
-    // What was read of the step says the old one: it is read again, and a plan's own card with it.
-    s.stepWork = null;
+    const { verdict } = await api<{ verdict: StepVerdict | null }>(page, sessionPath(s.current) + `/steps/${encodeURIComponent(task)}/verdict`, "POST", { action, notes, generation }), held = s.stepWork;
+    if (held?.work?.generation === generation && shown()?.task.id === task) { const { verdict: _before, ...work } = held.work; s.stepWork = { ...held, work: { ...work, ...(verdict ? { verdict } : {}) } }; }
+    // A plan's own card says it too.
     void s.ports.refresh();
   };
   const during = async (work: () => Promise<void>) => {
@@ -59,7 +62,7 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
     const session = s.current;
     place.setAttribute("aria-busy", "true");
     try { await work(); } catch (error) { if (lifetime.alive && s.current === session) status(page, { error }); }
-    finally { busy = false; place.removeAttribute("aria-busy"); if (lifetime.alive && s.current === session) { redraw(); if (!place.contains(document.activeElement)) landed(); } }
+    finally { busy = false; place.removeAttribute("aria-busy"); if (lifetime.alive && s.current === session) redraw(); }
   };
   /** The AI is told first: only what it was told is called handed over. */
   const handOver = ({ task, work }: NonNullable<ReturnType<typeof shown>>, words: string, notes: string) => during(async () => {
@@ -72,7 +75,7 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
     const act = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-step-verdict]")?.dataset.stepVerdict : undefined, at = act ? shown() : undefined;
     if (!act || !at) return;
     const { task, work } = at;
-    if (act === "say") { s.stepSaying = task.id; redraw(); landed(); }
+    if (act === "say") { s.stepSaying = task.id; redraw(); }
     else if (act === "fix") {
       const left = work.commands.filter(one => one.unpassed).map(failedName), what = left.length ? uiText.text("coding.outcome.fix-prompt", { what: format.list.text(left) }) : uiText.text("coding.verdict.fix-undone");
       void handOver(at, uiText.text("coding.verdict.of-step", { step: task.title, words: what }), what);
@@ -89,6 +92,6 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
     const key = event as KeyboardEvent;
     if (!(key.target instanceof HTMLTextAreaElement) || composing(key)) return;
     if (key.key === "Enter" && !key.shiftKey) { key.preventDefault(); key.target.form?.requestSubmit(); }
-    if (key.key === "Escape") { key.preventDefault(); key.stopPropagation(); s.stepSaying = ""; redraw(); landed(); }
+    if (key.key === "Escape") { key.preventDefault(); key.stopPropagation(); s.stepSaying = ""; redraw(); }
   });
 }

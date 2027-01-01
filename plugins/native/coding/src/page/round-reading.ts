@@ -1,10 +1,10 @@
-import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentCheckRun, type AgentRunView, type AgentToolActivity, agentHostNoticeText, commandEnd, didNotPass, leftRunning, namesItsObject, roundChecks, type CommandCheck, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentCheckRun, type AgentRunView, type AgentToolActivity, agentHostNoticeText, commandEnd, didNotPass, helpersRan, leftRunning, namesItsObject, roundChecks, type CommandCheck, type HelperCommand, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readTurn, renderTurn, type ReadingCheck, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { checkReasonText, dateArg, escapeHtml, renderButton, renderMenuItem, renderTurnEnd, renderEndList, t as uiText, type MwButtonOptions, type MwMadeRow, type MwEndFact, type MwEndRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { childStepLabel, codingText, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
-import { checkTitle, checkWords, endWords, failedName, fixWords, ownCheckLines, ownCheckName, uncheckedLines } from "../round-checks.js";
+import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, ownCheckLines, ownCheckName, uncheckedLines } from "../round-checks.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
@@ -54,6 +54,8 @@ export interface ReadContext {
   /** The subtask each of its steps started, by the step's call id. */
   readonly children: ReadonlyMap<string, string>;
   readonly answers: ReadonlyMap<string, StepAnswer>;
+  /** What its sub-tasks did in the same folder, as far as their records are at hand. */
+  readonly helpers?: WorkRound["children"];
   readonly lines: { readonly added: number; readonly removed: number; readonly files?: readonly { readonly path: string; readonly added: number; readonly removed: number }[] } | null;
   /** Where the person's checks and hooks are kept: this plugin's page in the settings of the project. */
   readonly checksHref: string;
@@ -301,10 +303,17 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const unlooked = uncheckedLines(run.checks).map(({ key, name, meta }): RoundRow => ({ name, meta, mark: "idle", ...(acts ? { behind: note(meta) } : {}), ...settings(), ...rowKey(run, `own-check:${key}`) }));
     const offer: Partial<RoundRow> = acts && (rerun || none && context.goesOn) ? { behind: note(uiText.text("coding.round.card.read-project")), foot: [{ label: uiText.text("coding.round.card.rerun-check"),
       attrs: { "data-coding-read-check": run.ref.run_id, ...(rerun ? { "data-coding-check-call": rerun } : {}) } }] } : {};
+    const theirs = helpersRan({ run, ...(context.helpers ? { children: context.helpers } : {}) }), helper = (one: HelperCommand, at: number): RoundRow => {
+      const output = acts ? checkOutput(context.helpers?.find(child => child.session_id === one.session_id)?.run.activity.filter(item => item.target === one.command).at(-1) as RoundStep | undefined) : "", name = one.command || uiText.text("coding.round.command"), good = one.end === 0;
+      return { name, meta: helperFacts(one), mark: one.stale ? "stale" : good ? "done" : "failed", told: true, ...(acts ? { behind: (good || one.failed_before ? note(helperFacts(one)) : "") + output } : {}), ...(good ? { brief: { name, value: uiText.text(one.stale ? "coding.reading.check-stale" : "coding.reading.check-passed") } }
+        : one.failed_before ? { brief: { name, value: uiText.text("coding.outcome.failed-before") } } : { attention: true, left: { name: failedName(one), meta: helperFacts(one) } }), ...rowKey(run, `helper-check:${at}`) };
+    };
+    // Of those that passed, the last speaks for the sub-tasks, as it does for the round.
+    const helped = [...theirs.filter(one => one.end !== 0), ...theirs.filter(one => one.end === 0).slice(-1)].map(helper);
     const inspected = run.frozen?.role_id === "reader" && run.frozen.text_materials?.some(item => item.material_id === "rerun-check");
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true, ...(told.has(check.command) ? { told: true as const } : {}),
       ...(check.failed_before ? { brief: { name: check.command || uiText.text("coding.round.command"), value: uiText.text("coding.outcome.failed-before") } } : { left: { name: failedName(check), meta: [endWords(check.end), check.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ") } }) })),
-      ...mine.filter(row => row.attention), ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true, ...offer } : {}), brief: { name: passed.command || uiText.text("coding.round.command"), value: checkWords(passed) } })] : []), ...mine.filter(row => !row.attention), ...unlooked,
+      ...helped.filter(row => row.attention), ...mine.filter(row => row.attention), ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true, ...offer } : {}), brief: { name: passed.command || uiText.text("coding.round.command"), value: checkWords(passed) } })] : []), ...helped.filter(row => !row.attention), ...mine.filter(row => !row.attention), ...unlooked,
       ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn ? offer : {}), ...rowKey(run, "check:none") }] : []),
       ...(inspected ? [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle" as const, ...rowKey(run, "read-only-check") }] : [])];
   };
@@ -340,7 +349,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const facts = [...made.filter(row => !isUndo(row)), ...rows.filter(row => !asks.includes(row))].map((row: RoundRow): MwEndFact => { const behind = behindOf(row), value = row.brief ? row.brief.value : row.behind ? undefined : row.meta;
       return { name: row.brief?.name ?? row.name, ...(row.counts ? { counts: row.counts } : {}), ...(value ? { value } : {}), ...(row.open ? { open: row.open } : behind ? { behind } : {}), ...key(row) }; });
     const before = past.length ? [{ name: uiText.text("coding.outcome.left", { count: past.length }), behind: { id: `behind:left:${run.ref.run_id}`, html: renderEndList(past.map(row => { const { name, meta } = words(row), behind = behindOf(row, row.actions); return { name, ...(meta ? { note: meta } : {}), ...(behind ? { behind } : {}), ...key(row) }; })) }, ...rowKey(run, "left") }] : [];
-    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && fixWords(checks, run.checks?.runs ?? []) !== undefined;
+    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && fixWords(checks, run.checks?.runs ?? [], helpersRan({ run, ...(context.helpers ? { children: context.helpers } : {}) })) !== undefined;
     return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...facts], left: left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }),
       ...(fix ? { act: { label: uiText.text("coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}) });
   };

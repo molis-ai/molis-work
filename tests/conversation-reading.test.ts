@@ -103,7 +103,7 @@ test("CUI-26: only outstanding execution failures take precedence over the model
     turn([step("stop", "stopped", { matters: true })], { phase: "stopped" }),
     turn([], { checks: [{ name: "old", mark: "stale", attention: true }, { name: "pending", mark: "verify" }] }),
     // The person's own checks say what they found or held back; the reply is where the model answers to it.
-    turn([step("save", "failed", { matters: true, held: true })], { checks: [{ name: "rules", mark: "failed", own: true }] }),
+    turn([step("save", "failed", { matters: true, held: true })], { checks: [{ name: "rules", mark: "failed", told: true }] }),
   ]) assert.equal(folded(given), false, JSON.stringify(given));
 }));
 

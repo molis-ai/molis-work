@@ -162,6 +162,7 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
   all("[data-feed-task-config]", dialog).forEach(node => node.hidden = node.dataset.feedTaskConfig !== page.selection);
   all("[data-feed-config-section]", dialog).forEach(node => node.hidden = node.dataset.feedConfigSection !== view);
   const draft = q<HTMLFormElement>(ADD_FORM, dialog);
+  if (draft && setup && kind !== previousKind) delete draft.dataset.createdSourceId;
   const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = Boolean(draft?.dataset.createdSourceId);
   all("[data-feed-setup-kind]", dialog).forEach(panel => { panel.hidden = !setup || panel.dataset.feedSetupKind !== kind; all<HTMLInputElement | HTMLSelectElement>("input,select", panel).forEach(input => input.disabled = panel.hidden || Boolean(draft?.dataset.createdSourceId)); });
   if (draft) {

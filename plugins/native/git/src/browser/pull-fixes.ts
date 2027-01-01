@@ -1,7 +1,8 @@
 import { isAbort, openAgentWork } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullDetail, PullFix, PullFixes } from "../schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
-import { fixPlace, goes, messageOf, shipPlace, type FixState } from "./pull-fix-view.js";
+import { fixInProgress } from "../changes.js";
+import { fixPlace, messageOf, shipPlace, type FixState } from "./pull-fix-view.js";
 import type { WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
@@ -29,14 +30,14 @@ export async function readFixes(on: FixingPage): Promise<void> {
   try { read = await request<PullFixes>(page, inFolder(`/pulls/fixes?number=${open}`, state.workspace)); }
   catch (error) { if (here() && !isAbort(error) && going(state)) wait(on); return; }
   if (!here()) return;
-  const went = new Set(state.fixes?.fixes.filter(goes).map(fix => fix.id)), ended = read.fixes.some(fix => went.has(fix.id) && !goes(fix)), before = JSON.stringify(state.fixes);
+  const went = new Set(state.fixes?.fixes.filter(fixInProgress).map(fix => fix.id)), ended = read.fixes.some(fix => went.has(fix.id) && !fixInProgress(fix)), before = JSON.stringify(state.fixes);
   state.fixes = read;
   state.switchable = page.summary?.branches.includes(state.detail.head) ?? false;
   if (JSON.stringify(read) !== before) on.draw();
   if (ended) void page.hooks.refresh();
   if (going(state)) wait(on);
 }
-const going = (state: FixState) => state.fixes?.fixes.some(goes) ?? false;
+const going = (state: FixState) => state.fixes?.fixes.some(fixInProgress) ?? false;
 const wait = (on: FixingPage) => { clearTimeout(on.state.fixTimer); on.state.fixTimer = setTimeout(() => { if (on.current() && on.page.lifetime.visible) void readFixes(on); }, GOING_MS); };
 
 async function start(on: FixingPage, place: string, plugin_id?: string): Promise<void> {

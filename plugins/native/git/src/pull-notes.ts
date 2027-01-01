@@ -6,11 +6,11 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPartitionStores, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gitActions } from "./action-definitions.js";
-import { bestTaker, GITHUB_SLOT, pullId } from "./changes.js";
+import { bestTaker, fixInProgress, GITHUB_SLOT, pullId } from "./changes.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { FIX_ENTRY, type gitPullFixes } from "./pull-fixes.js";
-import type { NotesFound, NotesView, notesOpenInput, PullFixes, PullTalk } from "./schemas.js";
+import type { NotesFound, NotesView, notesOpenInput, PullFix, PullFixes, PullTalk } from "./schemas.js";
 import type { gitPulls } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 
@@ -88,7 +88,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       // Whoever does it is turned off here now: it is told once that can be asked again, and holds up no other.
       if (fix === undefined) continue;
       // Whoever does it tells them what it waits for.
-      if (fix?.state === "running" || fix?.state === "waiting") { going = true; continue; }
+      if (fixInProgress(fix)) { going = true; continue; }
       // Nothing was begun: it was refused, or this computer stopped right then.
       const refused = row.refused ?? (fix ? null : { text_key: "git.notes.unbegun" } satisfies GitReadText);
       if (refused) await tell("note-stopped", `${comment_id}:refused`, { text_key: "git.notes.notice.refused", text_args: { number } }, refused, number);
@@ -107,19 +107,22 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     const row: Row = { comment_id: id, repository, number, refused: null, told: false };
     await beforeWrite();
     await stores().write(store => store.save(row));
-    try { await fixes.start(workspaceId, number, { kind: "note", target: id }, beforeWrite, undefined, { plugin_id: watch.executor, role_id: watch.executor_role, title: watch.executor_title }); return true; }
+    const note = { kind: "note", target: id } as const;
+    let fix: Pick<PullFix, "state"> | null;
+    try { fix = await fixes.start(workspaceId, number, note, beforeWrite, undefined, { plugin_id: watch.executor, role_id: watch.executor_role, title: watch.executor_title }); }
     catch (error) {
       // It was turned off just now, or this pull request cannot be read: nothing began and nothing is decided. The next look tries again, and one that can never be read holds up no other.
       const on = stands(watched());
       if (!on || error instanceof ActionError && error.code.startsWith("service.")) { await stores().write(store => store.forget(id)); if (on) return false; throw error; }
       // It had begun, and only its answer was lost.
-      const begun = await fixes.standing(repository, number, { kind: "note", target: id }).catch(() => null);
-      if (begun && begun.state !== "gone") return true;
-      const refused = gitFailureText(error, "git.notes.refused");
-      await stores().write(store => store.save({ ...row, refused: refused.text_args ? refused : { ...refused, text_args: { executor: watch.executor_title } } }));
-      await tellEnds();
-      return false;
+      fix = await fixes.standing(repository, number, note).catch(() => null);
+      if (!fix || fix.state === "gone") {
+        const refused = gitFailureText(error, "git.notes.refused");
+        await stores().write(store => store.save({ ...row, refused: refused.text_args ? refused : { ...refused, text_args: { executor: watch.executor_title } } }));
+      }
     }
+    // start reads the work after subscribing. If it already ended there may be no later change to wake us.
+    return fixInProgress(fix) || tellEnds();
   };
 
   /** GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile. */

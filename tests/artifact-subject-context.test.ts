@@ -9,7 +9,7 @@ import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACT
 import { eventCursorOf, pinnedArtifact, withBody } from "./fixtures/artifacts.js";
 import { keepLibraryVersion, libraryHome, type LibraryVersionInput } from "./fixtures/library-versions.js";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
+import { artifactsActions, artifactsErrors, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { artifactLinkKinds, versionBodyContent } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { libraryBodyUuid, requireArtifactAnalysisRecord } from "@molis-ai/molis-work-module-artifacts";
@@ -171,6 +171,15 @@ test("Artifact subject reads reach an enabled plugin of the same partition on th
   await assert.rejects(read(call), { code: "actions.subject_unavailable" }, "a plugin enabled in this partition reaches artifacts.subject.read");
   await assert.rejects(read({ ...call, project_id: other.project_id }, other), { code: "host.plugin_caller_mismatch" },
     "the same plugin calling into another partition is refused before the handler");
+});
+
+test("a version whose links cannot be read is still read, and says that they are missing", async t => {
+  const f = fixture(t);
+  await f.publish();
+  const { context: whole } = await resolveActionSubject(f.actions, caller, subject());
+  assert.equal(whole.attached_unread, undefined);
+  t.mock.method(f.ledger.query, "list", () => { throw artifactsErrors.links_unread("Plugin links could not be read", { key: "workbench.browser-ui.reference-links-failed" }); });
+  assert.deepEqual((await resolveActionSubject(f.actions, caller, subject())).context, { ...whole, attached_unread: true });
 });
 
 test("Artifact subject uses only exact explicit Goal relations and returns the complete stored projection", async t => {

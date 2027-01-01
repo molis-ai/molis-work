@@ -262,6 +262,8 @@ class GoalDomNode {
   }
   getClientRects() { return [{ width: 10, height: 10 }]; }
   focus() {}
+  scrolled = false;
+  scrollIntoView() { this.scrolled = true; }
   matches(selector: string): boolean { return matchSelector(this, selector); }
   closest(selector: string): GoalDomNode | null {
     for (let cur: GoalDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
@@ -486,6 +488,7 @@ test("GREV-04 the requirement opens its own report template whether added here o
     const { pane } = mounted;
     for (const [label, type] of [["Deliver proofs", "deliver"], ["Check ink", "check"]] as const) {
       pane.querySelector("[data-goal-requirement-progress]")!.click();
+      assert.equal(pane.querySelector('[data-goal-tab="requirements"][aria-pressed="true"]')?.scrolled, true);
       const panel = pane.querySelector('[data-event-panel="requirements"]')!;
       assert.equal(panel.hidden, false);
       const button = panel.querySelectorAll("button").find(entry => entry.textContent === label);

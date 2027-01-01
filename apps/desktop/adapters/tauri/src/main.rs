@@ -326,8 +326,8 @@ fn show_failed_reopen(app: &tauri::AppHandle, home: PathBuf) {
         window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false),
         window.url().ok().as_ref(),
         {
-            let home = home.clone();
-            move || host_log::reveal(&home)
+            let app = app.clone();
+            move || open_log_folder(&app)
         },
     ) {
         native_card_macos::show(card);

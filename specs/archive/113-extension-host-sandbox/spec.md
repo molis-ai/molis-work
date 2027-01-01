@@ -2,7 +2,7 @@
 
 # Batch 113 extension-host sandbox fixes
 
-Target: working security fixes for the three confirmed findings in `out-area1.md` (C-02, C-03, C-09, C-11). The affected paths on `origin/main` at `68a9fbd31d` match this worktree. The [unified permissions spec](../slimming-and-unified-permissions/spec.md#ruling-28) governs credential files, committed withdrawals, and Linux fail-closed launch.
+Target: working security fixes for the three confirmed findings in `out-area1.md` (C-02, C-03, C-09, C-11). The affected paths on `origin/main` at `68a9fbd31d` match this worktree. The [unified permissions spec](../../slimming-and-unified-permissions/spec.md#ruling-28) governs credential files, committed withdrawals, and Linux fail-closed launch.
 
 - Resolve the installation data root from the same reserved account-space directory layout used by the account router. Both OS profiles protect the root and all account Homes. Only the active Home's actual `plugin-packages` directory and the shipped code roots can be exposed for loading. The MCP registration file remains at its existing location inside the protected root because Runtime connection plans and snapshot restore track those files individually.
 - Use the Host's C-03 credential path definition to build the macOS filename rules and select existing Linux mount masks. Add the requested `.key` suffix to that definition. Keep public keys, public certificates, and `.env` templates under the existing matching rules. On Linux, include linked project folders in the launch snapshot and keep the existing fail-closed requirement for `bwrap`. Document which paths a mount snapshot can cover.

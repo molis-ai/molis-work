@@ -14,7 +14,7 @@
 | 30,000 ms 刷新 | 1 | 1 | 仅 w3 |
 | 三条均已缓存后再刷新，或打开没有检查的轮次 | 0 | 0 | 无 |
 
-[请求与回放计数](../../../tests/coding-diagnose-timeline.e2e.test.ts)覆盖三条检查、回放次序不同、其中一条目录不匹配、并发刷新、29,999 毫秒和 30,000 毫秒。[真实 SDK 文件回执](../../../tests/coding-diagnose-after-write.test.ts)核对两份写入及一条缺失编号。[动作归属校验](../../../tests/agent-host-actions.test.ts)覆盖其他安装、项目、操作者和轮次。
+[请求与回放计数](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/tests/coding-diagnose-timeline.e2e.test.ts)覆盖三条检查、回放次序不同、其中一条目录不匹配、并发刷新、29,999 毫秒和 30,000 毫秒。[真实 SDK 文件回执](https://github.com/molis-ai/molis-work/blob/9559afc7c27dd44ef797e36b2abcfc984b0bc68f/tests/coding-diagnose-after-write.test.ts)核对两份写入及一条缺失编号。[动作归属校验](../../../tests/agent-host-actions.test.ts)覆盖其他安装、项目、操作者和轮次。
 
 ## BL-run-terminal-cleanup
 
@@ -29,7 +29,7 @@
 | tripped | stopped，保留护栏原因 | stopped | cancelled，原因 tripped | cancelled |
 | circuit-tripped | stopped，保留连续无进展的原因 | stopped | cancelled，原因 circuit-tripped | cancelled |
 
-[Node adapter 生命周期](../../../tests/prologue-node-start-order.test.ts)用可控终态事件和资源替身观察释放次数及未答请求。[运行视图与长轮询](../../../tests/prologue-run-timing.test.ts)、[原审批调用](../../../tests/prologue-stream.test.ts)、[工作步骤与检查器](../../../tests/prologue-work-waits.test.ts)、[结束观测](../../../tests/observation-agent-events.test.ts)和[浏览器中的消息提示](../../../tests/coding-state-rings.e2e.test.ts)分别覆盖对应消费者。每种终态都在准备完成前到达一次，准备完成后再重复通知。页面、LSP 和项目工作各结算一次。等待检查条件的调用继续按原权限复核，最后一个等待结束后再次核验会被拒绝。仍需核对副作用的轮次保留原有核对状态。
+[Node adapter 生命周期](../../../tests/prologue-node-start-order.test.ts)用可控终态事件和资源替身观察释放次数及未答请求。[运行视图与长轮询](../../../tests/prologue-run-timing.test.ts)、[原审批调用](../../../tests/prologue-stream.test.ts)、[工作步骤与检查器](../../../tests/prologue-work-waits.test.ts)、[结束观测](../../../tests/observation-agent-events.test.ts)和[浏览器中的消息提示](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/tests/coding-state-rings.e2e.test.ts)分别覆盖对应消费者。每种终态都在准备完成前到达一次，准备完成后再重复通知。页面、LSP 和项目工作各结算一次。等待检查条件的调用继续按原权限复核，最后一个等待结束后再次核验会被拒绝。仍需核对副作用的轮次保留原有核对状态。
 
 - **RT-3** 记忆 history 接受非负安全整数 limit 和正安全整数 before_version。先按严格版本上界筛选，再取最后 limit 条，按从旧到新返回。零上限返回空页，非法参数返回 `agent.history_invalid`。[分页与非法值回归](../../../tests/memory-edit-retry.test.ts)
 

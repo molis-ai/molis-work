@@ -6,7 +6,7 @@
 
 安装实现已迁至 Local Host；从源码安装前需运行整体 `pnpm build`：workspace 包按构建记录增量重建，根入口与安装指纹重新生成；需要强制整体重建时用 `pnpm build:clean`。旧构建会被拒绝，已有安装不受这次拒绝影响。当前分发验收、实际 App 升级/恢复和独立 npm 消费证据集中在 [DV4 验收报告](../specs/archive/molis-work-architecture-reorganization/dv4-validation.md)。本机内部包验证不代表 Apple 公证、Intel 实机或公开发布资格。
 
-产品目前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0，所有持久化库与带版本文件固定为干净 v1 基线，无旧 Home 迁移或历史兼容；本机旧开发 Home 可随时删除并干净重建。原 v0.3.0 候选只作历史记录，已发布的 GoalBoard v0.2.0 只有源码。当前试用走下面的仓库构建路径；发布范围与缺口见 [0.1.0 候选记录](releases/v0.1.0.md)。公开安装包发布后，再从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件下载 `macos-arm64`（Apple Silicon）或 `macos-x64`（Intel）DMG，把 Molis Work 拖入 Applications 后启动。App 内含匹配架构的 Node、Molis Work Core 和生产依赖；首次打开才调用同一套 `molis-work install` 服务写入 `~/.molis-work`，随后启动本地 Web，并要你先登录：没有账号打不开工作台，这一次需要联网。它不会在首次启动时创建项目、接入 Runtime、创建 demo 或修改用户项目。
+产品目前处于**开发前阶段（2026-11-26 定）**：产品版本为 0.1.0，内置插件以预装清单里的包摘要识别，详见[版本与发布策略](releases/POLICY.md)。持久化库与带版本文件采用干净的 v1 基线，开发构建不支持迁移旧 Home。试用时请使用独立的 Home。原 v0.3.0 候选只作历史记录，已发布的 GoalBoard v0.2.0 只有源码。当前试用走下面的仓库构建路径；发布范围与缺口见 [0.1.0 候选记录](releases/v0.1.0.md)。公开安装包发布后，再从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件下载 `macos-arm64`（Apple Silicon）或 `macos-x64`（Intel）DMG，把 Molis Work 拖入 Applications 后启动。App 内含匹配架构的 Node、Molis Work Core 和生产依赖；首次打开才调用同一套 `molis-work install` 服务写入 `~/.molis-work`，随后启动本地 Web，并要你先登录：没有账号打不开工作台，这一次需要联网。它不会在首次启动时创建项目、接入 Runtime、创建 demo 或修改用户项目。
 
 开发者可以从仓库运行：
 
@@ -35,6 +35,8 @@ pnpm desktop:start:macos    # 启动已安装 App
 从仓库本地安装请使用 `pnpm install:local`；这个唯一入口会先重新构建，再安装当前内容。直接对带 `src/` 的仓库执行 `molis-work install --source ...` 时，安装器会核对构建指纹，源码与 `dist` 不一致就停止，不会悄悄复制旧构建。release 同时记录内容摘要：版本相同但程序或 Skill 内容变化时会原子刷新，内容完全相同才返回“已经是最新状态”；刷新失败会恢复上一份 release，项目数据不参与替换。
 
 项目使用不可变的 `project_id` 区分，显示名称可以改名或重名；每个项目都有自己的 `molis-work.db` 及按插件隔离的 `libraries/<plugin_uuid>.db` 分区库（个人空间位于 `projects/personal/`）。`projects/catalog.db` 保存项目身份、可选 Session 绑定、workspace 与多个项目的历史关联、可选目录默认（`workspace_default`），以及删除收据；项目库位置从 Home 与 project_id 推导（catalog1），不复制 Goal 事实，也不依赖 Git。MCP 连接支持显式设置 `binding_scope=workspace_default` 以在同目录新 Session 自动衔接，普通选择则记录候选历史。解绑关联不删除项目；删除项目及其 DB 必须单独确认。
+
+如果其他项目仍在使用默认输出文件夹，删除本项目会保留其中的文件，并显示可复制的文件夹路径。详见[项目目录规则](../specs/shared-sources-and-surfaces/spec.md#3-项目目录与默认工作目录)。
 
 旧 Sessions 插件已下线；外部 AI 会话的发现、历史、控制与交接由横向服务 `horizontal/sessions` 承担（`home/home.db` 的 `external_sessions` / `session_*`），不替代实际访问与执行的有效授权。本页安装及 MCP 接入步骤描述现行行为。
 

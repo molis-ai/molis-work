@@ -3,14 +3,19 @@
  * conversation may do now, whichever is less. What the person took back meanwhile ends it for good. The whole Host is closed and opened on the same Home here.
  */
 import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ALL_AGENTS_SUBJECT_KEY } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPrologueConditionCheckers } from "../horizontal/agent-host/dist/adapters/prologue-checkers.js";
-import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
+import { createHostPermissions, homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
+import { AssistantActionPolicies } from "../horizontal/assistant/dist/assistant-requests.js";
+import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { type Call, conversation, type Reply, until, waitFor } from "./fixtures/assistant-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -128,9 +133,10 @@ test("S-27 C-09 what the person refused while no Host ran ends the wait as it st
   assert.ok(c.told().includes("workbench.assistant-notice.waited-revoked"));
 });
 
-for (const how of ["made read-only", "taken out"] as const) for (const restarted of [false, true]) test(`S-27 C-09 a folder that was ${how} and given again${restarted ? " after the Host was started again" : ""} is not looked in for a wait of before`, { timeout: 300_000 }, async t => {
-  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), id = c.project.project_id, folder = join(c.f.home, "work"), other = join(c.f.home, "other");
+for (const how of ["made read-only", "taken out"] as const) for (const restarted of [false, true]) test(`S-27 C-09 a folder that was ${how} and given again${restarted ? " after the Host was started again" : ""} is not looked in for a wait of before, also where another project has it as well`, { timeout: 300_000 }, async t => {
+  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), id = c.project.project_id, folder = join(c.f.home, "work"), other = join(c.f.home, "other"), beside = await c.f.createProject("Another", []);
   await mkdir(other);
+  await addProjectFolder(c.f.web, beside.project_id, folder);
   await c.say("report.txt 到了就读一下。");
   await c.stands(1, "waiting");
   const { web } = restarted ? await c.restarts() : c.f;
@@ -145,10 +151,40 @@ for (const how of ["made read-only", "taken out"] as const) for (const restarted
   assert.deepEqual([last.status, (await c.read()).rounds.length], ["unknown", 1]);
 });
 
+test("S-27 a folder made read-only in another project, or no longer the default one, is still looked in", { timeout: 300_000 }, async t => {
+  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), folder = join(c.f.home, "work"), other = join(c.f.home, "other"), beside = await c.f.createProject("Another", []);
+  await mkdir(other);
+  await addProjectFolder(c.f.web, beside.project_id, folder);
+  await c.say("report.txt 到了就读一下。");
+  await c.stands(1, "waiting");
+  await setProjectFolderAccess(c.f.web, beside.project_id, folder, "read");
+  await setProjectDefaultFolder(c.f.web, c.project.project_id, other);
+  await c.arrives("report.txt");
+  await until("the conversation to go on", async () => (await c.read()).rounds[1]?.phase === "completed", c.look, 90_000);
+});
+
+test("S-27 C-09 a team that is not reached yet, or for a moment not, has refused the Assistant nothing", t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "team-waits-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  ensureStorageSpace(home, teamStorageSpace("https://auth.example.test", "work", "team"));
+  const host = createHostPermissions(home, { partition: () => [], home: () => undefined } as never), policies = new AssistantActionPolicies(() => host.service);
+  t.after(() => host.close());
+  const refused = () => policies.refused("p1", READS);
+  assert.equal(refused(), false, "as the Host starts");
+  const status = { teamId: "team", readOnly: false, projectAccess: [{ projectId: "p1", role: "manager" }] };
+  let current = true;
+  t.after(bindTeamCatalogAuthority(home, { assertCurrent() { if (!current) throw new Error("the account is being refreshed"); }, currentStatus: () => status, readStatus: async () => status } as never));
+  assert.equal(refused(), false);
+  current = false;
+  assert.equal(refused(), false);
+  const event = (capability: string, scopeKey = "home") => policies.concerns({ scopeKey, capability }, "p1", READS);
+  assert.deepEqual([event(permissionOf(READS)), event(permissionOf(READS), "partition:p1"), event(permissionOf(READS), "partition:p2"), event(permissionOf(READS, "one")), event("service:somebody:else")], [true, true, false, false, false]);
+});
+
 /** A round that registers a wait on a query, and the looks at it, with what its conversation's owner keeps written here. */
 async function registering({ kept = true }: { kept?: boolean } = {}) {
-  const ref = { capability_id: "x.get", provider_id: "P" }, rows = new Set<string>(), now = { available: true, throws: false, offered: true };
-  const view = () => ({ capability_id: "x.get", operation: "query", provider: { provider_id: "P" }, availability: { available: now.available }, action: { kind: "query", effect: "read", audiences: ["agent"], permissions: [] } });
+  const ref = { capability_id: "x.get", provider_id: "P" }, rows = new Set<string>(), now = { available: true, code: "actions.plugin_disabled", throws: false, offered: true };
+  const view = () => ({ capability_id: "x.get", operation: "query", provider: { provider_id: "P" }, availability: { available: now.available, ...(now.available ? {} : { code: now.code }) }, action: { kind: "query", effect: "read", audiences: ["agent"], permissions: [] } });
   const client = { discover: async () => now.offered ? [view()] : [], discoverOne: async () => { if (now.throws) throw new Error("it is being started"); return now.offered ? view() : undefined; }, invoke: async () => ({ status: "done" }) };
   let hook: { handler(call: object): Promise<unknown> }, wait: object | undefined;
   const made = () => {
@@ -167,15 +203,18 @@ async function registering({ kept = true }: { kept?: boolean } = {}) {
 }
 
 test("S-27 a query is waited for also where its plugin was being started as the wait was registered; without a record, or for what that round was not given, a look after a restart is refused", async () => {
-  for (const meanwhile of [{ available: false }, { throws: true }]) {
-    const r = await registering();
-    Object.assign(r.now, meanwhile);
-    await r.register();
-    assert.equal(r.rows.size, 1);
-    assert.equal(await r.look(), "available" in meanwhile ? "pending" : "unknown");
-    Object.assign(r.now, { available: true, throws: false });
-    assert.equal(await r.look(), "satisfied");
-  }
+  const off = await registering();
+  off.now.available = false;
+  await off.register();
+  assert.deepEqual([off.rows.size, await off.look()], [1, "pending"]);
+  off.now.available = true;
+  assert.equal(await off.look(), "satisfied");
+  // An account or a server that is gone may never be there again: that is not told as "not yet".
+  Object.assign(off.now, { available: false, code: "actions.connection_unavailable" });
+  assert.equal(await off.look(), "unknown");
+  const unsure = await registering();
+  unsure.now.throws = true;
+  assert.deepEqual([(await unsure.register() as { kind?: string }).kind, unsure.rows.size], ["deny", 0], "what the round could do cannot be told: it is asked to register again");
   const r = await registering();
   await r.register(); r.restart();
   assert.equal(await r.look(), "satisfied");

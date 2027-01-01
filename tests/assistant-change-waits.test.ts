@@ -41,7 +41,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const instructions: string[] = [], rests = new Map<string, readonly string[]>(); let began = START;
   /** As the host does once the person refuses it. */
   const refuse = (name: string) => { s.barred.add(name); for (const [id, names] of rests) rests.set(id, names.filter(one => one !== name)); host.waits.soon("w"); };
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), stands: new Map<string, Standing>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, may: ["a", "b", readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, may: ["a", "b", readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -66,7 +66,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; }, report: (partition, change) => { due.report(partition, [change]); } },
       things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; return s.stands.get(id); } })), awake: () => s.runs,
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => { s.given?.(); return s.may; }, rests_on: { keep: (id, _work, name) => { if (!s.barred.has(name)) rests.set(id, [...rests.get(id) ?? [], name]); }, of: id => rests.get(id) ?? [], drop: id => { rests.delete(id); } },
-      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
+      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES]].map(([kind, plugin]) => { const one = reader(plugin!, kind!, !s.off.has(kind!)); return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
         invoke: async (_reference, input) => {
           s.reads += 1;
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
@@ -365,6 +365,18 @@ test("S-27 C-09 120-4 what came is told only by what the wait rests on: what the
   r.write("note-1", "海报定稿");
   await r.pass(3); await r.pass(31);
   assert.deepEqual([r.records.get(both)?.answer, r.s.ended], [undefined, [any]], "nothing is kept of what was asked about it, and the wait that reads nothing else is over");
+});
+
+for (const to of ["its kind", "one object"] as const) test(`120-4 a plugin that reads a kind by another name since it was updated: a wait for ${to} asks nobody about it and is tried again later, not over and over`, async t => {
+  const r = await rig(t);
+  r.write("n1", "草稿");
+  const id = await r.watch({ waits_for: "报价", kind: "note", ...(to === "one object" ? { id: "n1" } : {}) });
+  r.s.renamed = true;
+  r.write(to === "one object" ? "n1" : "n2", "报价：三万", {});
+  const reads = r.s.reads;
+  await r.pass(3); await new Promise(resolve => setTimeout(resolve, 60));
+  const { problem, answer, pending } = r.records.get(id)!;
+  assert.deepEqual([problem, answer, pending.length > 0, r.asked.length, r.s.reads - reads], ["unreadable", undefined, true, 0, 0]);
 });
 
 test("S-27 120-4 a wait that is refused what it reads before its step waits is over as soon as it does, and giving it again brings nothing back", async t => {

@@ -59,11 +59,13 @@ export class AssistantNotices {
     this.#answeredWaits(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
-    if (before === null || this.#callingOff.has(work.work_id)) return;
+    if (before === null) return;
     const rounds = this.store.rounds(work.work_id);
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
     // What a wait left for them to bring about is told and over by itself (`#askedByWaits`): it stands while they talk of something else.
     this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : undefined);
+    // Nothing is left to wait for because that was called off: no round ended.
+    if (state === "completed" && this.#callingOff.has(work.work_id) && this.#callingOff.get(work.work_id) === rounds.at(-1)?.run_id) return;
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
@@ -97,11 +99,12 @@ export class AssistantNotices {
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
   }
 
-  readonly #callingOff = new Set<string>();
+  /** The latest round of each work something is being called off for. */
+  readonly #callingOff = new Map<string, string | undefined>();
   /** Something it waited for is given up by the platform. That nothing is left to wait for then is no work done: only `text` is told, where there is one, until they have seen it or the work goes on. */
   async calledOff(work: StoredWork, end: () => Promise<boolean>, text?: Extract<AssistantSavedText, { readonly key: string }>): Promise<void> {
     const id = work.work_id;
-    this.#callingOff.add(id);
+    this.#callingOff.set(id, this.store.rounds(id, 1).at(-1)?.run_id);
     try {
       if (!await end()) return;
       if (text) this.store.notices.raise("stuck", workPartition(work), { work_id: id, text }, `${id}:called-off:${this.now().toISOString()}`);

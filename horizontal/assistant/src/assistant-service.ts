@@ -561,7 +561,7 @@ function wireAssistantCollaborators(
       return { open: new Set(waits.map(one => one.change_id)), waiting: new Set(waits.filter(one => one.waiting).map(one => one.change_id)), under_way: !!latest && !agentRoundOver(latest) };
     } });
   continuations.signal.addEventListener("abort", () => changeWaits.close(), { once: true });
-  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, paused, folderAt: (project, path) => ports.folderAt?.(project, path),
+  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, paused, folderAt: (project, path) => ports.folderAt?.(project, path), letGo: (project, folder) => ports.folderLetGo?.(project, folder) ?? false,
     offered: async (work, action) => !!(await (await ports.scopeActions?.(work))?.discover())?.some(view => view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id),
     authority: (work, run_id) => ports.authority(work, { source: "host", goes_on_from: [run_id] }),
     workOf: session_id => {

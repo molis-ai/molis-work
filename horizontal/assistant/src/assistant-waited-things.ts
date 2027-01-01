@@ -5,6 +5,8 @@ import type { StoredWork } from "./assistant-store.js";
 export const BACKGROUND_JOB_KIND = "background_job";
 /** The one word there is for where a thing stands that only comes to be, such as a file. */
 export const PRESENT = "present";
+/** Where it stands cannot be told for the moment, though it is there. */
+export const UNKNOWN = "unknown";
 
 /** How one thing stands as it was just looked at. */
 export interface Standing {
@@ -36,6 +38,7 @@ export interface WaitedThing {
   /**
    * As it stands now; nothing where that cannot be told just now. Throws `forbidden` or `not_found` where this conversation may not know of it, or may no longer.
    * `asked`: a round begins to wait, and may name it as it has it, such as a path in the folder it works in (`folder`). Otherwise `id` is the one it was told by.
+   * `to_read`: what is in it is waited for, so that it has to be readable and not only there.
    */
-  stands(work: StoredWork, id: string, of?: { readonly plugin_id?: string; readonly asked?: { readonly folder?: string } }): Promise<Standing | undefined>;
+  stands(work: StoredWork, id: string, of?: { readonly plugin_id?: string; readonly asked?: { readonly folder?: string }; readonly to_read?: boolean }): Promise<Standing | undefined>;
 }

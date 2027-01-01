@@ -174,7 +174,7 @@ function eachOnce(rows: readonly ChangeRow[]): ObjectChange[] {
   for (const { subject_plugin, subject_kind, subject_id, what, state, revision, at } of rows) {
     const key = JSON.stringify([subject_plugin, subject_kind, subject_id]);
     found.set(key, { subject: { plugin_uuid: subject_plugin, kind: subject_kind, id: subject_id }, what: what === "changed" && found.get(key)?.what === "made" ? "made" : what,
-      ...(state === null ? {} : { state }), ...(revision === null ? {} : { revision }), at });
+      ...(state === null ? {} : { state }), ...(revision === null ? {} : { revision }), ...(found.has(key) ? { more: true as const } : {}), at });
   }
   return [...found.values()];
 }

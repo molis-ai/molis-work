@@ -474,6 +474,11 @@ test("120-4 what the conversation wrote into a file itself is no news to it, and
   file.says("又改", "3", { digest: async () => "theirs" });
   await r.waits.lookAfter(); await r.pass(3);
   assert.equal(r.asked.length, 2);
+  await r.pass(31);
+  // Both told for another conversation that waits for it, and handed over as one.
+  for (const [text, revision, digest] of [["再改", "4", "theirs"], ["再改，改了错字", "4b", "mine"]] as const) { file.says(text, revision, { digest: async () => digest }); r.due.report(PROJECT, [{ subject: file.subject, revision }]); }
+  await r.pass(3);
+  assert.equal(r.asked.length, 3);
 });
 
 test("120-4 how a thing stood as somebody began to wait for it is told to nobody: only what becomes of it is, and that is nothing that came for who waits for anything in the project", async t => {
@@ -551,6 +556,13 @@ test("120-4 another tool's session is waited for until it says more and stops, o
   assert.equal(answerOf(r, last), undefined);
   stands(9, "stopped"); await look();
   assert.equal(answerOf(r, last), "arrived");
+  // Where it stood could not be told as the wait began: at work, its end is what is waited for; at rest already, it is nothing new.
+  for (const [found, answer] of [["working", "arrived"], ["stopped", undefined]] as const) {
+    stands(9, "unknown");
+    const untold = await watch();
+    for (const state of ["unknown", found, "stopped"] as const) { stands(9, state); await look(); }
+    assert.equal(answerOf(r, untold), answer, found);
+  }
 });
 
 test("120-4 what had come and was not so any more as it was to be told is told once it comes again, though it is the same as before", async t => {

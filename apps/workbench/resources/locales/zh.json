@@ -15152,6 +15152,7 @@
     "workbench.package-install-card.keep-like-others": "与其他插件相同：可在「设置 › 插件」中查看、停用或卸载。",
     "workbench.package-install-card.keep-agreed": "之前同意的权限保持不变，不再重复询问",
     "workbench.package-install-card.keep-data": "试用期间保存的数据会完整保留，无需迁移。",
+    "workbench.package-install-card.keep-shut-out": "{projects}里以前的内容，这个版本读不了。转为正式后，在那里打不开。",
     "workbench.package-install-card.keep": "转为正式插件",
     "workbench.package-install-card.keep-later": "继续试用",
     "workbench.package-install-card.not-kept": "未能转为正式插件",

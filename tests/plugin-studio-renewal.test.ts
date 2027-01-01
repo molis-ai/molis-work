@@ -70,7 +70,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     theirsDone: async () => { for (const end = Date.now() + 10_000; drafts.elsewhere(build_uuid);) { assert.ok(Date.now() < end, "what the outside tool asked for is done"); await new Promise(resolve => setImmediate(resolve)); } },
     /** Writes a line that leaves the build as it was. */
     remark: async () => { const before = drafts.version(build_uuid); await appendFile(join(drafts.folders(build_uuid).draft, "src/index.ts"), "\n// Said for whoever reads it.\n"); assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true); assert.equal(drafts.version(build_uuid), before); },
-    installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
+    installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null; found: string | null } }>("drafts.get", { build_uuid })).installed };
 }
 /** Lets what was started after the answer come to where it would have acted. */
 const later = async () => { for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -171,6 +171,23 @@ test("whoever makes a version hears that it cannot take the other one's place as
   given.trial = false;
   await tested();
   assert.deepEqual(h.done, ["rehearsed", "rehearsed", "rehearsed"]);
+});
+
+test("what was found as the latest build was tried in the place of one that is kept for good is there to read before the person puts it in", async t => {
+  const given = { trial: false, rehearsal: { ok: true, alike: false, reason: "The imported table goes in once more." } }, h = await studio(t, given), found = async () => (await h.installed()).found;
+  assert.equal(await found(), null, "nobody tried it");
+  await h.call("sandbox.test", { build_uuid: h.build_uuid });
+  assert.deepEqual([await found(), await found(), h.done], ["The imported table goes in once more.", "The imported table goes in once more.", ["rehearsed"]], "reading it tries nothing");
+  // What the person tries is tried again as the work ends, and told then.
+  given.trial = true;
+  await h.call("sandbox.test", { build_uuid: h.build_uuid });
+  assert.equal(await found(), null);
+  given.trial = false;
+  await h.change();
+  assert.equal(await found(), null, "another build is another one");
+  given.rehearsal = { ok: true, alike: true, reason: "" };
+  await h.call("sandbox.test", { build_uuid: h.build_uuid });
+  assert.equal(await found(), null);
 });
 
 test("one that asks for more waits for the person's sheet; another build leaves that behind", async t => {

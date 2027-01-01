@@ -33,13 +33,16 @@ export async function studioHome(t: TestContext, homeDirectory?: string) {
     assert.deepEqual(build.errors, []);
     return draft;
   };
-  /** `trial`: only to try, as what the draft of this name makes. */
-  const install = async (bundle: PluginPackageBundle, trial?: { readonly ref: string }) => {
+  /** A page of the person's that hands over packages, and what the Host answers the sheet it draws beside it. */
+  const opened = async () => {
     const base = `/projects/${PERSONAL_SPACE_PROJECT_ID}`, answer = async <T>(response: Response) => { assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
     const { page_id } = await answer<{ page_id: string }>(await f.request(base + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: maker.id } }));
-    const sheet = (body: unknown) => f.request(base + "/api/host/plugin-page-install", { method: "POST", headers: { "x-molis-context-page": page_id }, body });
-    const { preview_id } = await answer<{ preview_id: string }>(await sheet({ operation: "preview", bundle, ...(trial ? { trial } : {}) }));
-    await answer(await sheet({ operation: "confirm", preview_id }));
+    return async <T>(body: unknown) => answer<T>(await f.request(base + "/api/host/plugin-page-install", { method: "POST", headers: { "x-molis-context-page": page_id }, body }));
+  };
+  /** `trial`: only to try, as what the draft of this name makes. */
+  const install = async (bundle: PluginPackageBundle, trial?: { readonly ref: string }) => {
+    const sheet = await opened(), { preview_id } = await sheet<{ preview_id: string }>({ operation: "preview", bundle, ...(trial ? { trial } : {}) });
+    await sheet({ operation: "confirm", preview_id });
   };
   const installed = (plugin: string, capability_id: string, input: unknown = {}, space: { readonly project_id: string; readonly reference: typeof personal.reference } = personal) => f.host.actionClient(space.reference).invoke({ ...person(space.project_id), permissions: ["signin:read", "signin:write", "expenses:read", "expenses:write", "money:read", "money:write", "files:read", "files:write"] }, { capability_id, provider_id: plugin }, input);
   const run = (draft: StudioDraft, capability_id: string, input: unknown = {}, plugin_uuid?: string) =>
@@ -47,5 +50,5 @@ export async function studioHome(t: TestContext, homeDirectory?: string) {
   /** From here on a call of the team's is made in a round of this draft's. */
   let speaking: string | undefined, qa = false;
   t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: qa ? { role_id: "qa", session_id: "qa" } : null });
-  return { f, asked, model, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
+  return { f, asked, model, drafts, studio, built, opened, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
 }

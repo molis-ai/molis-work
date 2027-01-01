@@ -252,24 +252,14 @@ async function committedPull(refuse: () => ActionError) {
   } catch (error) { store.close(); rmSync(home, { recursive: true, force: true }); throw error; }
 }
 
-// RAC-1210 BL-801: a pull that committed and then failed in a judgment reports that failure; the guard must not read the pull's own source write as an edit.
-test("RAC-1210 a judgment that fails after the pull committed reports its own failure and keeps the committed rows", { timeout: 15_000 }, async () => {
+test("RAC-1210 RAC-1211 a failed judgment keeps the committed rows and the same key replays that run", { timeout: 15_000 }, async () => {
   const pull = await committedPull(() => new ActionError("actions.execution_failed", "判断失败", { text_key: "" }));
+  const sync = () => pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-replay" });
   try {
-    await assert.rejects(
-      pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-failed" }),
-      { code: "actions.execution_failed" },
-    );
-    assert.deepEqual(pull.snapshot(), pull.committed(), "the source, the item and the terminal run are the pull's own writes, nothing more");
-  } finally { pull.close(); }
-});
-
-// RAC-1211 BL-801: a pull that committed but failed in its judgments replays its terminal run under the same key instead of pulling again.
-test("RAC-1211 a pull whose judgment failed after the commit replays its terminal run under the same key", { timeout: 15_000 }, async () => {
-  const pull = await committedPull(() => new ActionError("actions.execution_failed", "判断失败", { text_key: "" }));
-  try {
-    await assert.rejects(pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-replay" }), { code: "actions.execution_failed" });
-    const replay = await pull.service.sync(pull.source.source_id, { idempotencyKey: "committed-judgment-replay" });
+    // BL-801: The pull's own source write must not mask the judgment failure as an edit.
+    await assert.rejects(sync(), { code: "actions.execution_failed" });
+    assert.deepEqual(pull.snapshot(), pull.committed(), "only the pull's own writes remain before replay");
+    const replay = await sync();
     assert.deepEqual([replay.replayed, replay.created, pull.pulls()], [true, 0, 1]);
     assert.deepEqual(pull.snapshot(), pull.committed());
   } finally { pull.close(); }

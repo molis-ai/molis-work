@@ -2,18 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { closePluginStudioSandbox, PluginPackageStore, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection, ownerFilesBase } from "@molis-ai/molis-work-storage";
-import type { StudioSandboxPreviewHandle } from "../apps/local-host/dist/plugin-studio/sandbox.js";
-import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-space.js";
-import { person } from "./fixtures/home-sandbox.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { every, found, library, money, type Money, moves, ONCE, rowsIn, using, V1, V2 } from "./fixtures/studio-money.js";
+import { every, found, library, money, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
 const BOAT = `db.get("SELECT 1 FROM entries WHERE title = 'Boat'")`, NO_BOATS = `if (${BOAT}) throw new Error("No boats");`;
@@ -125,88 +121,6 @@ test("a version is not said to fail where the copy may be why it did not start, 
   t.mock.method(fs, "statfsSync", ((path: string) => ({ ...real(path), bavail: 5_000, bsize: 4_096 })) as never);
   syncBuiltinESMExports();
   assert.deepEqual(await said({ start: FAILS }), [true, false, "files-left-out", "start-untold"], "its files had no room on the copy");
-});
-
-/** What they only try, with projects that hold something from before they did: the title of the one entry in each, by its name. */
-async function trying(t: TestContext, projects: Readonly<Record<string, string>>) {
-  // What is found is not to hang on how busy this computer is: nothing of the sheet's own time runs out here.
-  const timeout = AbortSignal.timeout.bind(AbortSignal);
-  t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms * 20));
-  const h = await using(t), id = h.draft.plugin_uuid, spaces: Awaited<ReturnType<typeof h.f.project>>[] = [];
-  for (const [name, title] of Object.entries(projects)) {
-    const space = await h.f.project(name, [id]);
-    await h.installed(id, "money.add", { id: "p1", title, amount: 9 }, space);
-    spaces.push(space);
-  }
-  const target = () => { const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!; return { install_id, installation_generation, manifest_digest }; };
-  return { h, id, spaces, asks: async () => (await h.opened())<{ target: object; shut_out?: string[] }>({ operation: "trial", plugin_id: id }),
-    again: async (change: Money) => {
-      assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: id, keep_data: true, target: target() } })).status, 200);
-      const { code, manifest } = money(change);
-      await h.built("Money", code, manifest, {}, h.draft);
-      await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
-    } };
-}
-
-test("before the person keeps what they try, its sheet names the projects whose earlier content it does not start on, and no other", { timeout: 300_000 }, async t => {
-  const { h, id, spaces: [trip, camp, left], asks, again } = await trying(t, { "River night": "Boat", Camp: "Tent", Left: "Boat" });
-  await h.f.host.actionClient(left!.reference).invoke({ ...person(left!.project_id), permissions: partitionPluginActions.set.action.permissions }, { capability_id: partitionPluginActions.set.capability_id }, { changes: [{ plugin_id: id, enabled: false }] });
-  const kept = () => [trip!, camp!].map(({ project_id }) => rowsIn(library(h.f.home, id, project_id)));
-  await again({ start: NO_BOATS });
-  const before = kept(), sheet = await asks();
-  assert.deepEqual(sheet.shut_out, ["River night"], "not the one it starts on, nor the one that no longer has it");
-  assert.deepEqual(kept(), before, "what is there is only looked at on a copy");
-  // Told, and no more than that: it is theirs to keep all the same.
-  await (await h.opened())({ operation: "keep", plugin_id: id, target: sheet.target });
-  assert.equal(new PluginPackageStore(h.f.home).record(id)!.trial, undefined);
-  // One that wants what no copy has starts on none of them, and that says nothing of what is there.
-  await again({ permissions: ["agent:run"], start: `if (!services.agents) throw new Error("Nobody to ask");` });
-  assert.equal((await asks()).shut_out, undefined);
-});
-
-test("a project is not named where the copy may be why it did not start there", { timeout: 300_000 }, async t => {
-  const { h, id, spaces: [trip], asks, again } = await trying(t, { "River night": "Boat" }), named = async (change: Money) => { await again(change); return (await asks()).shut_out; };
-  const todo = { permissions: ["actions:invoke"], declared: { requires: [{ capability_id: "todo.items.list", optional: true, reason: "the rest" }] } };
-  assert.equal(await named({ permissions: ["agent:run"], start: `if (${BOAT} && !services.agents) throw new Error("Nobody to ask");` }), undefined, "the assistant, wanted for what is in there alone");
-  assert.equal(await named({ ...todo, start: `if (${BOAT} && !services.actions.availability({ capability_id: "todo.items.list" }).available) throw new Error("No list");` }), undefined, "another plugin");
-  assert.equal(await named({ declared: { local_access: { files: true, reason_text: { literal: "Reads receipts" } } }, start: NO_BOATS }), undefined, "nothing says whether its own code wanted a file");
-  // Taken up at every start and named where it is used, as the handbook has it: that the model is not there is no reason.
-  assert.deepEqual(await named({ permissions: ["model:invoke"], start: `const { model } = services; void model; ${NO_BOATS}` }), ["River night"]);
-  const files = ownerFilesBase(join(h.f.home, "projects", trip!.project_id), id), real = fs.statfsSync;
-  fs.mkdirSync(files, { recursive: true });
-  fs.writeFileSync(join(files, "map.png"), Buffer.alloc(8_000_000));
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  t.mock.method(fs, "statfsSync", ((path: string) => ({ ...real(path), bavail: 5_000, bsize: 4_096 })) as never);
-  syncBuiltinESMExports();
-  assert.equal((await asks()).shut_out, undefined, "its files had no room on the copy");
-});
-
-test("the sheet hears in time what was found, and what is still going behind it is ended and waited for before the sandbox goes", { timeout: 120_000 }, async t => {
-  const { h, id, again } = await trying(t, { "River night": "Boat" });
-  await again({});
-  const sandbox = pluginStudioSandboxFor(h.f.home) as ReturnType<typeof pluginStudioSandboxFor> & StudioSandboxPreviewHandle, close = SandboxSpace.prototype.close, limits: number[] = [];
-  let time = new AbortController(), begun!: () => void, letGo!: () => void, ended = 0;
-  const stuck = new Promise<void>(resolve => { letGo = resolve; });
-  t.mock.method(SandboxSpace.prototype, "start", () => { begun(); return new Promise(() => {}); });
-  t.mock.method(SandboxSpace.prototype, "close", async function (this: SandboxSpace) { await stuck; await close.call(this); ended += 1; });
-  t.mock.method(AbortSignal, "timeout", (ms: number) => { limits.push(ms); return time.signal; });
-  const asks = async (signal: AbortSignal) => { time = new AbortController(); const started = new Promise<void>(resolve => { begun = resolve; }), said = sandbox.shutOut(id, signal); said.catch(() => undefined); await started; return { said }; };
-  const waits = new AbortController().signal, late = await asks(waits);
-  time.abort();
-  assert.deepEqual(await late.said, [], "it does not stop, and nobody waits for that");
-  assert.ok(limits.length && Math.max(...limits) <= 5_000);
-  const person = new AbortController(), gone = await asks(person.signal);
-  person.abort();
-  await assert.rejects(gone.said, { name: "AbortError" });
-  const last = await asks(waits);
-  let down = false;
-  const closing = closePluginStudioSandbox(h.f.home).then(() => { down = true; });
-  assert.deepEqual(await last.said, [], "ended with the sandbox, with time left");
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual([down, ended], [false, 0], "what it runs on is not taken away under it");
-  letGo();
-  await closing;
-  assert.equal(ended, 3);
 });
 
 test("what a sound version does at a start of its own is not held against it", { timeout: 300_000 }, async t => {

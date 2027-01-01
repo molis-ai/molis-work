@@ -1,5 +1,6 @@
 import type { AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderRecordPath, renderRecordTabs, renderStepWork, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindReadingChanges, putRecord } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { el } from "./stage.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { Api, Host, ReadText, Session } from "./types.js";
@@ -102,9 +103,9 @@ function createStepWorkDrawer(
       : who?.kind === "session" && who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id) || session.view?.work.character?.title || say("workbench.common.assistant");
     // The way to that plugin's page stands right under this, with the part itself. One taken back has none.
     const part = child && !child[2] ? session.view?.delegated?.find(one => one.work_id === child[0] && !one.taken_back) : undefined;
-    const html = work!.read || work!.failed ? renderStepWork({ who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work!.read ? { work: work!.read } : {}), ...(work!.failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
+    const html = work!.read || work!.failed ? renderStepWork({ title: task.title, who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work!.read ? { work: work!.read } : {}), ...(work!.failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
     if (done.dataset.drawn !== html) {
-      done.dataset.drawn = html; done.innerHTML = html;
+      done.dataset.drawn = html; putRecord(done, html, task.id);
       done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { work = undefined; onReady(); });
     }
     done.hidden = !html;
@@ -200,6 +201,8 @@ export function taskRecords(options: TaskRecordOptions) {
   const head = panel.querySelector<HTMLElement>("[data-assistant-head]")!;
   head.prepend(tabs);
   const placed = el("div", "assistant-placed"), done = el("div", "assistant-step-work");
+  const outputs = bindReadingChanges(done);
+  signal.addEventListener("abort", () => outputs.dispose(), { once: true });
   thread.before(path, done, placed, message);
   placed.addEventListener("click", event => {
     const id = placed.dataset.placedTask;

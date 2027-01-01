@@ -332,6 +332,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL} .assistant-side[data-task-list] .info-pane { display:none }
   .assistant-board { flex:1; min-height:0; padding:4px 8px 8px 14px; overflow:auto; overscroll-behavior:contain }
   .assistant-board-tabs,.assistant-record-path,.assistant-step-work { flex:none; min-width:0 }
+  .assistant-step-work { max-height:45vh; overflow:auto }
   .assistant-board-tabs { margin:-2px 4px 2px }
   .assistant-board-tabs:not([hidden]):has([data-terminal-split]) { display:flex; align-items:center; justify-content:space-between }
   /* The terminal is only itself: no ground, frame, caption or ring. It stands on the page it is in. */

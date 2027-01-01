@@ -23,7 +23,7 @@ test("changed files are some words of the line: how many, the lines they gained 
   const { line: said, html } = ending(ended(files), { lines });
   assert.match(said[0]!, /^3 个文件 \+24 −6$/);
   assert.deepEqual([...html.matchAll(/data-coding-file="([^"]+)"/g)].map(found => found[1]), ["src/app.ts", "src/new.ts", "README.md"]);
-  assert.match(html, /src\/app\.ts<\/b><\/span><span class="mw-turn-end__value">\+20 −6</);
+  assert.match(html, /src\/app\.ts<\/b><\/span><span class="mw-did__value">\+20 −6</);
   assert.match(html, /data-made-changes="change:r1@3:0"/, "another write is another change: an open one is not shown as the new");
   assert.doesNotMatch(html, /data-opens-along/); assert.match(ending(ended([files[0]!])).html, /data-opens-along/, "one file is shown as soon as it is asked for");
   assert.equal(readRound(ended(files)).made[0]!.counts, undefined, "lines not read yet are not said as nought");

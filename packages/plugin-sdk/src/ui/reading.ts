@@ -152,17 +152,17 @@ export interface MwEndRow {
 
 const plainCounts = ({ added, removed }: { readonly added: number; readonly removed: number }) => [...(added ? [`+${added}`] : []), ...(removed ? [`−${removed}`] : [])].join(" ");
 const toBehind = ({ id, along }: MwEndBehind): Attrs => ({ "data-made-changes": id, "aria-expanded": "false", "aria-controls": id, ...(along ? { "data-opens-along": "" } : {}) });
-const behindHtml = (behind: MwEndBehind | undefined) => behind ? `<div class="mw-turn-end__behind" id="${escapeHtml(behind.id)}" hidden>${behind.html ?? ""}</div>` : "";
+const behindHtml = (behind: MwEndBehind | undefined) => behind ? `<div class="mw-did__behind" id="${escapeHtml(behind.id)}" hidden>${behind.html ?? ""}</div>` : "";
 /** Words that open something are a button; words with nothing behind them are words. */
 const pressed = (className: string, html: string, { behind, open }: { readonly behind?: MwEndBehind | undefined; readonly open?: Attrs | undefined }, more: Attrs = {}) => behind || open
   ? `<button type="button" class="${className}"${renderAttrs({ ...(behind ? toBehind(behind) : {}), ...open, ...more })}>${html}</button>` : `<span class="${className}"${renderAttrs(more)}>${html}</span>`;
 
-/** Files or commands, one a row with what each came to in a column of its own; what is behind a row opens under it. */
+/** Files or commands, one a row with what each came to in a column of its own; what is behind a row opens under it. The rules are `DONE_LIST_STYLES`. */
 export function renderEndList(rows: readonly MwEndRow[]): string {
-  return `<ul class="mw-turn-end__list">${rows.map(row => {
+  return `<ul class="mw-did">${rows.map(row => {
     const value = [row.counts ? plainCounts(row.counts) : "", row.value ?? ""].filter(Boolean).join(" ");
-    return `<li${renderAttrs(row.attrs ?? {})}>${pressed("mw-turn-end__row", `<span class="mw-turn-end__what"${row.code ? " data-code" : ""}><b translate="no">${escapeHtml(row.name)}</b>${row.note ? `<small>${escapeHtml(row.note)}</small>` : ""}</span>`
-      + `<span class="mw-turn-end__value"${row.failed ? " data-failed" : ""}>${escapeHtml(value)}</span>`, row)}${behindHtml(row.behind)}</li>`;
+    return `<li${renderAttrs(row.attrs ?? {})}>${pressed("mw-did__row", `<span class="mw-did__what"${row.code ? " data-code" : ""}><b translate="no">${escapeHtml(row.name)}</b>${row.note ? `<small>${escapeHtml(row.note)}</small>` : ""}</span>`
+      + `<span class="mw-did__value"${row.failed ? " data-failed" : ""}>${escapeHtml(value)}</span>`, row)}${behindHtml(row.behind)}</li>`;
   }).join("")}</ul>`;
 }
 

@@ -152,6 +152,13 @@ export const CODING_STYLES = `
 [data-coding-workbench][data-coding-tabs] .coding-identity { flex:none; }
 [data-coding-workbench][data-coding-tabs] .coding-identity-copy { display:none; }
 .coding-record-path { flex:none; box-sizing:border-box; padding-block:8px 0; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
+/* What was done at a step leads its record. Over, it is the whole of it; under way, or with a conversation of its own, that goes on below. */
+.coding-record-work { max-height:45vh; overflow:auto; padding-block:12px; }
+[data-coding-workbench][data-coding-showing=step] .coding-record-work { flex:1 1 auto; max-height:none; min-height:0; padding-block:16px 40px; }
+.coding-step-verdict { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:28px; }
+.coding-step-verdict .mw-btn--ghost { border-color:transparent; background:none; box-shadow:none; color:var(--muted); font-weight:400; }
+.coding-step-verdict .mw-btn--ghost:hover { color:var(--ink); }
+.coding-step-verdict__notes { color:var(--ink); font-size:14px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
 .coding-record { display:none; flex:1 1 auto; min-height:0; padding-block:16px 32px; padding-inline:var(--mw-page-insets,24px); outline:none; }
 .coding-record > * { max-width:var(--coding-reading); margin-inline:auto; }
 .coding-record-child { flex:1 1 auto; min-height:0; }
@@ -162,7 +169,7 @@ export const CODING_STYLES = `
 .coding-record-child .mw-subtask__context { box-sizing:border-box; margin-block:0; margin-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); padding:8px 0; background:none; }
 .coding-record-child .mw-subtask__context:not(:has([data-subtask-action])) { display:none; }
 .coding-record-child .mw-subtask__thread { padding-block:16px 32px; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
-[data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
+[data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board],[data-coding-showing=step]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
 [data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
 [data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
 [data-coding-workbench][data-coding-showing=round] [data-coding-turns] > :not([data-record-item]) { display:none; }

@@ -136,9 +136,9 @@ export interface ReadingChanges {
 
 /**
  * What is behind a row or a word of a turn (`data-made-changes`) opens under it and leaves the focus on what was pressed. Read once; a read that failed
- * says so there, and the next press asks again. Of the words of one line only one stands open.
+ * says so there, and the next press asks again. Of the words of one line only one stands open. Without `changes` everything is there already.
  */
-export function bindReadingChanges(root: HTMLElement, changes: ReadingChanges): { dispose(): void } {
+export function bindReadingChanges(root: HTMLElement, changes?: ReadingChanges): { dispose(): void } {
   const lifetime = new AbortController(), reads = new Map<Element, AbortController>();
   const label = (button: HTMLElement, open: boolean) => { const slot = button.querySelector("[data-slot=button-label]"); if (slot) slot.textContent = (open ? button.dataset.closeLabel : button.dataset.openLabel) ?? ""; };
   root.addEventListener("click", event => {
@@ -148,13 +148,13 @@ export function bindReadingChanges(root: HTMLElement, changes: ReadingChanges): 
     if (!region) return;
     const show = (open: boolean) => { button.setAttribute("aria-expanded", String(open)); label(button, open); };
     const open = button.getAttribute("aria-expanded") !== "true";
-    if (open) changes.opening?.(button);
+    if (open) changes?.opening?.(button);
     if (open && button.dataset.oneAtATime !== undefined) for (const other of button.parentElement!.querySelectorAll<HTMLElement>(":scope > [data-made-changes][aria-expanded=true]")) other.click();
     region.hidden = !open;
     show(open);
     if (open) region.querySelector<HTMLElement>("[data-opens-along][aria-expanded=false]")?.click();
     if (!open) { reads.get(region)?.abort(); reads.delete(region); return; }
-    if (region.childNodes.length && region.dataset.failed === undefined) return;
+    if (!changes || region.childNodes.length && region.dataset.failed === undefined) return;
     const read = new AbortController(), signal = AbortSignal.any([lifetime.signal, read.signal]);
     reads.set(region, read);
     delete region.dataset.failed;
@@ -170,4 +170,15 @@ export function bindReadingChanges(root: HTMLElement, changes: ReadingChanges): 
     signal.addEventListener("abort", () => { if (region.getAttribute("aria-busy")) { region.removeAttribute("aria-busy"); region.replaceChildren(); } }, { once: true });
   }, { signal: lifetime.signal });
   return { dispose() { lifetime.abort(); reads.clear(); } };
+}
+
+/**
+ * Puts a record that is drawn whole (`renderStepWork`) in its place: what the person had opened of it is open again. `of`: whose record it is; for another
+ * one, what opens together with it does (`along`).
+ */
+export function putRecord(place: HTMLElement, html: string, of: string): void {
+  const open = new Set(Array.from(place.querySelectorAll<HTMLElement>("[data-made-changes][aria-expanded=true]"), button => button.dataset.madeChanges)), fresh = place.dataset.recordOf !== of;
+  place.dataset.recordOf = of;
+  place.innerHTML = html;
+  for (const button of place.querySelectorAll<HTMLElement>("[data-made-changes]")) if (fresh ? button.dataset.opensAlong !== undefined : open.has(button.dataset.madeChanges)) button.click();
 }

@@ -4008,21 +4008,14 @@
     "common.board.go-on-words": "Continue with the remaining steps on the task board.",
     "common.board.go-on-checked": "The user has reported the result. Continue from there.",
     "common.board.work.label": "Activity for this step",
-    "common.board.work.who": "Performed by {who}",
-    "common.board.work.files": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} file changed",
-        "other": "{count} files changed"
-      }
-    },
-    "common.board.work.commands": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} command run",
-        "other": "{count} commands run"
-      }
-    },
+    "common.board.work.files": "Changed",
+    "common.board.work.commands": "Ran",
+    "common.board.work.did": "Did",
+    "common.board.work.said": "It says",
+    "common.board.work.yours": "You",
+    "common.board.work.helper-wrote": "Written by a sub-task",
+    "common.board.work.helper-ran": "Run by a sub-task",
+    "common.board.work.done-but": "It says this is done, but {commands} failed.",
     "common.board.work.none": "No files were changed and no commands were run.",
     "common.board.work.elsewhere": "This step ran in {plugin}. View the details in {plugin}.",
     "common.board.work.elsewhere-unseen": "Part of this step ran in another plugin and can’t be displayed here.",

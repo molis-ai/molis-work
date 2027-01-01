@@ -10,6 +10,20 @@ export function activeLeafSteps<T extends { readonly id: string; readonly parent
   return nodes.filter(node => !parentIds.has(node.id) && !node.skipped && !node.scope_removed);
 }
 
+/** A step of a plan by its first id on the conversation's board: done again, it has another (`rerun--<step>--<n>`), and is still that step. Any other task is only itself. */
+export function stepOfTask(task: string): string {
+  const [, plan, local = ""] = /^(plan-\d+)\.(.+)$/u.exec(task) ?? [];
+  return plan ? `${plan}.${/^rerun--(.+)--\d+$/u.exec(local)?.[1] ?? local}` : task;
+}
+
+/**
+ * What the person made of a step: kept beside what was reported of it, and never changing it. It is of one handling of the step (`task`, `generation`):
+ * done again, the step waits for another.
+ */
+export interface StepVerdict { readonly status: "accepted" | "needs-work"; readonly notes: string; readonly task: string; readonly generation: number; readonly actor: string; readonly at: string }
+/** Where only a plan's own record is at hand, which has no generations: nothing was reported of the step since. */
+export const verdictStands = ({ at }: Pick<StepVerdict, "at">, { reports }: { readonly reports: readonly { readonly at_ms?: number }[] }): boolean => (reports.at(-1)?.at_ms ?? 0) <= Date.parse(at);
+
 // Merged from plan-content.ts
 /**
  * Coding's own estimate scale: a positive Fibonacci integer (1, 2, 3, 5, 8, 13, 21, 34, 55, ...). The platform takes any positive number

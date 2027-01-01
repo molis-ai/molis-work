@@ -5,10 +5,10 @@ import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodi
 import { isCheckReceipt, capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView } from "./rounds.js";
 import { checkWords, ownCheckLines, uncheckedLines } from "./round-checks.js";
-import { activeLeafSteps } from "./active-steps.js";
+import { activeLeafSteps, stepOfTask, verdictStands, type StepVerdict } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext, PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginPrivateStorage, PluginStartContext, PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
@@ -245,7 +245,7 @@ export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: s
 /** Evidence captured when the report is saved, never a live task ledger. */
 export interface CodingReportSteps {
   board?: AgentStepBoard;
-  verdicts: Record<string, CodingStepVerdict>;
+  verdicts: Record<string, StepVerdict>;
   unavailable_reason?: string;
 }
 
@@ -301,10 +301,9 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
       if (!node.reports.length) lines.push(codingText("coding.report.doc.step-no-reports"));
     }
     if (verdict) {
-      const current = verdict.taskboard_id === board?.taskboard_id && verdict.board_version === board?.version;
+      const current = node !== undefined && verdictStands(verdict, node);
       lines.push(current ? codingText(verdict.status === "accepted" ? "coding.report.doc.verdict-accepted" : "coding.report.doc.verdict-rework")
         : codingText(verdict.status === "accepted" ? "coding.report.doc.verdict-past-accepted" : "coding.report.doc.verdict-past-rework"),
-        codingText("coding.report.doc.verdict-version", { revision: String(verdict.revision), report: `${verdict.taskboard_id} v${verdict.board_version}` }),
         codingText("coding.report.doc.verdict-actor", { actor: verdict.actor, at: verdict.at }), verdict.notes || codingText("coding.report.doc.verdict-no-notes"));
     } else lines.push(codingText(evidence.unavailable_reason ? "coding.report.doc.verdict-unverifiable" : "coding.report.doc.verdict-none"));
     sections.push(literal(lines.join("\n")));
@@ -320,14 +319,19 @@ interface CodingRoundPlan {
   error: string | null;
   board?: AgentStepBoard;
   board_error?: string;
-  verdicts?: Record<string, CodingStepVerdict>;
+  verdicts?: Record<string, StepVerdict>;
 }
 
-export interface CodingStepVerdict {
-  revision: number; status: "accepted" | "needs-work"; notes: string;
-  taskboard_id: string; board_version: number; actor: string; at: string;
+const stepVerdictKey = (session: string, task: string) => `step-verdict:${session}:${stepOfTask(task)}`;
+/** What the person made of a step of the conversation's board, as it was last said. */
+export function readStepVerdict(storage: PluginPrivateStorage, session: string, task: string): StepVerdict | undefined {
+  const saved = storage.get(stepVerdictKey(session, task));
+  return typeof saved === "string" ? JSON.parse(saved) as StepVerdict : undefined;
 }
-export const stepVerdictKey = (session: string, run: string, step: string) => `step-verdict:${session}:${run}:${step}`;
+/** `null`: they took it back. */
+export const saveStepVerdict = (storage: PluginPrivateStorage, session: string, task: string, verdict: StepVerdict | null): void => {
+  if (verdict) storage.set(stepVerdictKey(session, task), JSON.stringify(verdict)); else storage.delete(stepVerdictKey(session, task));
+};
 
 /** Resolve only this session's original frozen references, never its newer draft. */
 export function codingRoundPlans(context: PluginStartContext, sessionId: string, runs: readonly AgentRunView[]): CodingRoundPlan[] {
@@ -339,10 +343,10 @@ export function codingRoundPlans(context: PluginStartContext, sessionId: string,
       const frozen = run.frozen.execution_plan;
       const original = frozen && frozen.source.version_uuid === material.source_version_uuid
         && JSON.stringify(frozen.steps) === JSON.stringify(executionSteps(plan.content));
-      const verdicts: Record<string, CodingStepVerdict> = {};
+      const verdicts: Record<string, StepVerdict> = {};
       if (original && run.step_board) for (const node of run.step_board.nodes) {
-        const saved = context.services!.storage!.get(stepVerdictKey(sessionId, run.ref.run_id, node.id));
-        if (typeof saved === "string") verdicts[node.id] = JSON.parse(saved);
+        const said = readStepVerdict(context.services!.storage!, sessionId, `plan-${run.step_board.plan}.${node.id}`);
+        if (said) verdicts[node.id] = said;
       }
       return { run_id: run.ref.run_id, revision, plan, error: null,
         ...(original ? { board: run.step_board, board_error: run.step_board_error, verdicts } : frozen ? { board_error: codingText("coding.records.plan-steps-differ") } : {}) };

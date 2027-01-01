@@ -177,7 +177,7 @@ export async function showWaitingReview(page: Page) {
 
 /** Draws the session: its rounds, the meters, the queue, the reviews and the checkpoints. */
 function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, changed: PageOfRuns[]) {
-  const { q, root, s } = page, { mail, plans, stepReports, subagents, usageMeter } = page.refs;
+  const { q, root, s } = page, { mail, plans, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
   const { runtime_id, runtime_session_id } = data.session;
   s.runtimeId = runtime_id ?? null;
@@ -206,7 +206,6 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
   plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);
   subagents.update(id, s.subagentGroups);
   page.refs.hooks.followBoard(page, data.session);
-  stepReports.sync(id);
   if (s.checkpointBusy) {
     s.statusKey = "checkpoint";
     status(page, uiText.text("coding.checkpoints.busy"));

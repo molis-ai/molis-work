@@ -124,14 +124,15 @@ export class SandboxSpace {
   readonly #actions = new ActionService(undefined, { pluginPermits: actionPermission(() => this.#permissions.service) });
   /** As the Host's own clients find an action: a plugin's availability runs in its worker, so a lookup waits for it. */
   readonly #client: HostActionClient = {
-    discover: caller => this.#actions.discoverAsync(caller), discoverOne: (caller, reference) => this.#actions.discoverOneAsync(caller, reference),
-    resolveForCall: (caller, reference) => this.#actions.lookupOneAsync(caller, reference, "call"), invoke: (caller, reference, input) => this.#actions.invoke(caller, reference, input),
+    discover: caller => { this.#lacked = true; return this.#actions.discoverAsync(caller); }, discoverOne: async (caller, reference) => this.#here(await this.#actions.discoverOneAsync(caller, reference)),
+    resolveForCall: async (caller, reference) => this.#here(await this.#actions.lookupOneAsync(caller, reference, "call")), invoke: (caller, reference, input) => this.#actions.invoke(caller, reference, input),
   };
   readonly #storage: PartitionPrivateStorage;
   readonly #kept: StudioSandboxKept[] = [];
   readonly #beside: PluginManifest[] = [];
   readonly #releases: Array<() => void> = [];
   #active = true;
+  #lacked = false;
 
   constructor(private readonly options: SandboxSpaceOptions) {
     const { copyOf, data } = options;
@@ -188,6 +189,10 @@ export class SandboxSpace {
         : { capability_id, handle: async (caller, input) => { await caller.beforeEffect(); return call(capability_id, input, caller.signal); } }),
     }));
   }
+
+  /** Whether a plugin here looked, since this was last asked, for what others offer and did not find it, or asked for the list of it, which is short of what the person's own space has. */
+  lacked(): boolean { const said = this.#lacked; this.#lacked = false; return said; }
+  #here<T>(found: T | undefined): T | undefined { if (found === undefined) this.#lacked = true; return found; }
 
   /** One action, run as whoever tests the draft: `manifest` is that of the plugin whose action it is. */
   call(manifest: PluginManifest, call: { readonly capability_id: string; readonly input: unknown }, locale: string | null, signal?: AbortSignal): Promise<unknown> {
@@ -310,7 +315,7 @@ export class SandboxSpace {
     const withdraw = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => context.grants.includes(permission) && this.#active, true);
     member.releases.push(() => { withdraw(); lifetime.abort(); });
     const actions = pluginHostActions(context, manifest, { client: this.#client, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, assertActive, pluginCaller: caller,
-      dependencyCheck: reference => this.#actions.registry.descriptor(reference, this.#partition, () => true) ? { available: true }
+      dependencyCheck: reference => this.#here(this.#actions.registry.descriptor(reference, this.#partition, () => true)) ? { available: true }
         : { available: false, code: "actions.dependency_missing", reason: "Not in this sandbox", text_key: "common.error.unavailable" } });
     member.page = pluginPageActions(manifest, context, { client: this.#client, actions, caller, provider: context.provider_id });
     const services: Record<string, unknown> = { actions, storage: this.#storage.forPlugin(context, manifest), interaction: pluginInteraction, retrieval: pluginRetrieval(assertActive) };

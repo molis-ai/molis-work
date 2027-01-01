@@ -28,7 +28,7 @@ export interface StudioImport extends StudioTable {
 export interface StudioImported { readonly sheet: string; readonly given: number; readonly kept: number }
 
 /** What the plugin's progress action answers for one import: the first row it has not taken yet, and how many it keeps of those it took. */
-interface Progress { readonly next_row: number; readonly kept: number }
+export interface Progress { readonly next_row: number; readonly kept: number }
 type Call = (capability_id: string, input: unknown) => Promise<unknown>;
 
 const BATCH = 200;
@@ -40,7 +40,7 @@ export const importIdOf = (file: string, { name, rows }: StudioTableSheet, take:
 
 /** Why an import did not end as it should, for the team to mend: the plugin's two actions do not keep to what is asked of them. */
 export class ImportProblem extends Error {
-  constructor(readonly reason: "answer" | "incomplete" | "repeats" | "removes" | "fewer", message: string) { super(message); }
+  constructor(readonly reason: "answer" | "incomplete" | "repeats" | "removes", message: string) { super(message); }
 }
 
 async function progressOf(call: Call, { progress }: Pick<StudioTable, "progress">, import_id: string): Promise<Progress> {
@@ -105,12 +105,11 @@ export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, cal
   return { sheet: item.sheet, given: sheet.rows.length, kept: at.kept };
 }
 
-/** One row more, a copy of the sheet's last: whether a plugin that changed still has any of the `kept` entries it had of the sheet, and can write beside them. */
-export async function placeOneMore(sheet: StudioTableSheet, item: StudioTable, call: Call, kept = 0): Promise<void> {
+/** One row more, a copy of the sheet's last: whether a plugin that changed can still write beside what it has of the sheet. */
+export async function placeOneMore(sheet: StudioTableSheet, item: StudioTable, call: Call): Promise<void> {
   const last = sheet.rows.at(-1);
   if (!last) return;
-  const { import_id } = item, row = last.row + 1, has = await progressOf(call, item, import_id);
-  if (kept && !has.kept) throw new ImportProblem("fewer", `${item.progress} answers that nothing is kept of ${item.sheet}, where the installed version kept ${kept} entries`);
+  const { import_id } = item, row = last.row + 1;
   await call(item.take, { import_id, rows: [{ ...last, row }] });
   const { next_row } = await progressOf(call, item, import_id);
   if (next_row <= row) throw new ImportProblem("incomplete", `${item.take} was handed row ${row}, and ${item.progress} still answers next_row ${next_row}`);
@@ -163,6 +162,22 @@ export async function whereIs({ import_id, by }: StudioImport, known: readonly S
   }
   return by.some(({ progress }) => offered.has(progress)) ? "out" : "unclear";
 }
+/** How far a plugin with these actions is with an import, by whichever of its names answers for it; null for one that is not in it, or where nothing tells. */
+export async function reached(item: StudioImport, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<Progress | null> {
+  const at = await whereIs(item, known, offered, call);
+  return typeof at === "string" ? null : progressOf(call, at, item.import_id);
+}
+/**
+ * The action by which a plugin that changed says it has less of an import than the one before it `had`. What it forgot of the rows it took it would
+ * take a second time, and could not take out again. None where it has no action for it any more: that it is in there is known all the same (`whereIs`).
+ */
+export async function forgottenBy(item: StudioImport, had: Progress, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<string | undefined> {
+  const at = await whereIs(item, known, offered, call);
+  if (at === "unclear") return undefined;
+  if (at === "out") return item.by.find(({ progress }) => offered.has(progress))!.progress;
+  const now = await progressOf(call, at, item.import_id);
+  return now.kept < had.kept || now.next_row < had.next_row ? at.progress : undefined;
+}
 /**
  * How each of these is taken out of a plugin with these actions, found out for all of them before any is; null for one that is not in it. Refused where
  * one cannot be and another goes in in its place (`hasHeir`), for its rows would be there twice. `left`: those without one, which stay as they are.
@@ -201,8 +216,10 @@ export class StudioImports {
   moved(buildUuid: string, { import_id }: StudioImport, assertCurrent: () => void): void { this.#mark(buildUuid, import_id, assertCurrent, one => ({ ...one, moved: true })); }
   /** Nothing of it is in the installed plugin any more, whatever it is put to since. */
   out(buildUuid: string, importId: string, assertCurrent: () => void): void { this.#mark(buildUuid, importId, assertCurrent, ({ begun: _begun, moved: _moved, ...one }) => one); }
-  /** It stays in the installed plugin, and the person is told. One that has an heir by now is asked about again. */
-  left(buildUuid: string, { import_id, heir }: StudioImport, assertCurrent: () => void): void { this.#mark(buildUuid, import_id, assertCurrent, one => one.past && one.heir === heir ? { ...one, left: true } : one); }
+  /** These stay in the installed plugin, and the person is told as this is written. One that has an heir by now is asked about again. */
+  left(buildUuid: string, those: ReadonlyMap<string, StudioImport>, assertCurrent: () => void): void {
+    this.#write(buildUuid, assertCurrent, all => all.map(one => one.past && those.has(one.import_id) && one.heir === those.get(one.import_id)!.heir ? { ...one, left: true } : one));
+  }
 
   /** What takes a sheet now is the latest word, and another file by the same name takes the place of the one before (`inPlaceOf`). */
   keep(buildUuid: string, tables: readonly { readonly table: StudioTable; readonly place?: StudioPlace }[], assertCurrent: () => void): void {

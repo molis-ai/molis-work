@@ -134,6 +134,30 @@ test("a list that grows at each start and names no entry cannot be compared, and
   assert.deepEqual(await codes(".slice(0, 0)"), [true, false, 1, [["read-unanswered", "money.one"], ["read-not-compared", "money.feed"]]]);
 });
 
+test("what a read wants of another plugin, of a service or of this computer is not on a copy, so nothing is taken to be as it was by what it says there", { timeout: 300_000 }, async t => {
+  const reads = (times: number, total = "1"): Money => ({
+    permissions: ["actions:invoke", "materials:read"], declared: { requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }] },
+    actions: [...["money.split", "money.shared", "money.one", "money.total"].map(id => declaredAction(id, { query: true, permissions: ["money:read"], scheduling: "concurrent" })), declaredAction("money.papers", { query: true, permissions: ["money:read", "materials:read"], scheduling: "concurrent" })],
+    more: `{ capability_id: "money.split", async handle() { const { people } = await services.actions.dependencies.invoke({ capability_id: "signin.list" }, {}); return { part: ${times} * people.length }; } },
+      { capability_id: "money.shared", async handle() { const people = await services.actions.dependencies.invoke({ capability_id: "signin.list" }, {}).then((one: any) => one.people, () => []); return { parts: people.map((name: string) => ({ name, part: ${times} })) }; } },
+      { capability_id: "money.papers", async handle() { return { readable: services.materials ? ${times} : 0 }; } },
+      { capability_id: "money.one", handle(_caller: any, { id }: any) { return { title: id.trim() }; } },
+      { capability_id: "money.total", async handle() { return { total: ${total} }; } },` });
+  const h = await using(t, reads(1)), { ok, alike, problems, spaces } = await h.next(reads(100));
+  // What it says without is the same in both. Only the last is the plugin's own doing, as it is in the person's own space.
+  assert.deepEqual([ok, alike, problems.map(({ code }) => code), spaces[0]!.findings], [true, false, ["read-not-compared"],
+    [{ code: "read-unanswered", capability_id: "money.one", kind: "internal" }, ...["money.split", "money.shared", "money.papers"].map(capability_id => ({ code: "read-not-compared", capability_id }))]]);
+  // A version that comes to want such a thing is not told that it broke the read.
+  const wants = found(await h.next(reads(1, `(await services.actions.dependencies.invoke({ capability_id: "signin.list" }, {})).people.length`)));
+  assert.deepEqual(wants.filter(({ capability_id }) => capability_id === "money.total"), [{ code: "read-not-compared", capability_id: "money.total" }]);
+  // Whose code may read this computer itself is not seen doing so: of what it does not answer on a copy nobody knows why.
+  const disk = (times: number): Money => ({ declared: { local_access: { files: true, reason_text: { literal: "Counts the papers on the disk" } } }, actions: [declaredAction("money.disk", { query: true, permissions: ["money:read"] })],
+    more: `{ capability_id: "money.disk", async handle() { const { readdirSync } = await import("node:fs"); return { papers: ${times} * readdirSync("/").length }; } },` });
+  const other = await using(t, disk(1));
+  assert.ok((await other.installed(other.draft.plugin_uuid, "money.disk") as { papers: number }).papers > 0, "in the person's own space it answers");
+  assert.deepEqual(found(await other.next(disk(100))), [{ code: "read-not-compared", capability_id: "money.disk" }]);
+});
+
 test("a list whose entries nothing tells apart is compared as well, and a read that is gone is named", { timeout: 180_000 }, async t => {
   const recent = (told: string) => ({ actions: [declaredAction("money.recent", { query: true, permissions: ["money:read"] })],
     more: `{ capability_id: "money.recent", handle() { const all = db.all("SELECT title, amount FROM entries ORDER BY id"); return { recent: [...all, ...all]${told} }; } },` });

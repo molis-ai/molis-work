@@ -9,8 +9,10 @@ import { actionErrorKind, movedOperation, type RowMove } from "@molis-ai/molis-w
 import { isDifference, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { DECLARED_SERVICES, hostServiceEffect } from "../plugin-callers.js";
 import { openReads } from "../plugin-holdings.js";
 import { requestKeys } from "../plugin-requests.js";
+import { leavesRoom } from "../room-reach.js";
 import { copyAgain, type PluginCopy } from "./sandbox-copy.js";
 import { raced, type SandboxPlugin, SandboxSpace } from "./sandbox-space.js";
 
@@ -154,7 +156,7 @@ function compareLists(capability_id: string, at: string, before: readonly Entry[
 }
 
 /** What the installed version said, what it says otherwise from one time to the next, and the rows it said it of. */
-interface Told { readonly answers: Answers; readonly unsteady: Unsteady; readonly ids: Ids; readonly reminders: readonly boolean[]; /** Lists that are longer or shorter once it is started again. */ readonly restless: ReadonlySet<string> }
+interface Told { readonly answers: Answers; readonly unsteady: Unsteady; readonly ids: Ids; readonly reminders: readonly boolean[]; /** Lists that are longer or shorter once it is started again. */ readonly restless: ReadonlySet<string>; /** Reads it may answer otherwise outside a copy. */ readonly short: ReadonlySet<string>; /** How far it is with each of the tables the person handed over. */ readonly had: Had }
 
 function compareAnswers(capability_id: string, before: Answer, now: Answer, told: Told, declared: ReadonlySet<string>): RehearsedFinding[] {
   const { unsteady } = told;
@@ -356,10 +358,23 @@ function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean
 
 // ---- the versions on a copy ------------------------------------------------------------------------------------------------------------
 
+type Had = Awaited<ReturnType<StudioSandboxTables["had"]>>;
+/** The platform's services that a copy has. Of all others, and of this computer, it has none (S-studio-sandbox-contained). */
+const ON_A_COPY: ReadonlySet<string> = new Set(["storage:private", "notifications:write"]);
+const missingOnCopy = (permission: string): boolean => !ON_A_COPY.has(permission) && (hostServiceEffect(permission) !== undefined || DECLARED_SERVICES.has(permission) || leavesRoom(permission));
+
 /** A version running on a copy. */
 class OnCopy {
   readonly #space: SandboxSpace;
   #plugin!: SandboxPlugin;
+  /**
+   * What it was asked for that wanted something a copy has not: it looked for another plugin, or the action declares a service that is not here. That
+   * it did not answer, or what it answered without, is then the copy's doing. This computer's files and network say nothing of who wanted them, so for
+   * a plugin that has those it is so of whatever it did not answer.
+   */
+  readonly short = new Set<string>();
+  /** It looked for another plugin as it started, and may go by that in all it says. */
+  #startedShort = false;
   constructor(private readonly copy: PluginCopy, private readonly options: RehearsalOptions) {
     this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, changed: () => undefined });
   }
@@ -367,6 +382,7 @@ class OnCopy {
   async start(definition: PluginDefinition, meanwhile?: () => void): Promise<void> {
     this.options.signal?.throwIfAborted();
     this.#plugin = await raced(this.#plugin ? this.#space.replace(this.#plugin, definition, meanwhile) : this.#space.start(definition), this.options.signal);
+    this.#startedShort = this.#space.lacked();
   }
 
   close(): Promise<void> { return this.#space.close(); }
@@ -374,11 +390,14 @@ class OnCopy {
   /** One call. What it is refused with is the plugin's own to word, so no more than its kind is told. */
   async #ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
     const { signal, locale } = this.options, limit = AbortSignal.timeout(READ_MS), either = signal ? AbortSignal.any([signal, limit]) : limit;
-    try { return { output: await raced(this.#space.call(this.#plugin.definition.manifest, { capability_id, input }, locale, either), either) }; }
+    const { manifest } = this.#plugin.definition, { files, network } = manifest.local_access ?? {};
+    if (manifest.actions?.find(action => action.capability_id === capability_id)?.action.permissions.some(missingOnCopy)) this.short.add(capability_id);
+    try { return { output: await raced(this.#space.call(manifest, { capability_id, input }, locale, either), either) }; }
     catch (error) {
       signal?.throwIfAborted();
+      if (files || network) this.short.add(capability_id);
       return { refused: limit.aborted ? "timeout" : actionErrorKind(error) };
-    }
+    } finally { if (this.#space.lacked() || this.#startedShort) this.short.add(capability_id); }
   }
 
   /** Every read that needs nothing to be told, to its last page. */
@@ -424,13 +443,14 @@ class OnCopy {
     return spoken;
   }
 
-  /** A row more of each table the person handed to this draft. */
-  async importRefused(): Promise<string | undefined> {
-    return await this.options.tables?.oneMore(async (capability_id, input): Promise<StudioSandboxCall> => {
-      const said = await this.#ask(capability_id, input);
-      return "refused" in said ? { ok: false, invalidated: [], error: { code: said.refused, text: said.refused } } : { ok: true, output: said.output, invalidated: [] };
-    }, []).then(refused => refused?.capability_id);
-  }
+  readonly #import = async (capability_id: string, input: unknown): Promise<StudioSandboxCall> => {
+    const said = await this.#ask(capability_id, input);
+    return "refused" in said ? { ok: false, invalidated: [], error: { code: said.refused, text: said.refused } } : { ok: true, output: said.output, invalidated: [] };
+  };
+  /** How far it is with each of the tables the person handed to this draft. */
+  async had(): Promise<Had> { return await this.options.tables?.had(this.#import) ?? []; }
+  /** Whether it knows all of them that the installed version `had`, and takes a row more of each. */
+  async importRefused(had: Had): Promise<RehearsedFinding | null> { return await this.options.tables?.oneMore(this.#import, had) ?? null; }
 }
 
 const sizes = (answers: Answers) => new Map([...answers].flatMap(([id, answer]) => answered(answer) ? [...answer.lists].map(([at, entries]) => [spot(id, at), entries.length] as const) : []));
@@ -447,7 +467,7 @@ async function saysNow(copy: PluginCopy, options: RehearsalOptions): Promise<Tol
     const unsteady = unsteadyIn(answers, await here.answers(), ids);
     let restless: ReadonlySet<string> = new Set();
     try { await here.start(options.installed); restless = new Set(resized(answers, await here.answers())); } catch { options.signal?.throwIfAborted(); }
-    return { answers, ids, unsteady, restless, reminders: await here.reminders() };
+    return { answers, ids, unsteady, restless, reminders: await here.reminders(), short: here.short, had: await here.had() };
   } finally { await here.close(); options.discard(own.home); }
 }
 
@@ -479,13 +499,16 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     if (before) {
       const told = [...before.answers].filter((one): one is [string, Answer] => answered(one[1])), offered = new Set(next.manifest.actions?.map(({ capability_id }) => capability_id));
       if (!told.length) findings.push({ code: "nothing-to-compare" });
-      for (const [id, answer] of before.answers) if (!answered(answer)) findings.push({ code: "read-unanswered", capability_id: id, kind: answer.refused });
+      // What either was short of on a copy it has in the person's own space: what they say here does not tell what they say there.
+      const short = new Set([...before.answers.keys()].filter(id => before.short.has(id) || here.short.has(id)));
+      for (const [id, answer] of before.answers) if (!answered(answer) && !short.has(id)) findings.push({ code: "read-unanswered", capability_id: id, kind: answer.refused });
       for (const [id, answer] of told) {
         const said = now.get(id);
         if (!said) findings.push({ code: offered.has(id) ? "read-not-compared" : "read-gone", capability_id: id });
         else if (answered(said)) findings.push(...compareAnswers(id, answer, said, before, declaredFields(next.manifest, id)));
-        else findings.push({ code: "read-failed", capability_id: id, kind: said.refused });
+        else if (!here.short.has(id)) findings.push({ code: "read-failed", capability_id: id, kind: said.refused });
       }
+      for (const id of short) if (!findings.some(({ code, capability_id }) => code === "read-not-compared" && capability_id === id)) findings.push({ code: "read-not-compared", capability_id: id });
     }
     if (kepts) findings.push(...rowsLeft(library, kept, hops), ...oldTablesWritten(library, kept, hops), ...columnsUndone(library, next.manifest));
 
@@ -501,8 +524,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     if (!await again()) return ended([{ code: "restart-changed" }], started_ms);
     const spoken = before?.reminders.length ? await here.reminders() : [], silent = before?.reminders.flatMap((one, index) => one && !spoken[index] ? [index] : []) ?? [];
     if (silent.length) findings.push({ code: "reminder-refused", ...places(silent) });
-    const refused = await here.importRefused();
-    if (refused) findings.push({ code: "import-refused", capability_id: refused });
+    const refused = await here.importRefused(before?.had ?? []);
+    if (refused) findings.push(refused);
     if (kepts) findings.push(...await comesBack(here, library, kept, hops, next.manifest, again));
     return ended([], started_ms);
   } finally { await here.close(); options.discard(own.home); }

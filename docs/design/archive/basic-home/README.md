@@ -1,5 +1,7 @@
 # 基础首页定样
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/basic-home)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：方案已定（2026-11-04，用户选「B 加插件卡片表」：上面是 B 的「等你」「接着做」，下面是 A 的完整插件卡片表），记入 [`specs/work-brief/spec.md`](../../../../specs/work-brief/spec.md) §1.1 末尾的定样决定。原型里的 B 已改成选定的样子。11-04 按组件板实件重做，用户确认：版面不变，零件全部换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。产品没有实现；整页是模拟，不连 Home、不调模型，插件内容、计数和操作结果全是示例。
 
 需求出处：[`specs/work-brief/spec.md`](../../../../specs/work-brief/spec.md) §1.1～1.4（WBR-21～28）、[`specs/product-flow-governance/spec.md`](../../../../specs/product-flow-governance/spec.md) §4.7、[`specs/intelligent-surfaces/spec.md`](../../../../specs/intelligent-surfaces/spec.md) §13。排期见[第 15 批](../../../../specs/post-anticorruption-roadmap/reference/batches/15.md)，界面要求是「先定样：基础首页、四种形态、跨位置操作与降级」。
@@ -11,14 +13,6 @@
 - 首页怎么排；
 - 四种形态放到首页上是什么样子；
 - 首页自己特有的几种情况。
-
-## 打开
-
-```bash
-python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
-```
-
-再打开 `http://localhost:4410/basic-home/`。顶部斜纹条是原型控制：方案、情况、中英文、深浅（浅、深、跟随）、重置。网址参数 `?sch=B&fault=empty&lang=en&theme=dark&chat=1` 直接打开某个样子。
 
 ## 三个方案
 

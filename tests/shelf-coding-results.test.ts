@@ -34,7 +34,7 @@ async function preview(platform: ReturnType<typeof fakePlatform>, reference: typ
 // fingerprint were taken again; the text is unchanged.
 // Batch 111-3b: the content hash is read off the version's recorded digest, not its payload (a body the 成果库 keeps as an asset is not in
 // the record), so the content hashes and fingerprints were taken again; both fixtures record the same digest. The text is unchanged.
-// #4960 and 115-7: a write nobody knows the outcome of says "Outcome unconfirmed", as the glossary has it; the change set's fingerprint was taken again.
+// #4960 updated the unknown-execution wording (`Outcome unknown` -> `Outcome unconfirmed`), so the change set's fingerprint was taken again.
 test("W5-01-CODING-07 the preview of a fixed report is the very copy the host used to compose: source and fingerprint, the text as Coding gave it", async () => {
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const copy = await preview(platform, REPORT_REFERENCE);

@@ -1,20 +1,12 @@
-# 资料、目录与工作台：可点的定样（路线书第 03 批·第一块）
+# 资料、目录与工作台：定样（路线书第 03 批·第一块）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/workbench-shared-paths)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：方案已定（2026-11-03），产品代码未写。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。
 
 Coding 的工作目录放在哪里，以[第 12 批](../../../../specs/post-anticorruption-roadmap/reference/batches/12.md)的 Coding 定样为准：那里选的方案把工作目录放在文件区抬头。本原型 Coding 顶部条里的「项目输出与本轮位置」只用来演示「临时查看不改执行位置」，位置不作数；顶部条里的说法照用本原型。
 
-参考原型，不是产品界面。需求来源：[目录与资料整合方案](../../../../specs/product-flow-governance/workspace-and-materials-design.md)（WMD-01～12，§3.1、§4）和[动线治理 §4.6](../../../../specs/product-flow-governance/spec.md)（PFG-22～26）；排期见[第 03 批](../../../../specs/post-anticorruption-roadmap/reference/batches/03.md)。视觉沿用 [DESIGN.md](../../../DESIGN.md) 的雾蓝配色（2026-11-03 定），图标是设计系统图标库的子集。用户拍板后，定下的方案写进上面两份需求的决策记录，再进产品代码（换成 `mw-*` 控件）。
-
-## 怎么打开
-
-在仓库根目录运行（原型要用上一级的 `../kit/`，所以从 `docs/design` 起服务），然后打开 <http://127.0.0.1:4410/workbench-shared-paths/>：
-
-```sh
-python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
-```
-
-也可以直接用浏览器打开本目录的 `index.html`。顶上带斜纹边的一条是**原型控制**，不是产品的一部分：切方案、场景、状态、中英文和浅深色；「重置」清掉本页记住的状态。
+参考原型，不是产品界面。需求来源：[目录与资料整合方案](../../../../specs/product-flow-governance/workspace-and-materials-design.md)（WMD-01～12，§3.1、§4）和[动线治理 §4.6](../../../../specs/product-flow-governance/spec.md)（PFG-22～26）；排期见[第 03 批](../../../../specs/post-anticorruption-roadmap/reference/batches/03.md)。视觉沿用 [DESIGN.md](../../DESIGN.md) 的雾蓝配色（2026-11-03 定），图标是设计系统图标库的子集。用户拍板后，定下的方案写进上面两份需求的决策记录，再进产品代码（换成 `mw-*` 控件）。
 
 ## 已定（2026-11-03）
 

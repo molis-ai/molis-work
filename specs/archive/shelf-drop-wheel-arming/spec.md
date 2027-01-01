@@ -4,7 +4,7 @@
 
 状态：代码已落地；`drop_wheel` 14 项与 `cargo build` 通过。真人划选 / Finder 拖未在本机脚本化。
 
-本文件补 [`specs/archive/shelf-plugin/spec.md`](../shelf-plugin/spec.md) 与 [`specs/archive/shelf-drop-wheel-craft/spec.md`](../shelf-drop-wheel-craft/spec.md) 没写清的**何时出现 / 何时彻底结束这次拖**。权威是 DropAgent `EdgeDropController.handleDrag`、`EdgePlacement.dragPasteboardHasPayload` / `consumeDragPasteboard`、`ClipboardPayload.hasDragCargo`、`specs/drop-wheel/spec.md`。
+本文件补 [`specs/archive/shelf-plugin/spec.md`](../shelf-plugin/spec.md) 与 [`specs/archive/shelf-drop-wheel-craft/spec.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-drop-wheel-craft/spec.md) 没写清的**何时出现 / 何时彻底结束这次拖**。权威是 DropAgent `EdgeDropController.handleDrag`、`EdgePlacement.dragPasteboardHasPayload` / `consumeDragPasteboard`、`ClipboardPayload.hasDragCargo`、`specs/drop-wheel/spec.md`。
 
 瓣形、淡入淡出、回弹仍走 craft spec。本文件只改武装条件与这次拖的生命周期。
 

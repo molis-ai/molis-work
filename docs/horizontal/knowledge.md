@@ -4,13 +4,14 @@
 
 **Category:** a platform product service ([System Architecture §3](../system/ARCHITECTURE.md)). The material catalog is composed from the search sources that plugins have declared, and the body is always read from the owning plugin. The location is `horizontal/knowledge`.
 
-**Provides:** the system actions below. The provider is `system.knowledge` and the permission is `knowledge:read`. The audiences are `user`, `agent`, `workflow`, `mcp` and `plugin`.
+**Provides:** the system actions below. The provider is `system.knowledge` and the permission is `knowledge:read`. The audiences are `user`, `agent`, `workflow`, `mcp` and `plugin`, except for `knowledge.standing`.
 
 - `knowledge.list`: lists cards by source; may carry `related_to` to rank by relevance. The next page starts at `next_cursor`, until it is null. A page can be short or empty before that, because pieces their owner no longer has active are left out of it. `more: true` on the last page says that a source is still being listed for the first time, so this is not all of it yet.
 - `knowledge.search`: searches cards. When results that contain every word are not enough, it adds those that contain only some of the words and marks them `related`. A piece kept from AI, or from a source the caller has no view for, takes no place in these results, nor in what `related_to` and a round's catalog put first.
 - `knowledge.outline`: the section tree with a one-sentence summary for each section.
 - `knowledge.read`: one stretch of the original, by section together with its subsections, by line or by position.
 - `knowledge.grep`: searches line by line for literal text and alternative words. The range is the named material, a path pattern in the working folder, or the whole project; it may report only which files have a match. When only one file is named, `from_line` continues from the last `next_line`.
+- `knowledge.standing`: whether each of several pieces can still be read, and if not, what the refusal said. Only the platform's own code asks it, as the person or the plugin whose conversation goes on (`user`, `plugin`), before what was told of them is sent to a model again. It returns no text.
 - `knowledge.glob`: finds files in the project's working folder by path pattern. It reads through the Host's working folder, under the caller's authorization.
 - `knowledge.locate`: the project's text model reads the section tree of the material the caller named, and picks sections by title and summary. The caller may use `max_data_chars` to set this call's material budget, and `omitted` reports the number of whole sections beyond the budget. If the budget is left out, the full section tree is given.
 

@@ -10,7 +10,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions, knowledgeManageActions, type KnowledgeCardState, type KnowledgeCardsResponse, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions, knowledgeManageActions, knowledgeStandingAction, type KnowledgeCardState, type KnowledgeCardsResponse, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
@@ -235,6 +235,7 @@ function createKnowledgeHandlers(
       return { ...found, cards: await service.activeResults(await access(caller, knowledgeActions.search), found.cards) };
     }),
     bindActionHandler(knowledgeActions.outline, async (input, caller) => service.outline(await access(caller, knowledgeActions.outline), input)),
+    bindActionHandler(knowledgeStandingAction, async (input, caller) => ({ standing: await service.standing(await access(caller, knowledgeStandingAction), input.subjects) })),
     bindActionHandler(knowledgeActions.read, async (input, caller) => service.read(await access(caller, knowledgeActions.read), input)),
     bindActionHandler(knowledgeActions.grep, async (input, caller) => {
       const found = await service.grep(await access(caller, knowledgeActions.grep), input);
@@ -372,7 +373,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
   const handlers = createKnowledgeHandlers(ports, service, cards, discoverViews, access, caughtUp, known, changed);
   return {
     registration: { provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", title_text: { owner: "workbench", key: "workbench.provider.knowledge" }, kind: "system" },
-      definitions: [...Object.values(knowledgeActions), ...Object.values(knowledgeManageActions)], handlers },
+      definitions: [...Object.values(knowledgeActions), knowledgeStandingAction, ...Object.values(knowledgeManageActions)], handlers },
     organizer,
     changed: projectId => { clearSameContent(projectId); changed(projectId, true); },
     projectClosed: projectId => { clearSameContent(projectId); clearTimer(projectId); },

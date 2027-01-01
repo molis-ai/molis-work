@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { knowledgeActions, knowledgeCatalogText, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, knowledgeCatalogText, knowledgeStandingAction, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeCatalogMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -46,6 +46,40 @@ test("PMAT-01 PMAT-38 the seven knowledge actions are reads every audience reach
     } else assert.deepEqual(item.action.permissions, ["knowledge:read"]);
   }
   assert.equal(knowledgeActions.locate.operation, "query", "it stays a read; model:invoke keeps it out of external waits");
+});
+
+test("whether pieces still stand is asked by the platform alone, never offered to a model, a workflow or an MCP client", () => {
+  assert.deepEqual(inspectActionDeclarations([knowledgeStandingAction], undefined), []);
+  const { kind, effect, audiences, permissions } = knowledgeStandingAction.action;
+  assert.deepEqual({ kind, effect, audiences, permissions }, { kind: "query", effect: "read", audiences: ["user", "plugin"], permissions: ["knowledge:read"] });
+});
+
+test("asked about together, pieces share one look at the directory and only their heading is read; each says for itself why it no longer stands", async t => {
+  const f = await fixture(t);
+  f.pages.set("long", { id: "long", title: "长文", body: "正文。".repeat(30_000), version: 1 });
+  for (const id of ["archived", "unsure", "kept"]) f.pages.set(id, { id, title: id, body: "正文", version: 1 });
+  const subject = (kind: string, id: string) => ({ kind, id }), read: string[] = [];
+  let discoveries = 0;
+  const client: ActionClient = { ...f.actions, discover: caller => { discoveries += 1; return f.actions.discover(caller); },
+    invoke: async (caller, reference, input) => {
+      const answer = await f.actions.invoke(caller, reference, input) as { content: string };
+      read.push(answer.content); return answer;
+    } } as ActionClient;
+  f.cards.put({ project_id: "a", subject: subject("page", "kept"), source_key: "pages", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages", content_policy: "context", revision: "1",
+    organized_revision: null, state: "listed", title: "kept", brief: "", keywords: [], outline: [], edited: [], suggestion: null, excluded: true, error: null, updated_at: null, organized_at: null, open: null });
+  const asked: string[] = [];
+  const knowledge = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards: f.cards,
+    sourceState: async (_access, { id }) => { asked.push(id); return id === "archived" ? "archived" : id === "unsure" ? "unknown" : "active"; } });
+  const subjects = [subject("page", "long"), subject("goal", "g1"), subject("goal", "g3"), subject("page", "gone"), subject("page", "archived"), subject("page", "unsure"), subject("page", "kept")];
+  const standing = await knowledge.standing({ ...f.access(reader()), client }, subjects);
+  assert.deepEqual(standing.map(one => one.subject), subjects);
+  assert.deepEqual(standing.map(({ refused }) => refused && [refused.code, refused.state]), [null, null, ["goals.locked", null], ["knowledge.unknown", null],
+    ["knowledge.unreadable", "archived"], ["knowledge.unreadable", "unknown"], ["knowledge.excluded", null]]);
+  assert.equal(discoveries, 1);
+  assert.deepEqual(read.map(content => content.length).sort(), [1, 6].sort(), "one character of a text its owner gives in pages, and what an owner without pages gives");
+  assert.deepEqual(asked.filter(id => id === "long"), ["long", "long"], "its owner says it is active before and after the read");
+  const [unread] = await knowledge.standing({ ...f.access(reader([])), client }, [subject("page", "long")]);
+  assert.ok(unread!.refused, "it does not stand for who may not read it");
 });
 
 test("PMAT-09 search answers with cards from the caller's project only, never a quotable passage", async t => {

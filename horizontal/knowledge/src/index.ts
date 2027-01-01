@@ -22,6 +22,7 @@ import {
   KNOWLEDGE_READ_DEFAULT_CHARS,
   knowledgeActions,
   knowledgeCatalogWhole,
+  knowledgeStandingAction,
   type KnowledgeCard,
   type KnowledgeCardRecord,
   type KnowledgeCardStorePort,
@@ -44,6 +45,7 @@ import {
   type KnowledgeReadResponse,
   type KnowledgeSearchRequest,
   type KnowledgeSearchResponse,
+  type KnowledgeStanding,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchQueryRequest, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import {
@@ -260,6 +262,23 @@ export class KnowledgeService {
       sections: outlineOf(context.content).map(({ anchor, title, level, parent, start, line, length }) => ({ anchor, title, level, parent, start, line, length, summary: notes.get(anchor) ?? null })) };
   }
 
+  /**
+   * Which of these pieces this caller can still read. Each is asked of its owner as before a read: active, readable, and active still. Only its
+   * heading is read, and one look at the directory serves them all; every call to an owner checks the caller's authority anew.
+   */
+  async standing(access: KnowledgeAccess, subjects: readonly ActionSubject[]): Promise<KnowledgeStanding[]> {
+    projectOf(access);
+    const views = await discoverViewsFor(this.options, { ...access, reader: readingCaller(access, knowledgeStandingAction) });
+    return Promise.all(subjects.map(async (subject): Promise<KnowledgeStanding> => {
+      try { await readSubject(this.options, access, subject, knowledgeStandingAction, views); return { subject, refused: null }; }
+      catch (error) {
+        throwIfAborted(access, error);
+        const { code, kind, details } = error instanceof ActionError ? error : new ActionError("knowledge.unreadable", "Knowledge source read failed", { kind: "internal", text_key: "workbench.knowledge.error.unreadable" });
+        return { subject, refused: { code, kind: kind ?? null, state: typeof details?.state === "string" ? details.state : null } };
+      }
+    }));
+  }
+
   async read(access: KnowledgeAccess, input: KnowledgeReadRequest): Promise<KnowledgeReadResponse> {
     if (input.line !== undefined && (input.anchor !== undefined || input.offset !== undefined)) throw knowledgeErrors.invalid("Line reads exclude anchor and offset", { key: "common.error.invalid" });
     const context = await readSubject(this.options, access, namedSubject(this.options.cards, projectOf(access), input.subject), knowledgeActions.read);
@@ -468,9 +487,9 @@ async function assertSubjectActive(deps: SourceReaderDeps, access: KnowledgeAcce
   if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" }, { state });
 }
 
-async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, caller: ActionCallContext, access: KnowledgeAccess, subject: ActionSubject): Promise<boolean> {
+async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, caller: ActionCallContext, access: KnowledgeAccess, subject: ActionSubject, directory?: readonly ActionView[]): Promise<boolean> {
   try {
-    const views = deps.discoverViews ? await deps.discoverViews({ ...access, reader: caller }) : await access.client.discover(caller);
+    const views = directory ? directory : deps.discoverViews ? await deps.discoverViews({ ...access, reader: caller }) : await access.client.discover(caller);
     return views.some(view => isSubjectReader(view.action) && view.action.subject_kinds.includes(subject.kind) && view.availability.available);
   } catch (error) {
     throwIfAborted(access, error);
@@ -478,29 +497,35 @@ async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, cal
   }
 }
 
-/** Reads the piece as its owner has it now for this caller; an owner's refusal keeps its own code. */
-async function readSubject(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, origin: { capability_id: string }): Promise<ActionSubjectContext> {
+const readingCaller = (access: KnowledgeAccess, { capability_id }: { capability_id: string }): ActionCallContext =>
+  retainActionAuthority(knowledgeReader(access), { capability_id, provider_id: KNOWLEDGE_PROVIDER_ID });
+
+/**
+ * Reads the piece as its owner has it now for this caller; an owner's refusal keeps its own code. `heading`: the directory as this call found it,
+ * for a caller who asks of many pieces at once whether they still stand, and wants no more of each than its heading.
+ */
+async function readSubject(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, origin: { capability_id: string }, heading?: readonly ActionView[]): Promise<ActionSubjectContext> {
   if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return workspaceFile(access, subject, origin);
-  const caller = retainActionAuthority(knowledgeReader(access), { capability_id: origin.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID });
-  try { return await readPiece(deps, access, subject, caller); }
+  const caller = readingCaller(access, origin);
+  try { return await readPiece(deps, access, subject, caller, heading); }
   catch (error) {
     throwIfAborted(access, error);
     // Whatever it looked like from here, its owner answers the person alone.
-    if (isAlone(access) && !await isKindReadable(deps, caller, access, subject)) throw apartFromPerson();
+    if (isAlone(access) && !await isKindReadable(deps, caller, access, subject, heading)) throw apartFromPerson();
     throw error;
   }
 }
 
-async function readPiece(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, caller: ActionCallContext): Promise<ActionSubjectContext> {
+async function readPiece(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, caller: ActionCallContext, heading?: readonly ActionView[]): Promise<ActionSubjectContext> {
   const known = storedCard(deps, projectOf(access), subject);
-  await assertSubjectActive(deps, access, subject, undefined, known);
+  await assertSubjectActive(deps, access, subject, heading, known);
   try {
-    const { context } = await resolveActionSubject(access.client, caller, subject);
-    await assertSubjectActive(deps, access, subject);
+    const { context } = await resolveActionSubject(access.client, caller, subject, heading, undefined, heading ? "header" : "full");
+    await assertSubjectActive(deps, access, subject, heading);
     return context;
   } catch (error) {
     throwIfAborted(access, error);
-    if (!known && error instanceof ActionError && UNKNOWN_SUBJECT_CODES.has(error.code) && await isKindReadable(deps, caller, access, subject)) {
+    if (!known && error instanceof ActionError && UNKNOWN_SUBJECT_CODES.has(error.code) && await isKindReadable(deps, caller, access, subject, heading)) {
       throw knowledgeErrors.unknown("Knowledge subject not found, use the exact catalog reference", { key: "workbench.knowledge.error.missing" });
     }
     if (error instanceof ActionError) throw error;

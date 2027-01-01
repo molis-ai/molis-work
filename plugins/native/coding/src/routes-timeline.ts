@@ -142,7 +142,7 @@ const ROUTES: RouteMaker[] = [
         beforeWrite.assert_current();
         // Never replace a lost runtime reference with a new session: that would
         // silently lose history and could repeat effects after a restart.
-        const session = { ...record, state: "reconcile-required" as const };
+        const session = { ...record, priority, state: "reconcile-required" as const };
         return { session, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true, unreadable: true,
           error: errorCode(error) === "agent.session_unknown"
             ? codingText("coding.server.record-not-restored")

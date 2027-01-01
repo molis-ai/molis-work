@@ -125,7 +125,7 @@ export function mountGoals(host: GoalHost): ReadGoalView {
   const result = stage.render(view, id, selection === "archive", selection === "trash");
   root.className = "goals-stage-root workspace";
   Object.assign(root.dataset, {
-    goalSurface: "", workSurface: GOALS_PLUGIN_ID, workSurfaceLabel: "Goals", boardView: selection,
+    goalSurface: "", workSurface: GOALS_PLUGIN_ID, workSurfaceLabel: uiText.text("goals.directory.name"), boardView: selection,
     initialGoalId: result.selectedId, directGoal: String(Boolean(id)),
   });
   root.innerHTML = prefixLocalLinks(

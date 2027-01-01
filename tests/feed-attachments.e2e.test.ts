@@ -111,7 +111,7 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   // The shell opens a program only within five seconds of a press: after a longer download the person is told, and the next press opens it.
   await b.evaluate("window.answersAfter = 5_300; true");
   await view.click(`${file("6")} [data-feed-attachment-action=open]`);
-  await b.waitFor("document.body.innerText.includes('「合同.docx」已保存到本机，请再次点击文件名打开。')", 15_000);
+  await b.waitFor("document.body.innerText.includes('「合同.docx」已保存到本机，请再次选择文件名打开。')", 15_000);
   await shot("wide-open-again");
   assert.deepEqual(await b.evaluate("window.opened"), []);
   await b.evaluate("window.answersAfter = 0; true");

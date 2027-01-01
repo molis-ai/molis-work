@@ -235,6 +235,12 @@ const REPEAT_KEYS = {
   "repeated-text": "common.agent.note.repeated-text",
 } as const satisfies Record<NonNullable<AgentTurnView["repeat"]>["kind"], string>;
 
+const UNSETTLED_CHECK_KEYS = {
+  failed: "common.agent.note.unsettled-check-failed",
+  "not-run": "common.agent.note.unsettled-check-not-run",
+  stale: "common.agent.note.unsettled-check-stale",
+} as const;
+
 /**
  * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
  * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
@@ -252,6 +258,8 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
   if (turn.notice === "execution-reminder" && turn.reminder) {
     const { reminder } = turn;
     if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
+    if (reminder.kind === "unsettled") return [read("common.agent.note.unsettled"), ...reminder.items.map(item => item.what === "unchecked" ? read("common.agent.note.unsettled-unchecked")
+      : item.what === "command" ? read("common.agent.note.unsettled-command", { command: item.command }) : read(UNSETTLED_CHECK_KEYS[item.state], { name: item.name }))].join("\n");
     if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
     const [first = "", ...more] = reminder.new_modules;
     return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });

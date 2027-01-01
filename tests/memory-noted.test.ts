@@ -73,11 +73,11 @@ test("what the night added has a line of its own under the answer, with the same
   const since = "2026-12-30T08:00:00.000Z", said = change("a", ["river"], { at: "2026-12-30T08:00:02.000Z" }), night = (id: string, more: Partial<MemoryKept> = {}) => change(id, ["river"], { at: "2026-12-30T04:00:00.000Z", night: true, text: "通知先写要做什么", ...more });
   const lines = (...all: MemoryKept[]) => [...notedLines(all, since, place).matchAll(/<summary[^>]*>(.*?)<\/summary>/gu)].map(match => match[1]!.replace(/<[^>]+>/gu, ""));
   assert.deepEqual(lines(said), ["已记录「通知里别用感叹号」"]);
-  assert.deepEqual(lines(night("p")), ["夜里整理时记录了「通知先写要做什么」"]);
-  assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜里整理时记录了 2 条记忆"]);
+  assert.deepEqual(lines(night("p")), ["夜间整理时记录了「通知先写要做什么」"]);
+  assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜间整理时记录了 2 条记忆"]);
   assert.deepEqual(acts(notedLines([night("p")], since, place)), ["everywhere", "undo"]);
   assert.deepEqual(lines(night("p", { now: null })), [], "forgotten elsewhere since");
-  assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜里整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
+  assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜间整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
 });
 
 test("the Assistant's page asks for the night's once for each latest answer, and again only when memories change", async () => {

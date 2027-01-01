@@ -376,15 +376,33 @@ test("S-attention-handling the person's handling holds by revision: a time, a co
   assert.equal((await shown())?.status, "open", "the person's handling after the owner's repeat holds");
 });
 
-test("RAC-809 a Manifest's attention.waiting lists some of its attention.subjects, each once", () => {
+test("RAC-809 a Manifest's attention.waiting lists some of its attention.subjects, each once, and attention.tells_of lists permissions", () => {
   const manifest = (attention: unknown) => ({ ...goalsManifest, attention });
   const subjects = ["goal_decision", "source_fault"].map(declaredSubject);
   parsePluginManifest(manifest({ subjects, waiting: ["source_fault"] }));
+  parsePluginManifest(manifest({ subjects, waiting: ["source_fault"], tells_of: ["feed:read"] }));
   parsePluginManifest(manifest({ subjects }));
   for (const inbox of [[], ["feed_item"], ["goal_decision", "goal_decision"], "goal_decision", [1]]) {
     assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), declarationRefusal(/attention\.waiting/u), JSON.stringify(inbox));
   }
+  for (const bad of ["feed:read", [""], [1]]) {
+    assert.throws(() => parsePluginManifest(manifest({ subjects, tells_of: bad })), declarationRefusal(/attention\.tells_of/u), JSON.stringify(bad));
+  }
   assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention does not accept these fields/u));
+});
+
+test("P2-5① attentionIn filters owners whose attention.tells_of matches caller.reads_without", t => {
+  const data = fixture();
+  t.after(() => data.close());
+  data.install(feedManifest);
+  data.install(goalsManifest);
+  const feedRow = data.entry("feed_item", "item-1", feedManifest.plugin_uuid, "manual");
+  const goalRow = data.entry("goal_decision", "goal-1", goalsManifest.plugin_uuid, "goal_decision");
+
+  const readIds = (reads_without?: readonly string[]) => idsOf(attentionReader(attentionIn(data.store.db, data.directory, PROJECT, reads_without ? { reads_without } : undefined)).page({}).items);
+  assert.deepEqual(readIds(), idsOf([feedRow, goalRow]), "both owners' entries visible without reads_without");
+  assert.deepEqual(readIds(["feed:read"]), idsOf([goalRow]), "Feed owner hidden under reads_without: [feed:read] while Goals stays visible");
+  assert.deepEqual(readIds(["sessions:history"]), idsOf([feedRow, goalRow]), "unrelated reads_without leaves Feed visible");
 });
 
 test("P0-08 local Attention writes and personal sync replication share one validator for all Feed/Gmail structured details", () => {

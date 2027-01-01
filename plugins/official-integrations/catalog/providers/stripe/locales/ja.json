@@ -18,13 +18,13 @@
     "stripe.guide.cli-link": "Stripe CLI を見る",
     "stripe.guide.mcp-link": "Stripe 公式 MCP を見る",
     "stripe.guide.oauth-link": "Stripe Connect OAuth を見る",
-    "stripe.guide.token-note": "権限を絞った制限付き API Key を作成してください。Publishable Key は貼り付けないでください。",
-    "stripe.oauth.note": "Client Secret にプラットフォームの Secret Key を入力してください。初期設定は read_only です。read_write を選ぶと書き込み権限も付与されます。Molis Work の API プレビューは読み取り専用です。",
+    "stripe.guide.token-note": "権限を絞った制限付き API キーを作成してください。Publishable Key は貼り付けないでください。",
+    "stripe.oauth.note": "Client Secret にプラットフォームの Secret Key を入力してください。初期設定は read_only です。read_write を選ぶと書き込み権限も付与されます。Molis Work は現在 Stripe のデータを読み取るだけで、変更は行いません。",
     "stripe.oauth.stripe-scope": "Stripe の権限範囲（初期値は read_only。必要な場合のみ read_write を指定）",
     "stripe.setup.open-stripe-api-keys": "Stripe API キーを開く",
     "stripe.permission.network.reason": "Stripe のアカウント情報とイベント、顧客名とメールアドレス、請求書、支払額と支払い状況を取得します",
     "stripe.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "stripe.permission.secret.reason": "安全に保存された Stripe の接続資格情報を使用します",
+    "stripe.permission.secret.reason": "安全に保存された Stripe の接続認証情報を使用します",
     "stripe.does.things": "顧客・請求書・支払い",
     "stripe.does.watches": "アカウントのイベント"
   }

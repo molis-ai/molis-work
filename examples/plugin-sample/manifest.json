@@ -79,7 +79,7 @@
     },
     {
       "permission": "notifications:write",
-      "reason": "Tell you when a time the sample set has come",
+      "reason": "Notify you when a scheduled sample reminder is due",
       "reason_text": {
         "key": "notes.permission.notifications-write.reason"
       }
@@ -89,11 +89,11 @@
     "channels": [
       {
         "channel_id": "time-came",
-        "name": "A time came",
+        "name": "Scheduled reminder",
         "name_text": {
           "key": "notes.notification.time-came"
         },
-        "description": "A time the sample set has come",
+        "description": "A scheduled reminder set by the sample is due",
         "description_text": {
           "key": "notes.notification.time-came-about"
         },
@@ -282,7 +282,7 @@
       "operation": "query",
       "action": {
         "title": "Sample health",
-        "description": "Read the sample connector's health without accessing private results.",
+        "description": "Read the sample connection’s health without accessing private results.",
         "audiences": [
           "user",
           "workflow",
@@ -2077,7 +2077,7 @@
       "operation": "command",
       "action": {
         "title": "Remind me about a note",
-        "description": "Set the time at which the person is told about one sample note. Setting it again moves the time.",
+        "description": "Set the time to remind the person about one sample note. Setting it again moves the time.",
         "audiences": [
           "user",
           "agent"

@@ -101,7 +101,7 @@ function createRuntimeState(host: GoalsHost, readGoalView: ReturnType<typeof mou
   const titleForGoal = (goalId: string, fallback?: string) => visibleGoals().find((item) => item.goal.goal_id === goalId)?.goal.title || fallback || goalId;
   const declareGoal = (goalId: string | null | undefined, fallback?: string) => {
     const title = goalId ? titleForGoal(goalId, fallback) : "";
-    const surfaceTitle = root.dataset.workSurfaceLabel || "Goals";
+    const surfaceTitle = root.dataset.workSurfaceLabel || globalThis.t.text("goals.directory.name");
     if (goalId) {
       root.setAttribute("data-assistant-context", JSON.stringify({
         plugin_id: GOALS_PLUGIN_ID,

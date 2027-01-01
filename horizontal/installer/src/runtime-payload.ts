@@ -210,7 +210,7 @@ async function linkAuthorSourceReferences(source: string, staged: string, revisi
       const urlPath = relative.split("/").map(encodeURIComponent).join("/");
       const reference = commit
         ? `[${match[1]}](${remote}/${sourceTarget.isDirectory() ? "tree" : "blob"}/${commit}/${urlPath}${match[3] ?? ""})`
-        : `${match[1]}（源码 \`${relative}\`）`;
+        : `${match[1]} (source \`${relative}\`)`;
       markdown = markdown.replaceAll(match[0], reference);
     }
     if (markdown !== original) await fs.writeFile(filename, markdown);

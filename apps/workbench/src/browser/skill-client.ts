@@ -15,7 +15,7 @@ export type SkillSetting = SkillSettingsSetRequest["state"];
 
 /** Edit the current space even when it inherited the setting. Undo restores the choice, including inheritance. */
 export async function setSkillState(project: string | null, skill: SkillCatalogEntry, state: SkillSetting, key?: string) {
-  const restore = skill.local_state ?? "inherit";
+  const restore: SkillSetting = skill.local_state ?? "inherit";
   const { install_id, skill_id } = skill.ref;
   const next = await requestSkills(project, "set", { scope: project ? "project" : "home", install_id, skill_id, state } satisfies SkillSettingsSetRequest, key);
   Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });

@@ -373,8 +373,12 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     addQuestion: text => void composer.offer(text, "append") });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
-  const emptyProject = createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
-  const initialMethod = async (project: string) => !host.firstTask && emptyProject() && await listing.firstConversation(project) ? catalog.named(ASSISTANT_PLUGIN_ID, "space-setup") : null;
+  const needsSetup = createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
+  const initialMethod = async (project: string) => {
+    if (host.firstTask || document.body.dataset.desktopSurface !== "home") return null;
+    await host.homeReady?.();
+    return await listing.firstConversation(project) && await needsSetup() ? catalog.named(ASSISTANT_PLUGIN_ID, "space-setup") : null;
+  };
   const sender = createSend({ initialMethod, leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeDoneWhen: (work, words) => { void doneWhen.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });

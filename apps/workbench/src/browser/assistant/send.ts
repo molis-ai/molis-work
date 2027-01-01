@@ -259,13 +259,12 @@ export function createSend(options: Options) {
     if (!body.work_id && !body.written_by && !extra.projectOnce && !intent.fromMatter) intent.doneWhen = targeting.nextDoneWhen.leave();
     const consumed = intent.target === target && intent.route === route;
     const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
-    // Use the actual destination and all materials, including methods chosen with /, before opening the conversation.
-    const setup = !again && drafted && !body.work_id && !body.work_item_id && !body.for_event && body.scope && body.scope === session.project?.id
-      && !body.materials.length ? options.initialMethod(body.scope) : undefined;
     session.problem = null; setPanel(true);
     if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
     try {
-      if (setup) intent.initialMethod = await setup;
+      // The destination and all materials, including methods chosen with /, belong to this send.
+      if (!again && drafted && !body.work_id && !body.work_item_id && !body.for_event && body.scope && body.scope === session.project?.id
+        && !body.materials.length) intent.initialMethod = await options.initialMethod(body.scope);
       if (extra.before) { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
     } catch (error) {
       conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText);

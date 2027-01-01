@@ -89,7 +89,7 @@ export function createWorks({
   };
   // The list includes other projects. Share the read already in flight when the page opens.
   async function firstConversation(project: string) {
-    if (worksRead) await worksRead;
+    await (worksAgain ?? worksRead);
     return !failure && worksAt === host.route("/api/assistant/works") && session.project?.id === project
       && !session.works.some(work => work.scope.project_id === project);
   }

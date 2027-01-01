@@ -622,7 +622,10 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
   cleanups.push(() => root.removeEventListener("molis-work:view-refresh", onHomeRefresh));
 
-  async function sync(invalidate = false) {
+  // Share the first read with the composer if the person sends while Home is still opening.
+  let reading: Promise<void> | undefined;
+  function sync(invalidate = false) { return reading = readHome(invalidate); }
+  async function readHome(invalidate: boolean) {
     needsRead = true;
     if (!visible()) return;
     if (invalidate) cancel();
@@ -1091,6 +1094,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   cleanups.push(() => askedWatch?.stop.abort(), unwatch);
   return {
     sync,
+    ready: () => shared[0] ? undefined : reading,
     show(block: string) { sought = block; reveal(); },
     dispose() {
       disposeAll(); shown = false; cancel();

@@ -110,6 +110,7 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
     kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document, ...(authorship.commit_as ? { commit_as: authorship.commit_as } : {}),
     proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
     ...(LOCAL_PRESS.has(input.operation.action) ? { local_press: true } : {}),
+    ...(prepared.push ? { pushes_to: prepared.push.remote } : {}),
   }, {
     check: ({ vcs }) => platform.writableFolder(input.workspace_id, vcs).then(({ client }) => prepared.check(client)).catch(kept),
     async execute({ vcs }) {

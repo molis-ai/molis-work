@@ -1,10 +1,10 @@
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, followUps, namesRole, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers, type OutsideParts } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, followUps, namesRole, openPart, replyIn, stopThere, theirOwn, workHanded, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers, type OutsideParts } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, asksNobody, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantPartInLine, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -210,10 +210,10 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       await ports.dispatch(work(part), { source: "correction", person_said: original.said.map(({ text }) => text) }, await givenTo(part, original), request, () => { check(); return true; }, run_id);
     },
     start: async (part, { original, brief, acceptance, materials, scene }, request, check) => {
-      const child = work(part), given = await givenTo(part, original);
+      const child = work(part), given = await givenTo(part, original), parent = above(part), alone = part.taken && boards && parent && asksNobody(await workHanded(boards, conversationOf(parent), part));
       if (part.taken) hear(part);
       // The texts a part is handed go whole: the part's round splits a long one into parts.
-      return ports.dispatch(child, { source: "delegation", ...(original ? { person_said: original.said.map(({ text }) => text) } : {}), brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
+      return ports.dispatch(child, { source: "delegation", ...(original ? { person_said: original.said.map(({ text }) => text) } : {}), brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }), ...(alone ? { asks_nobody: true as const } : {}) },
         [...given, ...(original?.skills ?? []).map(({ title, ref }, index) => ({ material_id: `named-${index + 1}`, kind: "method" as const, title, explicit: true, method: { kind: "skill" as const, ref, name: title } })),
           ...materials.map(({ title, text }, index) => ({ material_id: `delegated-${index + 1}`, kind: "text" as const, title, text, explicit: false, source: { surface: "assistant", title: child.delegated_by!.title } }))],
         request, () => { check(); return true; });
@@ -355,8 +355,8 @@ export class AssistantDelegations {
   delivery(work: StoredWork): AgentDelivery | undefined { return deliveryOf(this.ports, work); }
 
   /** Whom a scheduled turn of this work is to hand work to is looked up; what comes back asks the person once that turn is set, and names those they may be asked about again (`permitAhead`). */
-  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
-    return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal);
+  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal, sending?: { readonly workspace_id: string | null }): Promise<() => Promise<string[]>> {
+    return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal, sending);
   }
 
   /** What a text that a hand-over card only names says now (`AgentToolReviewField.reads`). */

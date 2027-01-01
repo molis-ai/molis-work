@@ -293,9 +293,9 @@ type Composer = ReturnType<typeof createComposer>;
 function idleComposer(): Composer {
   const unused = (name: string) => () => { throw new Error(`the strip does not use composer.${name}`); };
   return {
-    askAssistant() {}, handsOn: unused("handsOn"), name: unused("name"), checkingReceipt: () => false, unsent: async () => "",
+    askAssistant() {}, offer: unused("offer"), toastUnread: unused("toastUnread"), handsOn: unused("handsOn"), name: unused("name"), checkingReceipt: () => false, unsent: async () => "",
     syncComposer: unused("syncComposer"), stripPending: unused("stripPending"), hasPending: unused("hasPending"), hasMaterials: unused("hasMaterials"),
-    externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: unused("getDraft"),
+    externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: () => null,
     openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
   };
 }
@@ -521,7 +521,7 @@ function heldBox() {
     return box = assistantModule("composer", globals).createComposer({
       session, editorState, display, readText, heading: { ...heading, drawHead: noop, eventOf: () => null }, setPanel, island, compose: node(), input: node(), panel: null, host: {},
       permissions: { needsPermission: () => false }, targeting: {}, choices: {},
-      drafts: { draftFor: () => draft, draftAdapters: new Map(), noteLeft: noop }, materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null }, sender: { previousReceipt: noop },
+      drafts: { draftFor: () => draft, draftAdapters: new Map(), noteLeft: noop }, materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null }, sender: { checkingReceipt: () => false, previousReceipt: noop },
       paintAim: (sync?: boolean) => { if (sync) box.syncComposer(); }, newDraftKey: () => "new", getWork: () => null, paintItemPill: noop, closeSendTo: noop,
     });
   };

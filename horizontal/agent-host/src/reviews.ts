@@ -1,4 +1,4 @@
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   AgentReviewBatchInput,
   AgentReviewBatchResult,
@@ -13,13 +13,15 @@ import type {
   AgentReviewStatus,
   AgentSessionOwner,
   ReviewDecisionSource,
+  AgentSend,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
-import type { ReviewDecisionControl, ReviewDecisionStore, ReviewPermission, StoredReviewDecision } from "./review-decisions.js";
+import { keptUnder, sendPermission, type ReviewDecisionControl, type ReviewDecisionStore, type ReviewPermission, type StoredReviewDecision } from "./review-decisions.js";
 import {
   deciderRow,
   matchSurfaceGrant,
   matchRuleGrant,
+  personPermissionCaller,
   refusedByRule,
   pluginOperation,
   type DecisionBoundary,
@@ -128,6 +130,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** Keeps what the person said yes to for good, for an owner that has to have it kept before it goes on (`askPerson`). A yes that could not be kept is one for this time, and its card says so. */
   keepRule(request: AgentReviewRequest, permission: ReviewPermission, receipt: AgentReviewReceipt): Promise<true | undefined> {
     return keepReviewRule(this.#state, request, permission, receipt);
+  }
+
+  /** What a lasting yes said of the sends its card named: let, or left to be asked about each time. Either way it is answered, and not offered again. */
+  async keepSends(request: AgentReviewRequest, sends: readonly AgentSend[], lets: boolean, receipt: AgentReviewReceipt): Promise<void> {
+    for (const send of sends) {
+      const permission = sendPermission(request.project_id, send);
+      if (lets) await this.keepRule(request, permission, receipt);
+      else await this.#state.permissions.setAnswer(personPermissionCaller(receipt.decided_by!, request.project_id, request.review_id),
+        { scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: keptUnder(permission), answer: "ask" }).catch(() => undefined);
+    }
   }
 
   matchSurface(projectId: string, pluginId: string, subject: Parameters<typeof matchSurfaceGrant>[3]): ReturnType<typeof matchSurfaceGrant> {

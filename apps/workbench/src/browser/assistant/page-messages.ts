@@ -146,10 +146,15 @@ export function createPageMessages(options: Options) {
     setWords((written.trim() ? written + "\n" : "") + (written.includes(at.trim()) && !text ? "" : at) + text);
     setPanel(true); typeableOrCap(input, session.signal);
   };
-  document.addEventListener(ASSISTANT_HAND_EVENT, (event) => {
-    // Not taken up while a message is on its way, which would be joined by this one's words.
+  // Until the first receipt arrives, the new draft still belongs to the message on its way.
+  const canHand = (sending: boolean) => {
     const unsure = composer.checkingReceipt();
-    if (editorState.sending || unsure) { host.showToast?.(readText(unsure ? "workbench.assistant-send.pending-request" : "workbench.assistant-send.one-at-a-time")); return; }
+    if (!sending && !unsure) return true;
+    host.showToast?.(readText(unsure ? "workbench.assistant-send.pending-request" : "workbench.assistant-send.one-at-a-time"));
+    return false;
+  };
+  document.addEventListener(ASSISTANT_HAND_EVENT, (event) => {
+    if (!canHand(!!editorState.sending)) return;
     event.preventDefault(); void hand((event as CustomEvent<AssistantHandTo>).detail);
   }, { signal: session.signal });
   document.addEventListener("molis:assistant-open", async (event) => {
@@ -158,7 +163,11 @@ export function createPageMessages(options: Options) {
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
     if (named) { if (!listed(named) && !await findWork(named, detail.atOrigin)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
-    else { if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
+    else if (detail.new === true) {
+      // startNew binds the destination draft synchronously, even when another conversation was in front.
+      void heading.startNew(hasMaterials);
+      if (hasMaterials && !canHand(!!composer.getDraft()?.sending)) return;
+    } else if (detail.ask || files.length || hasMaterials) composer.askAssistant();
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
     const put = tray.files.slice(held);

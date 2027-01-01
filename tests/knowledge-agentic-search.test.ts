@@ -29,7 +29,7 @@ async function fixture(t: import("node:test").TestContext, budget?: RoundBudget)
     ({ title: input.title, brief: `讲的是${input.title}。`, keywords: [input.title], sections: input.sections.map(section => ({ anchor: section.anchor, summary: `${section.title}这一节` })) });
   const organizer = new KnowledgeOrganizer({ store: cards, catalog: async projectId => ({ pieces: knowledgeCatalog(f.index, projectId), unsettled: new Set<string>() }), writer: () => writer, clock: () => new Date("2026-10-19T08:00:00Z") });
   const knowledge = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards, cut: projectId => knowledgeCutPieces(f.index, projectId),
-    related: (projectId, query, limit, snippets) => f.index.related(projectId, query, limit, snippets).map(document => ({ snippet: document.snippet, kind: document.kind, id: document.object_id })), ...(budget ? { budget } : {}) });
+    related: (projectId, query, limit, { only, snippets }) => f.index.related(projectId, query, limit, { only: ({ kind, object_id }) => only({ kind, id: object_id }), snippets }).map(document => ({ snippet: document.snippet, kind: document.kind, id: document.object_id })), ...(budget ? { budget } : {}) });
   const indexAll = async () => { await f.search.query(f.access(owner), { query: "试用", scope: "project", limit: 30 }); await organizer.reconcile("a"); };
   return { ...f, cards, organizer, knowledge, manage: new KnowledgeCards(cards, organizer), indexAll };
 }
@@ -214,6 +214,56 @@ test("PMAT-35 PMAT-36 a round's catalog is whole when small, otherwise the piece
   assert.equal(large.pieces[0]!.subject.id, "p2", "the piece related to the round's words comes first");
   const listed = await f.knowledge.list(f.access(agent()), { related_to: FIRE, limit: 3 });
   assert.deepEqual([listed.total, listed.pieces[0]!.subject.id], [50, "p2"]);
+});
+
+// More pieces than any pool holds match better and are withheld: what the caller may see comes back as if they were not there.
+const COLD = "冷库断电";
+async function besideWithheld(t: import("node:test").TestContext, withheld: number, by: "source" | "kept") {
+  const f = await fixture(t);
+  for (let index = 0; index < withheld; index += 1) f.goals.set(`w${index}`, { id: `w${index}`, title: `${COLD} ${COLD}`, body: COLD, version: 1 });
+  for (let index = 0; index < 45; index += 1) f.pages.set(`q${index}`, { id: `q${index}`, title: `周报 ${index + 1}`, body: `第 ${index + 1} 周：销售照常。`, version: 1 });
+  const page = (id: string, title: string, body: string) => f.pages.set(id, { id, title, body, version: 1 });
+  page("whole-text", "值班表", `${"销售照常。".repeat(20)}${COLD}时找老周。`);
+  page("whole-card", "电工名册", "销售照常。");
+  page("some-text", "钥匙登记", `${"销售照常。".repeat(20)}冷库的备用钥匙在前台。`);
+  page("some-card", "保险单", "销售照常。");
+  await f.indexAll();
+  const change = (kind: string, id: string, patch: { brief?: string; excluded?: boolean }) => f.cards.put({ ...f.cards.get("a", { kind, id })!, ...patch });
+  change("page", "whole-card", { brief: `${COLD}先找这些人。` });
+  change("page", "some-card", { brief: "冷库的理赔办法。" });
+  if (by === "kept") for (let index = 0; index < withheld; index += 1) change("goal", `w${index}`, { excluded: true });
+  const permissions = [...by === "kept" ? ["goals:read"] : [], "pages:read", "search:read"];
+  const asAgent = agent(undefined, permissions), access = f.access(asAgent);
+  return {
+    agent: await f.knowledge.search(access, { query: COLD }),
+    person: await f.knowledge.search(f.access(person("a", permissions)), { query: COLD }),
+    list: await f.knowledge.list(access, { related_to: COLD, limit: 4 }),
+    catalog: await f.knowledge.catalog("a", await f.actions.discover(asAgent), COLD, access),
+  };
+}
+
+for (const by of ["source", "kept"] as const) {
+  test(`PMAT-34 PMAT-35 PMAT-36 pieces withheld from the caller (${by === "kept" ? "kept from AI" : "a source it has no view for"}) take no place in a search, a list or a round's catalog`, async t => {
+    const alone = await besideWithheld(t, 0, by), beside = await besideWithheld(t, 205, by);
+    const matched = { "whole-text": "content", "whole-card": "card", "some-text": "related", "some-card": "related" };
+    for (const who of ["agent", "person"] as const) {
+      assert.deepEqual(Object.fromEntries(beside[who].cards.map(card => [card.subject.id, card.matched])), matched, who);
+    }
+    assert.match(beside.person.cards.find(card => card.subject.id === "some-text")!.hint, /冷库的备用钥匙/u, "the person is still shown where the words meet");
+    for (const pieces of [beside.list.pieces, beside.catalog.pieces.slice(0, 4)]) assert.deepEqual(pieces.map(piece => piece.subject.id).sort(), Object.keys(matched).sort());
+    assert.deepEqual(beside, alone, "nothing in an answer tells that something was withheld");
+  });
+}
+
+test("PMAT-34 a piece on two pages of the system search, because it changed in between, is one card", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  const whole = await f.search.query(f.access(agent()), { query: "试用", scope: "project", limit: 30 });
+  const [first, second] = whole.hits as [typeof whole.hits[number], typeof whole.hits[number]];
+  const knowledge = new KnowledgeService({ cards: f.cards, search: async (_access, input) => input.cursor
+    ? { ...whole, hits: [{ ...first, revision: "later" }, second], next_cursor: null } : { ...whole, hits: [first], next_cursor: "next" } });
+  const found = await knowledge.search(f.access(agent()), { query: "试用", limit: 2 });
+  assert.deepEqual(found.cards.map(card => card.subject), [first.subject, second.subject]);
 });
 
 test("PMAT-38 locate shows the model section trees without text and returns only sections that are there, with the line to read from", async t => {

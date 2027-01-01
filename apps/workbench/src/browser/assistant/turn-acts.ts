@@ -91,6 +91,12 @@ export function createTurnActs(options: Options) {
       adoptView(current.work_id, next);
     } catch (error) { host.showToast?.(error, true); }
   };
+  thread.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-put-in-undo]");
+    if (!button) return;
+    button.disabled = true;
+    void takeBack(button.dataset.putInUndo!).finally(() => { button.disabled = false; });
+  }, { signal: session.signal });
   const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
     if (from === button) { menu.hidePopover(); return; }
     const turn = ++menuTurn;

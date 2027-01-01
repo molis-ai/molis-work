@@ -212,6 +212,12 @@ test("S-authorization-settings decision 143: the list gives a row another answer
   assert.deepEqual(await change({ owner: "mcp-tool", id: asked!.id, expected: asked!.expected, answer: null }), { entry: null });
   assert.deepEqual(await rowOf(), []);
 
+  // A push and a pull request are named by what they do and the one repository they are for, whatever the answer (S-push-standing).
+  for (const object of ["github.com/team/work", JSON.stringify(["account-1", "github.com/team/work"]), "account-1"])
+    await service.setAnswer(mine, { scope: { kind: "home" }, subjectKey: "assistant", capability: permissionCapability.actionOf("vcs", "vcs.send", object), answer: "ask" });
+  const sends = (await settingsRead<AuthorizationList>(f, { owner: "action" })).entries.filter(row => row.scope.includes("vcs")).map(row => [row.title, row.reason]);
+  assert.deepEqual(sends.sort(), [["vcs.send", "只用于 github.com/team/work"], ["vcs.send", "只用于当时选定的账号"], ["推送", "只用于 github.com/team/work"]]);
+
   const defaults = async () => (await settingsRead<AuthorizationList>(f)).defaults.map(row => [row.kind, row.answer]);
   for (const kind of ["external_send", "destructive"] as const) await assert.rejects(change({ default: kind, answer: "allow" }), { code: "actions.input_invalid" }, kind);
   await change({ default: "local_write", answer: "ask" });

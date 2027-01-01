@@ -354,7 +354,7 @@ function deckOf(row: AgentReviewRow): string | undefined {
 }
 
 /** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
-type DeckChoice = "approve" | "always" | "files" | "no-more" | "skip" | "fix";
+type DeckChoice = "approve" | "always" | "sends" | "files" | "no-more" | "skip" | "fix";
 interface DeckOption { readonly value: DeckChoice; readonly title: string; readonly description: string; readonly recommended?: boolean; readonly danger?: boolean; readonly attrs: string }
 
 /** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
@@ -494,7 +494,7 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
   const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
   // Where a yes for this one time says nothing, only the lasting one is offered, and ↵ does not pick it.
-  const lasting = document.kind === "tool-operation" && document.lasting_only === true;
+  const lasting = document.kind === "tool-operation" && document.lasting_only === true, sends = document.kind === "tool-operation" ? document.sends : undefined;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : null, lines = change && countChangedLines(change.proposed.ops);
   const approved = document.kind === "text-edit" && lines
@@ -511,8 +511,10 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
       recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
     ...canApprove && !lasting ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
-    ...canApprove && keep.includes("permanent") ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : document.kind === "command" ? "workbench.agent-review.deck-always" : "workbench.agent-review.deck-always-tool"),
-      description: word(lasting ? "workbench.agent-review.hand-always-later-desc" : handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
+    ...canApprove && keep.includes("sends") && sends ? [{ value: "sends" as const, title: uiText.text("workbench.agent-review.hand-always-sends", { what: listArg(sends.what.map(wordsText)) }),
+      description: word("workbench.agent-review.hand-always-sends-desc", { place: sends.place }), attrs: `data-agent-review-approve="${id}" data-agent-review-remember="sends"` }] : [],
+    ...canApprove && keep.includes("permanent") ? [{ value: "always" as const, title: word(sends ? "workbench.agent-review.hand-always-in" : handing ? "workbench.agent-review.hand-always" : document.kind === "command" ? "workbench.agent-review.deck-always" : "workbench.agent-review.deck-always-tool"),
+      description: word(sends ? "workbench.agent-review.hand-always-in-desc" : lasting ? "workbench.agent-review.hand-always-later-desc" : handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
     ...canApprove && keep.includes("files") && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
       description: word("workbench.agent-review.deck-always-files-desc", { directory: document.same_files.directory, suffix: document.same_files.suffix }),

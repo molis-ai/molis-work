@@ -5,12 +5,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AssistantScheduledHand } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { reportOnlyAuthority } from "@molis-ai/molis-work-service-assistant";
 import { createScheduledWorks } from "../horizontal/assistant/dist/assistant-scheduled.js";
 import { ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { bench, HAND, PROJECT, until, type Call } from "./fixtures/assistant-bench.js";
+import { bench, HAND, PROJECT, there, theyAsk, until, type Call } from "./fixtures/assistant-bench.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { scheduleHome } from "./fixtures/schedule-home.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
@@ -42,6 +43,26 @@ test("S-agent-handover with nobody there a time hands the change to the plugin t
   await b.say("再说说", id);
   await b.ended(id, 3);
   assert.equal((await rolesOf(b, id)).at(-1), "assistant");
+});
+
+test("S-agent-handover nobody is asked while a time's work goes on: what needs a yes it does not have is left undone, the round goes on and is told so", { timeout: 90_000 }, async t => {
+  const heard: string[] = [], WRITE: Call = { name: "write", input: { path: "button.txt", text: "蓝" } };
+  const b = await once(t, { assistant: [() => HAND, () => "交给它了。", () => "按钮没改成。"], maker: [() => WRITE, said => { heard.push(said); return "没写进去。"; }, () => WRITE, () => "这次写好了。"] });
+  b.taker.changes = true;
+  await choose(b); await letIt(b);
+  const cards: string[] = [];
+  b.queue.observeWaiting((request, waiting) => { if (waiting) cards.push(request.kind); });
+  const id = await come(b, "one"), view = await b.ended(id, 2);
+  assert.deepEqual([b.taker.started.length, cards, b.queue.list(PROJECT.project_id, "pending").length], [1, [], 0], "no card, and nothing waits");
+  assert.match(heard[0]!, /nobody is asked during scheduled work/u);
+  assert.equal((await b.part(id))?.state, "completed", JSON.stringify(view));
+  const [refused] = b.queue.list(PROJECT.project_id, "rejected");
+  assert.deepEqual([refused?.kind, b.queue.receipt(refused!.review_id)?.source], ["text-edit", { ...b.queue.receipt(refused!.review_id)?.source, kind: "policy", owner: "agent.nobody-asked" }], "on record as left undone, not as the person's no");
+  // What they ask for there in their own words is theirs, and asked about as ever.
+  await theyAsk(b, (await b.part(id))!.work_id, "那现在写吧");
+  assert.equal((await asked(b)).kind, "text-edit");
+  await answer(b, "approve");
+  await until(async () => (await there(b, (await b.part(id))!.work_id)).at(-1)!.phase === "completed", "their round over");
 });
 
 test("S-agent-handover with nobody there work goes to no role but the chosen plugin's, and a part of it is sent on, never one of its own", { timeout: 90_000 }, async t => {
@@ -120,6 +141,24 @@ test("S-agent-handover the card stands on the page of the plugin that keeps the 
   assert.deepEqual([await ask(), (await b.service.scheduled.takers(PROJECT.project_id)).takers.map(one => [one.plugin_id, one.lets])], [{ lets: true }, [[TAKER, true]]], "what they let already is not asked about");
   await b.takeBack();
   assert.deepEqual((await b.service.scheduled.takers(PROJECT.project_id)).takers.map(one => one.lets), [false]);
+});
+
+test("S-push-standing what goes out from there is let with the same yes or left out of it, for the one repository the card names, and is asked once", { timeout: 60_000 }, async t => {
+  const push = { plugin_id: TAKER, provider_id: "vcs", capability_id: "vcs.push", object: "github.com/team/work", place: "github.com/team/work" };
+  for (const [remember, effect] of [["sends", "allow"], ["permanent", "ask"]] as const) {
+    const b = await once(t, { assistant: [], maker: [] }), person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: PROJECT.project_id, actor_id: "web-user", audience: "user" as const, permissions: [] }, asks: (string | null)[] = [];
+    const kept = async () => (await b.queue.permissions.listGrants(person, { subjectKey: `plugin:${TAKER}` })).items.map(row => [row.capability, row.effect]);
+    b.takers.sends = async (_space, _plugin, folder) => { asks.push(folder); return (await kept()).length ? undefined : { place: push.place, what: [["推送"]], sends: [push] }; };
+    await choose(b);
+    const lets = b.service.scheduled.let({ line: LINE, title: "每晚检查" }, PROJECT.project_id, call(), "person"), card = await asked(b), { document } = card;
+    assert.ok(document.kind === "tool-operation" && document.sends?.place === push.place);
+    assert.match(JSON.stringify(document.fields), /推送.*github\.com\/team\/work/u, "it says what and where");
+    assert.deepEqual((await b.queue.readMany([card.review_id]))[0]!.decisions.keep, ["sends", "permanent"]);
+    await answer(b, "approve", { remember });
+    assert.deepEqual([await lets, await kept(), asks], [{ lets: true }, [[capability.actionOf("vcs", "vcs.push", push.object), effect]], [null]]);
+    assert.deepEqual(await b.service.scheduled.let({ line: LINE, title: "每晚检查" }, PROJECT.project_id, call(), "person"), { lets: true }, "answered once, it is not asked again");
+    assert.equal(b.queue.list(PROJECT.project_id, "pending").length, 0);
+  }
 });
 
 test("S-agent-handover set in a conversation, the Assistant asks the person there", { timeout: 60_000 }, async t => {

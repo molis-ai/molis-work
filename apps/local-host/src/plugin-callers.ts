@@ -27,12 +27,15 @@ import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 const issued = new WeakMap<HostPluginCaller, { readonly held: ReadonlySet<string>; readonly current?: (permission: string) => boolean; readonly routes: Map<string, HostPluginCaller> }>();
 const activeIssued = new Set<WeakRef<HostPluginCaller>>();
 
-/** Registers a caller the Host built, with the permissions it holds; the returned release withdraws it and its routed copies. */
-export function issuePluginCaller(caller: HostPluginCaller, held: Iterable<string>, current?: (permission: string) => boolean): () => void {
+/**
+ * Registers a caller the Host built, with the permissions it holds; the returned release withdraws it and its routed copies. `apart`: it runs in a
+ * sandbox, and is none of the plugins at work in the space it is named after.
+ */
+export function issuePluginCaller(caller: HostPluginCaller, held: Iterable<string>, current?: (permission: string) => boolean, apart = false): () => void {
   const entry = { held: new Set(held), current, routes: new Map<string, HostPluginCaller>() };
   issued.set(caller, entry);
   const ref = new WeakRef(caller);
-  activeIssued.add(ref);
+  if (!apart) activeIssued.add(ref);
   return () => {
     activeIssued.delete(ref);
     for (const route of entry.routes.values()) issued.delete(route);

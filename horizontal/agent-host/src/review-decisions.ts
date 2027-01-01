@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
-import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
+import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type AgentSend, type ReviewDecisionSource, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
 import { capability, handsToKey, subjectKeyOf, type EffectClass, type HandsTo, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -298,16 +299,31 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
 
+/** The key of an answer for a send to one repository from one account. */
+export const repositoryFrom = (account: string, repository: string): string => JSON.stringify([account, repository]);
+/** The repository an answer's key stands for, and whether it is for a push there, which goes out from no account; none for one that is for an account as a whole. */
+export function repositoryOfAnswer(object: string): { readonly repository: string; readonly pushes: boolean } | undefined {
+  if (object.startsWith("[")) { const [, repository] = JSON.parse(object) as [string, string]; return { repository, pushes: false }; }
+  return object.includes("/") ? { repository: object, pushes: true } : undefined;
+}
+
+/** What an answer for a send stands for: the account and, where the action says which repository its input names (`to_repository`), that one alone. None where the input does not say it. */
+function sentTo({ action: { to_repository: to } }: ActionView, account: string | undefined, input: unknown): { object?: string; place?: string } | undefined {
+  if (account === undefined || !to || "folder" in to) return account === undefined ? {} : { object: account };
+  const [owner, name] = [to.owner, to.name].map(field => isRecord(input) && typeof input[field] === "string" ? input[field] : ""), repository = owner && name ? repositoryKey(`https://${to.host}/${owner}/${name}`) : undefined;
+  return repository === undefined ? undefined : { object: repositoryFrom(account, repository), place: repository };
+}
+
 /**
  * One action of the business directory (decision 143): "always allow" covers that action of that provider and, where it goes out from a connected
- * account, that account alone. One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
+ * account, that account alone, or the one place it goes to from there (`sentTo`). One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
  * asked every time.
  */
-export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean): ReviewPermission {
-  const { action, capability_id, provider } = view, of = { provider_id: provider.provider_id, capability_id, ...(account === undefined ? {} : { object: account }) };
+export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean, input?: unknown): ReviewPermission {
+  const { action, capability_id, provider } = view, to = sentTo(view, account, input), object = to ? to.object : account, of = { provider_id: provider.provider_id, capability_id, ...(object === undefined ? {} : { object }), ...(to?.place === undefined ? {} : { place: to.place }) };
   return { scope: action.scope === "home" ? { kind: "home" } : projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.action(capability_id), effect: action.effect,
-    action: { provider_id: of.provider_id, ...(account === undefined ? {} : { object: account }), by_agent: { undoable: false } },
-    ...(rulesAllowed && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
+    action: { provider_id: of.provider_id, ...(object === undefined ? {} : { object }), by_agent: { undoable: false } },
+    ...(rulesAllowed && to && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
 }
 
 /** The key a lasting allow of this is kept under: an action's names its provider, and the account it was given for. */
@@ -389,6 +405,19 @@ export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">
   return decision.verdict === "allow" && decision.via === "persistent_grant";
 }
 
+/**
+ * Sending to one repository (decision 143 ⑤): that action, for that repository alone, kept for the AI that asks. Only that lasting allow answers it. `place`:
+ * the repository as the person reads it.
+ */
+export function sendPermission(project_id: string, { plugin_id, provider_id, capability_id, object, place }: AgentSend): ReviewPermission {
+  return { scope: projectScope(project_id), subject: reviewSubject(plugin_id), capability: capability.action(capability_id), effect: "external_send",
+    action: { provider_id, object, by_agent: { undoable: false } }, lasting: { label: place, coverage: { kind: "action", provider_id, capability_id, object, place } } };
+}
+
+/** Who answers no for the person in work a time they set gave out (`asksNobody`): the platform, in no rule of theirs. */
+export const NOBODY_ASKED = "agent.nobody-asked";
+export const nobodyAsked = (now: Date = new Date()): Extract<ReviewDecisionSource, { kind: "policy" }> => ({ kind: "policy", owner: NOBODY_ASKED, id: "scheduled-work", revision: 1, set_by: "molis-work", set_at: now.toISOString() });
+
 /** Anything else a person approves once: the review kind itself, in the project the review belongs to. */
 export function reviewKindPermission(request: { project_id: string; plugin_id: string; kind: string }): ReviewPermission {
   return { scope: projectScope(request.project_id), subject: reviewSubject(request.plugin_id), capability: capability.action(`review:${request.kind}`), effect: "external_send" };
@@ -423,6 +452,7 @@ const FIELD_KEYS = {
   "hand-said": "workbench.assistant-review.field.hand-said",
   "hand-skill": "workbench.assistant-review.field.hand-skill",
   "hand-task": "workbench.assistant-review.field.hand-task",
+  "hand-sends": "workbench.assistant-review.field.hand-sends",
   "hand-done": "workbench.assistant-review.field.hand-done",
   "hand-look": "workbench.assistant-review.field.hand-look",
   "hand-given": "workbench.assistant-review.field.hand-given",

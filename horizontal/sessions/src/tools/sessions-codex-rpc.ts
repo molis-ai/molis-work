@@ -413,11 +413,10 @@ export function createCodexProtocolsPort(params: {
         const parentId = typeof threadSpawn?.parentThreadId === "string"
           ? threadSpawn.parentThreadId
           : typeof rec.parent_thread_id === "string" ? rec.parent_thread_id : null;
-        const titleRaw = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim()
-          : typeof rec.preview === "string" && rec.preview.trim() ? rec.preview.trim()
-            : typeof rec.title === "string" && rec.title.trim() ? rec.title.trim() : null;
+        const said = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+        const name = said(rec.name), preview = name ? null : said(rec.preview);
         threads.push({
-          id, title: titleRaw, cwd: typeof rec.cwd === "string" ? rec.cwd : null,
+          id, title: name ?? preview ?? said(rec.title), ...(preview ? { unnamed: true as const } : {}), cwd: typeof rec.cwd === "string" ? rec.cwd : null,
           updated_at: updatedAt, activity: mapCodexStatus(rec.status), parent_thread_id: parentId,
         });
       }

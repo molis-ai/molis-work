@@ -191,6 +191,12 @@ function selectActionCandidate(home: string, caller: ActionCallContext, use: Act
   return { ...selected, origin: selected.origin, service, profile };
 }
 
+/** The account a call of this action would go out from now, with nothing sent yet; none where there is no usable one, or the caller would have to name it. */
+export function chosenActionAccount(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, action: ActionReference): string | undefined {
+  try { return selectActionCandidate(home, caller, use, provider, permissions, undefined, action).choice.account; }
+  catch (error) { if (error instanceof ActionError) return undefined; throw error; }
+}
+
 function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string, query: unknown) {
   if (typeof body !== "string") refuse("forbidden", id);
   let value: unknown;

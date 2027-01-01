@@ -138,7 +138,8 @@ function transactionForm(handle: PluginDatabaseTransaction, token: string): Exte
     run: (sql, parameters) => handle.run(sql, parameters as never),
     ...(journal ? { journal } : {}),
     decision: () => handle.decision,
-    requests: { done: (operation, key) => handle.requests.done(operation, key), once: (request, make) => handle.requests.once(request as never, () => make()) },
+    requests: { done: (operation, key) => handle.requests.done(operation, key), doneOf: (operation, keys) => handle.requests.doneOf(operation, keys),
+      once: (request, make) => handle.requests.once(request as never, () => make()), onceEach: requests => handle.requests.onceEach(requests as never) },
     savepoint: body => handle.savepoint(() => ({ keep: body() === true, value: undefined })),
   };
 }
@@ -223,6 +224,8 @@ export const hostUiTextBridge = {
   defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,
   problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
 };
+/** The same for a plugin whose words are the person's: one it does not find is told to nobody, for its name may be what they wrote. */
+export const quietUiTextBridge = { ...hostUiTextBridge, problem: () => {} };
 
 // ---------------------------------------------------------------------------
 // Per-plugin Host call scope and channel

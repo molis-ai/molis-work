@@ -12,10 +12,12 @@ import { localOwnerContext } from "./local-web-actions.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { knownExecutors } from "./executor-offers.js";
+import { sendsAhead } from "./sends-ahead.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** The Host as the takers of its projects are reached: the person's own entry, and which project a space is. */
 export interface WorkTakerPorts {
-  readonly localHost: HostPersonEntry;
+  readonly localHost: HostPersonEntry & Pick<MolisWorkLocalHost, "inspectActionMetadata">;
   readonly homeDirectory: string;
   project(space: string): Promise<LocalHostProjectReference>;
 }
@@ -56,6 +58,11 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
           problem: state ? readWorkbenchText("workbench.plugin-agent.error.workspace-required") : assistantFailureWords(problem) } : undefined;
         return { plugin_id, title, roles, folders, folder: state?.workspace_id ?? null, ...(idle ? { idle } : {}) };
       });
+    },
+    async sends(space, plugin_id, workspace_id) {
+      const state = (await knownExecutors((await person(space)).client(), { homeDirectory, projectId: space })).find(one => one.provider.plugin_id === plugin_id)?.state;
+      const folder = state?.workspaces?.find(one => one.workspace_id === (workspace_id ?? state.workspace_id));
+      return folder && sendsAhead({ localHost, homeDirectory }, await project(space), plugin_id, folder.path);
     },
     standing: (space, plugin_id) => there(space, plugin_id, async ({ provider: { roles, title, session_kind } }, { caller }) => {
       const start = roles["run.start"], reference = actionReferenceOf(start);

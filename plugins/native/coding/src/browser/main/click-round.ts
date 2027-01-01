@@ -15,7 +15,7 @@ import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { api, sessionPath, status } from "./helpers.js";
+import { api, openBrowserPanel, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 import { sendBeside } from "./composer-mount.js";
 
@@ -176,7 +176,7 @@ async function handleEnvAction(page: Page, target: HTMLButtonElement) {
     return;
   }
   if (kind === "open-browser") {
-    document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } }));
+    openBrowserPanel();
     return;
   }
   if (kind === "open-files") {

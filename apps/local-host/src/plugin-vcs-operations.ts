@@ -100,7 +100,7 @@ async function substituteRunPlan(
   if (pinned !== undefined && plan.pushRemote?.name !== pinned) throw vcsErrors.remote_refused("Pinned remote does not match the push target", { key: "common.error.forbidden" });
   if (plan.pushRemote) {
     if (pinned !== undefined) {
-      const { alias, configuration: pinning } = await gitPinnedRemote(core, call, place, pinned);
+      const { alias, configuration: pinning } = await gitPinnedRemote(core, call, place, pinned, call.review?.pushes_to);
       configuration.push(...pinning);
       argv[plan.pushRemote.index] = alias;
     } else if (!(await gitRemotes(core, call, place)).includes(plan.pushRemote.name)) throw vcsErrors.remote_refused("Push remote is not configured", { key: "workbench.plugin-vcs.error.remote-missing" });

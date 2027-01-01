@@ -7,7 +7,7 @@
 **Provides:** the system actions below. The provider is `system.knowledge` and the permission is `knowledge:read`. The audiences are `user`, `agent`, `workflow`, `mcp` and `plugin`.
 
 - `knowledge.list`: lists cards by source; may carry `related_to` to rank by relevance. The next page starts at `next_cursor`, until it is null. A page can be short or empty before that, because pieces their owner no longer has active are left out of it. `more: true` on the last page says that a source is still being listed for the first time, so this is not all of it yet.
-- `knowledge.search`: searches cards. When results that contain every word are not enough, it adds those that contain only some of the words and marks them `related`.
+- `knowledge.search`: searches cards. When results that contain every word are not enough, it adds those that contain only some of the words and marks them `related`. A piece kept from AI, or from a source the caller has no view for, takes no place in these results, nor in what `related_to` and a round's catalog put first.
 - `knowledge.outline`: the section tree with a one-sentence summary for each section.
 - `knowledge.read`: one stretch of the original, by section together with its subsections, by line or by position.
 - `knowledge.grep`: searches line by line for literal text and alternative words. The range is the named material, a path pattern in the working folder, or the whole project; it may report only which files have a match. When only one file is named, `from_line` continues from the last `next_line`.

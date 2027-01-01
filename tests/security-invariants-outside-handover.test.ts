@@ -42,6 +42,8 @@ test("S-agent-handover S-sessions-control-person the Assistant hands a part to a
   const told = (await readFile(join(h.user, ".claude/projects/p", `${start!.argv[start!.argv.indexOf("--session-id") + 1]}.jsonl`), "utf8")).split("\n").filter(Boolean).map(one => JSON.parse(one)).find(one => one.type === "user").message.content as string;
   assert.ok(told.startsWith("给报名接口加个限流\n\n") && told.includes("超过上限时有清楚的提示"), "the person's own words first, unchanged");
   assert.doesNotMatch((await readFile(join(h.user, ".claude/projects/p", `${h.own}.jsonl`), "utf8")), /限流/u, "their own session is left alone");
+  await h.service().discoveryRun({}, PERSON); await h.service().waitForDiscoveryIdle();
+  assert.equal((await h.sessions()).find(one => one.session_key === key)!.title, "限流", "read again, it keeps the title of the work, not all that was told to the tool");
 });
 
 test("S-agent-handover without the person's yes no tool is started: a no, a permission taken back, the network off, and a tool whose sessions they do not let be read", { timeout: 300_000 }, async t => {

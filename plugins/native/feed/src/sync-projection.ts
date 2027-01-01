@@ -1,4 +1,4 @@
-import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
+import { recordItems, stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncProjection, PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
@@ -20,10 +20,6 @@ interface FeedSyncHooks {
   onBodiesApplied?(): void;
   /** Re-arms due registrations after synced source rows are applied or recovered. */
   onSourcesApplied?(): void;
-}
-
-function asRows(value: unknown): readonly Record<string, unknown>[] {
-  return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
 function parseStringArray(raw: unknown): string[] {
@@ -51,12 +47,12 @@ function extractMessageBodyGroups(value: unknown): FeedSyncBodyGroup[] {
   const feedContent = isRecord(facts[FEED_CONTENT_REPLICA_ID]) ? facts[FEED_CONTENT_REPLICA_ID] : null;
   if (feedContent) {
     const itemSource = new Map<string, unknown>();
-    for (const item of asRows(feedContent.feed_items)) {
+    for (const item of recordItems(feedContent.feed_items)) {
       if (typeof item.item_id === "string") {
         itemSource.set(item.item_id, item.source_id);
       }
     }
-    for (const material of asRows(feedContent.feed_materials)) {
+    for (const material of recordItems(feedContent.feed_materials)) {
       const sourceId = typeof material.item_id === "string" ? itemSource.get(material.item_id) : null;
       addRef(byHolder, sourceId, material.content_ref);
     }
@@ -65,7 +61,7 @@ function extractMessageBodyGroups(value: unknown): FeedSyncBodyGroup[] {
   const signalContent = isRecord(facts[SIGNAL_CONTENT_REPLICA_ID]) ? facts[SIGNAL_CONTENT_REPLICA_ID] : null;
   if (signalContent) {
     const signalSource = new Map<string, unknown>();
-    for (const signal of asRows(signalContent.signals)) {
+    for (const signal of recordItems(signalContent.signals)) {
       if (typeof signal.signal_id === "string") {
         signalSource.set(signal.signal_id, signal.source_id);
       }
@@ -73,7 +69,7 @@ function extractMessageBodyGroups(value: unknown): FeedSyncBodyGroup[] {
         addRef(byHolder, signal.source_id, ref);
       }
     }
-    for (const revision of asRows(signalContent.signal_revisions)) {
+    for (const revision of recordItems(signalContent.signal_revisions)) {
       const draft = parseJson<unknown>(revision.draft_json, null);
       if (!isRecord(draft) || !Array.isArray(draft.content_refs)) continue;
       const sourceId = typeof revision.signal_id === "string"

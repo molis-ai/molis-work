@@ -1145,6 +1145,7 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
 
 test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes editor even if data-stage-new clears mid-flight", { timeout: 45_000 }, async t => {
   let createdId = "";
+  let editBeforeList = false;
   let clearStageNewOnDelete = false;
   const f = await mountDatasetClient(t, {
     intercept: async (url, init, next) => {
@@ -1152,6 +1153,11 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
       const result = await next();
       if (init.method === "POST" && path.endsWith("/datasets")) {
         createdId = (result as { dataset: { id: string } }).dataset.id;
+        if (editBeforeList) {
+          const store = openDatasetStore(f.testHome.home, f.project.project_id);
+          try { store.edit(createdId, { read_version: store.get(createdId)!.version, title: "协作者已编辑" }); }
+          finally { store.close(); }
+        }
       }
       if (init.method === "POST" && path.endsWith("/delete") && clearStageNewOnDelete) {
         clearStageNewOnDelete = false;
@@ -1199,4 +1205,11 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   confirmBox.close("ok");
   await f.wait(() => idle() && workspace.hidden, "delete closes editor even when data-stage-new cleared mid-flight");
   assert.equal(f.bench.querySelector(`[data-dataset-id="${secondId}"]`), null);
+
+  editBeforeList = true;
+  createdId = "";
+  f.bench.querySelector("[data-dataset-new]")!.click();
+  await f.wait(() => idle() && !workspace.hidden && createdId !== "", "an externally edited new table opens");
+  assert.equal(f.bench.hasAttribute("data-stage-new"), false);
+  assert.equal(f.readStored(createdId).title, "协作者已编辑");
 });

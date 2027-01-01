@@ -103,8 +103,8 @@ export class GoalsRepository {
     return row ? {
       project_id: projectId,
       active_goal_id: optionalText(row.active_goal_id),
-      created_at: text(row.created_at),
-      updated_at: text(row.updated_at),
+      created_at: rowText(row.created_at),
+      updated_at: rowText(row.updated_at),
     } : null;
   }
 
@@ -134,10 +134,10 @@ export class GoalsRepository {
     `).all() as Row[];
     const byGoal = new Map<string, Row[]>();
     for (const criterion of criteria) {
-      const goalId = text(criterion.goal_id);
+      const goalId = rowText(criterion.goal_id);
       byGoal.set(goalId, [...(byGoal.get(goalId) ?? []), criterion]);
     }
-    return rows.map((row) => mapGoal(row, byGoal.get(text(row.goal_id)) ?? [], projectId));
+    return rows.map((row) => mapGoal(row, byGoal.get(rowText(row.goal_id)) ?? [], projectId));
   }
 
   searchHeaders(projectId: string) {
@@ -279,31 +279,31 @@ export function collectAncestorGoalIds(
 }
 
 export function sqliteJson(value: unknown): string {
-  return json(value);
+  return JSON.stringify(value ?? null);
 }
 
 export function rowText(value: unknown): string {
-  return text(value);
+  return value == null ? "" : String(value);
 }
 
 function mapGoal(row: Row, criteria: Row[], projectId: string): GoalRecord {
   return {
-    goal_id: text(row.goal_id),
+    goal_id: rowText(row.goal_id),
     project_id: projectId,
-    title: text(row.title),
-    outcome: text(row.outcome),
-    why: text(row.why),
-    business_logic: text(row.business_logic),
+    title: rowText(row.title),
+    outcome: rowText(row.outcome),
+    why: rowText(row.why),
+    business_logic: rowText(row.business_logic),
     in_scope: storedJson(row, "goals", "in_scope_json", []),
     out_of_scope: storedJson(row, "goals", "out_of_scope_json", []),
     constraints: storedJson(row, "goals", "constraints_json", []),
     required_inputs: storedJson(row, "goals", "required_inputs_json", []),
     promised_outputs: storedJson(row, "goals", "promised_outputs_json", []),
     decomposition_review: storedJson(row, "goals", "decomposition_review_json", null),
-    definition_state: text(row.definition_state) as GoalRecord["definition_state"],
-    decomposition_state: text(row.decomposition_state) as GoalRecord["decomposition_state"],
-    validity_state: text(row.validity_state) as GoalRecord["validity_state"],
-    fulfillment_state: text(row.fulfillment_state) as GoalRecord["fulfillment_state"],
+    definition_state: rowText(row.definition_state) as GoalRecord["definition_state"],
+    decomposition_state: rowText(row.decomposition_state) as GoalRecord["decomposition_state"],
+    validity_state: rowText(row.validity_state) as GoalRecord["validity_state"],
+    fulfillment_state: rowText(row.fulfillment_state) as GoalRecord["fulfillment_state"],
     trashed_at: optionalText(row.trashed_at),
     trashed_by: optionalText(row.trashed_by),
     archived_at: optionalText(row.archived_at),
@@ -311,19 +311,19 @@ function mapGoal(row: Row, criteria: Row[], projectId: string): GoalRecord {
     priority: number(row.priority),
     accepted_by: optionalText(row.accepted_by),
     accepted_at: optionalText(row.accepted_at),
-    created_at: text(row.created_at),
-    updated_at: text(row.updated_at),
+    created_at: rowText(row.created_at),
+    updated_at: rowText(row.updated_at),
     acceptance_criteria: criteria.map(mapAcceptanceCriterion),
   };
 }
 
 function mapAcceptanceCriterion(row: Row): GoalAcceptanceCriterion {
   return {
-    criterion_id: text(row.criterion_id),
-    goal_id: text(row.goal_id),
-    statement: text(row.statement),
-    decision_method: text(row.decision_method) as GoalAcceptanceCriterion["decision_method"],
-    pass_condition: text(row.pass_condition),
+    criterion_id: rowText(row.criterion_id),
+    goal_id: rowText(row.goal_id),
+    statement: rowText(row.statement),
+    decision_method: rowText(row.decision_method) as GoalAcceptanceCriterion["decision_method"],
+    pass_condition: rowText(row.pass_condition),
     target: storedJson(row, "acceptance_criteria", "target_json", null),
     required_evidence: storedJson(row, "acceptance_criteria", "required_evidence_json", []),
   };
@@ -331,26 +331,17 @@ function mapAcceptanceCriterion(row: Row): GoalAcceptanceCriterion {
 
 function mapRelation(row: Row, projectId: string): GoalRelationRecord {
   return {
-    relation_id: text(row.relation_id),
+    relation_id: rowText(row.relation_id),
     project_id: projectId,
-    from_goal_id: text(row.from_goal_id),
-    to_goal_id: text(row.to_goal_id),
-    type: text(row.type) as GoalRelationRecord["type"],
-    state: text(row.state) as GoalRelationRecord["state"],
-    reason: text(row.reason),
-    created_by: text(row.created_by),
-    created_at: text(row.created_at),
+    from_goal_id: rowText(row.from_goal_id),
+    to_goal_id: rowText(row.to_goal_id),
+    type: rowText(row.type) as GoalRelationRecord["type"],
+    state: rowText(row.state) as GoalRelationRecord["state"],
+    reason: rowText(row.reason),
+    created_by: rowText(row.created_by),
+    created_at: rowText(row.created_at),
     deactivated_at: optionalText(row.deactivated_at),
   };
-}
-
-
-function json(value: unknown): string {
-  return JSON.stringify(value ?? null);
-}
-
-function text(value: unknown): string {
-  return value == null ? "" : String(value);
 }
 
 /** The policy a project has before it saves one. A leaf of its own so the Goals page can read it without loading the query service. */

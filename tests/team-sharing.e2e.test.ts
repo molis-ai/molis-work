@@ -233,7 +233,15 @@ test("member saves a draft, owner inspects only after confirmation and loses the
         <script src="/panel.js"></script><script>
         Desk.installTextForTest({locale:"zh",packs:[{format_version:1,owner:"workbench",locale:"zh",messages:${JSON.stringify(messages)}}]});
         globalThis.t=Desk.t;globalThis.format={date:s=>s,number:String};
-        globalThis.molisWorkRequest=async(url,init)=>(await fetch(url,{...init,body:JSON.stringify(init.body)})).json();
+        let lists=0, saves=0, failList;
+        globalThis.molisWorkRequest=async(url,init)=>{
+          if(init.body?.action==="save")saves++;
+          if(url.includes("action=list") && ++lists<=2){
+            if(lists===1)await new Promise(resolve=>{failList=resolve;});
+            throw new Error("list offline");
+          }
+          return (await fetch(url,{...init,body:JSON.stringify(init.body)})).json();
+        };
         Desk.bindMyWorkbench(document.body);
         document.querySelector("aside").append(Desk.teamWorkbenchManagement("team",{teamId:"team",role:"OWNER",membershipId:"boss",workbenchEpoch:0},new AbortController().signal));
         </script></body>`);return;
@@ -267,9 +275,17 @@ test("member saves a draft, owner inspects only after confirmation and loses the
     await page.click("[data-my-workbench] .desk-panel > div > button");
     await page.wait("!!document.querySelector('textarea')");
     await page.evaluate("document.querySelector('textarea').value='changed';document.querySelector('textarea').dispatchEvent(new Event('input'))");
+    await page.evaluate("failList()");
+    const retry=`[...document.querySelectorAll('[data-my-workbench] button')].find(b=>b.textContent===t.text('common.control.retry'))`;
+    assert.equal(await page.evaluate(`!!${retry}`),false);
     assert.equal(await page.evaluate("document.querySelector('.desk-actions button:nth-child(2)').disabled"),true);
     await page.click("[data-my-workbench] button.mw-btn--primary");
+    await page.wait(`!!${retry}`);
+    const status=await page.evaluate<string>("document.querySelector('[data-my-workbench] [role=status]').textContent");
+    assert.ok(status.includes(messages["workbench.desk.saved"]) && status.includes(messages["workbench.desk.failed"]));
+    await page.evaluate(`${retry}.click()`);
     await page.wait("!!document.querySelector('[data-my-workbench] .desk-entry')");
+    assert.equal(await page.evaluate("saves"),1);
     assert.equal(saved?.content,"changed");
     assert.deepEqual(saved?.replaces,{item:"local",operationId:"unsent"});
     await page.click("[data-my-workbench] .desk-actions button");

@@ -223,10 +223,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const boards = deps.conversationBoards;
     void boards.project.touch(sessionId, review.path).catch(() => undefined);
     try {
-      const project = (await deps.index.read(sessionId))?.owner.project_id;
-      const mine = project === undefined ? undefined : (await boards.project.read(project)).items.find(item => item.session_id === sessionId);
-      const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
-      concurrent_text = seen.overlaps.map(({ conversation }) => [reviewText(conversation.state === "running"
+      const concurrent = index ? await boards.project.related(index.owner.project_id, sessionId, review.path) : undefined;
+      concurrent_text = (concurrent?.overlaps ?? []).map(({ conversation }) => [reviewText(conversation.state === "running"
         ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title: conversation.title })]);
     } catch { /* the card still shows the change itself */ }
   }

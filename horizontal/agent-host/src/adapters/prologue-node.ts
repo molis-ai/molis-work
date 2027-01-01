@@ -116,10 +116,8 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       // The files this session's round under way names or wrote, against the other work under way in its directory.
       const saved = await index.read(sessionId).catch(() => undefined);
       if (!saved) return [];
-      const project = saved.owner.project_id, mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state === "running");
-      if (!mine) return [];
-      const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
-      return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
+      const { mine, overlaps } = await boards.project.related(saved.owner.project_id, sessionId);
+      return mine?.state === "running" ? overlaps.map(hit => hit.conversation.session_id) : [];
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
     selectPrompt: runId => state.activeRuns.get(runId)?.selectPrompt,
@@ -186,7 +184,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
     if (!active?.live()) return false;
     await active.steer(text, PLAN_UPDATE, { note: { notice: "plan-updated" } });
     return true;
-  }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
+  }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => projectPlan(runtime, index, state, place, sessionId));
   const changeBoard = createBoardChanges({ runtime, index, boards,
     async planAt(session, revision) {
       const run_id = [...(await index.read(session))?.attempts ?? []].reverse().find(item => item.plan_revision === revision && item.run_id)?.run_id;
@@ -198,20 +196,20 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   return { messages, waitsPort, stepBoards, changeBoard };
 }
 
-async function readPlanUnknownStepIds(
+async function projectPlan(
   runtime: Runtime,
   index: SessionIndexStore,
   state: RoundState,
   place: PlanPlace,
   sessionId: string,
-): Promise<ReadonlySet<string>> {
+) {
   const saved = await index.read(sessionId).catch(() => undefined);
   const attempts = saved?.attempts.filter(item => item.plan_revision === place.revision && item.run_id) ?? [];
-  if (!saved || !attempts.length) return new Set();
+  if (!saved || !attempts.length) return;
   const facts = mergeStepFacts(attempts.map(item => item.step_facts));
   let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), facts);
   const sdkSession = await runtime.sessions.open(saved.ref).catch(() => undefined);
-  if (!sdkSession) return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
+  if (!sdkSession) return projected;
   const terminal = (await sdkSession.terminalRuns().catch(() => undefined)) ?? [];
   for (const attempt of attempts) {
     if (state.activeRuns.get(attempt.run_id!)?.live()) continue;
@@ -236,7 +234,7 @@ async function readPlanUnknownStepIds(
     for (const item of commands) if (Object.hasOwn(ends, item.call_id)) item.command_end = ends[item.call_id];
     projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected);
   }
-  return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
+  return projected;
 }
 
 /** The inference client (closed with the runtime). */

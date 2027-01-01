@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -153,15 +153,15 @@ const COMMANDS: readonly Command[] = [
       page.work.unchoose();
       if (!await leaveEditing(page)) return;
       const left = page.editRev;
-      const payload = await page.request<FormAnswer>("POST", "", {});
-      await loadList(page);
-      if (page.editRev !== left && !await leaveEditing(page)) return;
-      if (page.host.scope.signal.aborted) return;
-      const fresh = page.directory.records.find(row => row.id === payload.form.id);
-      const opened = fresh && fresh.version >= payload.form.version ? fresh : payload.form;
-      setTab(page, "editor");
-      fillEditor(page, opened, payload.form.version);
-      placed({ verb: "created", title: formTitle(opened), object: { kind: "form", id: opened.id } });
+      await createAndOpen(() => page.request<FormAnswer>("POST", "", {}), async payload => {
+        if (page.editRev !== left && !await leaveEditing(page)) return;
+        if (page.host.scope.signal.aborted) return;
+        const fresh = page.directory.records.find(row => row.id === payload.form.id);
+        const opened = fresh && fresh.version >= payload.form.version ? fresh : payload.form;
+        setTab(page, "editor");
+        fillEditor(page, opened, payload.form.version);
+        placed({ verb: "created", title: formTitle(opened), object: { kind: "form", id: opened.id } });
+      }, () => loadList(page), page.note, result => page.host.scope.alive && page.sel?.id === result.form.id);
     },
   },
   {
@@ -297,6 +297,8 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
   const row = target.closest<HTMLElement>("[data-form-id]");
   const command = row ? null : COMMANDS.find(one => one.find(page, target, button));
   if (!row && !command) return;
+  const directoryError = page.bench.querySelector<HTMLElement>("[data-form-open-error]")!;
+  directoryError.hidden = true;
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
   try {
@@ -312,6 +314,13 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
     };
     await (command!.when === "here" ? run() : page.work.press(button, () => command!.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
+    if (isAbort(error) || !page.host.scope.alive) return;
+    if (page.workspace.hidden) {
+      directoryError.hidden = false;
+      molisWorkRequest.show(directoryError, error, uiText.text("form.error.request"));
+      directoryError.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const failure = error as FormFailure;
     if (failure.code === "form.conflict") page.saveError = failure;
     if (page.saveError) showSaveFailure(page, error);
@@ -329,6 +338,7 @@ function mountFormWorkbench(root: HTMLElement): void {
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
       ${renderPageHead({ directory: true, title: uiText.text("form.directory.name"), actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
+      <p class="mw-alert mw-alert--danger" role="alert" data-form-open-error hidden></p>
       <div class="mw-empty" data-form-empty hidden>
         <span class="mw-empty__mark">${stageIcon("clipboard")}</span>
         <strong>${uiText("form.empty.title")}</strong>

@@ -39,6 +39,8 @@ export const artifactsErrors = defineErrorCodes("artifacts", {
   workspace_unconfirmed: "conflict",
   /** An import to be taken back was replaced by a newer version or is used by now. */
   import_changed: "conflict",
+  /** A plugin's own links to versions could not be read: whether it uses one is not known. */
+  links_unread: "unavailable",
 });
 
 /** What the plugin-facing artifact client refuses with; every one `artifacts.<reason>`, and the Host's edge turns the kind into the status. */

@@ -19,6 +19,7 @@ import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
  * `shouldSaveReviewScreenshots()`.
  */
 import assert from "node:assert/strict";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -454,6 +455,57 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.equal(new Set(receipts().map(use => use.call_id)).size, 3);
   assert.ok(receipts().every(use => use.hash === shipped.use.hash && use.user_revision === null));
   assert.ok(!JSON.stringify(receipts()).includes(end));
+});
+
+test("Studio keeps rules and switches through a slow save, a failed save and a retry", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { origin, sessionId, navigate, command, localHost } = browser;
+  assert.ok(localHost);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+  const enter = async () => {
+    await frame.waitFor("document.querySelector('[data-act=example]')?.checkVisibility()", WAIT_MS);
+    await frame.click("#as-more-button");
+    await frame.click("#as-more [data-act=settings]");
+    await frame.waitFor("document.querySelector('[data-own-rules]')?.checkVisibility()");
+  };
+  const values = () => frame.evaluate("[document.querySelector('[data-own-rules]').value, document.querySelector('[data-standard=indexes-and-pagination]').checked]");
+  const typeRule = async (text: string) => {
+    await frame.click("[data-own-rules]");
+    await command("Input.insertText", { text }, sessionId);
+  };
+  await enter();
+  const gate = await sendBarrier(browser, [{ urlPattern: "*/api/host/plugin-page-actions*", requestStage: "Request" }], "POST");
+  try {
+    await typeRule("逐项检验");
+    await frame.click("label:has([data-standard=indexes-and-pagination])");
+    const first = await gate.next();
+    assert.ok(first.request.postData?.includes("plugin_builder.settings.save"));
+    await frame.click("[data-act=settings-done]");
+    assert.deepEqual(await values(), ["逐项检验", false]);
+    assert.equal(await frame.evaluate("document.querySelector('[data-own-rules]').checkVisibility()"), true);
+    await gate.release(first);
+    const second = await gate.next();
+    await gate.drop(second);
+    await frame.waitFor("document.querySelector('[data-act=settings-retry]')?.checkVisibility()");
+    await frame.click("[data-act=settings-done]");
+    await frame.click("[data-page-dialog=confirm][open] button[type=button]");
+    assert.deepEqual(await values(), ["逐项检验", false]);
+    await frame.click("[data-act=settings-retry]");
+    await gate.release(await gate.next());
+  } finally { await gate.close(); }
+  await frame.click("[data-act=settings-done]");
+  await enter();
+  assert.deepEqual(await values(), ["逐项检验", false]);
+  const { settings } = await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID,
+    capability_id: "plugin_builder.settings.get" }, {}) as StudioSettingsView;
+  assert.deepEqual(settings.custom_instructions, ["逐项检验"]);
+  assert.equal(settings.standards?.["indexes-and-pagination"]?.enabled, false);
+  await frame.click("[data-act=settings-reset]");
+  await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
+  await frame.waitFor("!document.querySelector('[data-own-rules]').value");
+  assert.deepEqual(await values(), ["", true]);
 });
 
 test("Studio tells drafts with the same title apart, and deletes the one that is open after asking", { timeout: 90_000 }, async t => {

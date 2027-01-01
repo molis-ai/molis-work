@@ -121,7 +121,7 @@ function selectionPage(t: TestContext, object = focus().object) {
     closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody } } : null,
     contentWindow: { postMessage(message: { op: string; view?: ToolbarView }) { view = message.op === "render" ? message.view : undefined; } },
   }));
-  const requests: { path: string; body: { focus: SurfaceFocus; signal?: string; landing?: SurfaceLanding }; signal?: AbortSignal;
+  const requests: { path: string; body: { focus: SurfaceFocus; signal?: string; landing?: SurfaceLanding; request_id?: string }; signal?: AbortSignal;
     reply(title: string, origin?: string, also?: readonly object[]): void; fail(): void }[] = [];
   const makeToolbar: MakeToolbar = callbacks => {
     controls = callbacks;
@@ -143,7 +143,7 @@ function selectionPage(t: TestContext, object = focus().object) {
         const candidate = { key: "k", title, origin, available: true, apply: "record", source: { provider_id: PAGES_PLUGIN_ID }, action: {} };
         pending.resolve({ plan: { context_id: body.focus.context_id, primary: ["k"], more: [], candidates: [candidate, ...also.map(over => ({ ...candidate, ...over }))] }, receipt: {} });
       } });
-      return path.endsWith("/candidates") || path.endsWith("/judge") ? pending.promise : Promise.resolve({});
+      return path.endsWith("/candidates") || path.endsWith("/judge") || path.endsWith("/attach") ? pending.promise : Promise.resolve({});
     },
   };
   const client = browserModule("contextual/entry", context);
@@ -435,7 +435,7 @@ test("the same selection in a second frame changes owner, late rules still work 
   assert.equal(page.requests.length, 3, "the old frame cannot choose for the new one");
 });
 
-test("a side choice only prepares a preview on the left, two confirmations share one attachment", async t => {
+test("a side choice previews on the left, shares each pending write and retries only a failed confirmation", async t => {
   const page = selectionPage(t);
   let confirm!: () => Promise<unknown>;
   page.window.addEventListener("molis:assistant-context-action-chosen", event => {
@@ -456,8 +456,21 @@ test("a side choice only prepares a preview on the left, two confirmations share
   page.fromSide({ type: "workbench-context-action-choose", context_id: "attach", key: "k" });
   await page.tick(0);
   assert.deepEqual(page.requests.slice(2).map(r => r.path), ["/api/contextual/signal", "/api/contextual/prepare"]);
-  await Promise.all([confirm(), confirm()]);
+  const failed = Promise.all([confirm(), confirm()]);
+  await page.tick(0);
   assert.deepEqual(page.requests.slice(4).map(r => r.path), ["/api/contextual/attach"]);
+  page.requests[4].fail();
+  await assert.rejects(failed, /offline/);
+  assert.equal(page.requests.length, 5, "no automatic re-submission");
+  const retried = Promise.all([confirm(), confirm()]);
+  await page.tick(0);
+  assert.deepEqual(page.requests.slice(5).map(r => r.path), ["/api/contextual/attach"]);
+  assert.ok(page.requests[4].body.request_id);
+  assert.deepEqual(page.requests[5].body, page.requests[4].body);
+  page.requests[5].reply("attached");
+  await retried;
+  await confirm();
+  assert.equal(page.requests.length, 6, "success is final");
   assert.equal(page.requests[4].body.focus.object.id, "d2");
   assert.equal(page.requests[4].body.landing?.object.id, "d1");
 });

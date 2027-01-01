@@ -43,6 +43,8 @@ type Ports = Pick<AssistantHostParts, "serveStarts"> & {
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
+  /** Something it waited for was given up. */
+  gaveUp?(work: StoredWork): void;
   /** The work could not go on by itself and waits for the person: why. */
   held?(work: StoredWork, text: ReturnType<typeof handoffBlocked>): void;
 };
@@ -167,6 +169,8 @@ export class AssistantContinuations {
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     for (const { wait: { wait_id } } of given)
       await inAssistantWorkEffect(adapter, authority, () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id, note, ...(by_round ? { by_round } : {}) }, this.ports.actorId));
+    // One that a round gives up, or begins with, is tidied away as that round ends: until then it is told of.
+    if (!by_round) this.ports.gaveUp?.(work);
     return given;
   }
   /**

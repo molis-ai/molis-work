@@ -1,5 +1,6 @@
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import type { ChangeWaits } from "./assistant-change-waits.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -23,7 +24,7 @@ const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts" | "waiting" | "personsWaits">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork): void };
+export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { changeWaits: Pick<ChangeWaits, "attach">; continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts" | "waiting" | "personsWaits">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork): void };
 
 /** One thing a work waits for that the person has to bring about, as a notice of it is named: apart from what its rounds ask (`<work>:<round>:…`). */
 const waitKey = (work: Pick<StoredWork, "work_id">, wait: string): string => `${work.work_id}/wait:${wait}`;
@@ -34,7 +35,7 @@ const waitKey = (work: Pick<StoredWork, "work_id">, wait: string): string => `${
  */
 export class AssistantNotices {
   readonly #learnedBeforeWait = new Map<string, string>();
-  constructor(private readonly store: Pick<AssistantStore, "preferences" | "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
+  constructor(private readonly store: Pick<AssistantStore, "changeWaits" | "preferences" | "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
   subtaskResult(parent: StoredWork, title: string, key: string): void {
@@ -228,7 +229,7 @@ export class AssistantNotices {
 
   /** Only the runtime can check a saved work graph for jobs that still need follow-up, regardless of its age. */
   hasTimedWork(): boolean {
-    return this.link.continuations.pending() || this.link.followUps.pending() || this.store.hasWorkGraph(this.actorId);
+    return this.link.continuations.pending() || this.link.followUps.pending() || this.store.changeWaits.all().length > 0 || this.store.hasWorkGraph(this.actorId);
   }
 
   /**
@@ -243,6 +244,7 @@ export class AssistantNotices {
     await this.link.jobs.attach(signal).catch(() => undefined);
     if (signal.aborted) return false;
     signal.addEventListener("abort", this.link.followUps.attach(), { once: true });
+    signal.addEventListener("abort", this.link.changeWaits.attach(), { once: true });
     // Works whose sub-tasks all came back while the Host was away go on now.
     await this.link.delegations.attach(signal).catch(() => undefined);
     // What was going on when the Host stopped is looked at once: one that now waits for the person says so with no page open.

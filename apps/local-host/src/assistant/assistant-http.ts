@@ -3,7 +3,7 @@ import { workAccounts } from "../agent-definitions/skill-catalog.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantAnswerCaller, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
+import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, CHANGE_WAITS_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantAnswerCaller, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -12,6 +12,8 @@ import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { hostWorkTitler } from "../work-titles.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { hostTextOrigin } from "@molis-ai/molis-work-service-models";
+import { hostJudgment } from "../model-draft.js";
 import { attachPlatformDue, partitionHeldUntil, platformDueEntries } from "../partition-platform-services.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
@@ -203,6 +205,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const servicePorts: AssistantServicePorts = {
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
+    changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
+    judge: work => hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: ports.workTitle ?? hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),

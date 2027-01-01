@@ -84,6 +84,10 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The Home directory owning these partitions, used to scope cached executor availability observations. */
   /** The Assistant's own entries in the platform's due registry; without it, timed rounds cannot be kept. */
   due?: AssistantFollowUpPorts<StoredWork>["due"];
+  /** The same registry's entries for what the conversations wait for that is to appear or change; without it nothing can be watched. */
+  changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
+  /** One short judgment on the person's default text model, told apart from any round. Refused with `actions.model_required` while none is set up. */
+  judge?(work: StoredWork): import("@molis-ai/molis-work-service-agent-host").AgentJudgment | undefined;
   homeDirectory?: string;
   /** The plugins of a space that take work an AI hands out, after the person's yes. */
   takers?: import("@molis-ai/molis-work-service-agent-host").DispatchTakers;

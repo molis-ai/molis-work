@@ -3,7 +3,7 @@ import type { AgentSessionView, AgentActionClient, AgentScheduledTask } from "@m
 import { agentErrors } from "../errors.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { GATEWAY_FEEDBACK, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply, WAIT_FILE, WAIT_QUERY, WAIT_SESSION } from "../gateway-prompts.js";
+import { GATEWAY_FEEDBACK, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply, WAIT_CHANGE, WAIT_FILE, WAIT_QUERY, WAIT_SESSION } from "../gateway-prompts.js";
 import { isNonEmptyString, isRecord as object } from "@molis-ai/molis-work-contracts/platform/json";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -90,6 +90,9 @@ export const FILE_PRESENT_CHECKER = { id: "molis.file-present" } as const;
 
 /** A session of another AI tool, watched by the service that keeps them. It is that service's to answer (`PrologueCheckPorts.owned`), and a board shows whom the step waits for. */
 export const EXTERNAL_SESSION_CHECKER = { id: "molis.external-session" } as const;
+
+/** Something that is to appear or change, as the Assistant keeps it: what came of it was told apart from any look, which only reads that (S-27). */
+export const CHANGE_ARRIVED_CHECKER = { id: "molis.change-arrived" } as const;
 
 const REFUSED = agentErrors.collaboration_check_refused("Collaboration check refused", { key: "common.error.forbidden" }).code;
 
@@ -211,29 +214,30 @@ function filePresentProblem(params: unknown): string | undefined {
   return params.non_empty === undefined || typeof params.non_empty === "boolean" ? undefined : "$.non_empty";
 }
 
-const states = (min: number, description: string) => ({ type: "array", items: { type: "string", minLength: 1, maxLength: 100 }, minItems: min, maxItems: 20, description }) as const;
+const states = (description: string) => ({ type: "array", items: { type: "string" }, description }) as const;
 
-const insidePath = (description: string) => ({ type: "string", minLength: 1, maxLength: 400, description }) as const;
+const insidePath = (description: string) => ({ type: "string", description }) as const;
 
 /**
  * Each checker's parameters as a JSON schema, in the subset the SDK checks: the model sees them on `board-wait`, and the SDK
- * refuses parameters that do not match before the checker's own rules above look (specs/prologue-adoption §6.0e).
+ * refuses parameters that do not match before the checker's own rules above look (specs/prologue-adoption §6.0e). How long and how many
+ * they may be is left to those rules: every round of a small window pays for what stands here.
  */
 const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
   [ACTION_QUERY_CHECKER.id, {
     type: "object",
     description: WAIT_QUERY.description.body,
     properties: {
-      tool: { type: "string", minLength: 1, maxLength: 200, description: WAIT_QUERY.tool.body },
+      tool: { type: "string", description: WAIT_QUERY.tool.body },
       input: { type: "object", description: WAIT_QUERY.input.body },
       status: {
         type: "object",
         description: WAIT_QUERY.status.body,
         properties: {
-          path: { type: "array", items: { type: "string", minLength: 1, maxLength: 64 }, maxItems: 8, description: WAIT_QUERY.path.body },
-          satisfied: states(1, WAIT_QUERY.satisfied.body),
-          failed: states(0, WAIT_QUERY.failed.body),
-          pending: states(0, WAIT_QUERY.pending.body),
+          path: { type: "array", items: { type: "string" }, description: WAIT_QUERY.path.body },
+          satisfied: states(WAIT_QUERY.satisfied.body),
+          failed: states(WAIT_QUERY.failed.body),
+          pending: states(WAIT_QUERY.pending.body),
         },
         required: ["path", "satisfied"],
       },
@@ -248,6 +252,12 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
       seen: { type: "integer", minimum: 0, description: WAIT_SESSION.seen.body },
     },
     required: ["session_key", "seen"],
+  }],
+  [CHANGE_ARRIVED_CHECKER.id, {
+    type: "object",
+    description: WAIT_CHANGE.description.body,
+    properties: { change_id: { type: "string" } },
+    required: ["change_id"],
   }],
   [FILE_PRESENT_CHECKER.id, {
     type: "object",
@@ -278,6 +288,23 @@ export function externalSessionChecker(ports: {
     read: async (scope, params, signal) => {
       const { session_key, seen } = params as Params, { status, looked_at } = await ports.look(scope, session_key, seen, signal);
       return { status, source: { ref: session_key }, ...(looked_at ? { factAtMs: Date.parse(looked_at) } : {}) };
+    },
+  };
+}
+
+/** The Host's side of `molis.change-arrived`: it takes the id of a wait and nothing else, and reads the answer that is kept for it. */
+export function changeArrivedChecker(ports: {
+  /** What is kept for it; nothing while it has not come. Throws unless it is this conversation's own, and may still be waited for. */
+  kept(scope: OwnedCheckScope, change_id: string): Promise<"arrived" | "gone" | undefined>;
+}): OwnedConditionChecker {
+  const idOf = (params: unknown) => (params as { change_id: string }).change_id;
+  return {
+    id: CHANGE_ARRIVED_CHECKER.id, params: PARAMS.get(CHANGE_ARRIVED_CHECKER.id)!,
+    checkParams: params => !object(params) || !onlyKeys(params, ["change_id"]) ? "$" : isNonEmptyString(params.change_id, 200) ? undefined : "$.change_id",
+    authorize: async (scope, params) => { await ports.kept(scope, idOf(params)); },
+    async read(scope, params) {
+      const kept = await ports.kept(scope, idOf(params));
+      return { status: kept === "arrived" ? "satisfied" : kept === "gone" ? "failed" : "pending", source: { ref: idOf(params) } };
     },
   };
 }

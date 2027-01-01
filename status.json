@@ -1,6 +1,6 @@
 {
-  "revision": "3d82cd9b9bf7d2d850fe90e23458a18cc7a5aff3",
-  "generatedAt": "2027-01-01T09:04:29Z",
+  "revision": "834dd502ac5351ad84fc2bc1a06277450dcfb22b",
+  "generatedAt": "2027-01-01T09:13:05Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9200,7 +9200,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3d82cd9b9bf7d2d850fe90e23458a18cc7a5aff3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/834dd502ac5351ad84fc2bc1a06277450dcfb22b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10193,16 +10193,8 @@
       "title": "数据表 · 统一明细与汇总，按行列编辑，预览导入和历史版本"
     },
     {
-      "number": 4977,
-      "title": "已选择留在待归类的对话，不再反复推荐项目"
-    },
-    {
       "number": 4978,
       "title": "项目名单读不出来的用例跟上首页现在的读法"
-    },
-    {
-      "number": 4979,
-      "title": "项目默认角色已移出时，显示实际接手任务的内置助理"
     },
     {
       "number": 4980,

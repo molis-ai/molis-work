@@ -380,7 +380,7 @@ function neverAsked(manifest: PluginManifest): string[] {
     && !(action.input_schema as { readonly required?: readonly unknown[] } | undefined)?.required?.length).map(({ capability_id }) => capability_id);
 }
 /** Its own code may read this computer's files or use its network, and a copy lets it do neither. Nothing says when it wanted to. */
-const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
+export const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
 
 /** A version running on a copy. */
 class OnCopy {
@@ -492,13 +492,21 @@ function readable(file: string): boolean {
   try { return !existsSync(file) || readSqliteStore(file, db => (db.prepare("PRAGMA quick_check(1)").get() as { quick_check?: unknown } | undefined)?.quick_check === "ok"); } catch { return false; }
 }
 
-/** Whether a version starts on what is in `home`, a copy of one space. */
-export async function startsOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal: AbortSignal }): Promise<boolean> {
+/** How a version started on a copy, and what it looked for meanwhile that no copy has. */
+export interface StartOnCopy { readonly starts: boolean; readonly lacked: readonly string[] }
+/** Starts a version on what is in `home`, a copy of one space. */
+export async function startOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal: AbortSignal }): Promise<StartOnCopy> {
   const space = new SandboxSpace({ data: home, buildUuid: definition.manifest.plugin_uuid, copyOf: { partition_id, install_id }, changed: () => undefined });
-  try { await raced(space.start(definition), signal); return true; }
-  catch { signal.throwIfAborted(); return false; }
-  finally { await space.close(); }
+  try {
+    const starts = await raced(space.start(definition), signal).then(() => true, () => { signal.throwIfAborted(); return false; });
+    return { starts, lacked: space.lacked() };
+  } finally { await space.close(); }
 }
+/**
+ * Whether that it did not start may be the copy's doing: it looked for something the person's own space has. What it takes up at every start,
+ * as it did where it `started`, and names where it uses it is no reason.
+ */
+export const wantedMore = ({ lacked }: StartOnCopy, started: StartOnCopy): boolean => lacked.some(name => !NAMED_WHERE_USED.has(name) || !started.lacked.includes(name));
 
 /** Tries the next version in the installed one's place on copies of one space's, and that one back in its own. `copy` is left as it is. */
 export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): Promise<RehearsedSpace> {

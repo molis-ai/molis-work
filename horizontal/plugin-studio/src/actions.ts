@@ -19,7 +19,7 @@ import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, lostOf, outgoing, placeOneMore, placeSheet, type Reached, reached, type StudioImport, type StudioImported, type StudioImportLoss, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
-import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
+import { isDifference, STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, stopsReplacement, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -777,12 +777,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!catalog?.installed(plugin_uuid)) return { draft: found, installed: null };
       const built = await drafts.package(build_uuid).catch(() => null), installed = catalog.installed(plugin_uuid);
       if (!installed) return { draft: found, installed: null };
-      const renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
+      const renewed = renewals.get(build_uuid), renewal = renewed && renewed.version === built?.version ? renewed.outcome : null, takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
       const matches = built && ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }), current = matches !== false;
-      // One on trial is tried once more as the work ends, and `renewal` says what came of that.
-      const tried = current || installed.trial ? undefined : replacing.get(build_uuid);
+      // One on trial is tried once more as the work ends, and `renewal` says what came of that. What only could not be told is nothing to mend.
+      const last = current || installed.trial || renewal ? undefined : replacing.get(build_uuid), wrong = last?.versions === standing(build_uuid, installed)
+        && last.tried.spaces.some(({ held_back, findings }) => !held_back && findings.some(one => stopsReplacement(one) || isDifference(one)));
       return { draft: found, installed: { trial: installed.trial, content: installed.content, current, version: matches ? built.version : null,
-        renewal: renewal && renewal.version === built?.version ? renewal.outcome : null, found: tried?.versions === standing(build_uuid, installed) ? tried.tried.problems.find(({ held_back }) => !held_back)?.text ?? null : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
+        renewal, found: wrong ? last.tried.problems.find(({ held_back }) => !held_back)?.text ?? null : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
         // An earlier version takes it once the latest is in its place.
         tables_untaken: current ? [...new Set(left.flatMap(one => takenBy(takes, one) ? [] : [one.file]))] : [] } };
     }),

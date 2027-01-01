@@ -1,6 +1,6 @@
 {
-  "revision": "e92370a0a92063b0acbbaf040bcc87bccd1a5236",
-  "generatedAt": "2027-01-01T20:26:48Z",
+  "revision": "890ebeb72d572fb51fd3f843bb0096b4f037ad08",
+  "generatedAt": "2027-01-01T20:31:18Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9206,7 +9206,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e92370a0a92063b0acbbaf040bcc87bccd1a5236/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/890ebeb72d572fb51fd3f843bb0096b4f037ad08/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10197,10 +10197,6 @@
     {
       "number": 5087,
       "title": "按现行工作台更新中英文截图，清理退役原型并修复文档链接"
-    },
-    {
-      "number": 5088,
-      "title": "测试 · 18 份浏览器测试共用启动逻辑，按需准备项目数据"
     },
     {
       "number": 5090,

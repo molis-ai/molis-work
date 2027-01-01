@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,17 +21,19 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 
 const fake = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
 const typescript = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/typescript-lsp-server.mjs");
+const TYPESCRIPT = [{ extensions: [".ts"], command: process.execPath, args: [typescript], languageId: "typescript" }];
 const SERVERS = [{ extensions: [".go"], command: process.execPath, args: [fake], languageId: "go" }];
 
 function folder(t: TestContext, env: Record<string, string> = {}, entries: readonly object[] = SERVERS) {
   const root = mkdtempSync(join(tmpdir(), "molis-landed-"));
   mkdirSync(join(root, "src"));
-  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  const log = join(root, "server.log");
+  env = { ...env, FAKE_LSP_LOG: log };
   Object.assign(process.env, env);
   const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: name => name, servers: languageServersFrom({ servers: entries }), rootPath: root });
   t.after(async () => {
     await intelligence.close(); rmSync(root, { recursive: true, force: true });
-    for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    for (const key of Object.keys(env)) delete process.env[key];
   });
   const disk = new Map<string, string>();
   /** A write as the round makes it: looked at before it is made, then made. */
@@ -41,7 +43,9 @@ function folder(t: TestContext, env: Record<string, string> = {}, entries: reado
     writeFileSync(join(root, path), checked.text);
     return checked.checks.diagnostics;
   };
-  return { root, intelligence, write, had(path: string, text: string) { disk.set(path, text); writeFileSync(join(root, path), text); } };
+  /** How often the server has answered this so far. */
+  const asked = (method: string) => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(line => line === method).length : 0;
+  return { root, intelligence, write, asked, had(path: string, text: string) { disk.set(path, text); writeFileSync(join(root, path), text); } };
 }
 const found = (files: Awaited<ReturnType<ReturnType<typeof createCodeIntelligence>["checkLanded"]>>) =>
   files?.map(({ path, diagnostics }) => [path, diagnostics.state === "errors" ? diagnostics.errors.map(one => `${one.line} ${one.text}`) : diagnostics.state]);
@@ -61,7 +65,7 @@ test("an error one change brings to another file is the round's own, in whicheve
   const greet = (extra: string) => `export function greet(name: string${extra}): string { return name; }\n`;
   const calls = (...args: readonly string[]) => `import { greet } from "./b";\nconst old: number = "was wrong";\n${args.map(one => `greet(${one});`).join("\n")}\nexport { old };\n`;
   for (const order of [["b", "a"], ["a", "b"]] as const) {
-    const { intelligence, write, had } = folder(t, {}, [{ extensions: [".ts"], command: process.execPath, args: [typescript], languageId: "typescript" }]);
+    const { intelligence, write, had } = folder(t, {}, TYPESCRIPT);
     had("src/b.ts", greet("")); had("src/a.ts", calls('"x"', '"y"', '"z"'));
     const change = { b: () => write("src/b.ts", greet(", loud: boolean")), a: () => write("src/a.ts", calls('"x", true', '"y", true', '"z"')) };
     for (const one of order) await change[one]();
@@ -73,21 +77,45 @@ test("an error one change brings to another file is the round's own, in whicheve
 });
 
 test("many files are asked about one at a time: a server that answers slowly is not cut off, and neither the next write nor a lookup waits for all of them", { timeout: 60_000 }, async t => {
-  const { intelligence, write } = folder(t, { FAKE_LSP_PULL: "1", FAKE_LSP_SLOW: "100" });
+  const { root, intelligence, write, asked } = folder(t, { FAKE_LSP_PULL: "1", FAKE_LSP_SLOW: "100" });
   // The first one written is the last one asked about, past the time one answer may take.
   for (let at = 0; at < 45; at++) await write(`src/f${at}.go`, at ? "fine\n" : "BAD first\n");
   const all = found(await intelligence.checkLanded())!;
   assert.deepEqual([all.length, all[0]], [45, ["src/f0.go", ["1 bad line"]]]);
-  const spent = async (work: () => Promise<unknown>) => { const from = performance.now(); await work(); return performance.now() - from; };
+  /** What the server had been asked of the look by the time the other answer came. */
+  const meanwhile = async (work: () => Promise<unknown>) => { const from = asked("textDocument/diagnostic"); await work(); return asked("textDocument/diagnostic") - from; };
   let look = intelligence.checkLanded();
-  assert.ok(await spent(() => intelligence.symbolIndex({ args: { path: "src/f3.go" } } as never)) < 1_500);
+  writeFileSync(join(root, "src/other.go"), "fine\n");
+  assert.ok(await meanwhile(() => intelligence.symbolIndex({ args: { path: "src/other.go" } } as never)) < 10);
   assert.equal(found(await look)?.length, 45, "the look began again after the lookup");
   look = intelligence.checkLanded();
-  assert.ok(await spent(async () => assert.equal((await write("src/next.go", "BAD next\n")).state, "errors")) < 1_500);
+  assert.ok(await meanwhile(async () => assert.equal((await write("src/next.go", "BAD next\n")).state, "errors")) < 10);
   assert.equal(await look, undefined);
 });
 
-test("files past what a server may hold open, and those of a server that went away, count as not looked at", { timeout: 60_000 }, async t => {
+test("a lookup goes by the files as they are, also while a look shows the server what they were", { timeout: 60_000 }, async t => {
+  const { root, intelligence, write, had } = folder(t, { TS_LSP_SLOW: "300" }, TYPESCRIPT);
+  had("src/b.ts", "export const greet = 1;\n"); had("src/a.ts", "export const a = 1;\n");
+  writeFileSync(join(root, "src/c.ts"), "import { greet } from \"./b\";\nexport const c = greet;\n");
+  await write("src/b.ts", "// one\n// two\n// three\nexport const greet = 1;\n"); await write("src/a.ts", "export const a = 2;\n");
+  const where = async () => /definition: ([^"\s]+)/.exec(await intelligence.symbolIndex({ args: { path: "src/c.ts", symbol: "greet" } } as never))?.[1];
+  assert.equal(await where(), "src/b.ts:4:14");
+  const look = intelligence.checkLanded();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(await where(), "src/b.ts:4:14");
+  assert.deepEqual(found(await look)?.map(([, what]) => what), ["clean", "clean"]);
+});
+
+test("a file the server takes too long over keeps nothing of the others from being told, now or the next time", { timeout: 90_000 }, async t => {
+  const { intelligence, write, had } = folder(t, { FAKE_LSP_PULL: "1" });
+  had("src/light.go", "fine\n"); had("src/heavy.go", "SLOW 4600\n");
+  await write("src/light.go", "fine\nBAD light\n"); await write("src/new.go", "BAD new\n"); await write("src/heavy.go", "SLOW 4600\nmore\n");
+  const told = [["src/light.go", ["2 bad line"]], ["src/new.go", ["1 bad line"]], ["src/heavy.go", "unchecked"]];
+  assert.deepEqual(found(await intelligence.checkLanded()), told);
+  assert.deepEqual(found(await intelligence.checkLanded()), told);
+});
+
+test("files past what a server may hold open count as not looked at; a look starts no server, and goes by the one the next write started", { timeout: 60_000 }, async t => {
   const { intelligence, write } = folder(t, { FAKE_LSP_PULL: "1" });
   for (let at = 0; at < 65; at++) await write(`src/f${at}.go`, at ? "fine\n" : "BAD first\n");
   assert.deepEqual(found(await intelligence.checkLanded())![0], ["src/f0.go", "unchecked"], "not one that nothing was found in");
@@ -96,10 +124,11 @@ test("files past what a server may hold open, and those of a server that went aw
   assert.deepEqual(found(await intelligence.checkLanded())!.at(-1), ["src/f0.go", ["1 bad line"]]);
   const gone = folder(t, { FAKE_LSP_PULL: "1", FAKE_LSP_EXIT: "DIE" });
   await gone.write("src/a.go", "BAD a\n");
-  await gone.write("src/b.go", "DIE\n");
-  const from = performance.now();
-  assert.deepEqual(found(await gone.intelligence.checkLanded())?.map(([, what]) => what), ["unchecked", "unchecked"]);
-  assert.ok(performance.now() - from < 1_000, "a look starts no server");
+  // It dies of a write that is never made.
+  await gone.intelligence.checkWrite({ path: "src/b.go", before: undefined, after: "DIE\n" });
+  assert.deepEqual([found(await gone.intelligence.checkLanded()), gone.asked("initialize")], [[["src/a.go", "unchecked"]], 1]);
+  await gone.write("src/c.go", "fine\n");
+  assert.deepEqual([found(await gone.intelligence.checkLanded()), gone.asked("initialize")], [[["src/a.go", ["1 bad line"]], ["src/c.go", "clean"]], 2]);
 });
 
 test("a file taken away, or made a link that leads out of the folder, is not looked at; the next write ends a look and waits for none", async t => {

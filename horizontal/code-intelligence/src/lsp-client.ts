@@ -175,11 +175,12 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
     const deadline = resolved?.timeoutMs ?? timeoutMs;
     const id = nextId++;
     let timer: NodeJS.Timeout | undefined;
+    // Whoever asks next should not wait behind an answer nobody waits for any more.
+    const callOff = () => { try { send({ method: "$/cancelRequest", params: { id } }); } catch { /* the server is gone */ } };
     const onAbort = () => {
       if (!pending.delete(id)) return;
       if (timer !== undefined) clearTimeout(timer);
-      // Whoever asks next should not wait behind an answer nobody wants any more.
-      try { send({ method: "$/cancelRequest", params: { id } }); } catch { /* the server is gone */ }
+      callOff();
       reject(abortReason(signal!));
     };
     const cleanup = () => {
@@ -190,6 +191,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
       timer = setTimeout(() => {
         if (!pending.delete(id)) return;
         signal?.removeEventListener("abort", onAbort);
+        callOff();
         reject(new Error(`the language server did not answer ${method} within ${deadline} ms`));
       }, deadline);
     }
@@ -336,7 +338,7 @@ const WHOLE_FILE = new Set(["go", "rust"]);
 /** One file as a server is shown it, and the errors it finds in exactly the text it was shown last. */
 function shownDocument({ client, languageId, capabilities }: Pick<Awaited<ReturnType<WriteCheckDeps["clientFor"]>>, "client" | "languageId" | "capabilities">, absolute: string) {
   const uri = fileUri(absolute);
-  let revision = 0;
+  let revision = 0, since = 0;
   let newest: { errors: readonly DiagnosticLike[]; at: number } | undefined;
   let updated: (() => void) | undefined;
   const stop = client.onNotification((method, params) => {
@@ -349,9 +351,11 @@ function shownDocument({ client, languageId, capabilities }: Pick<Awaited<Return
     uri,
     show(text: string) {
       newest = undefined;
+      since = performance.now();
       revision = revision ? client.changeDocument({ path: absolute, text }) : client.openDocument({ path: absolute, text, languageId });
     },
-    async errors({ settle: quiet = SETTLE_MS, signal }: { readonly settle?: number; readonly signal?: AbortSignal } = {}): Promise<readonly DiagnosticLike[]> {
+    /** `landed`: one of several shown together, so a server that pushes has had since then to say something of it. */
+    async errors({ landed = false, signal }: { readonly landed?: boolean; readonly signal?: AbortSignal } = {}): Promise<readonly DiagnosticLike[]> {
       if (!client.alive) throw new Error("the language server stopped");
       const options = { timeoutMs: WAIT_MS, ...(signal ? { signal } : {}) };
       if (capabilities.diagnosticProvider) {
@@ -375,9 +379,9 @@ function shownDocument({ client, languageId, capabilities }: Pick<Awaited<Return
         updated = () => {
           if (!newest) return;
           clearTimeout(settle);
-          settle = setTimeout(finish, Math.max(0, quiet - (performance.now() - newest.at)));
+          settle = setTimeout(finish, Math.max(0, (landed ? SETTLE_LANDED_MS : SETTLE_MS) - (performance.now() - newest.at)));
         };
-        const limit = setTimeout(finish, WAIT_MS);
+        const limit = setTimeout(finish, landed ? Math.max(0, WAIT_MS - (performance.now() - since)) : WAIT_MS);
         updated();
       });
       return signal ? untilAborted(pushed, signal) : pushed;
@@ -427,51 +431,50 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
   }
 }
 
-/** A file a round has written: the server that checked the write, the text from before the round's first one (none: it is new), and the text on disk now. */
+/** A file a round has written: the server for it as it runs now (none: it went away), the text from before the round's first write of it (none: it is new), and the text on disk. */
 export interface LandedText {
   readonly absolute: string;
-  readonly server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>>;
+  readonly server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>> | undefined;
   readonly before: string | undefined;
   readonly text: string;
   /** The errors it had then, once the server has said so. */
   had?: readonly DiagnosticLike[];
+  /** The server was asked for those and did not answer in time. */
+  missed?: boolean;
 }
 
 /**
  * The files as they are now, each with the errors that were not there before the round changed any of them. All are shown to the server before it is
  * asked about one, as they were and then as they are: it goes by what it is shown, and a change to one file brings errors to another. It is asked about
- * one at a time, the newest first, so whoever needs it meanwhile waits for one answer and not for all of them.
+ * one at a time, the newest first, so whoever needs it meanwhile waits for one answer and not for all of them. Those whose errors from before are known
+ * go first, and those the server was too slow for go last: one file it takes long over keeps nothing of the others from being told.
  */
 export async function checkLandedFiles(files: readonly LandedText[], { closeDocument, signal }: Pick<WriteCheckDeps, "closeDocument"> & { readonly signal: AbortSignal }): Promise<readonly AgentWriteChecks["diagnostics"][]> {
-  const until = performance.now() + LANDED_MS, late = new Set<LspClient>(), order = [...files.keys()].reverse();
-  // One that went away is started again by the next write, not by a look a round waits for.
-  const shown = files.map(({ server, absolute }) => server.client.alive ? shownDocument(server, absolute) : undefined);
-  const ask = async (at: number): Promise<readonly DiagnosticLike[] | Unchecked> => {
-    const { client } = files[at]!.server;
-    if (late.has(client) || performance.now() > until) return { cause: "silent", reason: "the language server was too slow to look at every file" };
-    try { return await shown[at]!.errors({ settle: SETTLE_LANDED_MS, signal }); }
-    catch (error) {
-      signal.throwIfAborted();
-      late.add(client);
-      return unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" });
-    }
+  const until = performance.now() + LANDED_MS, looks = files.map(file => ({ file, document: file.server ? shownDocument(file.server, file.absolute) : undefined,
+    found: { state: "unchecked", ...(file.server ? { cause: "silent", reason: "the language server was too slow to look at every file" } : { cause: "failed", reason: "the language server stopped" }) } as AgentWriteChecks["diagnostics"] }));
+  const show = (text: (file: LandedText) => string | undefined) => { for (const { file, document } of looks) { const shown = text(file); if (shown !== undefined) document?.show(shown); } };
+  const ask = async ({ document }: typeof looks[number]): Promise<readonly DiagnosticLike[] | Unchecked | undefined> => {
+    if (!document || performance.now() > until) return undefined;
+    return document.errors({ landed: true, signal }).catch((error: unknown) => { signal.throwIfAborted(); return unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }); });
   };
   try {
-    for (const { absolute } of files) closeDocument(absolute);
-    for (const file of files) if (file.before === undefined) file.had = [];
-    if (files.some((file, at) => shown[at] && !file.had)) {
-      for (const [at, { before }] of files.entries()) if (before !== undefined) shown[at]?.show(before);
-      for (const at of order) if (shown[at] && !files[at]!.had) { const had = await ask(at); if (!("cause" in had)) files[at]!.had = had; }
+    for (const { file } of looks) { closeDocument(file.absolute); if (file.before === undefined) file.had = []; }
+    const newest = [...looks].reverse();
+    for (const group of [newest.filter(({ file }) => file.had), newest.filter(({ file }) => !file.had && !file.missed), newest.filter(({ file }) => !file.had && file.missed)]) {
+      if (!group.length) continue;
+      if (group.some(({ file }) => !file.had)) {
+        show(file => file.before);
+        for (const one of group) { const had = await ask(one); if (had && "cause" in had) { one.file.missed = true; one.found = { state: "unchecked", ...had }; } else if (had) one.file.had = had; }
+      }
+      show(file => file.text);
+      for (const one of group) {
+        const { had, server } = one.file, now = had && await ask(one);
+        if (now) one.found = "cause" in now ? { state: "unchecked", ...now } : newErrors(had!, now, server!.name);
+      }
     }
-    for (const [at, { text }] of files.entries()) shown[at]?.show(text);
-    const found: AgentWriteChecks["diagnostics"][] = [];
-    for (const at of order) {
-      const { had, server } = files[at]!, now = shown[at] ? await ask(at) : { cause: "failed" as const, reason: "the language server stopped" };
-      found[at] = "cause" in now ? { state: "unchecked", ...now } : had ? newErrors(had, now, server.name) : { state: "unchecked", cause: "silent", reason: "the language server did not say what was wrong before" };
-    }
-    return found;
+    return looks.map(({ found }) => found);
   } finally {
-    for (const one of shown) one?.close();
+    for (const { document } of looks) document?.close();
   }
 }
 

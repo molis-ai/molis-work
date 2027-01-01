@@ -156,7 +156,7 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
         case "mcp": return options?.mcpEnabled ? options.mcpEnabled(subject.serverId, scope) : false;
         // The Host's own Agent rounds (`agent:<runtime>`) are the Host's, not an outside client: enabled wherever the round runs. An outside
         // client is enabled only by the person's switch in the space (`client:use`), which the evaluator reads (batch 113 BLIND-14).
-        case "mcp_client": return subject.clientId.startsWith("agent:");
+        case "mcp_client": return isHostAgentClient(subject.clientId);
         default: return true;
       }
     },

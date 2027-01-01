@@ -151,8 +151,8 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
   if (hand.at === undefined || hand.busy || tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
-  const area = place.querySelector<HTMLTextAreaElement>(`[data-step-words] textarea`);
-  if (area && area.value.trim() && area.value !== area.defaultValue) hand.words = area.value;
+  const area = place.querySelector<HTMLTextAreaElement>(FIELD);
+  if (area && (hand.at === NEW_STEP || (area.value.trim() && area.value !== area.defaultValue))) hand.words = area.value;
   if (!tasks) return;
   if (hand.words === undefined) { delete hand.at; return; }
   hand.at = hand.on = NEW_STEP;

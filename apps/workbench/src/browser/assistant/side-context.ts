@@ -79,8 +79,10 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
           ...objects.map(object => objectTile(object, roundOf(object))),
           ...[...used.values()].reverse().map(materialTile),
         ];
-        if (!items.length) items.push(sideAct(readText("workbench.assistant-side-context.add-files"), readText("workbench.assistant-side-context.carried-next-message"), pickFile, false, "ghost", "paperclip"));
-        paintBlock(references, readText("workbench.assistant-workspace.references"), "paperclip", tiles(items));
+        // The conversation already names each of these where it was read or made: here they are one line and a count until asked for.
+        const listed = items.length;
+        if (!listed) items.push(sideAct(readText("workbench.assistant-side-context.add-files"), readText("workbench.assistant-side-context.carried-next-message"), pickFile, false, "ghost", "paperclip"));
+        paintBlock(references, readText("workbench.assistant-workspace.references"), "paperclip", tiles(items), listed ? String(listed) : "", false, false, listed > 0);
       }
       const zone = el("div", "assistant-drop");
       zone.append(el("p", "assistant-drop-label", globalThis.t.text("workbench.assistant-side-context.send")));

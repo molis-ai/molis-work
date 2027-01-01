@@ -1,5 +1,5 @@
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, isAbortError, objectSchema, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, isAbortError, type ObjectChanges, objectSchema, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { goalReplicationDefinition } from "./module/replication.js";
 import { governanceReplicationDefinition } from "./governance/replication.js";
@@ -9,8 +9,9 @@ import { type ObjectRef, RELATION_EDGES_REPLICA_ID, type ContextAccess, type Con
 import { type AcceptanceView, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalRecord, GoalRelationRecord, GoalHungRequirement } from "./contract/goals.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { PluginAttentionClient, PluginContextLedgerClient, PluginActionClient, PluginDatabase, PluginExecutionControl, PluginModelClient, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAttentionClient, PluginContextLedgerClient, PluginActionClient, PluginDatabase, PluginExecutionControl, PluginModelClient, PluginModelResult, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { GoalDecisionAttentionPort } from "./goals-application.js";
+import type { GoalChanges } from "./goal-changes.js";
 import type { GoalsEventInput, GoalsIdempotencyInput, GoalsJournal } from "./module/repository.js";
 import type { GovernanceJournal } from "./governance/repository.js";
 import { GOALS_PLUGIN_ID } from "./identity.js";
@@ -120,11 +121,13 @@ function same(projectId: string, wanted: string): void {
 }
 
 /** The partition's journal as `GoalsJournal` and `GovernanceJournal` take it: this plugin's own events and idempotency records, in the window's transaction. */
-export function journalOver(sqlite: PluginSqlite, projectId: string): GoalsJournal & GovernanceJournal {
+export function journalOver(sqlite: PluginSqlite, projectId: string, changes: Pick<GoalChanges, "note">): GoalsJournal & GovernanceJournal {
   return {
     eventCursor(wanted) { same(wanted, projectId); return sqlite.journalReader().eventCursor(); },
-    appendEvent(input: GoalsEventInput) {
+    appendEvent(input: Omit<GoalsEventInput, "goals"> & Partial<Pick<GoalsEventInput, "goals">>) {
       same(input.projectId, projectId);
+      // A proposal's own events name none: the goals it makes or changes once approved are written as any other.
+      if (input.goals) changes.note(input.goals);
       const { eventId, actorId, type, objectType, objectId, reason, payload, at } = input;
       return sqlite.journalWriter("append a journal entry").appendEvent({ eventId, actorId, type, objectType, objectId, reason, payload, at });
     },
@@ -221,9 +224,11 @@ export function goalsAcceptanceWiring(deps: {
   sqlite: PluginSqlite;
   database: PluginDatabase;
   goalIds: () => string[];
+  changes: GoalChanges;
+  ui: Pick<PluginUiClient, "invalidate">;
 }): { requirementsHung: (goal: { goal_id: string }, requirements: GoalHungRequirement[]) => void; window: GoalsProjectWindow; before: ReadonlyMap<string, Prepare>;
   read: (caller: ActionExecutionContext, goalIds: readonly string[]) => Promise<Map<string, AcceptanceView> | undefined> } {
-  const { actions, control, sqlite, database } = deps;
+  const { actions, control, sqlite, database, changes, ui } = deps;
   const hanging: Array<{ goal_id: string; requirements: GoalHungRequirement[] }> = [];
   const readAcceptance = async (caller: ActionExecutionContext, goalIds: readonly string[]): Promise<Map<string, AcceptanceView>> => {
     const views = new Map<string, AcceptanceView>();
@@ -245,14 +250,17 @@ export function goalsAcceptanceWiring(deps: {
     read: body => sqlite.read(database, body, database.journal ?? null),
     write: async (caller, body) => {
       let hung: typeof hanging = [];
+      let told: ObjectChanges | undefined;
       const result = await database.transaction(transaction => sqlite.write(transaction, () => {
         hanging.length = 0;
         try {
-          const value = body();
+          const done = changes.during(body);
+          told = done.told;
           hung = hanging.splice(0);
-          return value;
+          return done.value;
         } finally { hanging.length = 0; }
       }));
+      told?.tell(ui);
       for (const goal of hung) await hang(caller, goal.goal_id, goal.requirements);
       return result;
     },

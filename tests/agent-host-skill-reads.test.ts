@@ -8,10 +8,10 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, skillSource, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, saysArchived, saysNothing, skillSource, standsInKnowledge, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix, goneSources, skillMaterials } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host/testing";
-import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionClient, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { actionSource, type AgentRunView, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -233,6 +233,38 @@ test("a source its owner says changed while it was read is asked for again, and 
     const gone = await goneSources({ sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
     assert.deepEqual([gone.length === 0, look], [stands, looks], answers.join());
   }
+});
+
+test("sources asked about at once go to the knowledge service in one call for each kind, and each gets its own answer", async () => {
+  const calls: ActionSubject[][] = [], slow = Promise.withResolvers<void>();
+  const stands = standsInKnowledge(async ({ subjects }) => {
+    calls.push(subjects);
+    if (subjects[0]!.kind === "slow") await slow.promise;
+    if (subjects[0]!.kind === "broken") throw new ActionError("actions.service_unavailable", "No", { kind: "unavailable", text_key: "common.error.unavailable" });
+    if (subjects.some(({ id }) => id === "late")) { if (subjects.length === 1) { await slow.promise; return { standing: [{ subject: subjects[0]!, refused: null }], waiting: [] }; } }
+    return { waiting: subjects.filter(({ id }) => id === "late"), standing: subjects.filter(({ id }) => id !== "kept" && id !== "late").map(subject => ({ subject, refused: subject.id === "archived" ? { code: "knowledge.unreadable", kind: "unavailable" as const, state: "archived" } : null })) };
+  });
+  const said = (kind: string, id: string) => stands({ kind, id }).then(() => "stands", (error: unknown) => error as ActionError);
+  const other = said("slow", "1"), late = said("page", "late"), [first, again, archived, kept, broken] = await Promise.all([said("page", "1"), said("page", "1"), said("page", "archived"), said("page", "kept"), said("broken", "1")]);
+  assert.deepEqual(calls.map(call => call.map(({ kind, id }) => `${kind} ${id}`).join()).sort(), ["broken 1", "page late", "page late,page 1,page archived,page kept", "slow 1"],
+    "one that takes long holds up neither another kind nor its own: it is asked about again alone");
+  assert.deepEqual([first, again], ["stands", "stands"]);
+  assert.ok(saysArchived(archived) && !saysNothing(archived));
+  assert.equal((kept as ActionError).code, "knowledge.excluded", "one left out of the answer is kept from AI");
+  assert.ok(!saysNothing(kept) && saysNothing(broken));
+  slow.resolve();
+  assert.deepEqual([await other, await late], ["stands", "stands"]);
+  await stands({ kind: "page", id: "2" });
+  assert.deepEqual(calls.at(-1), [{ kind: "page", id: "2" }], "what is asked later is asked anew");
+});
+
+test("sources that are answered for one at a time are asked about together a few times only, and then each alone", async () => {
+  const calls: number[] = [], stands = standsInKnowledge(async ({ subjects }) => {
+    calls.push(subjects.length);
+    return { standing: [{ subject: subjects[0]!, refused: null }], waiting: subjects.slice(1) };
+  });
+  await Promise.all(Array.from({ length: 10 }, (_, id) => stands({ kind: "page", id: String(id) })));
+  assert.deepEqual(calls, [10, 9, 8, 7, 1, 1, 1, 1, 1, 1]);
 });
 
 test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {

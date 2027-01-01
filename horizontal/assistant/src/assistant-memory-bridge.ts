@@ -557,12 +557,12 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     const refs: AssistantMemorySourceRef[] = [];
     for (const raw of body.sources) {
       const ref = object(raw);
-      if (!ref || Object.keys(ref).some(key => !["run_id", "input_id", "version", "original"].includes(key)) || !nonempty(ref.run_id)
-        || (ref.input_id !== null && !nonempty(ref.input_id)) || ref.version !== "1") return null;
+      if (!ref || Object.keys(ref).some(key => !["run_id", "input_id", "version", "original", "answer"].includes(key)) || !nonempty(ref.run_id)
+        || (ref.input_id !== null && !nonempty(ref.input_id)) || ref.version !== "1" || ref.answer !== undefined && (ref.answer !== true || ref.input_id === null)) return null;
       const original = ref.original === undefined ? null : object(ref.original);
       if (ref.input_id === null ? !original || Object.keys(original).some(key => !["session_id", "input_id", "version"].includes(key))
         || original.session_id !== task.session_id || !nonempty(original.input_id) || original.version !== 1 : ref.original !== undefined) return null;
-      refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
+      refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(ref.answer ? { answer: true as const } : {}), ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
     }
     if (new Set(refs.map(identity)).size !== refs.length) return null;
     // Each message is drawn on once, in the round that brought it; the ones before it only say what it is about.
@@ -572,7 +572,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       if (!run) return null;
       const source = typedMemorySources([run]).find(one => identity(one) === identity(ref));
       if (!source || !source.text.trim()) return null;
-      const event = memoryInputSource({ actor_id: actor, session_id: task.session_id, kind: ref.original ? "original" : "supplement", input_id: ref.original?.input_id ?? ref.input_id! });
+      const event = memoryInputSource({ actor_id: actor, session_id: task.session_id, kind: ref.original ? "original" : ref.answer ? "answer" : "supplement", input_id: ref.original?.input_id ?? ref.input_id! });
       const snapshot = memoryInputSnapshots(actor, [run]).find(item => item.event_id === event.event_id);
       if (!snapshot) return null;
       if (ref.run_id !== trigger.run_id) { earlier.push(snapshot); continue; }

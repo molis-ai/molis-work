@@ -441,12 +441,20 @@ export function outOfReach(manifest: Pick<PluginManifest, "actions" | "ui">): st
     ? ["The page is all there is: the person's Assistant finds nothing here it could use for them. Put what the page does behind actions, also what it works out by itself, and have the page call them."] : [];
 }
 
-/** What the actions a person may call answer with and have no word for: single values, at any depth, and the choices of one that has a word itself. */
+/** What the actions a person may call answer with and have no word for: single values, at any depth, the choices of one that has a word itself, and what holds others, which the page says them by. */
 export function answersUnnamed(manifest: Pick<PluginManifest, "actions">): { capability_id: string; unnamed: string[] }[] {
   type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly items?: Schema; readonly enum?: unknown; readonly title_text?: unknown };
-  const within = (schema: Schema | undefined, at = ""): string[] => Object.entries(schema?.properties ?? {}).flatMap(([key, one]) => one.properties || one.items ? within(one.items ?? one, `${at}${key}.`) : !one.title_text ? [`${at}${key}`] : Array.isArray(one.enum) ? [`${at}${key} (its choices)`] : []);
+  /** `whole`: this is the answer itself. The one thing in it is that thing, and the one list in it stands without its name. */
+  const within = (schema: Schema | undefined, at = "", whole = true): string[] => {
+    const parts = Object.entries(schema?.properties ?? {}), lists = parts.filter(([, one]) => one.items).length;
+    return parts.flatMap(([key, one]) => {
+      const name = `${at}${key}`, alone = whole && (one.items ? lists : parts.length) === 1;
+      if (!one.properties && !one.items) return !one.title_text ? [name] : Array.isArray(one.enum) ? [`${name} (its choices)`] : [];
+      return [...(alone || one.title_text ? [] : [name]), ...within(one.items ?? one, `${name}.`, alone && !one.items)];
+    });
+  };
   return (manifest.actions ?? []).flatMap(({ capability_id, action }) => {
-    const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer].map(one => one?.slice(1).replaceAll("/", "."));
+    const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer, action?.result_view?.truncated_pointer].map(one => one?.slice(1).replaceAll("/", "."));
     const unnamed = action?.audiences?.includes("user") && action.input_type === undefined ? within(action.output_schema as Schema | undefined).filter(name => !pointed.includes(name) && !/(?:^|\.)(?:id|next_cursor)$/u.test(name)) : [];
     return unnamed.length ? [{ capability_id, unnamed }] : [];
   });

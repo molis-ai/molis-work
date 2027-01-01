@@ -163,10 +163,10 @@ export interface ContextJourney {
    * The arranging conversation this round is worked out in (118-2) and what the Assistant proposed there. `work_id` is the conversation;
    * the proposal is a scene draft the person previews and adopts, and `replaced` what the latest one took the place of.
    */
-  arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: ReplacedProposal };
+  arrangement?: { target: ArrangementTargetKind; work_id?: string; wish?: string; proposal: ArrangementProposal | null; replaced?: ReplacedProposal };
   /** The folders this round linked to the personal space, read-only, by their real path; adoption passes them to the project it makes. */
   folders?: string[];
-  /** What the person wrote before the conversation started, exactly as typed, and the ready-made scene they picked instead. */
+  /** The current purpose when it differs from the one the proposal was made for (arrangement.wish). */
   wish?: string;
   pick?: ScenePick;
   /** The folder the person chose for the code of what they are setting up, from the system's own window. None: the default folder. */
@@ -237,14 +237,19 @@ export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): 
   return result;
 }
 
-/** What the Assistant proposed, while that is what the round is for: a ready-made scene the person picked says everything itself. */
-export const proposalOf = (journey: Pick<ContextJourney, "arrangement" | "pick">): ArrangementProposal | null => journey.pick ? null : journey.arrangement?.proposal ?? null;
+/** A different purpose or a picked scene supersedes the suggestion, including its project title and summary. */
+export function proposalOf({ pick, wish, arrangement }: ContextJourney): ArrangementProposal | null {
+  if (pick || (wish !== undefined && wish.trim() !== (arrangement?.wish ?? ""))) return null;
+  return arrangement?.proposal ?? null;
+}
 
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
   const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: item.reason ?? words(item.failure) }));
-  return { ...journey, error: journey.failure ? words(journey.failure) : null,
+  const { arrangement } = journey;
+  return { ...journey, wish: journey.wish ?? arrangement?.wish,
+    arrangement: arrangement && { ...arrangement, proposal: proposalOf(journey) }, error: journey.failure ? words(journey.failure) : null,
     sources: journey.sources.map(source => ({ ...source,
       ...(source.failure && { error: words(source.failure) }),
       ...(source.files?.some(file => file.failure) && {
@@ -326,7 +331,7 @@ class ContextJourneyStore {
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? (j.pick?.personal ? undefined : j.pick?.title) ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? (j.pick?.personal ? undefined : j.pick?.title) ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.arrangement?.wish ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {

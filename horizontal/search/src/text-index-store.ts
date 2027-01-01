@@ -89,7 +89,8 @@ function relatedDocuments(db: DatabaseSync, projectId: string, query: string, li
   const plan = relatedQueryPlan(query);
   if (!plan || limit < 1) return [];
   const rows: Array<{ doc_id: number; kind: string; object_id: string }> = [];
-  for (const row of prepareFtsStatement(db, `SELECT d.doc_id, d.kind, d.object_id FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
+  // CROSS JOIN keeps the order written here: the match is made once. Left to itself SQLite starts from the project's documents and matches again for each.
+  for (const row of prepareFtsStatement(db, `SELECT d.doc_id, d.kind, d.object_id FROM search_fts CROSS JOIN search_documents d ON d.doc_id = search_fts.rowid
     WHERE search_fts MATCH ? AND d.project_id = ? ORDER BY bm25(search_fts, 8.0, 1.0), d.doc_id`).iterate(plan, projectId) as Iterable<Row>) {
     const document = { doc_id: Number(row.doc_id), kind: str(row.kind), object_id: str(row.object_id) };
     if (only && !only(document)) continue;

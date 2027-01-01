@@ -10,7 +10,6 @@ export const CODING_COMPOSER = "[data-assistant-island] [data-assistant-composer
 export const CODING_BOX = `${CODING_COMPOSER} .mw-composer__input`;
 export const CODING_SEND = `${CODING_COMPOSER} [data-composer-send]`;
 export const CODING_STOP = `${CODING_COMPOSER} [data-composer-stop]`;
-export const CODING_PAUSE = `${CODING_COMPOSER} [data-composer-pause]`;
 /** The composer's status line (what a send is doing, why it waits, what failed). */
 export const CODING_COMPOSER_STATUS = `${CODING_COMPOSER} .mw-composer__status`;
 /** True (top document) once a Coding session on show has taken the bar: before that the box is the Assistant's. */
@@ -40,19 +39,12 @@ export const codingAdd = (slash: string) => `(async()=>{const deadline=Date.now(
     await new Promise(resolve=>setTimeout(resolve,25));
   }})()`;
 
-/** A script (top document) that chooses how the next words reach the running round: opens the ▾ menu and picks `mode`. */
-export const codingDeliver = (mode: "next-boundary" | "interrupt" | "after-run") => `(()=>{const shell=document.querySelector(${JSON.stringify(CODING_COMPOSER)});
-  shell.querySelector('[data-compose-menu-toggle]').click();const item=shell.querySelector('[data-composer-delivery=${JSON.stringify(mode)}]');
-  if(!item||item.disabled)throw Error('delivery ${mode} not offered');item.click();})()`;
-
 /** A script (top document) that writes into the box the way typing does: the value, then the input event the composer listens to. */
 export const codingType = (text: string) => `(()=>{const node=document.querySelector(${JSON.stringify(CODING_BOX)});node.value=${JSON.stringify(text)};
   node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(text.slice(-1))}}));})()`;
 
-/** 「本轮设置」's rows (FRAME document): the model's choice, its effort, and the button that switches a live round. */
+/** The model selector in the round settings (frame document). */
 export const CODING_MODEL = "[data-coding-workbench] [data-coding-round-model] [data-coding-model]";
-export const CODING_EFFORT = "[data-coding-workbench] [data-coding-round-model] [data-coding-effort]";
-export const CODING_MODEL_SWITCH = "[data-coding-workbench] [data-coding-round-model] [data-coding-model-switch]";
 /** True (FRAME document) once the model's choice is drawn with what the catalog lists. */
 export const CODING_MODELS_LISTED = `(document.querySelector(${JSON.stringify(CODING_MODEL)})?.options.length >= 1)`;
 /** A script (FRAME document) that chooses in one of 「本轮设置」's selects as the person does: the value, then the change the page hears. */

@@ -15,20 +15,25 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     }
     & > .assistant-attachments { gap:7px; margin-block:-1px 4px }
     & .assistant-attachment { gap:6px; min-height:30px; padding-inline:9px; border:1px solid var(--line); border-radius:9px; background:var(--paper); font-size:12px }
+    & .mw-made { font-size:inherit }
     & .mw-made__row > small { white-space:normal; overflow-wrap:anywhere; text-overflow:clip }
     & .mw-made__changes { border:1px solid var(--line); border-radius:12px }
     & .mw-made__verb { color:var(--muted) }
     & .mw-made__row:has(> .mw-made__verb) { padding-inline-start:0 }
-    /* The icon belongs to the link. The action and the current revision read together under the name. */
+    /* One thing a row, read in the order it happened: what was done, then its name in the words' own size, then what it is.
+       Nothing here is set heavier than the answer above it, and what can be done with a thing shows when it is pointed at. */
     @media (width > 760px) and (pointer:fine) {
       @container (min-width:481px) {
         & .mw-made__row:has(> .mw-made__verb + [data-made-open] > svg) {
-          display:grid; grid-template-columns:32px max-content minmax(0,1fr) auto; gap:1px 6px;
-          & > [data-made-open] { grid-column:1 / 4; grid-row:1; position:relative; padding-inline-start:38px; min-height:24px; justify-self:start; max-width:100%; box-sizing:border-box }
-          & > [data-made-open] > svg { position:absolute; left:0; top:4px }
-          & > .mw-made__verb { grid-column:2; grid-row:2 }
-          & > small { grid-column:3; grid-row:2; min-width:0 }
-          & > .mw-made__acts { grid-column:4; grid-row:1 / 3 }
+          /* The ground under a pointed-at row reaches 8px past the words on both sides as paint only, so the row keeps the
+             answer's own left edge and nothing is laid out wider than the column. */
+          min-height:36px; padding:0; border-radius:9px; transition:background-color var(--dur-hover) var(--ease-quint),box-shadow var(--dur-hover) var(--ease-quint);
+          &:is(:hover,:focus-within) { background:var(--nav-hover); box-shadow:-8px 0 0 var(--nav-hover),8px 0 0 var(--nav-hover) }
+          & > .mw-made__verb { min-width:3.5em }
+          & > [data-made-open] { flex:0 1 auto; gap:7px; min-height:0; font-size:inherit; font-weight:560 }
+          & > [data-made-open] > svg { width:16px; height:16px; padding:0; border-radius:0; background:none }
+          & > .mw-made__acts { opacity:0; transition:opacity var(--dur-hover) var(--ease-quint) }
+          &:is(:hover,:focus-within) > .mw-made__acts, & > .mw-made__acts:has([aria-expanded="true"]) { opacity:1 }
         }
       }
     }
@@ -78,15 +83,16 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   @media(min-width:380.02px) { ${PANEL} [data-assistant-library-item] { display:none } }
   ${PANEL} > .assistant-library { position:fixed; inset:auto; width:min(420px,calc(100vw - 16px)); margin:0; padding:10px; overflow:auto; overscroll-behavior:contain }
   ${PANEL} .assistant-library-card { padding:8px 4px 0 }
-  /* The setup a conversation proposed for its project (118): one card at the end of what it said, with the parts as ticks. */
+  /* The setup a conversation proposed for its project (118): one card at the end of what it said, with the parts as ticks.
+     The conversation is a raised sheet already, so the card is only a quieter ground on it: no line around it, no lift of its own. */
   ${PANEL} .assistant-setup {
-    display:grid; gap:10px; min-width:0; margin-block:6px 4px; padding:16px; border-radius:16px; background:var(--paper); box-shadow:0 0 0 1px var(--line),var(--lift-1);
+    display:grid; gap:10px; min-width:0; margin-block:6px 4px; padding:16px; border-radius:16px; background:var(--nav-hover);
     &[hidden] { display:none }
     & > .assistant-setup__title { margin:0; font-size:15px; font-weight:620; line-height:1.4; overflow-wrap:anywhere }
     & > .assistant-setup__why { margin:-4px 0 0; color:var(--muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere }
     & > .assistant-setup__parts { display:grid; gap:2px; margin:0 -8px; padding:0; list-style:none }
     & .assistant-setup__part > label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; min-height:32px; padding-inline:8px; border-radius:var(--r-row); font-size:13px; cursor:pointer }
-    & .assistant-setup__part:not([data-missing]) > label:hover { background:var(--wash) }
+    & .assistant-setup__part:not([data-missing]) > label:hover { background:var(--nav-active) }
     & .assistant-setup__part b { min-width:0; font-weight:560; overflow-wrap:anywhere }
     & .assistant-setup__part span { color:var(--muted); font-size:12px; white-space:nowrap }
     & .assistant-setup__part[data-missing] > label { color:var(--muted); cursor:default }
@@ -97,7 +103,20 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     @media(pointer:coarse) { & .assistant-setup__part > label { min-height:44px } }
   }
   ${PANEL} .assistant-library-card[hidden] { display:none }
-  ${PANEL} .assistant-library-card > h4 { margin:0 8px 6px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px }
+  /* The column beside the floating sheet is a raised sheet too. With no list to switch to, its one tab is only the column's name,
+     set quietly at its left edge; and how the conversation stands is words on that sheet, not another card drawn inside it. */
+  :is(${PANEL}[data-personal-thread]:not([data-max]) .assistant-side .info-tabs, ${PANEL}:not([data-max]) .assistant-side .info-tabs:not(:has([data-info-tab]:not([data-info-tab="info"]):not([hidden])))) > .info-tab[data-info-tab="info"] { flex:none; justify-content:flex-start; padding-inline:8px; background:none; color:var(--muted); font-weight:600; cursor:default }
+  ${PANEL}:not([data-max]) .assistant-side :is(.assistant-event-card,.work-place-card) .work-card-now { padding:2px 8px 6px; border-radius:0; background:none; box-shadow:none }
+  ${PANEL} .assistant-library-head {
+    display:flex; align-items:center; gap:6px; min-height:28px; margin:0 0 2px; padding:0 8px; border-radius:8px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px; list-style:none; cursor:pointer;
+    &::-webkit-details-marker { display:none }
+    &:hover { background:var(--nav-hover); color:var(--ink) }
+    &:focus-visible { outline:var(--focus-stroke); outline-offset:-1px }
+    & > .mw-num { margin-left:auto; font-weight:500 }
+    & > svg { flex:none; width:13px; height:13px; transition:rotate var(--dur-move) var(--ease-quint) }
+  }
+  ${PANEL} [data-info-library-fold][open] > .assistant-library-head > svg { rotate:180deg }
+  @media(pointer:coarse) { ${PANEL} .assistant-library-head { min-height:44px } }
   ${PANEL} > .assistant-made-menu { position:fixed; inset:auto; margin:0; min-width:168px }
   @media(pointer:coarse) { ${PANEL} .assistant-library-key { min-height:44px } }
   @media(max-width:760px),(pointer:coarse) { ${PANEL} .assistant-review-group__item { display:flex; align-items:center; min-height:44px; min-width:44px } ${PANEL} .assistant-review-group__item > input { margin-top:0 } }

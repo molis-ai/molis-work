@@ -74,7 +74,7 @@ import { pluginStudioAttachments } from "./plugin-studio/attachments.js";
 import { pluginStudioCatalog } from "./plugin-studio/catalog.js";
 import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
 import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
-import { pluginStudioSandboxFor } from "./plugin-studio/sandbox.js";
+import { pluginStudioSandboxFor, studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
 import { appearanceForHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
@@ -227,7 +227,7 @@ export function buildHostPlatformProviders(parts: {
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {
-    const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
+    const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost), () => studioSandboxPreviewHandle(home)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
       characterOriginalsProvider(home),

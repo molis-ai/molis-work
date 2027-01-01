@@ -1,40 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { assertMarkedRejections } from "./contract-types.js";
 import { bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema, bindActionHandler as sdkBindActionHandler, defineAction, inputSchemaFor as sdkInputSchemaFor, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
-const FIXTURE = fileURLToPath(new URL("./fixtures/action-input-types.ts", import.meta.url));
-const REJECTS = /\/\/ rejects: (.+)$/u;
-
-/** The errors of one file, compiled the way packages are (strict, NodeNext), against the built `.d.ts` a plugin author would get. */
-function compile(file: string): Map<number, string[]> {
-  const program = ts.createProgram([file], { noEmit: true, strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, lib: ["lib.es2022.d.ts"], types: ["node"], skipLibCheck: true });
-  const errors = new Map<number, string[]>();
-  for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
-    assert.equal(diagnostic.file?.fileName, file, `an error outside the fixture: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
-    const line = diagnostic.file!.getLineAndCharacterOfPosition(diagnostic.start!).line;
-    errors.set(line, [...(errors.get(line) ?? []), ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")]);
-  }
-  return errors;
-}
-
 test("AIC-10: the fixture compiles except its marked lines, and each of those is refused for the reason it names", { timeout: 120_000 }, () => {
-  const lines = readFileSync(FIXTURE, "utf8").split("\n");
-  const errors = compile(FIXTURE);
-  const expected = lines.flatMap((text, line) => {
-    const reason = REJECTS.exec(text)?.[1];
-    return reason ? [{ line, reason }] : [];
-  });
-  // A rejection that compiles is a let-through; an error on another line means an accepted case is refused (a false alarm, or a typo).
-  assert.deepEqual([...errors.keys()].filter(line => !expected.some(item => item.line === line)).map(line => `${line + 1}: ${errors.get(line)!.join(" | ")}`), [], "lines refused that should compile");
-  const wrong = expected.filter(({ line, reason }) => !errors.get(line)?.some(message => message.includes(reason)))
-    .map(({ line, reason }) => `${line + 1}: wanted "${reason}", got ${JSON.stringify(errors.get(line) ?? "no error")}`);
-  assert.deepEqual(wrong, [], "lines that should be refused for the named reason");
+  const reasons = assertMarkedRejections("action-input-types.ts");
   // Every kind the spec's AIC-10 lists stays covered; the fixture cannot quietly shrink to a few rejections.
-  const reasons = expected.map(item => item.reason);
   for (const [reason, atLeast] of [["the schema is looser than the interface", 8], ["the interface is wider than the schema", 4], ["the interface has keys the schema does not know", 7], ["the schema has keys the interface does not", 7]] as const) {
     assert.ok(reasons.filter(item => item === reason).length >= atLeast, `${reason}: at least ${atLeast} cases`);
   }

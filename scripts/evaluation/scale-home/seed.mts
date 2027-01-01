@@ -164,7 +164,12 @@ async function openHost(home: string) {
   return { host, web, clientOf, async close() {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    await host.close();
+    // A caller is told after ten seconds that the Host has not closed yet; the close goes on, and asking again waits for the same one. A full Home
+    // takes longer: its index is still being made.
+    for (const until = performance.now() + 5 * 60_000; ;) {
+      try { await host.close(); return; }
+      catch (error) { if ((error as { code?: string }).code !== "host.close_timeout" || performance.now() > until) throw error; }
+    }
   } };
 }
 type OpenHost = Awaited<ReturnType<typeof openHost>>;
@@ -239,7 +244,7 @@ await runWithLocale("zh", () => withIsolatedEvaluationHome({ requestedHome: join
       apiFormat: "openai-chat-completions", modelId: MODEL, apiKey: STAND_IN_DUMMY_TOKEN });
     say(`${spaces.length} spaces`);
 
-    // The conversations come first, while the Home is still empty: in a full one a round took about seven times as long (35 seconds against 5, 2027-01-01).
+    // The conversations come first, while the Home is still empty: in a full one each round reads again what the earlier ones were given to read, and costs more than the last (2027-01-01).
     const talking = await openHost(home);
     try {
       for (const project of plan.projects) if (project.coding.length) await holdConversations(talking, home, project, folders);

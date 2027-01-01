@@ -8,7 +8,7 @@ Build first (`pnpm build`), then:
 node --import tsx scripts/evaluation/scale-home/seed.mts --out /tmp/scale-57 --size full
 ```
 
-It took nine minutes on a busy 10-core Mac, seven of them for the Coding rounds. Fill it once and copy it for each measurement (`cp -cR` takes no extra space on APFS).
+It took 9 minutes on a busy 10-core Mac and 24 on a busier day, most of them for the Coding rounds. Fill it once and copy it for each measurement (`cp -cR` takes no extra space on APFS).
 
 `--size small` has the same shape in a few rows; it checks the script, not the product. `--today YYYY-MM-DD` fixes the day that due dates, calendar entries and messages lie around; left out, it is today. The same size and day give the same words, counts and project addresses. Ids of single to-dos, documents and conversations differ from run to run.
 

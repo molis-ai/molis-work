@@ -300,6 +300,8 @@ export interface SideHost {
   showObject?: (body: HTMLElement, tab: Tab, shown: boolean) => void;
   disposeObject?: (node: HTMLElement) => void;
   toMain?: (id: string) => void;
+  /** The person's own close: `apply` is the same close on the arrangement it is given, `close` does it, once they agreed where work would stop with it. */
+  closing?: (apply: (state: WorkspaceState) => unknown, close: () => void) => void;
   discussionObjects?: TabHost["discussionObjects"];
 }
 

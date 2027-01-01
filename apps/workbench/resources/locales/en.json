@@ -3748,6 +3748,7 @@
     "workbench.plugin-studio.error.round-draft": "This turn can only change the draft you started with. Start a new turn in the draft you want to edit.",
     "workbench.plugin-studio.error.not-installed": "Start the trial first, then import the table.",
     "workbench.plugin-studio.error.rehearsal-differs": "The new version shows some things differently. Take a look before you switch.",
+    "workbench.plugin-studio.error.rehearsal-import-forgotten": "If you update, the tables you provided are imported again and their figures count twice.",
     "workbench.plugin-studio.error.rehearsal-no-room": "There is not enough space to try it on a copy first. {mb} MB more is needed.",
     "workbench.plugin-studio.error.rehearsal-not-tried": "It could not be tried on a copy first, so nothing was switched.",
     "workbench.plugin-studio.error.rehearsal-untold": "Some of it could not be checked. Take a look before you switch.",
@@ -12884,6 +12885,17 @@
     "workbench.tab-workspace-menus.close-group": "Close group",
     "workbench.tab-workspace-menus.close-tab": "Close tab",
     "workbench.tab-workspace-menus.close-tab-group": "Close tab group",
+    "workbench.tab-workspace-menus.close-working": "“{title}” is still under way",
+    "workbench.tab-workspace-menus.close-working-many": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} conversation is still under way",
+        "other": "{count} conversations are still under way"
+      }
+    },
+    "workbench.tab-workspace-menus.close-working-note": "Closing stops what is being done and cancels unfinished steps. You can go on when you open it again.",
+    "workbench.tab-workspace-menus.close-working-unread": "Could not check whether “{title}” is still under way, so it stays open.",
+    "workbench.tab-workspace-menus.close-working-confirm": "Stop and close",
     "workbench.tab-workspace-menus.didn-t-start": "Failed to start",
     "workbench.tab-workspace-menus.equal-widths": "Equal widths",
     "workbench.tab-workspace-menus.find-plugin-tab-just-closed": "Search plugins or recently closed tabs",

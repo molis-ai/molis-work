@@ -10,9 +10,10 @@ import { WORKSPACE_COMMAND_KIND, type BatchCheckContext, type CheckCommand, type
 import { checkInput, checkProgram, runsPackageScript, scriptPathsNow } from "../checks/command-line.js";
 import { checkIsOn, checkOfRevoked, checkPermission, createFolderChecksStore, repositoryChecks, repositoryChecksNow, seenAndOn, unseenHooks, type FolderChecksStore, type KeptChecks, type SeenCheck } from "../checks/folder-checks.js";
 import { hookToolName, looksAtStep } from "../checks/hooks-file.js";
+import { createLandedLook } from "../checks/landed-look.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { ReviewPermission } from "../review-decisions.js";
-import { CHECKS_CHANGED_FILES, CHECKS_KEPT_FILE, CHECKS_NOT_PASSED, hostNote } from "../run-prompts.js";
+import { CHECKS_CHANGED_FILES, CHECKS_KEPT_FILE, CHECKS_NOT_PASSED, ERRORS_STAND, hostNote } from "../run-prompts.js";
 import type { ProloguePendingRef } from "./prologue-approvals.js";
 import type { PrologueCheckPorts } from "./prologue-checkers.js";
 import { readResource, type NodeHost, type RoundState } from "./prologue-node-kit.js";
@@ -87,12 +88,14 @@ interface RoundMemory {
   state?: Promise<FolderState | "no-git" | undefined>; stale: boolean; batch?: Batch; readonly touched: Set<string>; readonly by_commands: Set<string>; readonly by_checks: Map<string, string | undefined>; background?: true; stopping?: true; unread?: true; readonly told: Set<string>; readonly attended: Map<string, string>;
   /** The steps of the reply under way as the model asked for them, by call; those a check held back; and the commands that were checks. */
   readonly calls: Map<string, { readonly name: string; readonly input: unknown }>; readonly held: Set<string>; readonly commands: Set<string>;
+  /** The language server's look at what the round wrote, from its first change on. */
+  landed?: ReturnType<typeof createLandedLook>;
 }
 
 export interface RoundCheckDeps {
   readonly runtime: () => Runtime;
   readonly node: Pick<NodeHost, "runCommand" | "cancelCommand">;
-  readonly state: Pick<RoundState, "activeRuns" | "runRoots" | "checkListeners" | "askedSteps">;
+  readonly state: Pick<RoundState, "activeRuns" | "runRoots" | "checkListeners" | "askedSteps" | "landedLooks">;
   readonly index: Pick<SessionIndexStore, "read" | "update">;
   readonly permissions: UnifiedPermissionService;
   readonly ports: Pick<PrologueCheckPorts, "workspaceAt" | "foldersOf" | "folderState"> | undefined;
@@ -173,6 +176,9 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const write = async (held: Held, run: AgentCheckRun) => {
     const { place } = held;
     if (run.state !== "running" && (place.run || !held.asked)) await kept().ran(place.project, place.workspace, run.check_id, lastOf(run)).catch(() => undefined);
+    await writeDown(place, run);
+  };
+  const writeDown = async (place: Pick<Place, "session" | "run">, run: AgentCheckRun) => {
     if (!place.run) return;
     let now: AgentRoundChecks | undefined;
     await index.update(place.session, saved => {
@@ -193,6 +199,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     if (held.over) return held.over;
     const run = held.over = recordOf(held, over);
     await write(held, run);
+    if (held.batch?.held.every(one => one.over) && held.place.run) rounds.get(held.place.run)?.landed?.look();
     return run;
   };
 
@@ -366,7 +373,16 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     });
   };
 
-  const resolver = (given: { readonly beforeDispatch?: () => void | Promise<void> }): ResolveBatchChecks => async (about: BatchCheckContext) => {
+  const landedLook = ({ session, run }: Place) => createLandedLook({ lookOf: id => state.landedLooks.get(id), record: one => writeDown({ session, run }, one),
+    tell: facts => tell(run, ERRORS_STAND, facts, { this_round: true }) }, session);
+
+  const resolver = (given: { readonly beforeDispatch?: () => void | Promise<void> }): ResolveBatchChecks => async about => {
+    const checks = await resolve(given, about);
+    // With none of the person's to wait for, what the reply left is looked at now.
+    if (!("length" in checks && checks.length) && about.run) rounds.get(about.run.id)?.landed?.look();
+    return checks;
+  };
+  const resolve = async (given: { readonly beforeDispatch?: () => void | Promise<void> }, about: BatchCheckContext): ReturnType<ResolveBatchChecks> => {
     const session = about.session?.id, run = about.run?.id;
     if (!session || !run) return [];
     const memo = memory(run), select = state.activeRuns.get(run)?.selectPrompt;
@@ -374,6 +390,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     try { await given.beforeDispatch?.(); } catch { return { unchecked: toolReply(TOOL_PROMPTS.checksRound, select) }; }
     const place = await placeOf(session, run);
     if (!place) return await hadChecks(session) ? { unchecked: toolReply(TOOL_PROMPTS.checksWorkspace, select) } : [];
+    const callId = about.receiptKeyOf(0).replace(/:checks:\d+$/u, "");
+    if (about.changes.length || about.commands) (memo.landed ??= landedLook(place)).landed(callId);
     const { on, lost, waits } = await checksOf(place), checks = on("after-changes"), unread = lost("PostToolUse");
     // The folder is gone through only where something looks at it, or waits for the person to say it may.
     const told = !about.commands && !memo.background || !checks.length && !waits && !unread.length ? [] : await changedByCommands(place, memo), byCommands = typeof told === "string" ? [] : told, blind = typeof told === "string" ? told : undefined;
@@ -758,12 +776,15 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     async roundEnded(run: string) {
       const memo = rounds.get(run);
       rounds.delete(run);
+      memo?.landed?.close();
       for (const step of state.askedSteps) if (step.startsWith(`${run}\0`)) state.askedSteps.delete(step);
       const place = guards.get(run);
       guards.delete(run);
       if (memo) await closeBatch(memo);
       if (memo?.background && place) aside(leftBehind(place, memo));
     },
+    /** Waits until what the round wrote has been looked at where it landed. Whether the model was told of an error just now, and so goes on. */
+    async looked(run: string): Promise<boolean> { return await rounds.get(run)?.landed?.settled() ?? false; },
     /** A conversation ended: its last tab was closed, or it was archived or deleted. Said once, until it is taken up again. */
     async conversationEnded(session: string) {
       const saved = await index.read(session), rounds = saved?.attempts.length ?? 0, last = saved?.attempts.at(-1);

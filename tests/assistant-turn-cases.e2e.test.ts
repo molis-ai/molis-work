@@ -95,8 +95,13 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
 test("CUI-27: two of one name differ in the list, one that is gone or cannot be read has no way in, and a kind of relation is never guessed", { timeout: 90_000 }, async t => {
   const page = await open(t); if (!page) return;
   const { evaluate, waitFor, click } = page;
-  const given = `(id, version, title, text) => ({ material_id: id, kind: "object", title, text, explicit: true, object: { kind: "pages_document", id: "src", version, title } })`;
-  await evaluate(`(() => { const given = ${given};
+  const given = `(id, version, title, text) => ({ material_id: id, kind: "object", title, text, explicit: true, citation: { anchor: "#" + id, lines: 1 }, object: { kind: "pages_document", id: "src", version, title } })`;
+  await evaluate(`(() => { const given = ${given}, through = window.molisWorkUiTransport;
+    window.molisWorkUiTransport = (input, init) => {
+      const url = new URL(input, location.href);
+      const material = sample.rounds.find(r => r.run_id === url.searchParams.get("run"))?.materials.find(m => url.pathname.endsWith("/materials/" + m.material_id));
+      return material ? Promise.resolve(Response.json({ material })) : through(input, init);
+    };
     show([
       round(1, "对比这两份", "两份差一条。", { materials: [given("g1", 3, "上线复盘", "旧的一版"), given("g2", 4, "上线复盘", "新的一版")], made: [made("d1", "对比结果", "created", ["c1"])], activity: [step("c1", 5, "新建文档", "completed", "d1")] }),
       round(3, "再写两份", "写了两份。", { made: [made("gone", "临时清单", "created", ["c2"]), made("shut", "内部说明", "updated", ["c3"])], activity: [step("c2", 5, "新建文档", "completed", "gone"), step("c3", 6, "更新文档", "completed", "shut")] }),
@@ -118,6 +123,14 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   assert.deepEqual(named("上线复盘").map(row => row.turn), ["case-1", "case-1"]);
   assert.deepEqual([named("临时清单")[0]!.open, named("内部说明")[0]!.open, named("对比结果")[0]!.open], [false, false, true]);
   assert.equal(named("值班表")[0]!.turn, null, "only related: no round is made up for it");
+  for (const [index, words] of ["旧的一版", "新的一版"].entries()) {
+    await click(`${list} [data-library-open="given:${index}"]`);
+    await waitFor(`one("[data-side-files-body]")?.innerText.includes(${JSON.stringify(words)})`);
+    await click("[data-side-files-preview][data-returnable] [data-side-files-action=back]");
+    await waitFor("one('[data-assistant-library-key]')?.checkVisibility()");
+    await click("[data-assistant-library-key]");
+    await waitFor(`one('${list}').matches(':popover-open')`);
+  }
   // Back to the round it came with: that round is in front, and the focus is there.
   await click(`${list} [data-library-turn=case-1]`);
   await waitFor("document.activeElement === one('[data-round=case-1]')");

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { DEFAULT_HOME_DIRNAME, releaseHeldHomeSqlite, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 
 /** An evaluation was about to run on, inside or around the person's own Home. Nothing was touched. */
@@ -12,9 +12,10 @@ export class EvaluationHomeRefused extends Error {
   constructor(readonly path: string, why: string) { super(`REFUSED: ${path} ${why}`); }
 }
 
+// Case is folded: on a disk that ignores it, `.MOLIS-WORK` is the same directory. Where case counts, one more spelling is refused.
 const inside = (outer: string, path: string): boolean => {
-  const step = relative(outer, path);
-  return step === "" || (!step.startsWith("..") && !isAbsolute(step));
+  const step = relative(outer.toLowerCase(), path.toLowerCase());
+  return step.split(sep)[0] !== ".." && !isAbsolute(step);
 };
 
 /** Refuses a path that is, holds or lies in the product's own Home, links resolved. Returns the path it stands for. */

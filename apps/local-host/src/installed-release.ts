@@ -1,4 +1,4 @@
-import { declaresOnly, type PluginAgentBody, type PluginInstanceRecord, type PluginManifest, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, type PluginAgentBody, type PluginEarlierVersion, type PluginInstanceRecord, type PluginManifest, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { type PluginLocaleReader, UNINSTALL_PENDING } from "@molis-ai/molis-work-plugin-runtime";
 import type { ContentPackage } from "@molis-ai/molis-work-plugin-sdk";
@@ -16,6 +16,8 @@ export interface InstalledPackageControl {
   complete?(): void;
   /** Whose work a new installation is a trial of. For a replacement, `null` ends the trial that stands; absent, it goes on (batch 114-2). */
   readonly trial?: PluginTrialSource | null;
+  /** This puts back what a replacement took the place of: what that installation's record said of the version before it stands again as it was. */
+  readonly undoes?: PluginEarlierVersion;
 }
 
 /** A kept package: it runs under the Manifest it declared, which is the one the package was read and checked with. */

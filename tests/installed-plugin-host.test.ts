@@ -1052,6 +1052,20 @@ test('closing a project releases every owner and closes its database even when o
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test('114-4 a replacement that is undone at its commit leaves what the record said of the version before it', sandboxTimeout, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-undone-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  try {
+    const installed = await rig.control(), v2 = fixture.next(2), record = () => ours(installed.records())[0]!;
+    await installed.lifecycle('upgrade', v2, { consent: true });
+    const before = record();
+    assert.equal(before.previous?.package_digest, fixture.install.package_digest);
+    await assert.rejects(installed.lifecycle('upgrade', fixture.next(3), { consent: true, refresh: async () => { throw new Error('taken back'); } }), { message: 'taken back' });
+    assert.deepEqual([record().package_digest, record().previous, record().went_back], [v2.digest, before.previous, before.went_back]);
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 // W2-18-UPGRADE-SECRETS-01: real Runtime/Supervisor and exposed actions; under SLIM-14 (no same-UUID rollback), a late catalog failure leaves the switched release intact and retryable, while concurrent disable/enable choices stand.
 for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
   test(`an upgrade preserves ${choice === 'catalog-failure' ? 'the switched release on catalog failure without rollback' : 'the newer ' + choice + ' choice'}`, sandboxTimeout, async t => {

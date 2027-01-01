@@ -14,38 +14,50 @@ import { pluginConsentSettingsDoor } from "./board-permission.js";
 
 const pluginId = { type: "string", pattern: UUID_PATTERN } as const;
 
-/** What a preview checks: a package handed in whole, or one this release ships, named by the UUID and digest the person saw. */
-const trialSource = { type: "object", required: ["plugin_id", "ref"], properties: { plugin_id: pluginId, ref: { type: "string", minLength: 1, maxLength: 200 } } } as const;
-/** `trial`: whose work the package is, when the person is to try it first; the page route fills it from the page's own identity. */
-export const previewInput = { type: "object", properties: { bundle: { type: "object" }, trial: trialSource,
-  bundled: { type: "object", properties: { plugin_id: pluginId, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
-oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] } as const;
-export type PluginInstallPreviewInput = InferActionInput<typeof previewInput>;
-
-/** `inherit_predecessor_grants`: opt-in; copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11).
- * `reopen_permissions`: the person agreed on a sheet that marked what they had turned off for this plugin; without it those stay off (C-09). */
-export const confirmInput = { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, inherit_predecessor_grants: { type: "boolean" }, reopen_permissions: { type: "boolean" } },
-  required: ["preview_id", "consent"] } as const;
-export type PluginInstallConfirmInput = InferActionInput<typeof confirmInput>;
-
 /** The installation an uninstall names (BL-915): the `uninstall_target` of the row the person acted on, checked against the trusted row under its lock. */
 export const uninstallTarget = { type: "object", required: ["install_id", "installation_generation", "manifest_digest"],
   properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
+
+/** What a preview checks: a package handed in whole, or one this release ships, named by the UUID and digest the person saw. */
+const trialSource = { type: "object", required: ["plugin_id", "ref"], properties: { plugin_id: pluginId, ref: { type: "string", minLength: 1, maxLength: 200 } } } as const;
+/** `previous`: the version that ran here before the installation `target` names, which the Home kept.
+ * `trial`: whose work the package is, when the person is to try it first; the page route fills it from the page's own identity. */
+export const previewInput = { type: "object", properties: { bundle: { type: "object" }, trial: trialSource,
+  bundled: { type: "object", properties: { plugin_id: pluginId, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] },
+  previous: { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } },
+oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }, { required: ["previous"] }] } as const;
+export type PluginInstallPreviewInput = InferActionInput<typeof previewInput>;
+
+/** `inherit_predecessor_grants`: opt-in; copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11).
+ * `reopen_permissions`: the person agreed on a sheet that marked what they had turned off for this plugin; without it those stay off (C-09).
+ * `unless_in_use`: only while nobody is in the middle of anything with the installed version; otherwise the answer says who is, and the preview stands. */
+export const confirmInput = { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, inherit_predecessor_grants: { type: "boolean" }, reopen_permissions: { type: "boolean" }, unless_in_use: { type: "boolean" } },
+  required: ["preview_id", "consent"] } as const;
+export type PluginInstallConfirmInput = InferActionInput<typeof confirmInput>;
 
 export const noInput = { type: "object", properties: {} } as const;
 export const restoreInput = { type: "object", required: ["plugin_id", "target", "package_digest"],
   properties: { plugin_id: pluginId, target: uninstallTarget, package_digest: { type: "string", pattern: "^[0-9a-f]{64}$" } } } as const;
 export type PluginRestoreInput = InferActionInput<typeof restoreInput>;
 
-/** Turning on again what the person had turned off for an installed plugin (`open`, each named with the refusals they were shown), or taking that press back (`close`). */
-export const permissionsInput = { type: "object", required: ["plugin_id", "target"], oneOf: [{ required: ["open"] }, { required: ["close"] }], properties: {
+/** Turning on again what the person had turned off for an installed plugin (`open`, each named with the refusals they were shown), or taking that press back (`close`);
+ * or agreeing to what its version asks for and nobody has decided about in this space yet (`agree`). */
+export const permissionsInput = { type: "object", required: ["plugin_id", "target"], oneOf: [{ required: ["open"] }, { required: ["close"] }, { required: ["agree"] }], properties: {
   plugin_id: pluginId, target: uninstallTarget,
   open: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", required: ["permission", "expected"], properties: {
     permission: { type: "string", minLength: 1, maxLength: 200 }, expected: { type: "string", minLength: 1, maxLength: 200 } } } },
   close: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", required: ["permission", "scopes"], properties: {
     permission: { type: "string", minLength: 1, maxLength: 200 }, scopes: { type: "array", minItems: 1, maxItems: 2, items: { enum: ["project", "home"] } } } } },
+  agree: { type: "array", minItems: 1, maxItems: 200, items: { type: "string", minLength: 1, maxLength: 200 } },
 } } as const;
 export type PluginPermissionsInput = InferActionInput<typeof permissionsInput>;
+
+/** What is kept of the version before the installed one, asked for or cleared for exactly the installation a row named. */
+export const earlierInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;
+export type PluginEarlierInput = InferActionInput<typeof earlierInput>;
+/** `replaced_at`: of the version before that they were shown as kept (`previous`), which another press or a trial's renewal may have put another one in the place of. */
+export const clearEarlierInput = { ...earlierInput, properties: { ...earlierInput.properties, replaced_at: { type: "string", minLength: 1, maxLength: 40 } } } as const;
+export type PluginClearEarlierInput = InferActionInput<typeof clearEarlierInput>;
 
 export const trialKeepInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;
 export type PluginTrialKeepInput = InferActionInput<typeof trialKeepInput>;

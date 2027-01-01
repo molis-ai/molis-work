@@ -177,6 +177,7 @@ export class MiniElement {
   get parentElement(): MiniElement | null { return this.parentNode && this.parentNode.tagName !== "#FRAGMENT" ? this.parentNode : null; }
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
+  hasChildNodes(): boolean { return this.childNodes.length > 0; }
   set innerHTML(html: string) {
     this.replaceChildren(...parseMiniHtml(html, tag => new MiniElement(tag, this.onMutate)));
   }

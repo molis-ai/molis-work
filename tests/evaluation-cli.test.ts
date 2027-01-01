@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { judgeAnswer, judgedIn, standInRequest } from "@molis-ai/molis-work-service-evaluation/harness";
+import { EvaluationHomeRefused, judgeAnswer, judgedIn, refuseProductHome, standInRequest } from "@molis-ai/molis-work-service-evaluation/harness";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,6 +77,20 @@ test("BL-328: the CLI refuses a --json report inside the real product Home befor
   assert.equal(result.code, 2);
   assert.match(result.stderr, /REFUSED:/u);
   assert.equal(existsSync(join(fakeHome, ".molis-work")), false);
+});
+
+test("BL-328: the shared refusal covers every spelling of the product Home and nothing beside it", (t) => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "eval-fake-home-")), before = process.env.HOME;
+  process.env.HOME = fakeHome;
+  t.after(() => {
+    if (before === undefined) delete process.env.HOME; else process.env.HOME = before;
+    rmSync(fakeHome, { recursive: true, force: true });
+  });
+  // `.MOLIS-Work` is the same directory on a disk that ignores case; `..scratch` is an ordinary name, not a way out.
+  for (const path of [".molis-work", ".MOLIS-Work", ".MOLIS-Work/scratch", ".molis-work/..scratch", "."]) {
+    assert.throws(() => refuseProductHome(join(fakeHome, path)), EvaluationHomeRefused, path);
+  }
+  for (const path of [".molis-work-other", "scratch", "..scratch"]) assert.ok(refuseProductHome(join(fakeHome, path)).endsWith(path), path);
 });
 
 test(

@@ -391,7 +391,7 @@ const EXECUTION_KEYS = {
 const EXECUTION_FALLBACK: Record<keyof typeof EXECUTION_KEYS, string> = {
   applied: "Applied",
   failed: "Failed",
-  unknown: "Outcome unknown",
+  unknown: "Outcome unconfirmed",
   "not-applied": "Not applied",
 };
 

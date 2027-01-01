@@ -1,7 +1,7 @@
 # 105-1b 定样：一轮多项待批怎样逐项选、一次提交；命令执行档位放哪
 
 > [!NOTE]
-> **待实物核收（2026-12-19，`3C #28` / 决定 107）**：暂留活跃 `docs/design/` 目录，待 `#3231` / `#3256` / `#3271` 实物核收完成后移入 `docs/design/archive/`。本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，本说明保留定样结论。
+> **待实物核收（2026-12-19，`3C #28` / 决定 107）**：暂留活跃 `docs/design/` 目录，待 `#3231` / `#3256` / `#3271` 实物核收完成后移入 `docs/design/archive/`。[原型源码与操作说明](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/batch-review-105-1b)保存在 Git 历史中。下文记录定样时的选择与验证范围。
 
 **本人于 2026-12-15 确认按重画版 D 和设置页甲实现。** 决定与实施情况见 [105-1 决策记录](../../../specs/post-anticorruption-roadmap/reference/batches/105.md)。本文保留定样时的讨论。
 
@@ -13,37 +13,6 @@
 之前的出稿过程：同日先出 A / B / C 三案，本人看稿后加了 D，再定了上面两条。定下后把选择、理由、否掉的方案和日期写进 [第 105 批](../../../specs/post-anticorruption-roadmap/reference/batches/105.md) 的决策记录，再写产品代码（[开发流程第 5 节](../../../specs/post-anticorruption-roadmap/reference/development-workflow.md#ui-approval)）。
 
 依据：第 105 批 [105-1b 逐项选择，一次保存，分别执行](../../../specs/post-anticorruption-roadmap/reference/batches/105.md#batch-approvals) 与「交付与前置」里的 UI 要求；现行审批列表 [`agent-review-surface.ts`](../../../apps/workbench/src/agent-review-surface.ts)；权限顺序见 [`permissions.ts`](../../../packages/contracts/src/platform/permissions.ts) 的 `UnifiedPermissionService.check` 第 4 步（`tier_default`）。统一审批卡和恢复面板仍归 121-2，长期命令规则归 115-2，这份稿只管这两件事。
-
-## 怎么打开
-
-在仓库根目录：
-
-```sh
-source ~/.nvm/nvm.sh && nvm use 24.15
-pnpm build                       # 已构建过可跳过
-node docs/design/kit/build.mjs   # 生成 docs/design/kit/dist/（不入库），没有它页面没有样式
-python3 -m http.server 4437 --bind 127.0.0.1 --directory docs/design
-```
-
-然后打开 <http://127.0.0.1:4437/batch-review-105-1b/>。直接双击 `index.html`（`file://`）在多数浏览器里也能用；Claude 内置浏览器的 `file://` 只给静态快照，要走上面的本机地址。
-
-> `build.mjs` 不带参数时会顺带重写已入库的 `kit/kit.css`、`kit.js`、`settings.css`。只想要 `dist/` 又不想动这三个文件，可以 `node docs/design/kit/build.mjs /tmp/kit-out && cp -R /tmp/kit-out/dist docs/design/kit/`（这次出稿就是这样做的）。
-
-顶部斜纹条是**原型控制，不是产品界面**：
-
-| 控件 | 作用 |
-| --- | --- |
-| 话题 | ① 多项待批 / ② 命令档位 |
-| 方案 | 话题一 D（已采用，默认）/ A / B / C（对比）；话题二只剩甲 |
-| 状态 | 直接跳到某个状态。D：第一张、翻到中间（已选 2 张）、汇总卡、提交中、一项被退回、提交后、只有 1 项；A / B / C：初始、选了一部分、提交中、一项被退回、提交后 |
-| 宽度 | 适应窗口 / 1440 / 1024 / 390。后三个把画框定成那个宽度（窗口放不下时等比缩小），版面按画框宽度变，和真窗口一致 |
-| 语言、外观 | 中 / EN / 日，浅色 / 深色，原地切换 |
-| 标出组件板新增 | 用虚线框和小标签标出组件板上还没有的部件（见下文清单），截图时可关 |
-| 从头再来 | 清掉点过的东西 |
-
-控制条下面一行说明当前方案和点击步数，也是原型的说明，不是产品界面。画框右上角「原型 · 示例数据」、行里虚线条纹小签「原型模拟：…」标的是模拟出来的事。数据全是示例，点什么都只在本页变化，不连任何服务。
-
-对话画框按 #3226 的窗口画：上面是页签（当前页签浮起一层）、右端分屏钮；正文是一张被几层淡影托起来的纸；下面是三个圆、输入胶囊（框里左边的圆是状态，橙色表示有事待确认）和右下角六格。这些只是**示意**，点了只弹一句提示；要定的只有纸上的那一段对话。
 
 ## 一、同一轮多项待批：逐项选择，一次提交
 

@@ -166,7 +166,7 @@ export interface ContextJourney {
   arrangement?: { target: ArrangementTargetKind; work_id?: string; wish?: string; proposal: ArrangementProposal | null; replaced?: ReplacedProposal };
   /** The folders this round linked to the personal space, read-only, by their real path; adoption passes them to the project it makes. */
   folders?: string[];
-  /** The draft in the chooser. The conversation keeps its accepted purpose in arrangement.wish, unchanged by follow-up messages. */
+  /** The current purpose when it differs from the one the proposal was made for (arrangement.wish). */
   wish?: string;
   pick?: ScenePick;
   /** The folder the person chose for the code of what they are setting up, from the system's own window. None: the default folder. */
@@ -237,8 +237,11 @@ export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): 
   return result;
 }
 
-/** What the Assistant proposed, while that is what the round is for: a ready-made scene the person picked says everything itself. */
-export const proposalOf = (journey: Pick<ContextJourney, "arrangement" | "pick">): ArrangementProposal | null => journey.pick ? null : journey.arrangement?.proposal ?? null;
+/** A different purpose or a picked scene supersedes the suggestion, including its project title and summary. */
+export function proposalOf({ pick, wish, arrangement }: ContextJourney): ArrangementProposal | null {
+  if (pick || (wish !== undefined && wish.trim() !== (arrangement?.wish ?? ""))) return null;
+  return arrangement?.proposal ?? null;
+}
 
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 export function presentContextJourney(journey: ContextJourney): ContextJourney {

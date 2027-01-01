@@ -332,20 +332,12 @@ export async function sayToArrangement(home: string, id: string, said: Arrangeme
     now.phase = "arranging"; now.failure = undefined; now.failure_kind = null;
     // The person says it in their own words now, so the scene they had picked is no longer what the round is about.
     delete now.pick;
+    if (said.purpose) now.wish = text;
     return store.save(now);
   });
   const { work_id } = await ports.converse(home, { arrangement: id, project_id: draftPartition(open), ...(open.arrangement!.work_id ? { work_id: open.arrangement!.work_id } : {}),
     text, request_id: said.request_id, beforeStart: guard.beforeEffect, assertBeforeStart: guard.assertCurrent });
-  withContextJourneys(home, store => {
-    const now = store.get(id);
-    if (!now.arrangement) return;
-    now.arrangement.work_id = work_id;
-    if (said.purpose) {
-      now.arrangement.wish = text;
-      if (now.phase !== "selecting" || now.wish?.trim() === text) delete now.wish;
-    }
-    store.save(now);
-  });
+  withContextJourneys(home, store => { const now = store.get(id); if (now.arrangement) { now.arrangement.work_id = work_id; store.save(now); } });
   return readContextJourney(home, id);
 }
 

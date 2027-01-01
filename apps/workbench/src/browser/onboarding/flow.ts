@@ -120,7 +120,7 @@ function createFlowConversation(
     if (journeyOf().phase === "selecting") return true;
     const { wish, project_title, sources: read } = journeyOf();
     selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
-    if (wish) journeyOf().wish = wish;
+    if (wish !== undefined) journeyOf().wish = wish;
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
     return true;
   }
@@ -199,7 +199,7 @@ function createFlowConversation(
     if (journeyOf().phase === "failed") await reopen();
     const journey = journeyOf();
     // Their own words take the place of the scene picked before, and of where it was to go. In a conversation the Host drops it as it takes them.
-    const same = !journey.pick && proposal() && saidWish();
+    const same = !journey.pick && proposal();
     if (journey.pick || journey.phase === "selecting" && !same) choices.personal = null;
     if (journey.phase !== "selecting") {
       if (same) return adoption.openPlan();
@@ -288,14 +288,14 @@ export function createFlow(host: FlowHost) {
   const awaited = () => state.before !== null && (lastRound(state.talk)?.run_id ?? "") === state.before;
   const works = () => (selection.existing() ? inProject(journeyOf().project_id) : "") + "/api/assistant/works/" + encodeURIComponent(journeyOf().arrangement!.work_id!);
   const running = () => { const round = lastRound(state.talk); return Boolean(round && !isTerminalAgentPhase(round.phase) && !questionOf(state.talk)); };
-  const proposal = () => journeyOf().arrangement?.proposal ?? null;
+  const saidWish = () => (journeyOf().arrangement?.wish ?? "") === (journeyOf().wish ?? "").trim();
+  const proposal = () => saidWish() ? journeyOf().arrangement?.proposal ?? null : null;
   const proposalAt = () => { const at = proposal()?.source; return !at ? "" : [at.kind === "draft" ? at.draft_id + "@" + at.revision : sceneIdOf(at), journeyOf().arrangement?.replaced?.change_id].join("#"); };
   const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.scene_id : proposalAt();
   const pack = () => state.packs.find(one => sceneIdOf(one.source) === journeyOf().pick?.scene_id);
   const planAhead = () => Boolean(journeyOf().pick);
   const packAsks = (): Asking | undefined => { const picked = pack(), questions = picked ? packQuestions(picked, wordsOfPack) : []; return questions.length ? { prompt: "", questions } : undefined; };
   const asking = (): Asking | undefined => { const { pick } = journeyOf(), question = questionOf(state.talk); return pick ? (pick.answer === undefined ? packAsks() : undefined) : question && { prompt: question.prompt, questions: question.questions! }; };
-  const saidWish = () => journeyOf().arrangement?.wish === (journeyOf().wish ?? "").trim();
   const unsettled = () => { const journey = journeyOf(); return awaited() || journey.phase === "reading" || journey.phase === "adopting" || journey.oauth_status === "pending" || running() || journey.phase === "arranging" && journey.drafts?.status === "pending"; };
 
   const adoption = createAdoption({ ...host, packs: () => state.packs, space: () => state.space, journeyOf, pack, proposal, planAt, planAhead });
@@ -350,7 +350,7 @@ export function createFlow(host: FlowHost) {
     if (oauth === "connected") { const mail = selection.source("mail"); if (mail) mail.selected = true; await saves.save(); }
     if (adoption.takeUnderway()) { page.at = "plan"; void adoption.adopt().catch(error => { page.error = keepFailure(error); }).finally(() => render()); return; }
     if (journey.phase === "selecting" && pack() && !page.error) { if (asking()) { page.at = "talk"; return; } if (!selection.picked().length) return adoption.openPlan(); }
-    if (journey.phase === "selecting" && journey.previewed && !journey.pick && saidWish() && proposal() && !selection.picked().length && !page.error) return adoption.openPlan();
+    if (journey.phase === "selecting" && journey.previewed && !journey.pick && proposal() && !selection.picked().length && !page.error) return adoption.openPlan();
     if (journey.phase === "selecting") { page.at = journey.previewed && selection.picked().length && !page.error ? "materials" : "ask"; return; }
     if (journey.adoption) { adoption.restoreExistingAdoption(journey.phase); return; }
     if (journey.arrangement?.work_id) state.talk = await api<Talk>(works());

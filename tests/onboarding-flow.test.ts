@@ -43,8 +43,7 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
         said.push(message.text);
         const { pick: _dropped, ...rest } = host;
         talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: message.text, phase: "completed", turns: [], awaiting_input: [] }] };
-        const wish = message.purpose ? message.text.trim() : host.arrangement?.wish;
-        return host = { ...rest, wish: wish ?? host.wish, phase: "arranging", arrangement: { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work", wish } };
+        return host = { ...rest, wish: message.purpose ? message.text.trim() : host.wish, phase: "arranging", arrangement: { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
       };
       return send ? send(message, accept) : accept();
     }
@@ -100,7 +99,7 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
     async proposes(source: ArrangementProposal["source"] | { plugin_id: string }, { gaps = [], opens = [] }: { gaps?: string[]; opens?: string[] } = {}) {
       const plugins = PACKS.find(one => "plugin_id" in source && one.source.plugin_id === source.plugin_id)?.plugins ?? opens;
       const proposal = { source: "kind" in source ? source : { kind: "package", version: "1", digest: "d", ...source }, title: "它起的名字", first_task: "它说的第一件事", understanding: "", plugins, gaps, put_away: [], unknown_plugins: [] } as unknown as ArrangementProposal;
-      host = { ...host, arrangement: { ...host.arrangement!, proposal, replaced: { change_id: "change-" + ++change } } };
+      host = { ...host, arrangement: { ...host.arrangement!, wish: host.wish, proposal, replaced: { change_id: "change-" + ++change } } };
       await this.read();
     },
     /** The read the page had put down for later, coming back now. */
@@ -225,6 +224,8 @@ test("118-3 the same scene proposed again opens again, with what the person chan
   assert.equal(again.page.at, "plan", "a follow-up keeps the purpose");
   await again.flow.back(); again.selection.journey!.wish = "写代码"; await again.flow.begin();
   assert.deepEqual([again.page.at, round.said], ["talk", ["写代码", "写代码，不用推送", "给同事看", "写代码"]]);
+  const pending = round.open(); await pending.flow.load();
+  assert.equal(pending.page.at, "talk", "a reply without a new proposal must not reopen the previous one");
 });
 
 test("118-3 going back from a scene to one's own words leaves the scene behind, with materials read or not", async t => {
@@ -370,6 +371,8 @@ test("118-3 a plan that could not be carried out leaves where the next one goes 
   await flow.back(); selection.journey!.wish = "其实是办放映会"; await flow.begin();
   await round.proposes(draft("screening"));
   assert.equal(flow.personal(), false);
+  await flow.back(); selection.journey!.wish = ""; await flow.reopen();
+  assert.equal(selection.journey!.wish, "", "bringing materials leaves a cleared purpose empty");
 });
 
 test("118-3 gone back and started again with the same words, it is the same plan again, a reload included; back among the first choices a reload stays there", async t => {

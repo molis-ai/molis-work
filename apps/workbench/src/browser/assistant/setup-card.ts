@@ -5,8 +5,8 @@ import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, Blue
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Api, ReadText, Session, View } from "./types.js";
 import { skillStateText } from "../skill-client.js";
-import { workApiPath } from "./stage.js";
-import { atRest } from "./work-objects.js";
+import { setText, workApiPath } from "./stage.js";
+import { canContinue } from "./work-objects.js";
 
 const SAVE = "arrangement.proposal.save";
 interface Open { id: string; proposal: ArrangementProposal }
@@ -56,7 +56,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
   };
 
-  const adoptLabel = () => readText(session.view && atRest(session.view) ? "workbench.assistant-setup.adopt" : "workbench.arrange.plan.go");
+  const adoptLabel = () => readText(session.view && canContinue(session.view) ? "workbench.assistant-setup.adopt" : "workbench.arrange.plan.go");
   function paint() {
     const state = adopted?.state ?? "idle";
     let html = "";
@@ -113,7 +113,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   async function goOn(receipt: Adoption, run: string) {
     const { work_id, project: space } = receipt, path = workApiPath(work_id);
     const current = () => session.curId === work_id && project() === space ? session.view : null;
-    const ready = (view: View) => view?.work.work_id === work_id && view.work.scope.project_id === space && view.rounds.at(-1)?.run_id === run && atRest(view);
+    const ready = (view: View) => view?.work.work_id === work_id && view.work.scope.project_id === space && view.rounds.at(-1)?.run_id === run && canContinue(view);
     // A cached view on switching back cannot override the read, nor the read a newer turn already visible.
     if (!current() && !ready(await api(path, "GET", undefined, inPartition(space, "/api/assistant" + path)))) return;
     const here = current();
@@ -182,8 +182,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       open = null; preview = null; problem = ""; aside = null; paint();
     } else if (offers === count) {
       if (preview && !adopted && node.isConnected) {
-        const label = node.querySelector('[data-setup-act="adopt"] [data-slot="button-label"]')!, next = adoptLabel();
-        if (label.textContent !== next) label.textContent = next;
+        setText(node.querySelector('[data-setup-act="adopt"] [data-slot="button-label"]')!, adoptLabel());
       }
       return;
     }

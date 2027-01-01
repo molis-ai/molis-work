@@ -8,12 +8,13 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 
 const readText = pageTextForPacks("zh", chinesePagePacks());
 
-for (const after of ["stay", "switch", "another project", "new round", "busy", "back"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+for (const after of ["stay", "stopped", "switch", "another project", "new round", "busy", "back"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
   const original = assistantViewFixtures.running;
   const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
     rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
   const a = view("a", "first"), b = view("b", "second"), session = { project: { id: a.work.scope.project_id }, curId: "a", view: a };
   const busy = after === "busy" || after === "back", away = after === "switch" || after === "another project" || busy;
+  if (after === "stopped") a.work.state = "stopped";
   if (after === "another project") b.work.scope = { ...b.work.scope, project_id: "other" };
   const read = Promise.withResolvers<void>(), apply = Promise.withResolvers<void>(), undo = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
   const effects: string[] = [], sent: unknown[] = [], reverted: string[] = [], opened: string[] = [], window = new EventTarget();
@@ -64,7 +65,7 @@ for (const after of ["stay", "switch", "another project", "new round", "busy", "
   if (after === "back") { await show(a); read.resolve(); await tick(); }
   assert.deepEqual(effects, ["a", "blueprints.adoption.apply"]);
   assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
-  if (after === "new round" || busy) return assert.deepEqual(sent, []);
+  if (after === "new round" || after === "stopped" || busy) return assert.deepEqual(sent, []);
   assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", true, "page", readText("workbench.assistant-setup.go-on")]]);
   if (!away) await show(b);
   reply.resolve(); await tick();

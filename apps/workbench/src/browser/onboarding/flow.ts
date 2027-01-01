@@ -118,13 +118,12 @@ function createFlowConversation(
     return send();
   }
   /** Sources change only while the round is being chosen. Going back to them keeps the conversation and what was read. */
-  async function reopen(): Promise<boolean> {
-    if (journeyOf().phase === "selecting") return true;
+  async function reopen() {
+    if (journeyOf().phase === "selecting") return;
     const { wish, project_title, sources: read } = journeyOf();
     selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
     if (wish) journeyOf().wish = wish;
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
-    return true;
   }
   async function toMaterials() {
     page.folder = null;
@@ -133,7 +132,12 @@ function createFlowConversation(
     if (closed || empty) page.folder = { state: closed ? "closed" : "empty", kind: (closed ?? empty)!.kind, name: folderOf((closed ?? empty)!.kind) };
     journeyOf().previewed = true;
     page.at = "materials";
+  }
+  async function saveChoice(withoutMaterials = adoption.openPlan) {
+    const hasMaterials = selection.picked().length > 0;
+    if (hasMaterials) await toMaterials();
     await saves.save();
+    if (!hasMaterials) await withoutMaterials();
   }
   async function afterReading() {
     if (heldOf({ ...host, packs: () => state.packs, space: () => state.space, words: () => "", planAhead }).length) { page.at = "materials"; return; }
@@ -172,9 +176,7 @@ function createFlowConversation(
         pick.answer = answersOf(packQuestions(picked, wordsOfPack), replies)[0] ?? null;
         replies.clear();
       }
-      await saves.save();
-      if (selection.picked().length) await toMaterials(); else await adoption.openPlan();
-      return;
+      return saveChoice();
     }
     const question = questionOf(state.talk), round = lastRound(state.talk);
     if (!question || !round) return;
@@ -210,24 +212,19 @@ function createFlowConversation(
     }
     delete journey.pick;
     if (same) journey.previewed = true;
-    await saves.save();
-    if (!selection.picked().length) return same ? adoption.openPlan() : onward();
-    await toMaterials();
+    return saveChoice(same ? adoption.openPlan : onward);
   }
   async function choosePack(id: string) {
-    if (!await reopen()) return;
+    await reopen();
     journeyOf().pick = { scene_id: id }; page.error = ""; adoption.clearPlanned(); choices.personal = null; choices.left.clear(); replies.clear();
-    await saves.save();
-    if (asking()) { page.at = "talk"; return; }
-    if (selection.picked().length) await toMaterials(); else await adoption.openPlan();
+    if (asking()) { await saves.save(); page.at = "talk"; return; }
+    return saveChoice();
   }
   /** The chosen folder gives nothing to read, or may not be read. The scene goes on without it. */
   async function withoutFolder() {
     for (const source of selection.picked()) if (source.error || source.metadata && !source.metadata.files.length) source.selected = false;
     page.folder = null;
-    if (selection.picked().length) return toMaterials();
-    await saves.save();
-    await adoption.openPlan();
+    return saveChoice();
   }
   return { tell, reopen, toMaterials, afterReading, read, onward, answer, settle, begin, choosePack, withoutFolder };
 }

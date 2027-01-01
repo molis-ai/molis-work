@@ -394,6 +394,10 @@ test("an owner's code is raised through its declaration, never as a literal Acti
   }
 });
 
+test("the owners' sources declare no error class: one of their own would reach the person as a 500", () => {
+  for (const path of ownerSources()) assert.doesNotMatch(read(path), /class \w+ extends \w*Error\b/u, path);
+});
+
 test("a caller's mistake in the owners' server sources has a code: the bare new Error( that is left are the programming mistakes", () => {
   // Wiring and lookup mistakes of the code itself (a surface that does not exist, a route without its binding, a plugin started without its output service,
   // a runner identity) stay uncoded and are 500.

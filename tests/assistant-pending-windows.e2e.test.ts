@@ -4,7 +4,7 @@ import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { a, b, check, checkDraft, chrome, field, fileRows, flush, home, idle, otherWindow, restore, send, write } from "./fixtures/assistant-pending.js";
-import { openWork, putInput, projectWorks, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, newWorks, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const newWords = async (browser: SendBrowser, text: string) => {
   await browser.evaluate(`${field}.focus()`);
@@ -340,7 +340,7 @@ test(`CUI-18: two windows reuse a request key, reload settles only the ${accepte
     }
     await next.close();
     await original.close();
-    const works = await projectWorks(browser);
+    const works = await newWorks(browser);
     assert.equal(works.length, 1);
     const id = works[0]!.work_id;
     const work = await waitWork(browser, id, view => view.work.state === "completed");

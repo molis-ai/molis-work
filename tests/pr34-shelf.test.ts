@@ -9,6 +9,9 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { FakeDocument, FakeElement, FakeEvent, type FakeListener } from "./fixtures/fake-page.js";
 
+/** What the browser sends for a person's own press. */
+const pressed = (type: string, init: Record<string, unknown> = {}) => new FakeEvent(type, { bubbles: true, cancelable: true, ...init });
+
 const WORKTREE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const workspaceSrcPlugin: Plugin = {
@@ -283,7 +286,7 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   pasteBtn.setAttribute("data-shelf-paste-clip", "");
   directory.append(pasteBtn);
   page.host.pickMaterialText = async () => { throw pasteError; };
-  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  await directory.dispatch(pressed("click", { target: pasteBtn }));
   assert.equal(stageWorkspace.hidden, false, "stage expands so the paste failure is visible even when collapsed");
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, pasteError);
@@ -293,18 +296,18 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   const sampleBtn = doc.createElement("button");
   sampleBtn.setAttribute("data-shelf-sample", "");
   directory.append(sampleBtn);
-  await directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
+  await directory.dispatch(pressed("click", { target: sampleBtn }));
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);
 
   shown.length = 0;
   page.host.pickMaterialText = async () => { throw new DOMException("cancelled", "AbortError"); };
-  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  await directory.dispatch(pressed("click", { target: pasteBtn }));
   assert.equal(shown.length, 0, "abort errors stay quiet");
 
   lifetime.alive = false;
   page.host.pickMaterialText = async () => { throw pasteError; };
-  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  await directory.dispatch(pressed("click", { target: pasteBtn }));
   assert.equal(shown.length, 0, "disposed view writes nothing");
 });
 
@@ -316,7 +319,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
   installDocument(page);
 
   page.host.pickMaterialText = async () => { throw pasteError; };
-  const event = new FakeEvent("keydown", { code: "KeyV", ctrlKey: true, key: "v" });
+  const event = pressed("keydown", { code: "KeyV", ctrlKey: true, key: "v" });
   await doc.dispatch(event);
   assert.equal(event.defaultPrevented, true);
   assert.equal(stageWorkspace.hidden, false);
@@ -325,7 +328,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
 
   shown.length = 0;
   page.host.pickMaterialText = async () => { throw new DOMException("aborted", "AbortError"); };
-  await doc.dispatch(new FakeEvent("keydown", { code: "KeyV", ctrlKey: true, key: "v" }));
+  await doc.dispatch(pressed("keydown", { code: "KeyV", ctrlKey: true, key: "v" }));
   assert.equal(shown.length, 0);
 });
 
@@ -345,7 +348,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
   const { installDirectory } = await loadShelfModule<{ installDirectory(p: typeof page): void }>("directory", realm);
   installDirectory(page);
   page.directory.append(sampleBtn);
-  await page.directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
+  await page.directory.dispatch(pressed("click", { target: sampleBtn }));
   assert.equal(stageWorkspace.hidden, false);
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);
@@ -355,7 +358,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
   const useBtn = doc.createElement("button");
   useBtn.setAttribute("data-shelf-act", "use");
   page.bar.append(useBtn);
-  await benchClick(page, new FakeEvent("click", { target: useBtn }));
+  await benchClick(page, pressed("click", { target: useBtn }));
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, useError);
   assert.equal(hint.hidden, false);
@@ -379,10 +382,10 @@ test("the redaction confirmation updates the visible scope for the default and e
     const radios = seg.querySelectorAll('button[role="radio"][data-shelf-choice-id]');
     assert.equal(page.pending.option, "all");
     assert.ok(scope.textContent.includes(text("shelf.recipe.redact.scope.all")), scope.textContent);
-    await radios[2]!.dispatch(new FakeEvent("keydown", { key: "ArrowLeft" }));
+    await radios[2]!.dispatch(pressed("keydown", { key: "ArrowLeft" }));
     assert.equal(page.pending.option, "ids");
     assert.ok(scope.textContent.includes(text("shelf.recipe.redact.scope.ids")), scope.textContent);
-    await radios[1]!.dispatch(new FakeEvent("keydown", { key: "Home" }));
+    await radios[1]!.dispatch(pressed("keydown", { key: "Home" }));
     assert.equal(page.pending.option, "contact");
     assert.ok(scope.textContent.includes(text("shelf.recipe.redact.scope.contact")), scope.textContent);
   }
@@ -404,7 +407,7 @@ test("P1-39 confirm choices render keyboard-usable button[role=radio] with rovin
     ["ja", "false", -1],
   ]);
 
-  const right = new FakeEvent("keydown", { key: "ArrowRight" });
+  const right = pressed("keydown", { key: "ArrowRight" });
   await radios[0]!.dispatch(right);
   assert.equal(right.defaultPrevented, true);
   assert.equal(page.pending.option, "zh");
@@ -414,21 +417,21 @@ test("P1-39 confirm choices render keyboard-usable button[role=radio] with rovin
   assert.equal(radios[0]!.tabIndex, -1);
   assert.equal(doc.activeElement, radios[1]);
 
-  const end = new FakeEvent("keydown", { key: "End" });
+  const end = pressed("keydown", { key: "End" });
   await radios[1]!.dispatch(end);
   assert.equal(page.pending.option, "ja");
   assert.equal(doc.activeElement, radios[2]);
 
-  const wrap = new FakeEvent("keydown", { key: "ArrowDown" });
+  const wrap = pressed("keydown", { key: "ArrowDown" });
   await radios[2]!.dispatch(wrap);
   assert.equal(page.pending.option, "en");
   assert.equal(doc.activeElement, radios[0]);
 
-  const back = new FakeEvent("keydown", { key: "ArrowLeft" });
+  const back = pressed("keydown", { key: "ArrowLeft" });
   await radios[0]!.dispatch(back);
   assert.equal(page.pending.option, "ja");
 
-  const home = new FakeEvent("keydown", { key: "Home" });
+  const home = pressed("keydown", { key: "Home" });
   await radios[2]!.dispatch(home);
   assert.equal(page.pending.option, "en");
 });
@@ -507,7 +510,7 @@ test("P1-39 settings passes host.scope to requests, surfaces initial load failur
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(errorNode!.hidden, true, "successful retry clears the settings error banner");
 
-  await sampleBtn.dispatch(new FakeEvent("click"));
+  await sampleBtn.dispatch(pressed("click"));
   const sampleCall = calls.find((c) => c.url.endsWith("/sample"));
   assert.equal(sampleCall?.scope, scopeObj, "bindSample forwards host.scope");
 
@@ -595,18 +598,18 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
 
   // Cancel drag restores order and does not save.
   const dt1 = makeDataTransfer();
-  await r0.dispatch(new FakeEvent("dragstart", { dataTransfer: dt1 }));
-  await r2.dispatch(new FakeEvent("dragover", { dataTransfer: dt1 }));
+  await r0.dispatch(pressed("dragstart", { dataTransfer: dt1 }));
+  await r2.dispatch(pressed("dragover", { dataTransfer: dt1 }));
   assert.deepEqual(list.children.map((n) => n.dataset.shelfActionSlot), ["translate", "redact", "summarize"]);
-  await r0.dispatch(new FakeEvent("dragend"));
+  await r0.dispatch(pressed("dragend"));
   assert.deepEqual(list.children.map((n) => n.dataset.shelfActionSlot), ["summarize", "translate", "redact"]);
   assert.equal(writes.length, 0);
 
   // Drop persists reordered action_order with host.scope and triggers reload.
   const dt2 = makeDataTransfer();
-  await list.children[0]!.dispatch(new FakeEvent("dragstart", { dataTransfer: dt2 }));
-  await list.children[2]!.dispatch(new FakeEvent("dragover", { dataTransfer: dt2 }));
-  await list.children[2]!.dispatch(new FakeEvent("drop", { dataTransfer: dt2 }));
+  await list.children[0]!.dispatch(pressed("dragstart", { dataTransfer: dt2 }));
+  await list.children[2]!.dispatch(pressed("dragover", { dataTransfer: dt2 }));
+  await list.children[2]!.dispatch(pressed("drop", { dataTransfer: dt2 }));
   assert.equal(writes.length, 1);
   assert.equal(writes[0]!.scope, scopeObj);
   assert.deepEqual([...(writes[0]!.body.change as { set: { action_order: string[] } }).set.action_order], ["translate", "redact", "summarize"]);
@@ -616,9 +619,9 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
   failWrite = true;
   const before = list.children.map((n) => n.dataset.shelfActionSlot);
   const dt3 = makeDataTransfer();
-  await list.children[0]!.dispatch(new FakeEvent("dragstart", { dataTransfer: dt3 }));
-  await list.children[2]!.dispatch(new FakeEvent("dragover", { dataTransfer: dt3 }));
-  await list.children[2]!.dispatch(new FakeEvent("drop", { dataTransfer: dt3 }));
+  await list.children[0]!.dispatch(pressed("dragstart", { dataTransfer: dt3 }));
+  await list.children[2]!.dispatch(pressed("dragover", { dataTransfer: dt3 }));
+  await list.children[2]!.dispatch(pressed("drop", { dataTransfer: dt3 }));
   assert.deepEqual(list.children.map((n) => n.dataset.shelfActionSlot), before);
   assert.equal(shown.length, 1);
   assert.equal(reloaded, 1);

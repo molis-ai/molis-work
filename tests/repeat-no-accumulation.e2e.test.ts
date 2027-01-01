@@ -87,12 +87,12 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     const after = await measure();
     t.diagnostic(`${name} ×${times}: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
     // On the CI runner the counts came back exactly the same after 10, 20 … 60 rounds (2027-01-01), so ten rounds and a narrow margin
-    // find a smaller leak than sixty rounds and a wide one: three nodes, one listener in ten rounds, or one array a round.
+    // find a smaller leak than sixty rounds and a wide one: three nodes a round, one listener in ten, or six arrays in ten.
     assert.ok(after.nodes <= before.nodes + 30, `${name} ×${times}: nodes ${before.nodes} → ${after.nodes}`);
-    assert.ok(after.listeners <= before.listeners + 1, `${name} ×${times}: listeners ${before.listeners} → ${after.listeners}`);
+    assert.ok(after.listeners <= before.listeners, `${name} ×${times}: listeners ${before.listeners} → ${after.listeners}`);
     // Before the fix, each split and close kept an array (and its object and strings) for good: 12 more after ten rounds.
     // Plain objects are not checked: caches the engine keeps for a while move their count by a hundred either way.
-    assert.ok(after.arrays - before.arrays < 8 + hints, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
+    assert.ok(after.arrays - before.arrays < 6 + hints, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
   }
   // Notices can be opened from the personal menu even when none are waiting.
   assert.ok(toggled.has("[data-bar-notices]") && toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);

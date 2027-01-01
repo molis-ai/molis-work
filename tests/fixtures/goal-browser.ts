@@ -107,25 +107,28 @@ export function sharedGoalChrome(options: { readonly chromeArgs?: readonly strin
  * of its own, so no case sees another's page storage, drafts or project. What is the Home's stays from case to case: the personal space, the
  * models, and the list of every project's conversations, so a case that counts conversations counts its own project's. Only the first
  * call's `prepareHome` and server options are used. A case that changes the Home, the Host or the server takes a Home of its own.
- * Call it at the top level of the test file; its `after` hook ends the Home first and Chrome after it.
+ * Call it at the top level of the test file; its `after` hook ends the Home first and Chrome last.
  */
 export interface SharedGoalHome {
   readonly chrome: SharedGoalChrome;
   /** Set once the first case has started them. */
   served?: { readonly directory: string; readonly localHost: MolisWorkLocalHost | undefined; readonly server: ReturnType<typeof createSingleHomeTestWebServer>;
     readonly origin: string; readonly frames: ReturnType<typeof observePluginFrames> };
-  /** Cleanup of what was started, run when the file ends. */
+  /** Cleanup of what was started, run when the file ends; `also` runs after the Home's (a model the Home talks to). */
   close?: (failures: unknown[]) => Promise<void>;
+  readonly also: Array<() => unknown>;
 }
 
 export function sharedGoalHome(): SharedGoalHome {
-  // File-level hooks run in the order they were added: the Home's before Chrome's.
+  // One hook ends the Home, then what it talked to, then Chrome, and reports at the end: a hook that threw could keep the next from running.
   after(async () => {
     const failures: unknown[] = [];
     await home.close?.(failures);
+    for (const end of home.also) try { await end(); } catch (error) { failures.push(error); }
+    try { await home.chrome.close(); } catch (error) { failures.push(error); }
     if (failures.length) throw new AggregateError(failures, "Shared Home cleanup failed");
   });
-  const home: SharedGoalHome = { chrome: sharedGoalChrome() };
+  const home: SharedGoalHome = { chrome: sharedGoalChrome(), also: [] };
   return home;
 }
 
@@ -218,8 +221,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       await cleanup("Chrome exit", async () => { await harness?.close(); });
     }
     if (!sharedHome) await closeHome(failures);
-    // A later case's own project; the first case's closes with the Home.
-    else if (served) await cleanup("project database", async () => { store?.close(); });
     if (failures.length) throw new AggregateError(failures, "Browser fixture cleanup failed");
   });
   let databasePath = join(directory, "fixture.db");
@@ -230,6 +231,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     for (const plugin of webOptions.projectPlugins ?? []) await addProjectPlugin(web, project.project_id, builtinPluginUuid(plugin));
     databasePath = project.database_path;
     projectId = project.project_id;
+    // The project list starts on the project opened last, so this one is opened once, as a person who made it would.
+    const opened = await fetch(`${served.origin}/projects/${encodeURIComponent(projectId)}/`);
+    assert.equal(opened.status, 200, "the new project opens");
+    await opened.text();
   } else if (catalogMode === true || catalogMode === "seeded" || catalogMode === "user") {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
     try {
@@ -273,7 +278,9 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, home: _sharedHome, ...serverOptions } = webOptions;
   if (!served) await prepareHome?.(directory);
   // The observer of a project the catalog lists (the fixture board is one too) must use the managed mode before it can hold a SQLite connection open.
-  if (catalogMode !== "empty") store = openFixtureBoard(directory, databasePath);
+  // A running Host owns its Home's storage, so a case that joins it cannot look into its project's database beside it.
+  if (served) store = new Proxy({} as LocalProjectDatabase, { get() { throw new Error("A case in a shared Home reads through the product: its project's database is not open here"); } });
+  else if (catalogMode !== "empty") store = openFixtureBoard(directory, databasePath);
   else store = new LocalProjectDatabase(databasePath);
   if (completion !== undefined || functions || workspaceFor || pluginFixtures) {
     localHost = new MolisWorkLocalHost({ homeDirectory: directory, completeText: completion, functions, workspaceFor, pluginFixtures,
@@ -312,7 +319,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   const origin = `http://127.0.0.1:${address.port}`;
   await (await fetch(origin + "/health")).text();
   if (sharedHome && !served) sharedHome.served = { directory, localHost, server, origin, frames };
-  const before = boardSnapshot(store, projectId ?? DEMO_PROJECT_ID);
+  const before = served ? {} as ReturnType<typeof boardSnapshot> : boardSnapshot(store, projectId ?? DEMO_PROJECT_ID);
   const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   await command("Target.activateTarget", { targetId });

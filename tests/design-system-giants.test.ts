@@ -43,4 +43,6 @@ test("RAC-371 BLIND-27 every part of the finish layer ends outside a rule, so th
     const open = css.split("{").length - 1, close = css.split("}").length - 1;
     assert.equal(open, close, `${label} ends inside a rule`);
   }
+  // The order decides which rule wins.
+  assert.match(whole, /CRAFT_BAR_STYLES \+ BAR_ZONE_STYLES \+ CRAFT_ASSISTANT_STYLES \+ CRAFT_PAGES_STYLES/, "the parts are not joined in cascade order");
 });

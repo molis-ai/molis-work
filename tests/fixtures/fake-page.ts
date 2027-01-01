@@ -19,10 +19,12 @@ function decodeEntities(raw: string): string {
 export class FakeEvent {
   target: any = null;
   currentTarget: any = null;
-  bubbles = true;
-  cancelable = true;
+  // As in a browser: an event neither bubbles nor can be prevented unless whoever made it says so.
+  bubbles = false;
+  cancelable = false;
   defaultPrevented = false;
   propagationStopped = false;
+  immediatelyStopped = false;
   isComposing = false;
   button = 0;
   key = "";
@@ -42,8 +44,11 @@ export class FakeEvent {
   }
   preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
   stopPropagation() { this.propagationStopped = true; }
-  stopImmediatePropagation() { this.propagationStopped = true; }
+  stopImmediatePropagation() { this.propagationStopped = this.immediatelyStopped = true; }
 }
+
+/** What the browser itself sends for a press or a submit. */
+const PRESS = { bubbles: true, cancelable: true };
 
 class Listeners {
   private entries: ListenerEntry[] = [];
@@ -72,6 +77,7 @@ class Listeners {
   /** Runs what listens for this event in the phase asked for, or in both where the event started. */
   run(event: FakeEvent, capture?: boolean): unknown[] {
     return this.entries.filter(entry => entry.type === event.type && (capture === undefined || entry.capture === capture)).map(entry => {
+      if (event.immediatelyStopped) return undefined;
       if (entry.once) this.drop(entry);
       return typeof entry.listener === "function" ? entry.listener(event) : (entry.listener as { handleEvent(event: unknown): unknown }).handleEvent(event);
     });
@@ -250,8 +256,9 @@ export class FakeElement extends FakeNode {
   get options(): FakeElement[] { return this.querySelectorAll("option"); }
   get value(): string {
     if (this.tagName === "SELECT") {
-      const options = this.options, chosen = options.find(option => option.selected) ?? options[0];
-      return chosen ? chosen.value : this.written ?? "";
+      // Until something is chosen it shows its first option; given a value it does not have, it shows none.
+      const options = this.options, chosen = options.find(option => option.selected) ?? (this.written === null ? options[0] : undefined);
+      return chosen?.value ?? (options.length ? "" : this.written ?? "");
     }
     if (this.written !== null) return this.written;
     if (this.tagName === "TEXTAREA") return this.textContent;
@@ -270,7 +277,7 @@ export class FakeElement extends FakeNode {
       : typeof key === "string" && !(key in target) ? namedItem(key) ?? undefined : Reflect.get(target, key) });
   }
   add(option: FakeElement) { this.append(option); }
-  requestSubmit() { this.dispatchEvent(new FakeEvent("submit")); }
+  requestSubmit() { this.dispatchEvent(new FakeEvent("submit", PRESS)); }
   reset() {
     for (const control of this.elements as FakeElement[]) { control.written = null; control.checked = control.defaultChecked; }
   }
@@ -405,10 +412,10 @@ export class FakeElement extends FakeNode {
     if (this.disabled) return;
     const box = this.tagName === "INPUT" && /^(?:checkbox|radio)$/u.test(this.type);
     if (box) this.checked = this.type === "radio" || !this.checked;
-    this.dispatchEvent(new FakeEvent("click"));
-    if (box) this.dispatchEvent(new FakeEvent("change"));
+    this.dispatchEvent(new FakeEvent("click", PRESS));
+    if (box) this.dispatchEvent(new FakeEvent("change", { bubbles: true }));
   }
-  focus() { this.ownerDocument.activeElement = this; }
+  focus() { if (this.isConnected && !this.disabled && !this.closest("[hidden]")) this.ownerDocument.activeElement = this; }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
   get focused() { return this.ownerDocument.activeElement === this; }
   select() {}
@@ -422,7 +429,8 @@ export class FakeElement extends FakeNode {
   close() {
     if (!this.open) return;
     this.open = false;
-    this.dispatchEvent(new FakeEvent("close", { bubbles: false }));
+    // As in a browser, the page hears of it after the call has returned.
+    queueMicrotask(() => this.dispatchEvent(new FakeEvent("close")));
   }
   get popoverOpen() { return this.popover; }
   showPopover() { this.turnPopover(true); }
@@ -432,7 +440,7 @@ export class FakeElement extends FakeNode {
     if (this.popover === open) return;
     this.popover = open;
     // As in a browser, the page hears of it after the call has returned.
-    queueMicrotask(() => this.dispatchEvent(new FakeEvent("toggle", { bubbles: false, newState: open ? "open" : "closed" })));
+    queueMicrotask(() => this.dispatchEvent(new FakeEvent("toggle", { newState: open ? "open" : "closed" })));
   }
 
   // Nothing is laid out: what is not hidden is visible, in a box of one size.
@@ -560,25 +568,26 @@ const PSEUDO: Record<string, (element: FakeElement, scope: FakeElement) => boole
 };
 
 function matchesCompound(element: FakeElement, compound: string, scope: FakeElement): boolean {
-  let rest = compound;
+  // Read to its end even once it cannot match, so a part this file does not know is always refused.
+  let rest = compound, fits = true;
   const take = (pattern: RegExp) => {
     const match = pattern.exec(rest);
     if (match) rest = rest.slice(match[0].length);
     return match;
   };
   const tag = take(/^(?:\*|[a-zA-Z][\w-]*)/u);
-  if (tag && tag[0] !== "*" && element.tagName !== tag[0].toUpperCase()) return false;
+  if (tag && tag[0] !== "*" && element.tagName !== tag[0].toUpperCase()) fits = false;
   while (rest) {
     let match: RegExpExecArray | null;
-    if ((match = take(/^\.((?:\\.|[\w-])+)/u))) { if (!element.classList.contains(unescape(match[1]!))) return false; }
-    else if ((match = take(/^#((?:\\.|[\w-])+)/u))) { if (element.id !== unescape(match[1]!)) return false; }
+    if ((match = take(/^\.((?:\\.|[\w-])+)/u))) { if (!element.classList.contains(unescape(match[1]!))) fits = false; }
+    else if ((match = take(/^#((?:\\.|[\w-])+)/u))) { if (element.id !== unescape(match[1]!)) fits = false; }
     else if ((match = take(ATTRIBUTE))) {
       const actual = element.getAttribute(match[1]!), operator = match[2];
-      if (actual === null) return false;
+      if (actual === null) { fits = false; continue; }
       const expected = unescape(match[3] ?? match[4] ?? match[5] ?? "");
       if (operator === "=" && actual !== expected || operator === "^=" && !actual.startsWith(expected) || operator === "$=" && !actual.endsWith(expected)
         || operator === "*=" && !actual.includes(expected) || operator === "~=" && !actual.split(/\s+/u).includes(expected)
-        || operator === "|=" && actual !== expected && !actual.startsWith(expected + "-")) return false;
+        || operator === "|=" && actual !== expected && !actual.startsWith(expected + "-")) fits = false;
     } else if (/^:(?:not|is|where|has)\(/u.test(rest)) {
       const name = rest.slice(1, rest.indexOf("("));
       let depth = 0, end = name.length + 1;
@@ -586,12 +595,12 @@ function matchesCompound(element: FakeElement, compound: string, scope: FakeElem
       const inner = rest.slice(name.length + 2, end - 1);
       rest = rest.slice(end);
       const found = name === "has" ? element.querySelector(inner) !== null : matchesSelector(element, inner, scope);
-      if (found === (name === "not")) return false;
-    } else if ((match = take(/^:([a-z-]+)/u)) && PSEUDO[match[1]!]) { if (!PSEUDO[match[1]!]!(element, scope)) return false; }
+      if (found === (name === "not")) fits = false;
+    } else if ((match = take(/^:([a-z-]+)/u)) && PSEUDO[match[1]!]) { if (!PSEUDO[match[1]!]!(element, scope)) fits = false; }
     // A silent "no match" here would let a page's wrong selector, or a gap in this file, pass as an element that is not there.
     else throw new Error(`fake-page.ts does not know this selector: ${compound}`);
   }
-  return true;
+  return fits;
 }
 
 const unescape = (raw: string) => raw.replace(/\\(.)/gu, "$1");

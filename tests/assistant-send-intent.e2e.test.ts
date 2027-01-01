@@ -8,7 +8,7 @@ import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/s
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { aimAt, openWork, projectWorks, putInput, readWork, seedWork, sendBarrier, sendBrowser, sharedSendHome, waitWork } from "./fixtures/assistant-send-journey.js";
+import { aimAt, openWork, newWorks, putInput, readWork, seedWork, sendBarrier, sendBrowser, sharedSendHome, waitWork } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueModel, type IssueModelBehavior } from "./fixtures/issue-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -239,7 +239,7 @@ test("CUI-18: same words after a chooser change go only to B while A is checked 
     assert.equal(body.scope, browser.projectId);
     assert.deepEqual(body.materials.map((item: { title: string }) => item.title), ["项目 A 的材料"]);
     assert.equal(first.responseStatusCode, 200, "the Host committed before the response is lost");
-    const created = await projectWorks(browser);
+    const created = await newWorks(browser);
     const newId = created.find(work => work.work_id !== a)?.work_id; assert.ok(newId);
     await barrier.drop(first);
     await browser.waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
@@ -293,7 +293,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: checking a lost Send 
     // If Check POSTs again, this barrier holds it and the assertions time out. The actual GET remains free.
     await browser.click("[data-composer-status-action=check]");
     await browser.waitFor("!document.querySelector('[data-composer-status-action=check]') && !document.querySelector('[data-assistant-composer] .mw-composer[data-state=sending]')", 10_000);
-    const works = await projectWorks(browser);
+    const works = await newWorks(browser);
     assert.equal(works.length, stage === "Response" ? 1 : 0);
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), stage === "Response" ? "" : "只发送这一次");
     const checked = await browser.evaluate<{ state: string }>(`fetch('/api/assistant/requests/${body.request_id}').then(r => r.json())`);
@@ -413,7 +413,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
       await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer[data-state=failed]')");
       assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "刷新后仍在框里的文字");
       assert.match(await browser.evaluate<string>("document.querySelector('[data-assistant-composer] .mw-upload').textContent"), /new-after-reload.txt/);
-      const old = await projectWorks(browser);
+      const old = await newWorks(browser);
       assert.equal(old.length, 1); assert.equal((await readWork(browser, old[0]!.work_id)).rounds.length, 1);
       await browser.click("[data-assistant-composer] [data-composer-send]");
     }
@@ -436,7 +436,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
     // A lost Response's words started a conversation: reading the old request by its key finds it, and the page goes back to it, so
     // the new content is its next round (no main conversation, user decision 2026-12-01); a lost Request started none.
     assert.equal(work.rounds.length, stage === "Response" ? 2 : 1); assert.equal(work.rounds.at(-1)!.materials?.[0]?.title, "new-after-reload.txt");
-    assert.equal((await projectWorks(browser)).length, 1, "one conversation either way");
+    assert.equal((await newWorks(browser)).length, 1, "one conversation either way");
     assert.match(JSON.stringify(browser.model!.requests.at(-1)), /刷新后新加的正文/, "the submitted attachment reaches the actual model request");
   } finally { await barrier.close(); }
 });
@@ -489,7 +489,7 @@ test("B10-R3: a late old request winning after the lookup never consumes the cha
     await barrier.release(recovery); await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer[data-state=failed]')");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), '改过的下一份内容');
     assert.match(await browser.evaluate<string>("document.querySelector('[data-assistant-context-strip]:not([hidden])').textContent"), /仍待发送的资料/);
-    const works = await projectWorks(browser);
+    const works = await newWorks(browser);
     assert.equal(works.length, 1); const work = await waitWork(browser, works[0]!.work_id, view => view.work.state === 'completed');
     assert.equal(work.rounds.length, 1); assert.equal(work.rounds[0]!.materials?.length ?? 0, 0);
     assert.equal(browser.model!.requests.length, 1);
@@ -573,7 +573,7 @@ for (const changedMaterials of [false, true]) test(`B10-R3: same-page retry clai
       await barrier.release(retry); await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
       assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').disabled"), true, "the successful unchanged retry is consumed, so another click cannot repeat it");
     }
-    const works = await projectWorks(browser);
+    const works = await newWorks(browser);
     assert.equal(works.length, 1); assert.equal((await waitWork(browser, works[0]!.work_id, view => view.work.state === "completed")).rounds.length, 1);
     assert.equal(browser.model!.requests.length, 1);
   } finally { await barrier.close(); }

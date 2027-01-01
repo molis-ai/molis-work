@@ -438,6 +438,24 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Needs attention");
 });
 
+test("a page suggestion stays with the document the person saw", () => {
+  const document = new EventTarget(), scope = new AbortController(), calls: string[] = [];
+  let id = "first";
+  document.addEventListener("molis:assistant-starters-request", event => document.dispatchEvent(new CustomEvent("molis:assistant-starters", {
+    detail: { request_id: (event as CustomEvent).detail.request_id, object_key: id, items: [{ key: "sum", label: "总结" }] },
+  })));
+  document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
+  const starters = assistantModule("catalog", { document, crypto, CustomEvent, window: { setTimeout }, clearTimeout }).createStarters({
+    signal: scope.signal, heading: { paintEmpty: noop }, tray: {}, materials: { pageCtx: () => ({ object: { id } }) }, unavailable: () => calls.push("unavailable"),
+  });
+  const [first] = starters.startersFor();
+  id = "second";
+  starters.useStarter(first);
+  starters.useStarter(starters.startersFor()[0]);
+  assert.deepEqual(calls, ["unavailable", "second"]);
+  scope.abort();
+});
+
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
 
   const pending: Array<{ route: string; resolve(value: unknown): void }> = [];

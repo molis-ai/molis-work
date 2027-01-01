@@ -14,9 +14,10 @@ interface StarterOptions {
   materials: Pick<ReturnType<typeof createMaterials>, "pageCtx">;
   input: HTMLTextAreaElement;
   addQuestion(text: string): void;
+  unavailable(): void;
 }
 
-export function createStarters({ signal, readText, tray, heading, materials, input, addQuestion }: StarterOptions) {
+export function createStarters({ signal, readText, tray, heading, materials, input, addQuestion, unavailable }: StarterOptions) {
   const plainStarters = () => [
     { label: readText("workbench.assistant-composer.summarize-page"), prompt: readText("workbench.assistant-composer.summarize-key-points-page") },
     { label: readText("workbench.assistant-composer.list-page-s-key-points"), prompt: readText("workbench.assistant-composer.list-key-points-page-one-one") },
@@ -62,6 +63,7 @@ export function createStarters({ signal, readText, tray, heading, materials, inp
   const setWords = (text: string) => { input.value = text; window.molisFit?.(input); input.dispatchEvent(new Event("input", { bubbles: true })); };
   const useStarter = (starter: Starter) => {
     if (starter.key) {
+      if (!startersFor().some(item => item.object_key === starter.object_key && item.key === starter.key)) return unavailable();
       emit(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: starter.object_key, key: starter.key } }));
     } else addQuestion(starter.prompt!);
   };

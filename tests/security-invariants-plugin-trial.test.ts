@@ -147,7 +147,7 @@ test("S-plugin-trial a version that does not start costs nothing: the one before
     const answer = await h.renew(h.version("2", change));
     assert.equal(answer.status, "kept", JSON.stringify(answer));
     const after = h.record();
-    assert.deepEqual([after.package_digest, await h.state(), after.trial], [before.package_digest, "running", before.trial]);
+    assert.deepEqual([after.package_digest, await h.state(), after.trial, after.previous, after.went_back], [before.package_digest, "running", before.trial, before.previous, before.went_back]);
   }
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
   assert.equal(await h.notes("notes.add", { text: "and on" }), true);
@@ -229,7 +229,7 @@ test("S-plugin-trial a version that starts and does not come to an answer is not
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const waiting = Promise.withResolvers<AbortSignal>(), h = renewing((digest, signal) => { if (digest === "old") return [{ id: "1", text: "kept" }]; waiting.resolve(signal); return new Promise(() => {}); });
   // The version in use is asked twice, a second apart.
-  for (let begun = false; !begun;) { t.mock.timers.tick(100); await new Promise(resolve => setImmediate(resolve)); void waiting.promise.then(() => { begun = true; }); }
+  for (let ticks = 0; ticks < 20; ticks += 1) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(100); }
   const signal = await waiting.promise;
   assert.deepEqual([h.held(), signal.aborted], [true, false]);
   t.mock.timers.tick(20_000);

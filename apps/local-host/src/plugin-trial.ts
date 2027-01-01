@@ -1,4 +1,3 @@
-import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, asActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, type PermissionCaller, type PermissionGrantRecord, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -203,7 +202,7 @@ async function seenNow<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, o
   const { manifest } = ports.packages.installed(record).packaged, first = await look(ports, manifest), ids = ports.kept.ids(pluginId);
   const told = { answers: first.answers, ids, reminders: [], restless: new Set<string>() };
   if (first.late || !first.answers.size) return { ...first, told: { ...told, unsteady: otherwise } };
-  await pause(TOLD_BY_THE_SECOND_MS);
+  await new Promise(resolve => { setTimeout(resolve, TOLD_BY_THE_SECOND_MS); });
   const second = await look(ports, manifest);
   return { ...first, late: second.late, told: { ...told, unsteady: new Set([...otherwise, ...unsteadyIn(first.answers, second.answers, ids)]) } };
 }

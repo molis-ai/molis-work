@@ -536,9 +536,11 @@ function wireAssistantCollaborators(
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
     hold: (projectId, names) => { for (const name of names) waitRights.hold(projectId, name); },
     end: async (work, ids, why) => {
-      const ended = await continuations.withdraw(work, why === "deleted" ? "What it waited for was deleted here" : "The user took back the permission it was to be read with", { beforeEffect: async () => background.signal.throwIfAborted(), assertCurrent: () => background.signal.throwIfAborted() },
-        ({ wait }) => wait.conditions.some(({ change_id }) => change_id !== undefined && ids.has(change_id)));
+      const of = ({ change_id }: AgentCollaborationWait["conditions"][number]) => change_id !== undefined && ids.has(change_id), live = () => background.signal.throwIfAborted();
+      const ended = await continuations.withdraw(work, why === "deleted" ? "What it waited for was deleted here" : "The user took back the permission it was to be read with", { beforeEffect: async () => live(), assertCurrent: live },
+        ({ wait: { conditions } }) => why === "deleted" ? conditions.every(of) : conditions.some(of));
       if (ended.length && why === "taken-back") service.notices.held(work, waitTakenBack(work.title));
+      return new Set(ended.flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ?? [])));
     },
     given: async work => givenNow(store.get(actorId, work.work_id), await ports.authority(work), RUNTIME, { remembers: memory.remembering(work)?.incognito === false, surfaces: ports.surfaces?.() ?? [] }),
     reads: onlyReads, keptFromAi: (work, { kind, id }) => ports.keptFromAi?.(workPartition(work), { kind, id }) ?? false, paused, goOn: work => { void continuations.again(work).catch(error => hostLog.warn("assistant", "waited_not_asked_again", error)); }, judge: work => ports.judge?.(work),

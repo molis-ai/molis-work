@@ -649,8 +649,9 @@ export class AssistantStore extends AssistantStoreEntries {
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: all }), workId, round.run_id);
     this.emitChange(workId, "round");
   }
-  /** The person answered in a round, or their words went into it. */
+  /** The person answered in a round, or their words went into it: what goes on from there is held to nothing any more, as after a message of theirs. */
   personSaid(workId: string, runId: string): void {
+    this.db.prepare("UPDATE assistant_works SET body=json_remove(body,'$.limited_to') WHERE work_id=? AND json_type(body,'$.limited_to') IS NOT NULL").run(workId);
     const round = this.round(workId, runId);
     if (round) this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, said_at: new Date().toISOString() }), workId, runId);
   }

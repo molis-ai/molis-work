@@ -26,9 +26,9 @@ test("S-continuation-start 120-4 the limit goes on with the conversation and to 
   const held = { limited_to: ["a", "b"] }, parent = () => ({ limited_to: ["p"] }) as never, by = (intent: object, written?: "host" | "assistant" | "page") => limitOf(held, intent as never, written, parent);
   assert.deepEqual(by({ byHost: true, given: new Set(["b", "c"]) }, "host"), ["b"]);
   assert.deepEqual(limitOf({}, { byHost: true, given: new Set(["b", "c"]) } as never, "host", parent), ["b", "c"]);
-  for (const goes_on of [{ byHost: true, resume_wait: "explicit" }, { byHost: true, event: { source: "handback" } }, { byHost: true, schedule_label: "x" }, { byHost: true, event: { source: "parked-answer" }, parent_answer: true },
-    { byHost: true, event: { source: "parked-answer" }, subtask: {} }]) assert.deepEqual(by(goes_on, "host"), ["a", "b"], JSON.stringify(goes_on));
+  for (const goes_on of [{ byHost: true, resume_wait: "explicit" }, { byHost: true, event: { source: "handback" } }, { byHost: true, schedule_label: "x" }, { byHost: true, event: { source: "parked-answer" }, parent_answer: true }]) assert.deepEqual(by(goes_on, "host"), ["a", "b"], JSON.stringify(goes_on));
   for (const source of ["delegation", "correction"]) assert.deepEqual(by({ byHost: true, event: { source } }, "assistant"), ["p"], "a part has it from who hands it out");
-  for (const [intent, written] of [[{}, undefined], [{ byHost: true }, "page"], [{ byHost: true, event: { source: "parked-answer" } }, "host"], [{ byHost: true, event: { source: "folder-answer" } }, "host"]] as const)
+  for (const [intent, written] of [[{}, undefined], [{ byHost: true }, "page"], [{ byHost: true, event: { source: "parked-answer" } }, "host"], [{ byHost: true, event: { source: "folder-answer" } }, "host"],
+    [{ byHost: true, event: { source: "parked-answer" }, subtask: {} }, "host"], [{ byHost: true, resume_wait: "explicit", persons_part: true }, "host"]] as const)
     assert.equal(by(intent, written), undefined, JSON.stringify([intent, written]));
 });

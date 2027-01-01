@@ -137,8 +137,11 @@ export interface ChangeWaitsPorts {
   paused(work: StoredWork): boolean;
   /** From here on it is noticed when the person takes one of these back (`createWaitRights`). */
   hold(projectId: string, names: readonly string[]): void;
-  /** Ends these waits of the work, and nothing goes on from them. `taken-back`: what they were to be read by was, and the person is told. */
-  end(work: StoredWork, changeIds: ReadonlySet<string>, why: "deleted" | "taken-back"): Promise<void>;
+  /**
+   * Ends waits of the work, and nothing goes on from them: those for nothing but these, `deleted` by the conversation itself; or any with one of these, whose reading the
+   * person has `taken-back`, and they are told. Answers which of these were in one.
+   */
+  end(work: StoredWork, changeIds: ReadonlySet<string>, why: "deleted" | "taken-back"): Promise<ReadonlySet<string>>;
   /** Has the work asked about once more whether it may go on from what is here. */
   goOn(work: StoredWork): void;
   /** How long changes that come together are gathered. */
@@ -293,14 +296,14 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     // A work that is gone took its rows along; one put away or stopped has none of its waits left.
     if (!work) return;
     const partition = workPartition(work), paused = ports.paused(work), came = !paused && kept.some(({ answer, pending }) => !answer && pending.length) ? await access(work) : undefined;
-    const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [], own_end = new Set<string>();
+    const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [], own_end = new Map<string, ObjectChange>();
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
       if (!open.has(wait.change_id)) { if (!under_way) letGo(wait, partition); continue; }
       if (!waiting.has(wait.change_id) || wait.answer) continue;
-      // One the conversation deleted itself never comes, and nobody has to tell it so.
+      // One the conversation deleted itself never comes, and nobody has to tell it so, unless it waits for something else along with it.
       const now_stands = standsNow(wait, partition);
-      if (now_stands?.what === "gone" && now_stands.own) { own_end.add(wait.change_id); continue; }
+      if (now_stands?.what === "gone" && now_stands.own) { own_end.set(wait.change_id, now_stands); continue; }
       if (!wait.pending.length) continue;
       // An entry of a work's own is held back until the pause is over, and falls due then.
       if (paused) { remind(wait, partition, at); continue; }
@@ -311,7 +314,10 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       if (left?.again_at && left.again_at > at) remind(left, partition, left.again_at);
       else if (left) due_now.push(left);
     }
-    if (own_end.size) await ports.end(work, own_end, "deleted");
+    if (own_end.size) {
+      const over = await ports.end(work, new Set(own_end.keys()), "deleted");
+      for (const wait of kept) { const gone = own_end.get(wait.change_id); if (gone && !over.has(wait.change_id)) answered(wait, partition, "gone", objectOf(gone, wait.title)); }
+    }
     if (!due_now.length) return;
     const ids = new Set(due_now.map(({ change_id }) => change_id)), left = () => records.of(workId).filter(wait => ids.has(wait.change_id) && !wait.answer);
     const changes = [...new Map(due_now.flatMap(({ pending }) => pending).map(one => [`${keyOf(one.subject)} ${one.at}`, one])).values()].sort((a, b) => Number(!!a.refused) - Number(!!b.refused) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)), so_far: SoFar = { worked: new Set(), told: new Set(), alone: new Map() };
@@ -351,7 +357,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         for (const wait of left()) {
           const alone = (so_far.alone.get(wait.change_id) ?? []).filter(({ change }) => waiting.has(wait.change_id) && may(change.subject));
           // Refused once more, and then or now something else was judged for it: it is the thing that cannot be asked about, and it is left to the person.
-          const worked = so_far.worked.has(wait.change_id), again = alone.filter(({ change: { refused } }) => refused && (worked || refused === "itself"));
+          const worked = so_far.worked.has(wait.change_id), again = alone.filter(({ change }) => { const before = wait.pending.find(same(change))?.refused; return before && (worked || before === "itself"); });
           if (again.length) setAside(wait, again, true);
           records.change(wait.change_id, row => ({ ...row, pending: row.pending.map(one => alone.some(({ change }) => same(change)(one)) ? { ...one, refused: worked ? "itself" as const : "once" as const } : one) }));
         }

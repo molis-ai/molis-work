@@ -380,7 +380,8 @@ export class AssistantSdkSubtasks {
         throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
       if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
       if (input.remember !== undefined && !AGENT_REVIEW_REMEMBER.includes(input.remember)) throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
-      const authority = await authorityOf(this.env.ports, work), parent = await adapter.read(run!);
+      // Only the person approves, and what they do holds a helper to nothing that was let since.
+      const authority = await this.env.ports.authority(work), parent = await adapter.read(run!);
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });
       const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
       const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.env.actorId, project_id: ownerOf(work) });
@@ -405,7 +406,8 @@ export class AssistantSdkSubtasks {
       const text = input.kind === "send" || input.kind === "continue" ? input.text : undefined;
       if (text !== undefined && (!caller.original || caller.original.written_by !== "person" || caller.original.install_id !== ASSISTANT_INSTALL_ID
         || caller.original.input_id !== input.request_id || caller.original.text !== text)) throw assistantErrors.scope("Personal input lacks proof of origin", { key: "common.error.forbidden" });
-      const authority = await authorityOf(this.env.ports, work), parent = await adapter.read(run!);
+      // So does what they say to it or ask of it, but not what its conversation answers it.
+      const authority = await (!fromParent && (caller.by_person || caller.original?.written_by === "person") ? this.env.ports.authority(work) : authorityOf(this.env.ports, work)), parent = await adapter.read(run!);
       const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.env.actorId, project_id: ownerOf(work) });
       const proof = input.kind === "answer" || input.kind === "resume-answer"
         ? await this.env.delegations.dispatches.helperSlot(conversationOf(work), input.child_run.session_id, () => assertWorkCurrent(this.env, work)) : undefined;

@@ -25,9 +25,9 @@ export async function givenNow(work: StoredWork, authority: AgentStartAuthority,
   return most ? all.filter(name => most.has(name)) : all;
 }
 
-/** What the person did themselves, though the Host starts the round for it: they answered its question or gave it a folder, or pressed something a page words for them. What its parent answers is not theirs. */
+/** What the person did themselves, though the Host starts the round for it: they answered its question, gave it a folder, connected an account it asked for, or pressed something a page words for them. What its parent answers is not theirs. */
 export const byPerson = (intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): boolean =>
-  writtenBy === "page" || !intent?.parent_answer && !intent?.subtask && (intent?.event?.source === "parked-answer" || intent?.event?.source === "folder-answer");
+  writtenBy === "page" || !!intent?.persons_part || !intent?.parent_answer && (intent?.event?.source === "parked-answer" || intent?.event?.source === "folder-answer");
 
 /**
  * What the next round of the work may do at most; nothing where it is held to nothing. The person's own words, or a page's of theirs, end it. A part has it from the

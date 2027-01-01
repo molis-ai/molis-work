@@ -132,14 +132,15 @@ test("117-5 once a later look is over, the runtime keeps nothing of the one befo
   };
   const first = await look(), lifecycle = ensureSystemAgentService(f.host, home).agentHost.adapter("prologue").sessionLifecycle!, ref = (work: { session_id: string | null }) => ({ runtime_id: "prologue", session_id: work.session_id! });
   assert.ok(await lifecycle.readOwner!(ref(first)));
-  const before = gate.used().tokens;
   // As if it had been yesterday: the next one needs no change then.
   const db = new DatabaseSync(join(home, "home", "home.db"));
   db.exec("PRAGMA busy_timeout=5000"); db.prepare("UPDATE assistant_looks SET day='2026-01-01'").run(); db.close();
   const second = await look();
   await until(async () => looks().length === 1, "the earlier conversation is gone");
   assert.deepEqual([looks()[0]!.work_id, await lifecycle.readOwner!(ref(first)), (await lifecycle.read(ref(second))).view.state], [second.work_id, undefined, "active"]);
-  assert.ok(before && store.usage.of(actor, [first.work_id]).input, "what it used is still counted");
+  // Nobody had asked for its use before it went: it was counted on the way out.
+  const { rounds, input } = store.usage.of(actor, [first.work_id]);
+  assert.deepEqual([rounds, input > 0], [1, true], "what it used is still counted");
 });
 
 test("117-5 one whose source changed is withdrawn where the person presses Start, and a start that reaches no model leaves nothing behind", { timeout: 120_000 }, async t => {

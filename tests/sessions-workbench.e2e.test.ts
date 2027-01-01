@@ -131,6 +131,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
           const req = input instanceof Request ? input : null;
           const u = new URL(req ? req.url : String(input), location.href);
           const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
+          if (u.origin === origin && u.pathname === '/api/sessions/suggest') window.suggestionRequests = (window.suggestionRequests ?? 0) + 1;
           if (u.origin === origin && m === 'GET') {
             if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
             if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
@@ -1315,6 +1316,12 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
   const unfiledText = await evaluate<string>("document.querySelector('[data-sessions-body]').textContent || ''");
   assert.match(unfiledText, /请求归属建议时，你配置的模型可能收到工具标识、会话标题和文件夹路径、各项目的名称和关联文件夹，以及每组最近活跃会话中你最先发送的最多 3 条完整消息。系统会先遮盖识别出的敏感值，最终归属由你确认。/u);
+  const requests = await evaluate<number>("window.suggestionRequests");
+  assert.ok(requests > 0);
+  await evaluate("document.querySelector('[data-unfiled-keep]').click()");
+  const kept = `document.querySelector('.sessions-unfiled-suggest')?.textContent === ${JSON.stringify(pageText("zh")("workbench.sessions.unfiled-left-unfiled"))}`;
+  await waitFor(kept);
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-unfiled-keep]'))"), false);
   await evaluate(`(() => {
     const sel = document.querySelector('[data-unfiled-select]');
     sel.value = ${JSON.stringify(beta.project_id)};
@@ -1326,6 +1333,8 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelector('[data-sessions-undo] button')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-undo] button').click()");
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
+  assert.ok(await evaluate(kept));
+  assert.equal(await evaluate("window.suggestionRequests"), requests, "neither keeping nor undoing manual filing asks again");
   assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike", "one line of the message it is named after");
 
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.

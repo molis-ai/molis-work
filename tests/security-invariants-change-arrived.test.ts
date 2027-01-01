@@ -1,9 +1,13 @@
 /** S-27 for what the Assistant waits for to appear or change (120-4): a look only reads the answer that is kept, and the judgment behind it reads what the Assistant may read now. */
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
-import { assistantConnectionCheckers, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { ASSISTANT_STORE_NAME, assistantConnectionCheckers, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { type Call, conversation, type Reply, until } from "./fixtures/assistant-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -34,6 +38,11 @@ test("S-27 C-09 a look for what is to appear or change reads only the answer tha
   for (const wrong of [{ ...scope, session_id: "another" }, { ...scope, plugin_id: TODO }, { ...scope, project_id: "another" }, { ...scope, actor_id: "another" }]) await assert.rejects(checker.authorize(wrong, params), { code: "actions.forbidden" });
   await assert.rejects(checker.authorize(scope, { change_id: "another" }), { code: "actions.forbidden" });
   assert.deepEqual([checker.checkParams({}), checker.checkParams({ change_id, tool: "x" }), checker.checkParams(params)], ["$.change_id", "$", undefined]);
+  // A library that cannot be read just now tells nothing: it is no refusal, which would end the wait.
+  const broken = await mkdtemp(join(tmpdir(), "change-arrived-")), file = homeSqlitePath(broken, ASSISTANT_STORE_NAME);
+  t.after(() => rm(broken, { recursive: true, force: true }));
+  await mkdir(dirname(file), { recursive: true }); await writeFile(file, "this is no library ".repeat(400));
+  await assert.rejects(assistantConnectionCheckers(broken, f.host).find(({ id }) => id === "molis.change-arrived")!.authorize(scope, params), { code: "actions.conflict" });
   store.update(LOCAL_PERSON_ACTOR_ID, c.id(), null, { continuation_hold: "stopped" }, false);
   await assert.rejects(checker.authorize(scope, params), { code: "actions.forbidden" });
 });

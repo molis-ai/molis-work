@@ -239,7 +239,7 @@ await runWithLocale("zh", () => withIsolatedEvaluationHome({ requestedHome: join
       apiFormat: "openai-chat-completions", modelId: MODEL, apiKey: STAND_IN_DUMMY_TOKEN });
     say(`${spaces.length} spaces`);
 
-    // The conversations come first, while the Home is still empty: in a full one every round takes many times as long.
+    // The conversations come first, while the Home is still empty: in a full one a round took about seven times as long (35 seconds against 5, 2027-01-01).
     const talking = await openHost(home);
     try {
       for (const project of plan.projects) if (project.coding.length) await holdConversations(talking, home, project, folders);

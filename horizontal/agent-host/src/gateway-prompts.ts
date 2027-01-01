@@ -412,6 +412,13 @@ export const WAIT_SESSION = {
     "Its session.news.total when you last read it."),
 } as const;
 
+export const WAIT_CHANGE = {
+  description: internalPrompt("system:agent-host", "tool.wait.change",
+    "Wait for what assistant.waits.watch began to watch for to be there. It fails only when the one object it was about is deleted: keep onFailure=\"continue\", so that the person is told."),
+  change_id: internalPrompt("system:agent-host", "tool.wait.change.id",
+    "The change_id that call returned."),
+} as const;
+
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
     "Wait for a file written since the run started. Paths are relative to the run's directory, without ~ or parent traversal. That it is there proves neither its contents nor success: for dependent work keep until=\"success\" and onFailure=\"block\"; onFailure=\"continue\" is only for a follow-up that can go on after a failure."),

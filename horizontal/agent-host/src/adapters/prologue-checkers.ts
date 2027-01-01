@@ -3,7 +3,7 @@ import type { AgentSessionView, AgentActionClient, AgentScheduledTask } from "@m
 import { agentErrors } from "../errors.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { GATEWAY_FEEDBACK, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply, WAIT_FILE, WAIT_QUERY, WAIT_SESSION } from "../gateway-prompts.js";
+import { GATEWAY_FEEDBACK, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply, WAIT_CHANGE, WAIT_FILE, WAIT_QUERY, WAIT_SESSION } from "../gateway-prompts.js";
 import { isNonEmptyString, isRecord as object } from "@molis-ai/molis-work-contracts/platform/json";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -90,6 +90,9 @@ export const FILE_PRESENT_CHECKER = { id: "molis.file-present" } as const;
 
 /** A session of another AI tool, watched by the service that keeps them. It is that service's to answer (`PrologueCheckPorts.owned`), and a board shows whom the step waits for. */
 export const EXTERNAL_SESSION_CHECKER = { id: "molis.external-session" } as const;
+
+/** Something that is to appear or change, as the Assistant keeps it: what came of it was told apart from any look, which only reads that (S-27). */
+export const CHANGE_ARRIVED_CHECKER = { id: "molis.change-arrived" } as const;
 
 const REFUSED = agentErrors.collaboration_check_refused("Collaboration check refused", { key: "common.error.forbidden" }).code;
 
@@ -249,6 +252,12 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
     },
     required: ["session_key", "seen"],
   }],
+  [CHANGE_ARRIVED_CHECKER.id, {
+    type: "object",
+    description: WAIT_CHANGE.description.body,
+    properties: { change_id: { type: "string", minLength: 1, maxLength: 200, description: WAIT_CHANGE.change_id.body } },
+    required: ["change_id"],
+  }],
   [FILE_PRESENT_CHECKER.id, {
     type: "object",
     description: WAIT_FILE.description.body,
@@ -278,6 +287,23 @@ export function externalSessionChecker(ports: {
     read: async (scope, params, signal) => {
       const { session_key, seen } = params as Params, { status, looked_at } = await ports.look(scope, session_key, seen, signal);
       return { status, source: { ref: session_key }, ...(looked_at ? { factAtMs: Date.parse(looked_at) } : {}) };
+    },
+  };
+}
+
+/** The Host's side of `molis.change-arrived`: it takes the id of a wait and nothing else, and reads the answer that is kept for it. */
+export function changeArrivedChecker(ports: {
+  /** What is kept for it; nothing while it has not come. Throws unless it is this conversation's own, and may still be waited for. */
+  kept(scope: OwnedCheckScope, change_id: string): Promise<"arrived" | "gone" | undefined>;
+}): OwnedConditionChecker {
+  const idOf = (params: unknown) => (params as { change_id: string }).change_id;
+  return {
+    id: CHANGE_ARRIVED_CHECKER.id, params: PARAMS.get(CHANGE_ARRIVED_CHECKER.id)!,
+    checkParams: params => !object(params) || !onlyKeys(params, ["change_id"]) ? "$" : isNonEmptyString(params.change_id, 200) ? undefined : "$.change_id",
+    authorize: async (scope, params) => { await ports.kept(scope, idOf(params)); },
+    async read(scope, params) {
+      const kept = await ports.kept(scope, idOf(params));
+      return { status: kept === "arrived" ? "satisfied" : kept === "gone" ? "failed" : "pending", source: { ref: idOf(params) } };
     },
   };
 }

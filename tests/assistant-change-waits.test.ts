@@ -1,0 +1,198 @@
+/** What a conversation waits for that is to appear or change (120-4): when it is looked at, what is asked of a model and what is not, and that nothing that came is lost. */
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { type ActionView, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
+import { ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type StoredWork } from "@molis-ai/molis-work-service-assistant";
+import { DueTimer, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { type ChangeWaitsPorts, createChangeWaitRecords, createChangeWaits } from "../horizontal/assistant/dist/assistant-change-waits.js";
+
+const PROJECT = "project", NOTES = "00000000-0000-4000-8000-000000000001", TASKS = "00000000-0000-4000-8000-000000000002", MINUTE = 60_000;
+const START = Date.parse("2027-01-04T01:00:00.000Z");
+const provider = (plugin_id: string) => ({ provider_id: plugin_id, plugin_id, kind: "plugin", title: plugin_id });
+const lists = (plugin_id: string, kind: string, watchable = true) => ({ capability_id: `${kind}.list`, operation: "query", provider: provider(plugin_id), availability: { available: true },
+  action: { search_source: { kinds: [{ kind, title: kind, surface: kind, ...(watchable ? { watchable } : {}) }] } } }) as unknown as ActionView;
+const reader = (plugin_id: string, kind: string) => ({ capability_id: `${kind}.read`, operation: "query", provider: provider(plugin_id), availability: { available: true },
+  action: { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, subject_kinds: [kind] } }) as unknown as ActionView;
+
+type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string }> };
+/** Says which thing it is by the words in it, or that none is. */
+type Judge = (waits_for: string, things: Asked["things"], among: readonly string[]) => string | Promise<string>;
+const holds: Judge = (waits_for, things, among) => among.find(key => things[key]!.text.includes(waits_for)) ?? "none";
+
+async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"), lists(TASKS, "task"), lists(TASKS, "secret", false)] }: { judge?: Judge; views?: ActionView[] } = {}) {
+  const home = await mkdtemp(join(tmpdir(), "change-waits-")), db = openSqliteConnection(":memory:");
+  let clock = START;
+  const now = () => new Date(clock), due = openDueRegistry(home, { now }), owner = { install_id: CHANGE_WAITS_DUE_OWNER, plugin_id: CHANGE_WAITS_DUE_OWNER, partition_id: PROJECT };
+  db.exec(ASSISTANT_TABLES_SCHEMA);
+  const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
+  const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, unknown: false, off: new Set<string>(), kept: new Set<string>(), reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
+    s.before?.();
+    await beforeDispatch?.();
+    if (s.fails) throw new Error("no connection");
+    const things = JSON.parse(material) as Asked["things"], put = Object.entries(questions).map(([name, { instructions }]) => ({ name, ...JSON.parse(instructions.slice(instructions.lastIndexOf("\n") + 1)) as { waits_for: string; among: string[] } }));
+    asked.push({ questions: put.map(({ waits_for, among }) => ({ waits_for, among })), things });
+    const answers = Object.fromEntries(await Promise.all(put.map(async ({ name, waits_for, among }) => [name, await judge(waits_for, things, among)] as const)));
+    await s.during?.();
+    const told = (tokens: number) => ({ source: "reported" as const, tokens });
+    onReceipt?.({ run_ref: { id: `run-${asked.length}` }, usage: [{ input: told(100), output: told(2), cacheRead: told(0) }] } as never);
+    return { answers };
+  }) as unknown as AgentJudgment;
+  const records = createChangeWaitRecords(db as never, () => undefined), make = () => {
+    let platform: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void };
+    const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
+      store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(START).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
+      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, attach: one => { platform = one; return () => undefined; } },
+      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined,
+      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].filter(([kind]) => !s.off.has(kind!)).map(([kind, plugin]) => reader(plugin!, kind!)),
+        invoke: async (_reference, input) => {
+          s.reads += 1;
+          const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
+          if (!one) throw Object.assign(new Error("gone"), { code: "x.not_found" });
+          return { subject: { kind: one.kind, id: subject_id }, revision: one.revision, title: one.title, content: one.text, truncated: false, next_cursor: null };
+        } }),
+      standing: async () => { if (s.unknown) throw new Error("not now"); return { open: new Set(s.open), waiting: new Set(s.waiting), under_way: s.under_way }; } };
+    const waits = createChangeWaits(ports);
+    return { waits, attach: () => waits.attach(), platform: () => platform };
+  };
+  let host = make();
+  host.attach();
+  const timer = new DueTimer(due, { now, wake: entry => host.platform().due(entry), expired: entries => host.platform().missed(entries.filter(({ plugin_id }) => plugin_id === CHANGE_WAITS_DUE_OWNER)) });
+  t.after(async () => { host.waits.close(); timer.close(); due.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const quiet = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 2)); };
+  const report = (one: Omit<ReportedChange, "subject">, id: string, kind = "note") => { due.report(PROJECT, [{ subject: { plugin_uuid: kind === "note" ? NOTES : TASKS, kind, id }, ...one }]); };
+  return { s, asked, used, records, due, owner, quiet,
+    get waits() { return host.waits; },
+    /** The round asks for it and lets its step wait, and is over. */
+    watch: async (input: Parameters<typeof host.waits.watch>[1]) => { const { change_id } = await host.waits.watch(work, input, async () => undefined); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
+    write: (id: string, text: string, what: Omit<ReportedChange, "subject"> = { made: !objects.has(id) }, kind = "note") => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); report(what, id, kind); },
+    remove: (id: string, kind = "note") => { objects.delete(id); report({ gone: true }, id, kind); },
+    revision: (id: string) => objects.get(id)!.revision,
+    pass: async (minutes: number) => { clock += minutes * MINUTE; await timer.fire(now()); await quiet(); },
+    restart: async () => { host.waits.close(); host = make(); host.attach(); await quiet(); },
+    material: () => JSON.parse(host.waits.arrivedMaterial(work)?.text ?? "[]") as object[] };
+}
+
+test("120-4 what came in since the round began is found as well, once it is quiet, and the conversation is told which object it is", async t => {
+  const r = await rig(t);
+  await r.pass(1); r.write("mail", "小王的报价：三万");
+  await r.pass(1);
+  const id = await r.watch({ waits_for: "小王的报价", kind: "note" });
+  await r.pass(0);
+  assert.equal(r.asked.length, 0, "what was written a minute ago may still be being written");
+  await r.pass(1);
+  assert.deepEqual(r.asked.map(({ questions, things }) => [questions, Object.values(things).map(({ title, happened }) => [title, happened])]), [[[{ waits_for: "小王的报价", among: ["t1"] }], [["MAIL", "appeared"]]]]);
+  assert.deepEqual(r.records.get(id)!.answer, { outcome: "arrived", at: "2027-01-04T01:03:00.000Z", object: { subject: { plugin_uuid: NOTES, kind: "note", id: "mail" }, title: "MAIL", what: "made", at: "2027-01-04T01:01:00.000Z" } });
+  assert.deepEqual(r.material(), [{ waited_for: "小王的报价", outcome: "here", kind: "note", id: "mail", title: "MAIL", at: "2027-01-04T01:01:00.000Z" }], "which one it is, and not a word of what is in it");
+  assert.deepEqual(r.used.map(({ work_id, input }) => [work_id, input]), [["w", 100]], "what it used is the conversation's");
+  r.write("other", "小王的报价，又一份"); await r.pass(40);
+  assert.equal(r.asked.length, 1, "nothing more is looked at once it is here");
+  // The round that went on from it is over: nothing is left of it, in either store.
+  r.s.open.clear(); r.s.waiting.clear(); r.waits.soon("w"); await r.quiet();
+  assert.deepEqual([r.records.all(), r.due.entries({ install_id: CHANGE_WAITS_DUE_OWNER }).items], [[], []]);
+});
+
+test("120-4 ten changes in five minutes are one look, and after one that was not it half an hour passes before the next, which takes all that came meanwhile", async t => {
+  const r = await rig(t), id = await r.watch({ waits_for: "定稿", kind: "note" });
+  for (let i = 0; i < 10; i += 1) { r.write("draft", `第 ${i} 稿`); await r.pass(0.5); }
+  assert.equal(r.asked.length, 0);
+  await r.pass(2);
+  assert.equal(r.asked.length, 1);
+  assert.deepEqual(r.records.get(id)!.declined.map(({ title, what }) => [title, what]), [["DRAFT", "made"]]);
+  for (let i = 0; i < 9; i += 1) { r.write(`note${i}`, "不相干"); await r.pass(3); }
+  assert.equal(r.asked.length, 1, "every three minutes something else, and no model is asked");
+  r.write("final", "这是定稿"); await r.pass(4);
+  assert.deepEqual(r.asked.slice(1).map(({ things }) => Object.keys(things).length), [10], "all of it in one judgment");
+  assert.equal(r.records.get(id)!.answer?.object.subject.id, "final");
+});
+
+test("120-4 two things waited for are asked about together, and more than fit go in parts without one being passed over", async t => {
+  const r = await rig(t), first = await r.watch({ waits_for: "甲", kind: "note" }), second = await r.watch({ waits_for: "乙" });
+  for (let i = 0; i < 25; i += 1) r.write(`n${i}`, i === 3 ? "甲" : i === 22 ? "乙" : "别的");
+  await r.pass(2);
+  assert.deepEqual(r.asked.map(({ questions, things }) => [questions.map(({ waits_for, among }) => [waits_for, among.length]), Object.keys(things).length]), [[[["甲", 20], ["乙", 20]], 20], [[["乙", 5]], 5]], "the one that is here is not asked about again");
+  assert.deepEqual([first, second].map(id => r.records.get(id)!.answer?.object.subject.id), ["n3", "n22"]);
+});
+
+test("120-4 where an object stands is no question for a model, and one that is deleted ends the wait as gone", async t => {
+  const r = await rig(t);
+  r.write("job", "印刷", { state: "open" }, "task"); r.write("doc", "说明");
+  const done = await r.watch({ waits_for: "印刷做完", kind: "task", id: "job", states: ["done"] }), written = await r.watch({ waits_for: "写完", kind: "note", id: "doc", revision: r.revision("doc") });
+  await r.pass(3);
+  assert.deepEqual([r.asked.length, r.records.get(written)!.pending.length], [0, 0], "as it was read, it has not changed");
+  r.write("job", "印刷", { state: "doing" }, "task"); await r.pass(3);
+  assert.equal(r.records.get(done)!.answer, undefined);
+  r.s.off.add("task"); r.write("job", "印刷", { state: "done" }, "task"); await r.pass(3);
+  assert.deepEqual([r.records.get(done)!.answer, r.records.get(done)!.problem], [undefined, "unreadable"], "where it stands is not told while it may not be read");
+  r.s.off.clear();
+  r.remove("doc"); await r.pass(10);
+  assert.equal(r.asked.length, 0);
+  assert.deepEqual([done, written].map(id => { const { answer } = r.records.get(id)!; return [answer?.outcome, answer?.object.title, answer?.object.state]; }), [["arrived", "JOB", "done"], ["gone", "DOC", undefined]]);
+  assert.deepEqual(r.material().map(one => (one as { outcome: string }).outcome), ["here", "deleted"]);
+});
+
+test("120-4 without a model, when the call fails or while a plugin does not run, what came is kept and looked at later", async t => {
+  const r = await rig(t), id = await r.watch({ waits_for: "报价", kind: "note" });
+  r.s.unknown = true; r.s.model = false; r.write("quote", "报价");
+  await r.pass(3);
+  assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], [undefined, 1], "whether it still waits could not be told");
+  r.s.unknown = false; await r.pass(10);
+  assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.asked.length], ["no_model", 1, 0]);
+  r.s.model = true; r.s.fails = true; await r.pass(10);
+  assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], ["failed", 1]);
+  r.s.fails = false; r.s.off.add("note"); await r.pass(10);
+  assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.asked.length], ["unreadable", 1, 0], "not there yet, and no failure");
+  // The Host stops and starts again meanwhile: what was left is taken up.
+  await r.restart();
+  r.s.off.clear(); await r.pass(10);
+  assert.deepEqual([r.records.get(id)!.answer?.outcome, r.records.get(id)!.problem], ["arrived", undefined]);
+});
+
+test("C-09 120-4 what nobody waits for any more is let go of and costs nothing, also where it was given up or may not be read any more while a judgment was out", async t => {
+  const r = await rig(t);
+  const begun = await r.waits.watch({ work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as never, { waits_for: "报价", kind: "note" }, async () => undefined);
+  r.write("a", "报价"); await r.pass(3);
+  assert.deepEqual([r.asked.length, r.records.get(begun.change_id)?.pending.length], [0, 1], "its round is still under way and no step waits for it yet");
+  r.s.under_way = false; r.waits.soon("w"); await r.quiet();
+  assert.deepEqual([r.records.all(), r.asked.length], [[], 0], "the round ended without waiting for it");
+  r.write("b", "报价"); await r.pass(40);
+  assert.equal(r.asked.length, 0);
+
+  const given = await r.watch({ waits_for: "报价", kind: "note" });
+  r.s.during = () => { r.s.open.delete(given); r.s.waiting.delete(given); };
+  r.write("c", "报价"); await r.pass(3); await r.quiet();
+  assert.deepEqual([r.asked.length, r.records.all()], [1, []], "the answer to a wait that was given up is not kept");
+
+  r.s.during = undefined;
+  const closed = await r.watch({ waits_for: "合同", kind: "note" });
+  r.s.before = () => { r.s.off.add("note"); r.s.before = undefined; };
+  r.write("d", "合同"); await r.pass(3); await r.quiet();
+  assert.deepEqual([r.asked.length, r.records.get(closed)!.answer], [1, undefined], "what may not be read any more is not sent to a model");
+  // What is kept from AI is nothing that came.
+  r.s.off.clear(); r.s.kept.add("d"); await r.pass(40);
+  assert.deepEqual([r.asked.slice(1).map(({ things }) => Object.values(things).map(({ title }) => title)), r.records.get(closed)!.pending, r.records.get(closed)!.answer], [[["A", "B", "C"]], [], undefined]);
+});
+
+test("120-4 what cannot be watched is refused, so that nobody waits for what will never be told", async t => {
+  const r = await rig(t, { views: [lists(NOTES, "note"), lists(TASKS, "note"), lists(TASKS, "task"), lists(TASKS, "secret", false)] });
+  r.write("doc", "说明", {}, "task");
+  const refuses = (input: Parameters<typeof r.waits.watch>[1], error: object) => assert.rejects(r.watch(input), error);
+  await refuses({ waits_for: "x", kind: "secret" }, { code: "assistant.invalid", text_key: "workbench.assistant.error.watch-kind" });
+  await refuses({ waits_for: "x", kind: "note" }, { code: "assistant.invalid", text_key: "workbench.assistant.error.watch-whose" });
+  await refuses({ waits_for: "x", id: "doc" }, { code: "assistant.invalid" });
+  await refuses({ waits_for: "x", kind: "task", states: ["done"] }, { code: "assistant.invalid" });
+  await refuses({ waits_for: "x", kind: "task", id: "nothing" }, { code: "assistant.not_found" });
+  r.s.kept.add("doc");
+  await refuses({ waits_for: "x", kind: "task", id: "doc" }, { code: "assistant.not_found" });
+  r.s.off.add("task");
+  await refuses({ waits_for: "x", kind: "task" }, { code: "assistant.invalid", text_key: "workbench.assistant.error.watch-unread" });
+  assert.deepEqual(r.records.all(), []);
+  assert.ok(await r.watch({ waits_for: "x", kind: "note", plugin_id: NOTES }));
+});

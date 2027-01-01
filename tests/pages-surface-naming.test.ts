@@ -22,17 +22,31 @@ class FakeElement {
   listeners = new Map<string, Listener[]>();
   dataset: Record<string, string> = {};
   isConnected = true;
+  watchers = new Map<unknown, { names: readonly string[]; told(): void }>();
   hasAttribute(name: string) { return this.attributes.has(name); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   setAttribute(name: string, value: string) {
     this.attributes.set(name, String(value));
     if (name === "data-expanded") this.dataset.expanded = String(value);
+    for (const { names, told } of this.watchers.values()) if (names.includes(name)) queueMicrotask(told);
   }
   addEventListener(type: string, fn: Listener) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]); }
   dispatchEvent(event: SurfaceEvent) { return dispatch(this, event); }
   querySelector: (selector: string) => unknown = () => null;
   querySelectorAll() { return []; }
   closest() { return null; }
+}
+
+/** Only the attributes of the surface itself are watched here; the toolbar also watches the panels that can cover a passage (none on this page). */
+class FakeObserver {
+  private seen: FakeElement[] = [];
+  constructor(private readonly told: () => void) {}
+  observe(target: unknown, { attributeFilter = [] }: { attributeFilter?: readonly string[] } = {}) {
+    if (!(target instanceof FakeElement)) return;
+    target.watchers.set(this, { names: attributeFilter, told: this.told });
+    this.seen.push(target);
+  }
+  disconnect() { for (const target of this.seen) target.watchers.delete(this); }
 }
 
 // A plain stand-in for every other node the Pages client touches.
@@ -134,8 +148,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     Element: FakeElement,
     // What the toolbar program reads from the page it is drawn in.
     innerWidth: 1440, innerHeight: 900, matchMedia: () => ({ matches: false }), getSelection: () => null, addEventListener() {},
-    // It watches the panels that can cover a passage (none on this page).
-    MutationObserver: class { observe() {} disconnect() {} },
+    MutationObserver: FakeObserver,
     window: windowStub,
     document: {
       // A project's workbench page: the shell stamps the open project on the body (shell-page-renderer's data-project-id), and the
@@ -250,6 +263,17 @@ test("the workbench names the document first when Pages is slower, and Pages' ow
   await flush();
   assert.deepEqual(page.context()?.object, ownNaming);
   assert.equal(page.context()?.named_by, undefined);
+});
+
+test("closed before the workbench's 250 ms are over, the document the page had named is not named again", async (t) => {
+  const page = await workbench(t);
+  page.selectItem(DOC.id);
+  await flush();
+  assert.deepEqual(page.context()?.object, ownNaming);
+  const { object: _, ...closed } = page.context()!;
+  page.surface.setAttribute("data-assistant-context", JSON.stringify(closed));
+  await page.advance(250);
+  assert.deepEqual(page.context(), closed);
 });
 
 test("shown again after the workbench hid it (its tab, after the Pages list): Pages names the open document again", async (t) => {

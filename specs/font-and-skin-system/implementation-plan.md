@@ -30,7 +30,7 @@ A 段（路线书第 14 批）的合同写到字段级，在 [A 段合同设计�
 | --- | --- | --- |
 | [typeface.ts](../../packages/design-system/src/typeface.ts) | 系统字族列表、离线字体声明、角色字重/字号/字距与后备，成为字体方案/资源数据 | 保留基于已解析字体角色的 CSS 输出；字体路径与实际字节读取由 Host 资源适配器负责，删除写死的字体值与终层默认覆盖 |
 | [palette.ts](../../packages/design-system/src/palette.ts) | 面、字色、操作/状态、形状、抬升和动效值，成为 Soft Workbench/Folio 皮肤文件 | 组件仍使用受支持的语义变量；令牌渲染读已解析定义，不保留第二份常量表 |
-| [visual-foundation.ts](../../packages/design-system/src/visual-foundation.ts)、[page-assets.ts](../../apps/workbench/src/page-assets.ts) | 现行风格的值与可定制规则归皮肤/共同规格 | 保留一次结构、响应式、交互与可访问性样式；收敛多套旧皮肤和重复 Coss/Primitive/Typeface/终层拼接，不追加另一张完整主题表 |
+| [visual-foundation.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/design-system/src/visual-foundation.ts)、[page-assets.ts](../../apps/workbench/src/page-assets.ts) | 现行风格的值与可定制规则归皮肤/共同规格 | 保留一次结构、响应式、交互与可访问性样式；收敛多套旧皮肤和重复 Coss/Primitive/Typeface/终层拼接，不追加另一张完整主题表 |
 | `packages/design-system/src/plugin-components.ts`（已删除）、原语目录（已移除路径 `packages/design-system/src/primitives/catalog.ts`） | 名称/说明的消息引用、分组、能力、状态/变体、可定制属性与标本描述，归同一个共同规格文件 | 保留组件 kind 到真实实现、标本操作到可信函数的绑定；Builder 的组件列表由文件投影，不再单独维护元数据数组 |
 | [i18n.ts](../../apps/workbench/src/i18n.ts)、[起草时的 EN 词典](https://github.com/molis-ai/molis-work/blob/9da1808334da/apps/workbench/src/i18n/en.ts) | 中文/英文文案改为按主人组织的语言 JSON | 语言匹配、完整消息参数处理与格式化成为 SDK 纯工具；Host 保留请求级语言上下文，Workbench 使用可更新文字绑定，删除集中 import 词典与中文原文查表 |
 | [preferences.ts](../../packages/design-system/src/preferences.ts)、[语言路由](../../apps/local-host/src/web-server.ts) | Home 级皮肤/字体选择单独保存；设备明暗/密度/终端偏好保留；语言偏好仍属入口 | 替换为读取同一快照的启动与更新控制器；语言切换改为更新偏好及当前 DOM，保留无 JS 的站内跳转入口，正常有 JS 路径不跳转 |
@@ -174,11 +174,11 @@ Home/interface/
   drafts/<draft-id>/<revision>.json       用户/助理草稿修订，state 指向当前版
 ```
 
-内置资源随包声明的 `files` 和发行物资源描述发布；Host 从公开资源描述定位，不从另一包 `src/` 猜路径，也不扫描全仓或磁盘字体目录。复用 [安装器](../../apps/local-host/src/installer/home-release.ts) 的依赖文件复制机制，验证干净安装后文件仍在，而非只在源码树运行。
+内置资源随包声明的 `files` 和发行物资源描述发布；Host 从公开资源描述定位，不从另一包 `src/` 猜路径，也不扫描全仓或磁盘字体目录。复用 [安装器](../../horizontal/installer/src/home-release.ts) 的依赖文件复制机制，验证干净安装后文件仍在，而非只在源码树运行。
 
 用户和助理编辑草稿/导出工作文件；保存为受管版本后保持该版本不变。手工编辑外部文件并重新加载时，owner 分配新 revision，不要求用户手算版本；已应用版本及其资源继续可恢复。`state.json` 管已提交库成员、版本引用和必要操作结果，文件管定义正文；目录中“存在一个版本文件”不能单独证明它已提交。它不复制令牌/译文，也不再建第二份目录索引。
 
-采用“先准备不可变版本/资源，最后原子提交 state”的写入点；保存只加入库成员，应用才修改选择，草稿修订也只在提交时推进对应引用。不能先覆盖旧草稿/正式文件正文，再等待提交 state。多个异步调用会在同一进程交错，单一宿主本身不能防止丢失更新。长时间解析、字体和浏览器工作在提交之外；`beforeEffect()` 返回后，短提交中同步重读 state，先核对原请求及同键输入，再检查新写入所需版本，合并变更后用 Storage 公开的 [atomicWriteFileSync](../../packages/storage/src/adapters/atomic-write.ts) 原子替换。该段不再 await，不另造文件事务、跨进程锁或任务调度器。
+采用“先准备不可变版本/资源，最后原子提交 state”的写入点；保存只加入库成员，应用才修改选择，草稿修订也只在提交时推进对应引用。不能先覆盖旧草稿/正式文件正文，再等待提交 state。多个异步调用会在同一进程交错，单一宿主本身不能防止丢失更新。长时间解析、字体和浏览器工作在提交之外；`beforeEffect()` 返回后，短提交中同步重读 state，先核对原请求及同键输入，再检查新写入所需版本，合并变更后用 Storage 公开的 [atomicWriteFileSync](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/storage/src/adapters/atomic-write.ts) 原子替换。该段不再 await，不另造文件事务、跨进程锁或任务调度器。
 
 内部提交版本、外观选择版本和每个草稿版本分开：保存别的草稿不让当前外观的 expected revision 冲突，通知只发布真正变动的维度。幂等结果按可信操作者、操作和 request_id 隔离，校对同键输入；它与库/选择效果同次提交，动作诊断日志不能替代它。只保留复用结果、撤销和未决任务需要的引用，不复制模型轮次、截图或调用日志。
 
@@ -308,7 +308,7 @@ Host 尚未启动时，原生启动/恢复提示读取随发行物从同一 owne
 
 **⑦ 结果摘要**
 
-- 现行 `ActionResultView`（[action-result.ts](../../packages/contracts/src/platform/action-result.ts)）有 `summary`、`title_pointer`、`text_pointer`、`link`，只有标量变成可见文字。⑦ 加一个数量指针：指向数字就取数字，指向数组就取长度，别的类型或取不到时不出这一句。摘要文字用 ⑥ 的键（`action.<capability_id>.summary`，带 `{count}` 与复数写法），默认原文留在声明里。
+- 现行 `ActionResultView`（[action-result.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/contracts/src/platform/action-result.ts)）有 `summary`、`title_pointer`、`text_pointer`、`link`，只有标量变成可见文字。⑦ 加一个数量指针：指向数字就取数字，指向数组就取长度，别的类型或取不到时不出这一句。摘要文字用 ⑥ 的键（`action.<capability_id>.summary`，带 `{count}` 与复数写法），默认原文留在声明里。
 - `result_view` 只是展示声明，不是输出 schema：加数量指针不改输出、不升动作版本；动作合同快照里如有这一列，按快照规则刷新。
 - 摘要随原执行保存（`ActionResultPresentation` 现行做法：存当时的有界快照，不按新的 provider 重算），但存的是键、参数与默认原文，显示时按当前语言成句，切换语言不改保存的事实。
 - 首批 Coding、Pages、Todo、Files：先列各自写入类动作的输出里哪个字段是「改了几项」，没有现成字段的不硬造指针，记为缺口交给主人。

@@ -2,7 +2,7 @@
 
 # 前端质感与动线走查（W2-18，系统整理要求 §9）
 
-状态：走查记录，**§9 的检查只做了一部分**（2026-10-09，main `11878059`）；逐条做到哪一步见 §6，没做的另排一片；本文只读代码、不改代码。图都是这次在真实页面上操作截的，放在 [evidence/flow-walk/](evidence/flow-walk/)，下面用「截图 NN」指它们。
+状态：走查记录，**§9 的检查只做了一部分**（2026-10-09，main `11878059`）；逐条做到哪一步见 §6，没做的另排一片；本文只读代码、不改代码。图都是这次在真实页面上操作截的，放在 [evidence/flow-walk/](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk)，下面用「截图 NN」指它们。
 
 任务要求：`docs/prompts/repository-systematic-review.md` §9（以真实页面和操作判断，不以「能打开、能点击」为完成标准；按用户路径验证：找到功能、理解用途、完成前置条件、开始操作、确认结果、继续下一步；检查首次引导、空状态、配置或授权完成后能否回到原任务；跨页面保留项目、选择与草稿；加载、空、失败、部分成功、无权限、离线；闪烁、跳动、输入丢失、重复提交；窄屏、长文本、焦点、键盘、基本可访问性）。判断依据是 `DESIGN.md`（本文引它的几条：Plugin stage、Toasts, alerts and empty states、Focus and accessibility 三节）。路线上的位置见 [roadmap-2026-10-07.md](roadmap-2026-10-07.md) 的 W2-18 与「覆盖缺口」一节（「其余页面的质感审查待做」是 [spec.md](spec.md) §9.2 的原话）。同一片的另外两份产出：[逐插件结论](plugin-conclusions.md)、[AI 入口清单](ai-entry-inventory.md)。
 
@@ -29,17 +29,17 @@
 
 ### 2.1 到达与选项目（截图 01、02）
 
-![截图 01](evidence/flow-walk/01-arrival-chooser.jpg)
+![截图 01](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/01-arrival-chooser.jpg)
 
 选择页：左边个人空间与按最近打开排序的项目，右边是所选项目的简介卡（「目标进行中」、一句描述缺失时写「还没有项目描述。进入项目后，在项目设置里补一句它要做什么」）、当前目标和进度条、「接下来」「最近」；底部「进入项目 ↵」「新建项目」，输入框可以直接问进展。项目首页（截图 02）是「今天的工作」：本周日条、焦点 Goal 卡「继续这个目标」、快捷入口（Goals、Inbox、Feed）、「推进一个目标 / 写一份文档 / 记下一点灵感 / 浏览更多工具」四个起点。
 
 好：一屏放下、主操作唯一、空的地方都用一句话说明。没发现问题。
 
-![截图 02](evidence/flow-walk/02-project-home.jpg)
+![截图 02](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/02-project-home.jpg)
 
 ### 2.2 找到并加入一个插件（截图 03）
 
-![截图 03](evidence/flow-walk/03-plugin-picker.jpg)
+![截图 03](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/03-plugin-picker.jpg)
 
 底栏左边的插件选择器：顶上是搜索、插件市场与创作台，下面按「推进、写与做、个人、研究、编码、更多」六组列出 24 个插件，每个一句话说明，右边是「常驻 Dock」和「移除」。
 
@@ -47,85 +47,85 @@
 
 ### 2.3 新建一个 Goal（截图 04）
 
-![截图 04](evidence/flow-walk/04-goals-new-dialog.jpg)
+![截图 04](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/04-goals-new-dialog.jpg)
 
 对话框只有一个必填：「你想让什么变成现实？」，说明与「补充说明、归属与优先级」折叠，右下角「创建 Goal」，左下角给出 ⌘↵。同一个 Goal 连点两次创建按钮只建一条。好；没发现问题。
 
 ### 2.4 记一件待办（截图 09）
 
-![截图 09](evidence/flow-walk/09-todo-after-add.jpg)
+![截图 09](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/09-todo-after-add.jpg)
 
 输入「明天前给王总回电话」，输入时就显示「截止 明天」（不靠模型），点「记下」，提示条写「已记下「给王总回电话」，在“即将到期”里 [撤销]」，「即将到期」页签出现计数 1。好：有撤销、位置有交代、双击不重复。问题（V-3）：记下之后停在「今天」视图的空状态（「今天没有要处理的事」），新条目在另一个页签，提示条没有「去看」的一步；第一次用的人会先以为没记上。
 
 ### 2.5 写一份文稿，存成成果，再搜到它（截图 10–13）
 
-![截图 10](evidence/flow-walk/10-pages-selection-context-bar.jpg)
+![截图 10](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/10-pages-selection-context-bar.jpg)
 
 新建文档、写标题与一句话、全选：选区上方是格式条（B、I、U、S、代码、H1–H3、列表、清单、颜色、链接、评论、AI），底部是情境条「拆成目标步骤（Goals）/ 记下灵光 / 记成待办 / 更多 / 按规则」。点「更多」：
 
-![截图 11](evidence/flow-walk/11-pages-writing-commands-no-model.jpg)
+![截图 11](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/11-pages-writing-commands-no-model.jpg)
 
 「全部操作」里 Goals 与灵光的动作可点，Pages 的 17 个写作命令灰着，每一条都写「请先配置文字模型，再使用写作助手」。好：看得见、点不了、说得清原因。问题：灰色项的标签被原因文字挤成逐字换行（「解/释」「提出反/例」）（E-10）；左栏还留着我之前「新建」后马上返回留下的「未命名文档」（E-9）。点「存为固定版本」后：
 
-![截图 12](evidence/flow-walk/12-artifacts-after-pin.jpg)
+![截图 12](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/12-artifacts-after-pin.jpg)
 
 成果里出现「文档 · 周报草稿 v1 可用」。再用 ⌘K 搜「周报」：
 
-![截图 13](evidence/flow-walk/13-search-artifact-summary.jpg)
+![截图 13](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/13-search-artifact-summary.jpg)
 
 两个结果，Pages 的摘要是正文，成果的摘要是「…8a4cf60-5069-4cf5-aab8-a313f6f607ae 周报草稿」，露出了内部 id（E-4）。动线本身通：写、固定、被搜到、在成果里。
 
 ### 2.6 没有模型的助理，以及去配模型（截图 14–16）
 
-![截图 14](evidence/flow-walk/14-assistant-no-model.jpg)
+![截图 14](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/14-assistant-no-model.jpg)
 
 发送「帮我总结一下这个项目目前的进展」：助理面板打开，卡片「尚未开始」，右侧「出了问题：还没有配置可用的模型，助理无法开始工作。输入已保留」，按钮「打开模型设置」；底栏的输入原样保留。好：原因具体、输入不丢、出路一步。
 
-![截图 15](evidence/flow-walk/15-settings-models-empty.jpg)
+![截图 15](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/15-settings-models-empty.jpg)
 
 设置的「模型设置」：说明「管理自定义模型供应商，配置后可在聊天时选择使用」，列表只有一行「还没有配置供应商」，右上「添加供应商」。
 
-![截图 16](evidence/flow-walk/16-settings-add-provider.jpg)
+![截图 16](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/16-settings-add-provider.jpg)
 
 点开是空表：名称、Base URL、API 格式（默认 Anthropic Messages）、连接、API Key（「只保存在本机，保存后不再显示」）、模型列表（「还没有添加模型」）、保存配置。没有预设、没有示例、没有「测试连通」。V-1：这是 §1 第 3 条。另外「配置完成后能否回到原任务」没有走通：我没有真实密钥可填 [未验证]；助理的输入保留与「打开模型设置」链接是对的，回来后是否自动续上没有测。
 
 ### 2.7 建一个定时任务（截图 17）
 
-![截图 17](evidence/flow-walk/17-schedule-created-without-runtime.jpg)
+![截图 17](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/17-schedule-created-without-runtime.jpg)
 
 对话框三个字段：标题、说明（「到点后 Agent 会读这段说明，然后在这条对话里回复。默认只读。要改文件会进现有审核队列」）、每天几点（「按这台电脑的本地时间。本地服务没开时闹钟不响」）。创建后任务显示「已启用 · 每天 09:00 · 下次 10月9日 09:00」。好：诚实地写了「服务没开不响」。问题（K-2）：没有模型、项目没绑定工作区，创建仍然成功并显示已启用，缺什么到点才暴露（`schedule-task-runner.ts:33`、`:38`；这是 10-09 的所见，#365 之后新建对话框会提示缺文字模型或工作区、仍可创建，抛错现在在 `:54`、`:59`）；也没有「立即跑一次」来验证。底栏上还留着助理失败后保留的那句话和芯片，跟着人到了这个页面。
 
 ### 2.8 炼金术士：没有模型时（截图 18）
 
-![截图 18](evidence/flow-walk/18-alchemist-no-model-failed.jpg)
+![截图 18](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/18-alchemist-no-model-failed.jpg)
 
 新建方向「给独立开发者做一个帮助整理用户访谈结论的小工具」，点「保存并炼化」：方向保存，卡片显示「失败 · Prologue · 等待执行」，下面一条「这次炼化未完成，方向已保存。检查模型后可重新炼化。RUNTIME_NOT_CONFIGURED」，顶部另有写得好的「还没有可用模型。连接模型后再炼化，已写的方向不会丢失。[打开模型设置]」。好：方向没丢。问题（E-7）：卡片里露出内部名与原码，提交前按钮没有任何「没有模型」的预告。
 
 ### 2.9 工作流程：从示例开始（截图 19）
 
-![截图 19](evidence/flow-walk/19-workflow-example-no-model.jpg)
+![截图 19](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/19-workflow-example-no-model.jpg)
 
 空状态给了一条示例链「Feed — 手动 — Inbox — AI — Pages」和「用这个例子新建」；建好后编辑器列出九个可串的插件，衔接处写「1 段还没接上：Inbox → Pages（还没有可用的文字模型）」，「开始一次」点开后写「Feed 里还没有可以开始的内容」并把「开始」置灰。好：每个阻塞都说在哪、为什么。
 
 ### 2.10 图片：第一次使用（截图 20）
 
-![截图 20](evidence/flow-walk/20-images-first-use.jpg)
+![截图 20](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/20-images-first-use.jpg)
 
 「把想法变成图片」页：「先连接一个生图服务。密钥加密保存在这台电脑，配置可跨项目使用。」和「连接生图服务」。好；真实厂商生成没测（BL-046）。
 
 ### 2.11 示例项目的 Feed（截图 23）
 
-![截图 23](evidence/flow-walk/23-feed-demo-fallback.jpg)
+![截图 23](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/23-feed-demo-fallback.jpg)
 
 示例项目的 Feed 本来有种子写好的真实消息；我把消息清掉之后，页面凭空补出三条（「GitHub · adeptify」「Gmail · product@adeptify.ai」「RSS · Latent Space」，日期是 8 月 29 日），每条详情里有一句「演示动作只改变当前页面状态，不会连接账号、写入数据库或启动后台任务」。这是 E-3：客户端里的演示前端。普通用户项目走不到；示例项目走不走得到取决于有没有消息。
 
 ### 2.12 窄屏（截图 21、22）
 
-![截图 21](evidence/flow-walk/21-narrow-todo.jpg)
+![截图 21](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/21-narrow-todo.jpg)
 
 390 宽，8 个页面（首页、待办、Pages、Goals、Inbox、Feed、Schedule、Shelf）都没有页面级横向滚动。问题（V-4）：待办的视图页签最后一个被裁成「已完」；
 
-![截图 22](evidence/flow-walk/22-narrow-goals.jpg)
+![截图 22](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/repository-anti-corruption/evidence/flow-walk/22-narrow-goals.jpg)
 
 Goals 列表的标题被截断可以接受，但每行右侧的进度条被视口右缘切掉，像是溢出的线。触控目标度量见 §4。
 

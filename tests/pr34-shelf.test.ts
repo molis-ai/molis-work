@@ -379,18 +379,22 @@ test("the redaction confirmation updates the visible scope for the default and e
     page.pending = { recipe: "redact", option: button.default_choice, shortcut: null };
     const { realm } = makeRealm(doc, async () => ({}));
     const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale), shippedPagePack("shelf", locale)]);
+    const all = text("shelf.recipe.redact.scope.all");
+    const ids = text("shelf.recipe.redact.scope.ids");
+    const contact = text("shelf.recipe.redact.scope.contact");
+    assert.equal(new Set([all, ids, contact]).size, 3, `${locale}: each redaction choice has distinct scope copy`);
     Object.assign(realm, { t: Object.assign(text, { text }) });
     const { fillConfirm } = await loadShelfModule<{ fillConfirm(p: typeof page): void }>("confirm", realm);
     fillConfirm(page);
     const radios = seg.querySelectorAll('button[role="radio"][data-shelf-choice-id]');
     assert.equal(page.pending.option, "all");
-    assert.ok(scope.textContent.includes(text("shelf.recipe.redact.scope.all")), scope.textContent);
+    assert.equal(scope.textContent, all);
     await radios[2]!.dispatch(pressed("keydown", { key: "ArrowLeft" }));
     assert.equal(page.pending.option, "ids");
-    assert.ok(scope.textContent.includes(text("shelf.recipe.redact.scope.ids")), scope.textContent);
+    assert.equal(scope.textContent, ids);
     await radios[1]!.dispatch(pressed("keydown", { key: "Home" }));
     assert.equal(page.pending.option, "contact");
-    assert.ok(scope.textContent.includes(text("shelf.recipe.redact.scope.contact")), scope.textContent);
+    assert.equal(scope.textContent, contact);
   }
 });
 

@@ -175,7 +175,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 
 ### 5.2 未受信插件的硬规则（声明是数据，不是代码）
 
-1. **校验不执行入口**：安装、`validate`、预览只读 Manifest，沿用 [validate.ts](../../tooling/plugin-cli/src/validate.ts) 头注释的规矩。
+1. **校验不执行入口**：安装、打包校验与预览只读 Manifest。打包校验见 [validatePluginManifestFile](../../tooling/plugin-cli/src/pack.ts)。
 2. **有上限**：每插件机器数、每机器状态数/转换数、id 与标签长度有界；超限在解析时拒绝，不崩宿主。
 3. **命名空间**：`machine_id` 必须以 `<plugin_id>.` 开头；`platform.` 保留；同一插件内不重复，挡住伪装/遮蔽。
 4. **声明不产生权限**：只是元数据；迁移仍是普通写动作，照常受 grant 与动作授权约束。

@@ -1,16 +1,8 @@
 # 四形态实件标本 · B
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/intelligent-surfaces-forms/specimens)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：第 15 批设计准备，可打开操作；沿用 2026-11-03／11-04 已定 B。未接产品 renderer、组合服务、真实 Home 或动作，不代表组件板、产品或用户验收完成。需求沿 [智能呈现 §13–16](../../../../../specs/intelligent-surfaces/spec.md) 和 [共用控件合同 §7](../../../../../specs/shared-sources-and-surfaces/spec.md)。
-
-## 打开
-
-从仓库根目录：
-
-```sh
-python3 -m http.server 4418 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 [标本](http://127.0.0.1:4418/intelligent-surfaces-forms/specimens/)。也支持 `?lang=en&theme=dark&long=1&state=stale`。上方控制区明确属于标本：切换十种状态、四处位置、中英文、深浅、长标题；不保留业务状态，不调用网关，不等待后伪造成功回执。
 
 ## 真实复用与新增组合
 
@@ -26,14 +18,6 @@ python3 -m http.server 4418 --bind 127.0.0.1 --directory docs/design
 
 `build.mjs` 从当前 design-system 的 `overlay.ts` 取 `renderPreviewCard`、`renderSheet`，从 `catalog-patterns.ts` 取真实组件板样式，生成 `parts.generated.js`，不改共用 kit。字体角色值从同一 `resources/fonts/system-sans.json` 读取，填入已有 weight/tracking 变量；不新增 token。目前基线没有字号语义变量，因此组合文字继承页面字号，字号只留在标本外框标题上。
 
-已有依赖时：
-
-```sh
-node docs/design/intelligent-surfaces-forms/specimens/build.mjs
-```
-
-无依赖的设计工作树可显式借用已安装工具：`SPECIMEN_TOOL_ROOT=/path/to/installed/worktree`。它只借 esbuild 和检查用公共 test-kit，渲染源码仍从当前工作树读取；本轮没有安装或构建产品。
-
 ## 状态和操作边界
 
 - 普通、进行中、要决定、要验收、失败、部分完成、旧值、无权查看、已删除、首次读取失败均可选择。同一对象从一份示例值生成四形态和位置样例。
@@ -46,11 +30,6 @@ node docs/design/intelligent-surfaces-forms/specimens/build.mjs
 ## 检查证据
 
 2026-11-08，通过公共 test-kit、独立 `~/.local/bin/molis-test-browser`、独立临时 profile、机器 browser 槽运行一个串行检查脚本；结束关闭本次浏览器并删除 profile。只检查本目录静态标本，无全量或产品测试。
-
-```sh
-node scripts/machine-slot.mjs run browser --label 'batch15 static specimens' -- \
-  node docs/design/intelligent-surfaces-forms/specimens/check.mjs
-```
 
 驱动可同样用 `SPECIMEN_TOOL_ROOT` 指向已有依赖的工作树；服务端口不同则设置 `SPECIMEN_URL`。
 

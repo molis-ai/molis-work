@@ -1832,15 +1832,17 @@ test("MLC-06 opening two linked objects with the same id stays with each selecte
   ]);
 });
 
-for (const renamed of [false, true]) {
-  test("MLC-06 adding a message to a new matter keeps the name through a failed write, renamed=" + renamed, async t => {
+for (const retry of ["same name", "renamed", "already created"]) {
+  test("MLC-06 adding a message to a new matter after a lost reply, " + retry, async t => {
+    const renamed = retry === "renamed";
     const subject = { kind: "discussion_message", id: "message" };
     const pending = Promise.withResolvers<unknown>();
     const writes: { path: string; body: Record<string, unknown> }[] = [];
     const { matters, errors, undo } = await matterPage(t, async (path, body) => {
       writes.push({ path, body });
       if (writes.length === 1) return pending.promise;
-      return { targets: [{ kind: "work_item", id: "made" }], undo: [{ of: "made", item_id: "made", group_id: "g", held: [subject] }] };
+      const targets = [{ kind: "work_item", id: "made" }];
+      return retry === "already created" ? { targets } : { targets, undo: [{ of: "made", item_id: "made", group_id: "g", held: [subject] }] };
     });
     const from = doc.createElement("button");
     doc.body.append(from);
@@ -1872,6 +1874,11 @@ for (const renamed of [false, true]) {
       { path: "/api/mainline/holds/create", body: { subject, name: value.trim(), request_id: request } },
       { path: "/api/mainline/holds/create", body: { subject, name, request_id: next } },
     ]);
+    if (retry === "already created") {
+      assert.equal(errors.at(-1), sdkUi.t.text("workbench.discussion.in-matter", { name }));
+      assert.equal(undo.length, 0);
+      return;
+    }
     assert.equal(undo[0]?.message, sdkUi.t.text("workbench.discussion.put-in-named", { name }));
     undo[0]!.run();
     await flush();

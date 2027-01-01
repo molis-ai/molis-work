@@ -1,11 +1,11 @@
 {
-  "revision": "17f3866c10749126bfec5b20b12f6fb11fad0755",
-  "generatedAt": "2027-01-01T13:28:04Z",
+  "revision": "932fea5259f11e023eb4379670b4bd642330f9e5",
+  "generatedAt": "2027-01-01T13:33:33Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 5,
-    "ready": 3,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,7 +13,6 @@
   "groups": {
     "active": [
       "114-4",
-      "116-5",
       "117-6",
       "118-6"
     ],
@@ -27,6 +26,7 @@
     "ready": [
       "57",
       "115-7",
+      "116-5",
       "120-4"
     ],
     "design": [],
@@ -6586,6 +6586,7 @@
       "prs": [
         "4093",
         "4771",
+        "4879",
         "5040"
       ],
       "openPrs": [
@@ -6593,7 +6594,7 @@
       ],
       "parts": [],
       "who": "",
-      "note": "创作台评测集八题、分开判定、评测页「制作插件」一组；顺带修沙箱报错位置与 QA 换语言。剩本人试用与桌面版。 另有对应的开放 PR。",
+      "note": "创作台评测集八题、分开判定、评测页「制作插件」一组；顺带修沙箱报错位置与 QA 换语言。剩本人试用与桌面版。；#4879 插件操作默认向助理开放（决定 155），创作台要求、构建提醒、样例与手册同步。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6997,20 +6998,18 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4852",
         "4954"
       ],
-      "openPrs": [
-        "4954"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4954 lane/116-5-deepseek-key。此前评测、走查和查出的问题都做完；还差本人试用签认。",
+      "who": "",
+      "note": "评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9209,7 +9208,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/17f3866c10749126bfec5b20b12f6fb11fad0755/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/932fea5259f11e023eb4379670b4bd642330f9e5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10178,14 +10177,6 @@
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
     {
-      "number": 4879,
-      "title": "插件的操作默认向助理开放，只给本人用才要写明（决定 155）"
-    },
-    {
-      "number": 4944,
-      "title": "把旁问回答带进对话时，保留下一句未发的问题"
-    },
-    {
       "number": 4960,
       "title": "全仓文案与三语本地化第四轮审校：84 组词典、原生/外部表面、术语规范与测试同步"
     },
@@ -10228,14 +10219,6 @@
     {
       "number": 5017,
       "title": "讨论摘录测试等撤销按钮可见再点击，分别核实拖放和键盘撤销"
-    },
-    {
-      "number": 5022,
-      "title": "修 main 红用例：等待接入时存草稿不算变化，用例跟上 #4955"
-    },
-    {
-      "number": 5026,
-      "title": "编写代码切换对话后，「标为优先」只改当前对话"
     },
     {
       "number": 5027,

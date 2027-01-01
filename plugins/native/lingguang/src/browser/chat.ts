@@ -414,7 +414,7 @@ export function installMaterial(page: LingguangPage): void {
     const issues = reading.partial && reading.issues && reading.issues.length
       ? uiText.text("lingguang.reading.issues", { issues: listArg(reading.issues) }) : "";
     const body = [reading.text, origin, issues].filter(Boolean).join("\n\n");
-    if (await page.createSpark(opening, { title: reading.title || fallbackTitle, body }) && reading.partial) page.showNote(uiText.text("lingguang.reading.partial"));
+    await page.createSpark(opening, { title: reading.title || fallbackTitle, body, partial: reading.partial });
   };
 
   el.fileInput.addEventListener("change", () => {

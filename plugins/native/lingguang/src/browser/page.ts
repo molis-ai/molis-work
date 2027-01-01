@@ -147,7 +147,7 @@ export interface LingguangPage {
   restoreReading(): void;
   /** A later selection, including a trip back to the same view, supersedes a delayed opening. */
   beginOpening(view: "create" | "brainstorm"): Opening;
-  createSpark(opening: Opening, reading?: { title: string; body: string }): Promise<boolean>;
+  createSpark(opening: Opening, reading?: { title: string; body: string; partial?: boolean }): Promise<void>;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;

@@ -560,10 +560,8 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     afterWrite.resolve();
     await settleMicro();
     assert.equal(newPosts(), 1);
-    assert.equal(note.hidden, true, "the list read failed, the write did not");
-    const rows = parts.get("[data-form-rows]")!;
-    assert.equal(rows.children[0]?.getAttribute("role"), "alert");
-    assert.equal(parts.get("[data-form-empty]")!.hidden, true);
+    assert.equal(note.hidden, false);
+    assert.ok(note.children.some(child => child.dataset.refreshList !== undefined), "retry the read in the open form");
     holdReadC.resolve({ form: formC });
     await settleMicro();
     assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
@@ -572,6 +570,9 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     await bench.listeners.click?.({ target: backBtn });
     await settleMicro();
     assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true);
+    const rows = parts.get("[data-form-rows]")!;
+    assert.equal(rows.children[0]?.getAttribute("role"), "alert");
+    assert.equal(parts.get("[data-form-empty]")!.hidden, true);
     const useRecovery = async (button: Node, step: string) => {
       assert.equal(button.getAttribute("data-molis-failure-step"), step);
       button.closest = selector => selector === "[data-molis-failure-step]" ? button : null;

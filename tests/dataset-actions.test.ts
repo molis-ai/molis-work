@@ -1043,8 +1043,10 @@ for (const failedRead of ["/datasets", "/rows", "/versions"]) {
     assert.ok(f.bench.querySelector('[data-molis-call-id="new-table-read"]'));
     if (failedRead === "/datasets") {
       assert.equal(f.find("stage-workspace").hidden, false);
-      assert.ok(f.find("note").hidden);
-      f.bench.querySelector("[data-dataset-rows] .mw-empty > button")!.click();
+      assert.equal(f.find("note").hidden, false);
+      const retry = f.find("note").querySelector("[data-refresh-list]");
+      assert.ok(retry && "onclick" in retry && typeof retry.onclick === "function");
+      await retry.onclick();
       await f.wait(() => !!f.entry(id), "directory read again");
     } else {
       const message = f.bench.querySelector(failedRead === "/rows" ? "[data-dataset-open-error]" : "[data-dataset-note]")!;

@@ -218,16 +218,16 @@ for (const change of [{ id: "next" }, { project_id: "q" }]) test("a selection re
 test("an edit made while entering the materials review keeps the wish and the chosen source on the first step", async t => {
   const view = round(t, "en", false), wait = Promise.withResolvers<void>();
   view.selection.journey!.sources = [{ kind: "browser", selected: true, text: "A local excerpt" }];
-  view.api.save = async () => { if (view.saved.length === 2) await wait.promise; };
+  view.api.save = async () => { if (view.saved.length === 1) await wait.promise; };
   view.type(first); view.begin(); await setImmediate();
-  assert.equal(view.saved.length, 2);
+  assert.deepEqual(view.saved, [first]);
   view.type(later);
   wait.resolve(); await setImmediate();
   assert.equal(view.sent.length, 0);
   assert.equal(view.page.at, "ask");
   assert.equal(view.selection.journey?.previewed, false);
   assert.equal(view.selection.source("browser")?.text, "A local excerpt");
-  assert.equal(view.saved.at(-1), later);
+  assert.deepEqual(view.saved, [first, later]);
   view.begin(); await setImmediate();
   assert.equal(view.page.at, "materials");
   assert.equal(view.sent.length, 0);
@@ -246,7 +246,7 @@ for (const locale of ["zh", "en", "ja"]) test("only Retry repeats the unconfirme
   assert.equal(view.sent.length, 1);
   assert.ok(view.sent[0]?.request_id);
   view.click({ action: "again" }); view.click({ action: "again" }); await setImmediate();
-  assert.deepEqual(view.sent, Array(2).fill({ text: first, request_id: view.sent[0].request_id }));
+  assert.deepEqual(view.sent, Array(2).fill({ text: first, request_id: view.sent[0].request_id, purpose: true }));
   wait.resolve(opened); await setImmediate();
   assert.equal(view.page.error, "");
   assert.equal(view.selection.journey?.wish, first);

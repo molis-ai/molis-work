@@ -61,7 +61,11 @@ async function createTable(page: DatasetPage): Promise<void> {
     if (seq !== page.s.editorSeq) return;
     const filling = page.fillEditor(table, dataset.version), opened = page.s.editorSeq;
     await filling.catch(error => { if (opened === page.s.editorSeq) failed(error); });
-  }, () => page.scope.alive ? page.loadList().catch(page.listFailed) : Promise.resolve(), page.el.note, result => page.s.selected?.id === result.dataset.id);
+  }, async () => {
+    if (!page.scope.alive) return;
+    try { await page.loadList(); }
+    catch (error) { page.listFailed(error); throw error; }
+  }, page.el.note, result => page.scope.alive && page.s.selected?.id === result.dataset.id);
 }
 
 async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {

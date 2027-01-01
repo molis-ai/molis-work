@@ -9,7 +9,7 @@ import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
   addOptionRow, assist, bringIn, clearCopyMark, closeEditor, editQuestion, fillEditor, fillOptions, formList,
-  loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
+  loadList, paintModel, questionsFromDom, queueSave, readDirectory, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
@@ -167,7 +167,7 @@ const COMMANDS: readonly Command[] = [
         setTab(page, "editor");
         fillEditor(page, opened, payload.form.version);
         placed({ verb: "created", title: formTitle(opened), object: { kind: "form", id: opened.id } });
-      }, () => loadList(page), page.note, result => page.host.scope.alive && page.sel?.id === result.form.id);
+      }, () => readDirectory(page), page.note, result => page.host.scope.alive && page.sel?.id === result.form.id);
     },
   },
   {
@@ -195,7 +195,7 @@ const COMMANDS: readonly Command[] = [
     anywhere: true, unchoose: true, find: on("[data-form-back]", false),
     run: backToList,
   },
-  { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
+  { anywhere: true, find: on("[data-form-more]", false), run: page => readDirectory(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
   { find: on("[data-form-results-retry]"), run: page => loadResults(page) },
   { when: "here", find: on("[data-form-report]"), run(page, found) { showReport(page, found.dataset.formReport === "each"); } },

@@ -557,6 +557,7 @@ test("Lingguang opens the created idea even when the next list read fails", asyn
   offline = true;
   await page.press("capture");
   assert.equal(page.context()?.object?.id, "S1");
+  assert.ok(page.field("note").children.some(child => child.dataset.refreshList !== undefined));
   await page.write({ body: "Stay in this idea" });
   offline = false;
   await page.press("back");

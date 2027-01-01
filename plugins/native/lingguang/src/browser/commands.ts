@@ -76,9 +76,7 @@ export function installCommands(page: LingguangPage): void {
   const { el, s, api } = page;
   const capture = async () => {
     const opening = page.beginOpening("create");
-    if (!await page.leaveEditing() || !opening.current() || !await page.createSpark(opening)) return;
-    el.titleInput.focus();
-    el.titleInput.select();
+    if (await page.leaveEditing() && opening.current()) await page.createSpark(opening);
   };
   const openInOtherPane = async () => {
     const base = s.editorBase;

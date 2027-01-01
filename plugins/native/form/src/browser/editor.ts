@@ -348,11 +348,13 @@ const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
   paintModel(page, payload.ai_available === true, payload.ai_unavailable_reason);
 };
 
-/** A refresh failure belongs to the directory. Never report a completed write as failed or retry it with the read. */
-export const loadList = (page: FormPage, more = false) => {
+export const readDirectory = (page: FormPage, more = false) =>
+  page.directory.read(() => readList(page, more, page.host.scope.signal));
+
+/** Creation and pagination show their own recovery. Other reads show failures in the directory. */
+export const loadList = (page: FormPage) => {
   const { signal } = page.host.scope;
-  const load = () => page.directory.read(() => readList(page, more, signal));
-  if (more) return load(); // Keep the pages already shown if fetching the next page fails.
+  const load = () => readDirectory(page);
   return load().catch((error: unknown) => {
     if (signal.aborted || isAbort(error)) return;
     page.one("[data-form-more]")!.hidden = true;

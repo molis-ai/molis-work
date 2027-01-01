@@ -1,5 +1,5 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbort, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, isAbort, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -306,20 +306,22 @@ export function installEditor(page: LingguangPage): void {
     return { here, current: () => here() && s.openSeq === seq && s.editorBase === editor && (view === "brainstorm" || s.editSeq === edit) };
   };
   page.createSpark = async (opening, reading) => {
-    if (!opening.here()) return false;
-    const { spark } = await page.request<{ spark: Spark }>("POST", page.api, reading ?? {});
-    if (!opening.here()) return false;
-    // The write has succeeded. A failed list read has its own retry and must not ask for a second creation.
-    await page.loadList().catch(error => { if (opening.here()) page.listFailed(error); });
-    if (!opening.here()) return false;
-    if (!reading && !s.conversation?.spark_ids.includes(spark.id)) s.fresh.set(spark.id, spark.title);
-    if (!opening.current() || s.composing) {
-      if (!reading && s.selected?.id !== spark.id && s.wantedId !== spark.id) await page.dropBlank(spark.id);
-      return false;
-    }
-    page.fillEditor(spark);
-    page.placed({ verb: "created", title: spark.title, object: { kind: "lingguang_spark", id: spark.id } });
-    return true;
+    if (!opening.here()) return;
+    const input = reading ? { title: reading.title, body: reading.body } : {};
+    await createAndOpen(() => page.request<{ spark: Spark }>("POST", page.api, input), async ({ spark }) => {
+      if (!opening.here()) return;
+      if (!reading && !s.conversation?.spark_ids.includes(spark.id)) s.fresh.set(spark.id, spark.title);
+      if (!opening.current() || s.composing) {
+        if (!reading && s.selected?.id !== spark.id && s.wantedId !== spark.id) await page.dropBlank(spark.id);
+        return;
+      }
+      page.fillEditor(spark);
+      if (!reading) { el.titleInput.focus(); el.titleInput.select(); }
+      else if (reading.partial) page.showNote(uiText.text("lingguang.reading.partial"));
+      page.placed({ verb: "created", title: spark.title, object: { kind: "lingguang_spark", id: spark.id } });
+    }, async () => {
+      if (opening.here()) await page.loadList();
+    }, el.note, ({ spark }) => opening.here() && s.selected?.id === spark.id);
   };
   // This view reuses the same fields. Save their state before a different spark or the talk takes their place.
   const positions = new Map<string, { top: number; start: number; end: number; ask: string }>();

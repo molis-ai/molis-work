@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { codingWithChild } from "./fixtures/coding-child.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { handedOut } from "./fixtures/handed-out-round.ts";
 import { LIMIT, afterWriteRound, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
 
 // 115-7: before a conversation's round ends, the platform tells the model once what its records still show of the files changed since the person last
@@ -141,7 +143,7 @@ const now = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckR
   rounds: async () => rounds.map((one, n) => ({ run_id: `r${n}`, ...(one.by_itself ? { by_itself: true as const } : {}) })),
   read: async ref => { const one = rounds[Number(ref.run_id.slice(1))]!; return { ref, frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
   children: async ref => (rounds[Number(ref.run_id.slice(1))]!.children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...child }) as AgentSubagentView),
-  checksOf: async () => childChecks.length ? { runs: childChecks as AgentCheckRun[] } : undefined,
+  childRound: async () => childChecks.length ? { checks: { runs: childChecks as AgentCheckRun[] } } : undefined, ends: async () => ({}),
 }, { session_id: "talk", run_id: `r${rounds.length - 1}` });
 
 test("what the platform goes on with is one piece of work: changed in one round and looked at in the next, and said in one is said for all", async () => {
@@ -210,4 +212,35 @@ test("a sub-task that tests in the round's own folder is seen by the round that 
   }
   assert.equal(view.phase, "completed", view.stop_reason);
   assert.deepEqual([(await adapter.subagents!.list(ref))[0]?.workspace_path, child, told(view)], [root, 2, []]);
+});
+
+/** The round's end, with every command of it allowed on the way. */
+async function over({ adapter, queue, ref }: Awaited<ReturnType<typeof handedOut>>) {
+  for (const until = Date.now() + 40_000; ; await new Promise(resolve => setTimeout(resolve, 20))) {
+    for (const review of queue.list("b", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }).catch(() => undefined);
+    const view = await adapter.read(ref);
+    if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) return view;
+    assert.ok(Date.now() < until, view.phase);
+  }
+}
+const note = (path: string) => ({ name: "write", input: { path, text: "1\n" } });
+
+test("a command of a sub-task's that did not succeed is told to the round that handed it out, by how it really ended", LIMIT, async t => {
+  const view = await over(await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "false", argv: [] } }] }));
+  assert.deepEqual([view.phase, told(view)], ["completed", [[{ what: "command", command: "false", end: 1 }]]]);
+  assert.deepEqual(told(await over(await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "true", argv: [] } }] }))), []);
+});
+
+test("what a sub-task left that the person stopped is not the round's to put right; what one left that the Host stopped is", LIMIT, async t => {
+  for (const by_person of [true, false]) {
+    // Its first change goes in and is not passed by the person's check; its second is held until it is stopped.
+    const round = await handedOut(t, { step: [note("a.txt"), note("b.txt")], checks: [
+      { display_name: "Types", when: "after-changes", command: "exit 1" },
+      { display_name: "Guard", when: "before-step", steps: "edit", command: "[ -f a.txt ] || exit 0; echo held > held.log; until [ -f .go ]; do sleep 0.05; done" }] });
+    for (const until = Date.now() + 20_000; !existsSync(join(round.project, "held.log")); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < until, "its second change is held");
+    const { subagent_id, child_run } = (await round.helper())!;
+    await round.adapter.subagents!.command!(round.ref, subagent_id, { kind: "stop", child_run: child_run!, request_id: "stop" }, { actor_id: "user", ...(by_person ? { by_person } : {}), execution: {} } as never);
+    const view = await over(round);
+    assert.deepEqual(told(view).map(items => items.map(item => [item.what, "name" in item ? item.name : ""])), by_person ? [] : [[["check", "Types"]]], by_person ? "the person" : "the Host");
+  }
 });

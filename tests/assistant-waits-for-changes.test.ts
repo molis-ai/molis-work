@@ -129,3 +129,21 @@ test("120-4 a file that is not there yet is waited for by its path: the platform
   assert.equal(judged.length, 1);
   assert.match(resumed, /workspace_file[\s\S]*out\/report\.txt/u);
 });
+
+test("120-4 another AI tool's session is waited for until it says more and stops, and one the project's AI may not read is not", { timeout: 240_000 }, async t => {
+  let refused = "", resumed = "";
+  const session = "codex:one", reads = (id: string) => watch({ waits_for: "那边有了新进展", kind: "external_session", id });
+  const c = await world(t, [reads("codex:another"), said => { refused = said; return reads(session); }, waits("Codex 那边"), "等着。", said => { resumed = said; return "那边停下了。"; }], () => assert.fail("where it stands needs no model"));
+  const { follows } = c.f.host.sessions!.service, known = follows.stands.bind(follows);
+  // No other tool runs here: only how the one session stands is written.
+  t.mock.method(follows, "stands", async (session_key: string, project_id: string) => session_key === session ? { session_key, project_id, total: 4, stopped: true, title: "修登录" } : await known(session_key, project_id));
+  await c.say("Codex 那边有新进展就告诉我。");
+  await c.stands(1, "waiting");
+  assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /not_found|not followed/iu);
+  const told = (total: number, state: string) => { runningPartitionPlatformServices(c.f.home)!.due.report(c.project.project_id, [{ subject: { plugin_uuid: "system.sessions", kind: "external_session", id: session }, state, revision: `${total}:${state}` }]); };
+  told(6, "working"); await c.quiet();
+  assert.equal((await c.waits()).length, 1);
+  told(6, "stopped"); await c.quiet();
+  await c.stands(2, "completed");
+  assert.match(resumed, /external_session[\s\S]*codex:one[\s\S]*修登录/u);
+});

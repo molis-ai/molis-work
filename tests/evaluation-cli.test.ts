@@ -77,6 +77,12 @@ test("BL-328: the CLI refuses a --json report inside the real product Home befor
   assert.equal(result.code, 2);
   assert.match(result.stderr, /REFUSED:/u);
   assert.equal(existsSync(join(fakeHome, ".molis-work")), false);
+
+  // On a disk that ignores case the same directory has other spellings.
+  const respelled = await runEvalCli(["--home", join(fakeHome, ".MOLIS-Work", "scratch")], { HOME: fakeHome, MOLIS_WORK_HOME: undefined });
+  assert.equal(respelled.code, 2);
+  assert.match(respelled.stderr, /REFUSED:/u);
+  assert.equal(existsSync(join(fakeHome, ".MOLIS-Work")), false);
 });
 
 test(

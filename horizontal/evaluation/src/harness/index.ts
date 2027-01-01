@@ -12,8 +12,9 @@ export class EvaluationHomeRefused extends Error {
   constructor(readonly path: string, why: string) { super(`REFUSED: ${path} ${why}`); }
 }
 
+// Case is folded: on a disk that ignores it, `.MOLIS-WORK` is the same directory. Where case counts, one more spelling is refused.
 const inside = (outer: string, path: string): boolean => {
-  const step = relative(outer, path);
+  const step = relative(outer.toLowerCase(), path.toLowerCase());
   return step === "" || (!step.startsWith("..") && !isAbsolute(step));
 };
 

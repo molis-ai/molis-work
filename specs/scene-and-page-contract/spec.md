@@ -492,7 +492,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | `blueprints.adoption.preview@1` | user | command（write：存一份预览记录、发 `preview_id`，沿 `plugins.install.preview` 的预览句柄） | 输入：草稿或已装的场景包、目标（新项目、某个项目、个人）、选了哪些部分、本次改了哪些值。先做主人检查（第 3 节），再输出每个部分：会新建、复用、修改、要先安装还是跳过；当前值与来源、建议值、写到哪一层；后果标记；依赖是否就绪、缺了挡哪一步；同名冲突。主人的当前值按主人一次读齐 |
 | `blueprints.adoption.apply@1` | user | command | 输入 `preview_id`、接受的 `part_id`、`request_id`。逐步调主人的动作，幂等键是 `<adoption_id>:<part_id>`；写完回读，读到才标「已生效」。电脑上没有的插件标「没有这个插件」，不装；还没连接账号的标 `needs_connection` |
 | `blueprints.adoption.read@1` | user | query | 一次采用的逐步状态：未执行、要先安装、要本人批准、已生效、失败（带主人的错误）、待核对、跳过 |
-| `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」 |
+| `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」。助理对话中的「撤销」也按逐项回执显示保留项及原因，未完成时沿用同一次撤销重试。 |
 | `blueprints.adoption.remove@1` | user | command | 从项目移除一个已采用的场景包（ONB-56）：同 `revert` 的规则，解除它拥有的配置与绑定；插件只在没有别的场景包和你自己用着时才撤出项目；稿件、待办、代码改动、你的角色都不动 |
 | `blueprints.setups.capture@1` | user | query | 把当前空间读成一套：打开的插件、改过的 Skill、角色、在项目里设过的值，以及各插件用 `adopts.offer` 给出的内容。只读不写；没读到的主人列在 `missed` |
 | `blueprints.setups.save@1` | user | command | 存一套，或按 `setup_id` 换掉、放回自己的一套，返回之前的样子用来撤销。必须有名字和至少一样东西，不收账号 |

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, setOffByItself, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -1041,4 +1041,34 @@ test("113.3 P1-03 U-01 S-15 S-43 a plugin page holding actions:delegate without 
   assert.notEqual(revoked.status, 200, "explicit deny immediately blocks further page-delegated Feed reads");
   const revokedBody = await revoked.json() as { code?: string };
   assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes(revokedBody.code ?? ""), `unexpected revoke code: ${revokedBody.code}`);
+});
+
+test("S-irreversible-callers P0-1: delegated deletes:true action passes only for interactive Agent with asks_person:true, and is refused for unattended/narrowed Agents", async t => {
+  const probe = delegateProbe("agentdeletes");
+  const s = await setup(t, [probe]);
+  const shape = { kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } as const;
+  const remove: ActionDefinition = { capability_id: "delegate.agent.remove", operation: "command", action: { ...shape, title: "Remove", description: "Remove", deletes: true, undo: { capability_id: "delegate.agent.restore", input: { id: "id" } },
+    output_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } } };
+  const restore: ActionDefinition = { capability_id: "delegate.agent.restore", operation: "command", action: { ...shape, title: "Restore", description: "Restore", input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object" } } };
+  const ran: string[] = [];
+  t.after(s.host.actionRegistry(s.project.reference).registerProvider({
+    provider: { provider_id: "agent-deletion-targets", title: "Targets", kind: "system" },
+    definitions: [remove, restore],
+    handlers: [remove, restore].map(def => ({ ...def, handle: async () => { ran.push(def.capability_id); return { id: "n1", title: "Item" }; } })),
+  }));
+  const directive: Directive = { op: "invoke", reference: { ...ref(remove), provider_id: "agent-deletion-targets" } };
+  const baseAgent: ActionCallContext = { actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" }, project_id: s.project.project_id, permissions: ["storage:private"] };
+
+  const refused = (error: unknown) => ["actions.plugin_permission", "actions.unavailable"].includes((error as { code?: string })?.code ?? "");
+  // Narrowed/non-asking Agent (no asks_person) is refused.
+  await assert.rejects(s.run(directive, baseAgent), refused);
+  // Unattended Agent (BY_ITSELF) is refused even if asks_person is passed.
+  await assert.rejects(s.run(directive, { ...baseAgent, asks_person: true, pieces_of_work: setOffByItself(undefined) }), refused);
+  assert.deepEqual(ran, []);
+
+  // Interactive Agent with host-issued asks_person passes through plugin delegation, while the plugin handler itself never sees asks_person / delegated_asks_person (S-15).
+  assert.deepEqual(await s.run(directive, { ...baseAgent, asks_person: true }), { id: "n1", title: "Item" });
+  assert.deepEqual(ran, [remove.capability_id]);
+  assert.equal(probe.seen.at(-1)?.asks_person, undefined);
+  assert.equal(probe.seen.at(-1)?.delegated_asks_person, undefined);
 });

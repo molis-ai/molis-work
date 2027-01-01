@@ -334,8 +334,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
     try {
-      const above = run && ports.agentHost.above(run.session_id), work = above && store.ofSession(WEB_ACTOR, above);
-      if (work) store.workChanged(work.work_id);
+      const seen = new Set<string>();
+      for (let at = run && ports.agentHost.above(run.session_id); at && !seen.has(at); at = ports.agentHost.above(at)) {
+        seen.add(at);
+        const work = store.ofSession(WEB_ACTOR, at) ?? store.carriedIn(WEB_ACTOR, at);
+        if (work) store.workChanged(work.work_id);
+      }
     } catch (error) { hostLog.warn("assistant", "asked_below_not_told", error, { review_id }); }
   };
   const { reviews } = ports.agentHost, stopAskedBelow = [reviews.observe(askedBelow), reviews.observeSettlement(askedBelow)];

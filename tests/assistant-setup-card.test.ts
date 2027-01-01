@@ -8,7 +8,7 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 
 const readText = pageTextForPacks("zh", chinesePagePacks());
 
-for (const after of ["stay", "stopped", "switch", "another project", "new round", "busy", "back"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+for (const after of ["stay", "stopped", "switch", "another project", "new round", "busy", "back", "undo interrupted"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
   const original = assistantViewFixtures.running;
   const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
     rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
@@ -30,16 +30,23 @@ for (const after of ["stay", "stopped", "switch", "another project", "new round"
   const parts = [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } },
     ...source.kind === "saved" ? [{ part_id: "proof", decision: "update", proposal: { kind: "skill", name: { literal: "校对" }, state: "off" } }] : []];
   let taken = false;
-  const molisWorkRequest = async (path: string, { body }: { body: { adoption_id: string; part_ids: string[] } }) => {
+  const interrupted = after === "undo interrupted";
+  const molisWorkRequest = async (path: string, { body }: { body: { adoption_id: string; request_id: string; part_ids: string[] } }) => {
     if (path.includes("?proposal=")) return { open: taken ? null : open };
     if (path.endsWith("/library") && source.kind !== "draft") return { packs: [{ source: { kind: "package", plugin_id: "other" }, part_ids: ["stage"] }, { source, part_ids: parts.map(part => part.part_id) }] };
     if (path.endsWith("/draft?id=draft")) return { draft: { blueprint: { parts } } };
     if (path.endsWith("/preview")) return { preview_id: "one", parts: parts.filter(part => body.part_ids.includes(part.part_id)) };
     if (path.endsWith("/apply")) { await apply.promise; return { adoption_id: "reserved" }; }
     if (path.endsWith("/adopt")) { taken = true; return {}; }
-    if (path.endsWith("/revert")) { reverted.push(body.adoption_id); await undo.promise; return {}; }
+    if (path.endsWith("/revert")) {
+      assert.equal(body.adoption_id, "reserved"); reverted.push(body.request_id); await undo.promise;
+      if (interrupted && reverted.length === 1) throw new Error("offline");
+      const result = interrupted ? { state: "skipped", reason: "revision_changed" } : { state: "detached" };
+      return { undo: { steps: [{ part_id: "doors", ...result }] } };
+    }
     throw new Error(path);
   };
+  molisWorkRequest.text = () => "暂时离线";
   const api = async (path: string, method: string, body: Record<string, unknown>, route = session.project.id + "/api/assistant" + path) => {
     if (path === "/works/a") { opened.push(route); if (after === "back") await read.promise; return busy ? { ...a, work: { ...a.work, state: "running" } } : a; }
     sent.push([path, method, route, body.work_id, body.goes_on_run, body.only_if_last, body.written_by, body.text]);
@@ -72,5 +79,15 @@ for (const after of ["stay", "stopped", "switch", "another project", "new round"
   assert.deepEqual(effects.slice(2), ["a", ASSISTANT_WENT_ON_EVENT]);
   assert.ok(!card.isConnected);
   await show(a); click("undo"); await show(b); undo.resolve(); await tick();
-  assert.deepEqual([reverted, effects.slice(4), card.isConnected], [["reserved"], ["a", "blueprints.adoption.revert"], false]);
+  assert.equal(card.isConnected, false);
+  await show(a);
+  if (interrupted) {
+    assert.match(card.innerHTML, /暂时离线/);
+    assert.deepEqual(effects.slice(4), []);
+    click("undo"); await tick();
+    assert.ok(card.innerHTML.includes("入场") && card.innerHTML.includes(readText("workbench.scene.revision_changed")));
+    assert.ok(!card.innerHTML.includes("data-setup-act"));
+  } else assert.ok(card.innerHTML.includes(readText("workbench.assistant-setup.undone", { title: "河岸放映会" })));
+  assert.deepEqual(reverted, interrupted ? ["reserved:revert", "reserved:revert"] : ["reserved:revert"]);
+  assert.deepEqual(effects.slice(4), ["a", "blueprints.adoption.revert"]);
 });

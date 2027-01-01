@@ -89,11 +89,11 @@
 优先利用同一提交已有的有效证据；对会改变结论的疑点，在独立工作树 + 隔离 `MOLIS_WORK_HOME`、临时数据或专用测试浏览器里执行最小定向验证。真实账号、真实模型、真机设备和对外写入严格按本轮已有授权处理：
 
 - **T0（定向快验，2-10s，免抢全局槽）**：`pnpm --filter <pkg> run build` + `node --test <test-file>`。
+- **CI / `pnpm t1` 阻断门禁清单**：统一查 [`tooling/gates/README.md`](../../../tooling/gates/README.md)（含 `health:check`、`boundary:check`、`lint:ci`、`secrets:check`、`typecheck:tests`、`check-spec-coverage.mjs --strict-refs` 及合并前快测，不在此重复列举）。
 - **按需专项核验工具（不挡日常 CI，审查对口模块时按需取证）**：
-  - 健康、类型与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（绝对阻断的 Grit 规则，清单见 `tooling/gates/README.md`）、`pnpm typecheck:tests`（零报错，已并入 `pnpm t1` 与 CI `checks`）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
-  - 界面文案与词包：`node scripts/gates/translations.mjs --missing`（缺译、参数不一致、拼出来的编号、没人读的词条都会列出并阻断）、`node scripts/audit-ui-copy.mjs --strict`（上述工具仅核结构与已知术语漂移，**不可替代**[第六分册 §2.1](06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)的真实路径与三语母语通读）；
-  - 包清单、测试分裂与验收映射：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs --strict-refs`（`stale-reference`/`duplicate-id` 分级阻断，完整报告模式不加参数）；
-  - 首屏与资源体积：`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs`、`pnpm visual:compare`。
+  - 扩展提醒与原生检查：`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
+  - 界面文案与词包：`node scripts/gates/translations.mjs --missing`、`node scripts/audit-ui-copy.mjs --strict`（仅核结构与已知术语漂移，**不可替代**[第六分册 §2.1](06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)的真实路径与三语母语通读）；
+  - 包清单、测试链路与首屏体积：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs`（完整报告模式）、`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs`、`pnpm visual:compare`。
 - **T1（整链门禁）**：`pnpm t1`（按 `AGENTS.md`、`PARALLEL-DEVELOPMENT.md` 与决定 85 取本机执行槽）。
 - **T2（14 分片全量 `full-suite.yml`）**：**本机严禁跑完整 14 分片 `T2`，日常小 PR 也不强求挂 `full-suite`**；全量结果查对应版本 GitHub CI。
 - 如实报出实际命令、结果、跳过项及环境限制；界面体验、模型效果或双设备运行只有相应真实证据才能下结论。

@@ -86,6 +86,8 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
   context: ArtifactReplicationContext,
   library: boolean,
 ): { bundle: PortableVersionBundle<R>; extras: FixedVersionExtras | undefined } {
+  context.authorize();
+  if (!context.spaceId || !context.projectId) fail("Missing trusted space or project for fixed version sync");
   const { fields: row, rest: bundleRest } = requiredObject(input, BUNDLE_FIELDS);
   if (row.format !== ARTIFACT_INLINE_ENCODING.format || row.spaceId !== context.spaceId || row.projectId !== context.projectId) fail("Fixed version format or scope mismatch");
   const { fields: identity, rest: identityRest } = requiredObject(row.identity, IDENTITY_FIELDS);
@@ -223,7 +225,6 @@ function createFixedVersionReplication<R extends FixedVersionRecord>(db: Artifac
       return result;
     },
     apply(input: unknown): void {
-      check();
       const snapshot = validate(input);
       repository.immediate(() => {
         check();
@@ -246,7 +247,6 @@ function createFixedVersionReplication<R extends FixedVersionRecord>(db: Artifac
     },
     /** Explicit person-chosen conflict resolution ("use remote", P1-09 / data-12): atomically replaces conflicting local versions with the validated remote bundle. */
     replace(input: unknown): void {
-      check();
       const snapshot = validate(input);
       repository.immediate(() => {
         check();

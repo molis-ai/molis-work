@@ -18,7 +18,7 @@ import { accountsOf, matterStands, noteEditedAccounts, toldElsewhere } from "./m
 import { createPatternBasis, patternsOn } from "./pattern-basis.js";
 import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
-import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
+import { cardMemorySpaces, sameSpaces, spaceOf, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { isSpaceClearPlan, readTask, saveTask, type SpaceClearPlan } from "./tasks.js";
 
@@ -80,7 +80,7 @@ export function createMemoryPromotion(ports: {
     const entry = request.proposed, meta = request.desired.change.meta, here = spaceOf(caller), prefs = ports.prefsIn(caller.actor_id, here);
     // What an AI keeps by itself is used only where it was said, or everywhere on a card the person has set so: anything else waits for them (decision 122 ③).
     const notes = ports.ledger.candidates(caller.actor_id), note = notes.find(one => one.candidate_id === entry.candidate_id), card = note?.card_id;
-    const spaces = !request.desired.target && card && ports.cardEverywhere(caller.actor_id, card) ? [MEMORY_EVERYWHERE] : [here];
+    const spaces = request.desired.target ? [here] : cardMemorySpaces(caller, meta?.kind, here, Boolean(card && ports.cardEverywhere(caller.actor_id, card)));
     if (caller.source_use !== "learning" || request.policy !== MEMORY_GATE_POLICY || request.version !== MEMORY_GATE_VERSION || !prefs.enabled
       || !formationAllowed(ports.prefsIn(caller.actor_id, MEMORY_EVERYWHERE), prefs) || !prefs.learn_from_work
       || !meta || !MEMORY_KINDS.includes(meta.kind as MemoryKind) || meta.source !== "auto" || !isDeepStrictEqual(meta.approved_by, { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION })

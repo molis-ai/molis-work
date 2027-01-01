@@ -18,12 +18,13 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
 type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
 
-/** One seeded project database per test; every test closes it. */
-async function withProject(prefix: string, run: (store: LocalProjectDatabase) => void | Promise<void>): Promise<void> {
+/** Only promotion links to a pre-existing goal. The other tests create their own Feed data. */
+async function withProject(prefix: string, run: (store: LocalProjectDatabase) => void | Promise<void>,
+  seed: (path: string) => void | Promise<void> = seedDemoBoard): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   try {
     const databasePath = join(directory, "molis-work.sqlite");
-    await seedDemoGoals(databasePath);
+    await seed(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try { await run(store); } finally { store.close(); }
   } finally {
@@ -127,7 +128,7 @@ test("promoting a Feed item settles every active Inbox entry of that item and ke
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:done", "source_rule:done"]);
     assert.equal(feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "CORE", "promoted").disposition, "promoted");
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:done", "source_rule:done"], "a repeat promotion leaves the settled entries settled");
-  });
+  }, seedDemoGoals);
 });
 
 test("restoring an ignored Feed item closes an entry that is still pending for it", async () => {
@@ -199,7 +200,6 @@ test("retiring a source keeps its history but closes its source-fault Inbox entr
     feed.createInboxEntry({ projectId: DEMO_PROJECT_ID, subjectType: "source_fault", subjectId: "src-f", reason: "source_fault",
       detail: { error_code: "feed_parse_failed", user_action: "fix_configuration" } });
     feed.sources.retire(DEMO_PROJECT_ID, "src-f", "retain_history");
-    // Only this source's fault: the demo project's own sample has a Gmail source waiting for authorisation.
     const faults = feed.listInboxEntries(DEMO_PROJECT_ID).filter(entry => entry.subject_type === "source_fault" && entry.subject_id === "src-f");
     assert.deepEqual(faults.map(entry => `${entry.subject_id}:${entry.status}`), ["src-f:dismissed"], "a retired source can never sync, so its fault is no longer pending");
     assert.deepEqual(entriesOf(feed, kept.item.item_id), ["source_rule:open"], "retained items keep their own Inbox references");

@@ -503,25 +503,28 @@ test("a failed first read tells the matters menu to offer retry, a failed refres
 
 test("an expanded conversation offers one way into a delegated step and one stop per task", () => {
   const parent = { kind: "assistant_work", id: "plan" }, child = { kind: "assistant_work", id: "venue" };
-  const { env } = conversationBar([
-    { parent, subject: child, key: "part", title: "找场地", ring: "running", step: "" },
-    { parent: child, key: "hours", title: "核对开放时间", ring: "running", step: "" },
-  ]);
-  const origin = { surface: "assistant", title: "助理", icon: "sparkles" }, source = { provider_id: "assistant", capability_id: "tasks" };
-  const tasks = [parent, child].map(subject => ({ id: subject.id, subject, title: subject === parent ? "筹备放映" : "找场地", origin, source, serves: [parent],
-    state: "running", updated_at: "2026-12-30T06:20:00Z", waiting: false, details: [], executor: { label: origin.title }, commands: [{ role: "stop" }], decisions: [] }));
-  const event = { id: "show", event_id: parent.id, subject: parent, origin, source, title: "筹备放映", summary: "", content: "", facts: [], wing: "now", rank: 0,
-    line_state: "running", waiting: false, needs_attention: false, tasks: { running: 2, waiting: 0, refs: [] }, open: null };
-  env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks, issues: [] }, line: { events: [event], issues: [] } } });
-  env.doc.dispatch("keydown", { code: "KeyL", altKey: true, target: env.doc.body });
-  const head = new FakeElement(env.doc, "[data-work-stack-card]", "[data-work-stack-see]");
-  head.dataset.workStackCard = event.id;
-  env.doc.querySelector("[data-work-pop]")!.dispatch("click", { target: head });
-  env.flushTimers();
-  const html = env.doc.querySelector("[data-work-overview]")!.innerHTML;
-  assert.deepEqual(Array.from(html.matchAll(/data-subtask-open="([^"]+)"/gu), match => match[1]), ["part", "hours"]);
-  assert.deepEqual(Array.from(html.matchAll(/data-task-control="stop" data-task="([^"]+)"/gu), match => match[1]).sort(), ["plan", "venue"]);
-  assert.doesNotMatch(html, /data-task-open="venue"/u);
+  // The child can be made an event, with the original task placed on it.
+  for (const focus of [parent, child]) {
+    const { env } = conversationBar([
+      { parent, subject: child, key: "part", title: "找场地", ring: "running", step: "" },
+      { parent: child, key: "hours", title: "核对开放时间", ring: "running", step: "" },
+    ]);
+    const origin = { surface: "assistant", title: "助理", icon: "sparkles" }, source = { provider_id: "assistant", capability_id: "tasks" };
+    const tasks = [parent, child].map(subject => ({ id: subject.id, subject, title: subject === parent ? "筹备放映" : "找场地", origin, source, serves: [focus],
+      state: "running", updated_at: "2026-12-30T06:20:00Z", waiting: false, details: [], executor: { label: origin.title }, commands: [{ role: "stop" }], decisions: [] }));
+    const event = { id: "show", event_id: focus.id, subject: focus, origin, source, title: tasks.find(task => task.subject === focus)!.title, summary: "", content: "", facts: [], wing: "now", rank: 0,
+      line_state: "running", waiting: false, needs_attention: false, tasks: { running: 2, waiting: 0, refs: [] }, open: null };
+    env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks, issues: [] }, line: { events: [event], issues: [] } } });
+    env.doc.dispatch("keydown", { code: "KeyL", altKey: true, target: env.doc.body });
+    const head = new FakeElement(env.doc, "[data-work-stack-card]", "[data-work-stack-see]");
+    head.dataset.workStackCard = event.id;
+    env.doc.querySelector("[data-work-pop]")!.dispatch("click", { target: head });
+    env.flushTimers();
+    const html = env.doc.querySelector("[data-work-overview]")!.innerHTML;
+    assert.deepEqual(Array.from(html.matchAll(/data-subtask-open="([^"]+)"/gu), match => match[1]), focus === parent ? ["part", "hours"] : ["hours"]);
+    assert.deepEqual(Array.from(html.matchAll(/data-task-control="stop" data-task="([^"]+)"/gu), match => match[1]).sort(), ["plan", "venue"]);
+    assert.deepEqual(Array.from(html.matchAll(/data-task-open="([^"]+)"/gu), match => match[1]).sort(), focus === parent ? ["plan"] : ["plan", "venue"]);
+  }
 });
 
 test("122-4 a conversation the person just finished is among what is done at once, also when it was the latest already", () => {

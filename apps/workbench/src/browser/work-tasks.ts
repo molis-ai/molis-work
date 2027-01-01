@@ -277,7 +277,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     const steps = new Map<string, SubtaskRef[]>(), inner = new Set<string>();
     for (const sub of line.subtasks()) {
       const parent = keyOf(sub.parent);
-      if (!at.has(parent)) continue;
+      if (!at.has(parent) || named && sub.subject && at.get(keyOf(sub.subject)) === named) continue;
       const parts = steps.get(parent) ?? [];
       parts.push(sub); steps.set(parent, parts);
       if (sub.subject) inner.add(keyOf(sub.subject));

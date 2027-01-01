@@ -11,8 +11,10 @@ import type { PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/pla
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { answersUnnamed, drawnIn, movedProblems, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { toolPage } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 const CHAPTER = readFileSync("skills/molis-plugin-dev/parts.md", "utf8"), [TOOL, PAGE, CALLS] = [...CHAPTER.matchAll(/```ts\n([\s\S]*?)```/gu)].map(([, code]) => code!);
@@ -65,6 +67,32 @@ test("what an answer has no word for is named before the person meets it, and wh
     { capability_id: "units.check", action: action(["plugin"], { ok: { type: "boolean" } }) },
   ] } as never);
   assert.deepEqual(found, [{ capability_id: "units.convert", unnamed: ["category", "kind (its choices)"] }, { capability_id: "units.list", unnamed: ["units.symbol"] }]);
+});
+
+/** What the standard page shows of an answer, in the order it is read. Only the places it draws into are here, and nobody presses anything. */
+async function answered(action: object, answer: unknown): Promise<string[]> {
+  const places = new Map<string, { innerHTML: string; hidden: boolean }>(), place = (name: string) => places.get(name) ?? places.set(name, { innerHTML: "", hidden: false }).get(name)!;
+  const querySelector = (name: string) => name === "[type=submit]" || name === "[data-choose]" ? null : name === "[data-tool-page]" ? Object.assign(place(name), { querySelector }) : place(name);
+  const host = { root: { innerHTML: "", querySelector, addEventListener() {} }, scope: { signal: new AbortController().signal, alive: true }, onRefresh() {}, invokeAction: async () => answer };
+  toolPage({ plugin_uuid: crypto.randomUUID(), name: "Orders", actions: [{ capability_id: "orders.read", operation: "query", action: { title: "Read", audiences: ["user"], ...action } }] })(host as never);
+  await new Promise(resolve => setImmediate(resolve));
+  return place("[data-answer]").innerHTML.replace(/<svg.*?<\/svg>/gsu, "").split(/<[^>]+>/u).map(one => one.trim()).filter(Boolean);
+}
+
+test("the standard page shows all that the rows of an answer hold, however deep it stands in them, and says when an answer was cut short", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const list = (properties: object) => ({ output_schema: { type: "object", properties: { orders: { type: "array", items: { type: "object", properties } } } } });
+  const customer = { title: "Customer", anyOf: [{ type: "object", properties: { name: { type: "string", title: "Name" }, lives: { type: "object", title: "Lives", properties: { city: { type: "string", title: "City" } } } } }, { type: "null" }] };
+  const [ann, ben] = [{ name: "Ann", lives: { city: "Lyon" } }, { name: "Ben", lives: { city: "Turin" } }], heads = ["Customer · Name", "Customer · Lives · City"];
+  assert.deepEqual(await answered(list({ customer, total: { type: "number", title: "Total" } }), { orders: [{ customer: ann, total: 5 }, { customer: null, total: 8 }] }), [...heads, "Total", "Ann", "Lyon", "5", "8"]);
+  assert.deepEqual(await answered(list({ customer }), { orders: [{ customer: ann }, { customer: ben }] }), [...heads, "Ann", "Lyon", "Ben", "Turin"], "a row of nothing else is no empty table");
+  const items = { type: "array", title: "Items", items: { type: "object", properties: { what: { type: "string", title: "What" } } } }, trip = { type: "object", title: "Trip", properties: { days: { type: "number", title: "Days" }, items } };
+  assert.deepEqual(await answered(list({ trip }), { orders: [{ trip: { days: 3, items: [{ what: "Train" }] } }] }), ["3", "What", "Train"], "a list inside it stands under its row");
+  assert.deepEqual(await answered({}, { orders: [{ by: { who: "Ann" } }] }), ["by · who", "Ann"], "where nothing has a word, each goes by its own name");
+
+  const view = { result_view: { summary: "Summed up", title_pointer: "/said", truncated_pointer: "/cut" } }, [whole, cut] = [await answered(view, { said: "So far", cut: false }), await answered(view, { said: "So far", cut: true })];
+  assert.deepEqual(whole, ["So far"]);
+  assert.deepEqual([cut.length, cut[0]], [2, "So far"], "what came is there, and that it is not all of it");
 });
 
 test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {

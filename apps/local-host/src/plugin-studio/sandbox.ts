@@ -349,6 +349,8 @@ const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSc
 /** `from`: the draft's page, which reaches what its plugin may; whoever tests the draft may also call a plugin beside it, to give it something to work with. */
 async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, from: "page" | "tester", signal?: AbortSignal): Promise<StudioSandboxCall> {
   const { space } = running, draft = running.plugin!, asked = call.provider_id ?? draft.context.provider_id;
+  // What a call asked for elsewhere, of a model above all, is called off as the sandbox goes.
+  const until = signal ? AbortSignal.any([signal, running.ended.signal]) : running.ended.signal;
   const owner = asked === draft.context.provider_id ? draft.definition : undefined, manifest = owner?.manifest ?? running.beside.find(plugin => plugin.manifest.plugin_uuid === asked && plugin.problem === undefined)?.manifest;
   const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition): StudioSandboxCall => ({ ok: false, error: problemOf(code, key, locale, error, owner, owner && running.code), invalidated: [], ...keptOf() });
   const keptOf = () => { const kept = space.kept(locale); return kept.length ? { kept } : {}; };
@@ -362,7 +364,7 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   const observed = from === "page" && owner ? running.observed : undefined;
   running.page = call.page;
   try {
-    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, signal) : space.call(manifest, { capability_id: call.capability_id, input }, locale, signal), signal);
+    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, until) : space.call(manifest, { capability_id: call.capability_id, input }, locale, until), until);
     if (running.active && observed && running.observed === observed) observed(call.capability_id);
     const settled = settledInvalidation(manifest, call.capability_id, input, output);
     if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
@@ -410,6 +412,7 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #stopping = new Set<Promise<void>>();
   readonly #queues = new Map<string, DraftQueue>();
   #closed = false;
+  #closing: Promise<void> | undefined;
 
   constructor(home: string, private readonly options: StudioSandboxOptions) {
     this.#home = realpathSync(home);
@@ -880,7 +883,9 @@ class StudioSandbox implements StudioSandboxPort {
     discardSandboxDirs(running);
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> { return this.#closing ??= this.#close(); }
+
+  async #close(): Promise<void> {
     this.#closed = true;
     this.#queues.clear();
     this.#told.clear();
@@ -1009,10 +1014,9 @@ export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptio
 /** Returns the active sandbox preview handle for a Home (if a sandbox has been created), without mutating or creating one. */
 export const studioSandboxPreviewHandle = (home: string): StudioSandboxPreviewHandle | undefined => sandboxes.get(home);
 
-/** Stops the Home's sandboxes and removes what they left, as the Host closes. */
+/** Stops the Home's sandboxes and removes what they left, as the Host closes. Until that is done none is made anew, and whoever asks again waits for it too. */
 export async function closePluginStudioSandbox(home: string): Promise<void> {
   const sandbox = sandboxes.get(home);
   if (!sandbox) return;
-  sandboxes.drop(home, sandbox);
-  await sandbox.close();
+  try { await sandbox.close(); } finally { sandboxes.drop(home, sandbox); }
 }

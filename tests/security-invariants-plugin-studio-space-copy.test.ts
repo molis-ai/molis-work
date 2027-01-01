@@ -10,6 +10,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { capability, permissionScopeForProject, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { TeamProjectAccess, TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
+import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import { handlePluginStudioSandboxPreviewHttp, markProjectOpened } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
 import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
@@ -171,6 +172,27 @@ test("S-studio-sandbox-contained: only the person at their own page makes a copy
   assert.equal((await h.f.request(shown.preview_url!)).status, 200, "their own page is shown it");
 });
 
+test("S-studio-sandbox-contained: the work records, which outlast a copy and its space, keep nothing of what is in it, where it is or whose space it is of", { timeout: 400_000 }, async t => {
+  const h = await studioSpace(t), { build_uuid } = h.draft, { shown, call } = await h.on(), tried = "Only on the copy";
+  await call("weekly.note", { text: tried });
+  assert.deepEqual((await call("weekly.notes")).output, { notes: ["Boats at nine", tried] });
+  await h.list();
+  await h.rebuilt({ start: `const [, second] = db.all("SELECT text FROM notes"); if (second) throw new Error("cannot read " + second.text);` });
+  const failed = await h.attempt();
+  assert.ok(failed.problems[0]!.stack!.includes(tried), "their own page is told");
+  await h.studio("spaces.leave", { build_uuid });
+
+  const as = { ...person(null), permissions: [] }, client = h.f.host.homeActionClient();
+  const records = async () => (await client.invoke(as, observationActions.recordsQuery, { project_id: null, fact: "action.call", limit: 200 }) as ObservationQueryOutput).records;
+  const of = (all: Awaited<ReturnType<typeof records>>, name: string) => all.filter(one => JSON.stringify(one).includes(`plugin_builder.spaces.${name}`));
+  await until(async () => of(await records(), "leave").length === 1);
+  const all = await records(), theirs = ["list", "try", "leave"].flatMap(name => of(all, name));
+  assert.deepEqual(["list", "try", "leave"].map(name => of(all, name).length), [1, 2, 1], "that they were called is kept");
+  const text = async (some: typeof all) => JSON.stringify([some, await client.invoke(as, observationActions.evidenceList, { record_ids: some.map(({ record_id }) => record_id) })]);
+  for (const word of [h.trip.project_id, "Trip", "Sign in", "Boats at nine", shown.instance_id!, new URL(shown.preview_url!, h.f.origin).searchParams.get("k")!]) assert.ok(!(await text(theirs)).includes(word), word);
+  for (const word of [tried, shown.instance_id!]) assert.ok(!(await text(all)).includes(word), word);
+});
+
 test("S-studio-sandbox-contained: on a copy the person's own model answers what the draft and a plugin beside it ask of it, as it does once they are installed", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), { call, ask } = await h.on(), answer = { text: "Two people came." };
   assert.equal(h.asked.length, 0);
@@ -180,9 +202,19 @@ test("S-studio-sandbox-contained: on a copy the person's own model answers what 
   assert.deepEqual(await h.real(h.draft.plugin_uuid, "weekly.write"), answer);
   assert.equal(h.asked[2], h.asked[0], "the installed one asks the same");
 
-  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
-  for (const body of [{ capability_id: "weekly.write" }, { capability_id: "weekly.ask", input: { of: "signin.greet" } }]) assert.equal((await ask(body)).status, 404);
-  assert.equal(h.asked.length, 3, "a copy that is gone asks nothing");
+  // What is being asked as the copy goes is called off, and nothing is asked after that.
+  for (const [at, asks] of [{ capability_id: "weekly.write" }, { capability_id: "weekly.ask", input: { of: "signin.greet" } }].entries()) {
+    const one = at ? await h.on() : { call, ask };
+    let off = false;
+    h.model.answers = (_prompt, options) => new Promise((_answer, refuse) => { options!.signal!.addEventListener("abort", () => { off = true; refuse(new Error("called off")); }); });
+    const under = one.call(asks.capability_id, asks.input);
+    await until(() => h.asked.length === 4 + at);
+    await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
+    await until(() => off);
+    assert.equal((await under).ok, false);
+    assert.equal((await one.ask(asks)).status, 404);
+    assert.equal(h.asked.length, 4 + at, "a copy that is gone asks nothing");
+  }
 });
 
 test("S-studio-sandbox-contained: on a copy a model answers what the draft's page asks for as it opens, and not what is asked outside an action or once the copy is gone", { timeout: 400_000 }, async t => {
@@ -492,12 +524,17 @@ test("S-studio-sandbox-contained: a team project a member is taken out of takes 
 test("S-studio-sandbox-contained: a copy goes as the Host closes, and what a crash left of one goes as the Host next starts", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = children(), { home } = h.f, temp = realpathSync(tmpdir()), own = `molis-work-studio-sandbox-${createHash("sha256").update(realpathSync(home)).digest("hex").slice(0, 16)}-`;
   await h.on();
+  // The pages that look at it and at the draft's ordinary sandbox stay connected: the Host waits for neither.
+  h.page(await h.studio<StudioSpacePreview>("sandbox.preview", { build_uuid: h.draft.build_uuid }));
   const roots = () => readdirSync(temp).filter(name => name.startsWith(own)), held = roots();
   assert.ok(withText(filesOf(home, h.draft.build_uuid), "Boats at nine").length);
   // What is there while it stands is what a crash would leave.
   const left = join(temp, `${own}crash`);
   fs.cpSync(join(temp, held[0]!), left, { recursive: true });
+  const began = Date.now();
   await h.f.host.close();
+  // With a page's connection waited for, it is six seconds at the least, and an error after ten.
+  assert.ok(Date.now() - began < 4_000, `${Date.now() - began} ms`);
   assert.deepEqual(roots(), [], "its own and the one before it");
   assert.equal(existsSync(join(home, "plugin-packages", ".studio-sandbox")), false);
   await until(() => children().every(pid => before.includes(pid)));

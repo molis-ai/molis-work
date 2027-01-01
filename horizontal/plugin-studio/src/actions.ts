@@ -271,7 +271,7 @@ const inPersonalSpace = <Input, Output>(definition: ActionDefinition<Input, Outp
 const define = <Output>(
   audiences = EVERY_CALLER,
   permissions: readonly string[] = [],
-  options: Pick<ActionMetadata, "scheduling" | "execution"> = {},
+  options: Pick<ActionMetadata, "scheduling" | "execution" | "person_only"> = {},
 ) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
@@ -282,6 +282,8 @@ const define = <Output>(
 const STUDIO_READ = [PLUGIN_STUDIO_READ_PERMISSION] as const;
 const STUDIO_WRITE = [PLUGIN_STUDIO_WRITE_PERMISSION] as const;
 const STUDIO_RUN = [PLUGIN_STUDIO_RUN_PERMISSION] as const;
+/** What is asked and told of a copy of a space is not in the work records: they outlast the copy, and the space. */
+const ON_THEIR_COPY = { person_only: true } as const;
 
 export const pluginStudioActions = {
   create: define<{ draft: StudioDraft }>(EVERY_CALLER, STUDIO_WRITE)("plugin_builder.drafts.create", "local_write", "Create a plugin draft",
@@ -428,16 +430,16 @@ export const pluginStudioActions = {
   sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.preview", "local_write", "Preview a sandbox interface",
     "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
     buildUuid, { type: "object", properties: preview, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
-  spacesList: define<{ spaces: readonly StudioSpace[] }>(PERSON_ONLY, STUDIO_READ)("plugin_builder.spaces.list", "query", "See where a draft can be tried",
+  spacesList: define<{ spaces: readonly StudioSpace[] }>(PERSON_ONLY, STUDIO_READ, ON_THEIR_COPY)("plugin_builder.spaces.list", "query", "See where a draft can be tried",
     "List the person's spaces that a draft can be tried on a copy of, the one they were in last first, each with whether the plugins the draft declares it works with are used there.",
     buildUuid, { type: "object", properties: { spaces: { type: "array", items: { type: "object", required: ["space", "name", "uses"], properties: { space: { type: "string" }, name: { type: "string" },
       uses: { type: "array", items: { type: "object", required: ["name", "used"], properties: { name: { type: "string" }, used: { type: "boolean" } } } } } } } }, required: ["spaces"] }),
-  spacesTry: define<StudioSpacePreview>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.spaces.try", "local_write", "Try a draft on a copy of a space",
+  spacesTry: define<StudioSpacePreview>(PERSON_ONLY, STUDIO_RUN, { ...ON_THEIR_COPY, scheduling: "concurrent" })("plugin_builder.spaces.try", "local_write", "Try a draft on a copy of a space",
     "Run the draft's latest working build on a copy of what its plugin, and those it declares it works with, keep in one of the person's spaces. The space itself is not changed and nothing done on the copy is carried back. Called again for the same space, a newer build takes its place on the same copy, with what was tried on it. again makes the copy anew. One copy stands at a time. Only the person's own page may ask for it.",
     { type: "object", properties: { build_uuid: idString, space: idString, again: { type: "boolean" } }, required: ["build_uuid", "space"] },
     { type: "object", properties: { ...preview, space_name: { type: "string" }, beside: { type: "array", items: { type: "object", required: ["name", "state"], properties: { name: { type: "string" }, state: { enum: ["brought", "empty", "stopped"] }, problem } } },
       placed: placedSheets, short: { type: "integer" }, stands: { const: true } }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views", "beside"] }),
-  spacesLeave: define<{ ok: true }>(PERSON_ONLY, STUDIO_RUN)("plugin_builder.spaces.leave", "local_write", "Stop trying a draft on a copy",
+  spacesLeave: define<{ ok: true }>(PERSON_ONLY, STUDIO_RUN, ON_THEIR_COPY)("plugin_builder.spaces.leave", "local_write", "Stop trying a draft on a copy",
     "Remove the copy of a space that this draft is tried on, with all that was done on it.", buildUuid, okOutput),
   sandboxReset: define<{ ok: true }>(EVERY_CALLER, STUDIO_RUN)("plugin_builder.sandbox.reset", "local_write", "Reset the sandbox",
     "Stop this draft's sandbox and clear its database and files. The next start begins empty.", buildUuid, okOutput),

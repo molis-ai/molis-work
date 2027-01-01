@@ -17896,7 +17896,7 @@
     "workbench.account.opening-workspace": "Opening your workspace…",
     "workbench.model-provider.credits-insufficient": "This space doesn’t have enough credits. Manage your subscription or switch to your own API key manually.",
     "workbench.model-provider.output-downgraded": "This space has a low credit balance, so the maximum output for this reply was reduced. Top up credits to restore the full output.",
-    "workbench.model-provider.interrupted-after-spend": "The reply was interrupted. You may have been charged. The request won’t be resent automatically. Check your usage before retrying.",
+    "workbench.model-provider.interrupted-after-spend": "The reply was interrupted. You may have been charged. The request won’t be resent automatically. Check your usage before retrying. A manual retry starts a new request and may incur another charge.",
     "workbench.model-provider.team-seat-required": "This team has no active seat for you. Ask an administrator to assign one.",
     "workbench.model-provider.tenant-disabled": "This team is disabled.",
     "workbench.model-provider.vision-unsupported": "This model does not accept image input. Choose a vision-capable model.",

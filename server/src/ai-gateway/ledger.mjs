@@ -5,8 +5,10 @@ import {
 } from './amounts.mjs';
 import {
   ATTRIBUTIONS,
+  TERMINATION_REASONS,
   USAGE_SOURCES,
   normalizePromptId,
+  statusForUsage,
 } from './metering.mjs';
 
 /** Monetary columns for a ledger fact that consumed and released no credits. */
@@ -137,6 +139,8 @@ export function normalizeLedgerRow(input) {
   if (!SPACE_KINDS.has(spaceKind)) fail('space_kind', `unsupported value ${spaceKind}`);
   const status = requireString(input, 'status');
   if (!STATUSES.has(status)) fail('status', `unsupported value ${status}`);
+  const terminationReason = input.termination_reason ?? 'UNKNOWN';
+  if (!TERMINATION_REASONS.includes(terminationReason)) fail('termination_reason', 'unsupported reason');
   const usageSource = canonicalUsageSource(input.usage_source);
   const settledCredits = decimal(input, 'settled_credits', 'settled_credits');
   const attribution = inferAttribution(input, settledCredits);
@@ -168,6 +172,12 @@ export function normalizeLedgerRow(input) {
     completion_tokens: decimal(input, 'completion_tokens', 'completion_tokens'),
     estimated_input_tokens: decimal(input, 'estimated_input_tokens', 'estimated_input_tokens', { fallback: '0' }),
     estimated_output_tokens: decimal(input, 'estimated_output_tokens', 'estimated_output_tokens', { fallback: '0' }),
+    termination_reason: terminationReason,
+    metering_status: input.metering_status ?? statusForUsage(terminationReason, usageSource, attribution, input.usage_evidence),
+    usage_evidence: input.usage_evidence ?? null,
+    model_version: input.model_version ?? null,
+    tokenizer_version: input.tokenizer_version ?? null,
+    tokenizer_sha256: input.tokenizer_sha256 ?? null,
     usage_source: usageSource,
     attribution,
     held_credits: decimal(input, 'held_credits', 'held_credits'),
@@ -212,6 +222,12 @@ export function logUsage(row) {
     upstream_model: row.upstream_model,
     pricing_version: row.pricing_version,
     status: row.status,
+    termination_reason: row.termination_reason,
+    metering_status: row.metering_status,
+    usage_evidence: row.usage_evidence,
+    model_version: row.model_version,
+    tokenizer_version: row.tokenizer_version,
+    tokenizer_sha256: row.tokenizer_sha256,
     usage_source: row.usage_source,
     attribution: row.attribution,
     prompt_tokens: row.prompt_tokens,
@@ -253,7 +269,7 @@ const LEDGER_SELECT = `SELECT
   CAST(leakage_micro_cny AS TEXT) AS leakage_micro_cny,
   CAST(hold_overrun_micro_cny AS TEXT) AS hold_overrun_micro_cny,
   CAST(abort_risk_micro_cny AS TEXT) AS abort_risk_micro_cny,
-  status, error_code, fault_reason, ttft_ms, duration_ms, created_at
+  status, error_code, fault_reason, ttft_ms, duration_ms, created_at, termination_reason, metering_status, usage_evidence, model_version, tokenizer_version, tokenizer_sha256
 FROM ai_usage_ledger`;
 
 function rowFromDb(row) {
@@ -289,7 +305,7 @@ export async function writeLedger(db, input) {
     held_credits, settled_credits, released_credits,
     upstream_cost_micro_cny, recognized_rev_micro_cny, gross_profit_micro_cny, leakage_micro_cny,
     hold_overrun_micro_cny, abort_risk_micro_cny,
-    status, error_code, fault_reason, ttft_ms, duration_ms, created_at
+    status, error_code, fault_reason, ttft_ms, duration_ms, created_at, termination_reason, metering_status, usage_evidence, model_version, tokenizer_version, tokenizer_sha256
   ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
     CAST(?15 AS INTEGER), CAST(?16 AS INTEGER), CAST(?17 AS INTEGER), CAST(?18 AS INTEGER),
@@ -297,7 +313,7 @@ export async function writeLedger(db, input) {
     CAST(?23 AS INTEGER), CAST(?24 AS INTEGER), CAST(?25 AS INTEGER),
     CAST(?26 AS INTEGER), CAST(?27 AS INTEGER), CAST(?28 AS INTEGER), CAST(?29 AS INTEGER),
     CAST(?30 AS INTEGER), CAST(?31 AS INTEGER),
-    ?32, ?33, ?34, ?35, ?36, ?37
+    ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43
   )`).bind(
     row.request_id, row.attempt_id, row.billing_hold_id, row.upstream_request_id, row.env,
     row.owner_kind, row.owner_id, row.actor_user_id, row.space_kind, row.task_id, row.prompt_id,
@@ -307,7 +323,9 @@ export async function writeLedger(db, input) {
     row.held_credits, row.settled_credits, row.released_credits,
     row.upstream_cost_micro_cny, row.recognized_rev_micro_cny, row.gross_profit_micro_cny,
     row.leakage_micro_cny, row.hold_overrun_micro_cny, row.abort_risk_micro_cny,
-    row.status, row.error_code, row.fault_reason, row.ttft_ms, row.duration_ms, row.created_at,
+    row.status, row.error_code, row.fault_reason, row.ttft_ms, row.duration_ms, row.created_at, row.termination_reason,
+    row.metering_status, row.usage_evidence,
+    row.model_version, row.tokenizer_version, row.tokenizer_sha256,
   ).run();
   const existing = await readLedgerRow(db, {
     ownerKind: row.owner_kind,

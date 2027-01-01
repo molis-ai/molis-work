@@ -6,13 +6,15 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MiniElement } from "./fixtures/mini-element.js";
 import type { StudioFacts, StudioStage } from "../horizontal/plugin-studio/src/browser/facts.js";
 import type { StudioHost } from "../horizontal/plugin-studio/src/browser/page.js";
-import { type KeptData, toolPane } from "../horizontal/plugin-studio/src/browser/tool.js";
+import { keptData } from "../horizontal/plugin-studio/src/browser/picked.js";
+import { toolPane } from "../horizontal/plugin-studio/src/browser/tool.js";
+import type { OnData } from "../horizontal/plugin-studio/src/browser/views.js";
 
 // Batch 114-2, decided 2027-01-01: what stands beside the conversation while the person tries a draft on a copy of one of their spaces. Answers come
 // when they come, and builds as well: what the person asked for last is what they look at.
 
 interface Asked { readonly action: string; readonly input: Record<string, unknown>; answer(value: unknown): Promise<void>; refuse(code: string): Promise<void> }
-interface Embedded { readonly address: string; readonly place: MiniElement; disposed: boolean; marks: string[] }
+interface Embedded { readonly address: string; readonly place: MiniElement; disposed: boolean; marks: string[]; opens(): Promise<void>; fails(): Promise<void> }
 installTextForTest({ locale: "en", packs: [] });
 const settle = () => new Promise<void>(done => setImmediate(done));
 const space = (space: string, name: string, used: boolean | null = true, more: object = {}) => ({ space, name, uses: used === null ? [] : [{ name: "To-dos", used }], ...more });
@@ -22,12 +24,24 @@ const standing = (at?: string) => ({ spaces: SPACES.map(one => one.space === at 
 const ready = (version: string, at: string, beside: object[] = []) => ({ ok: true, problems: [], version, has_client: true, preview_url: at, actions: [], views: [], beside });
 const refused = (code: string, more: object = {}) => ({ ok: false, problems: [{ code, text: "Row 7 of Ann's list is no number", ...(code === "start-failed" ? { text_key: "expenses.error.amount" } : {}) }], has_client: false, actions: [], views: [], beside: [], ...more });
 
-type Picked = Awaited<ReturnType<KeptData["read"]>>;
+/** What the browser keeps for the page, for all windows. `broken`: nothing of it can be read. */
+function shelf(was: OnData | null = null) {
+  const at = new Map<string, string>(was ? [["studio-data:b", JSON.stringify(was)]] : []), one = {
+    at, broken: false,
+    drafts: {
+      read: async (key: string) => { if (one.broken) throw new Error("unreadable"); return at.get(key) ?? null; },
+      write: async (key: string, value: string | null) => { if (value === null) at.delete(key); else at.set(key, value); },
+      compareAndSwap: async (key: string, expected: string | null, value: string | null) => { const is = (at.get(key) ?? null) === expected; if (is) await one.drafts.write(key, value); return is; },
+    },
+  };
+  return one;
+}
 const TRIP = { kind: "space", space: "trip", name: "Trip" } as const;
 let focused: MiniElement | null = null;
 MiniElement.prototype.focus = function (this: MiniElement) { focused = this; };
 
-async function pane(t: TestContext, { was = null, stage = "ready" }: { was?: Picked; stage?: StudioStage } = {}) {
+/** `again`: the page is loaded again, with what is on the shelf of it. Else the person opened the draft. */
+async function pane(t: TestContext, { on = shelf(), again = false, stage = "ready" }: { on?: ReturnType<typeof shelf>; again?: boolean; stage?: StudioStage } = {}) {
   const held = Object.getOwnPropertyDescriptors(globalThis), changes: { place: MiniElement; tell(): void }[] = [];
   Object.assign(globalThis, { document: { createElement: (tag: string) => new MiniElement(tag) }, MutationObserver: class {
     constructor(private readonly tell: () => void) {}
@@ -35,34 +49,38 @@ async function pane(t: TestContext, { was = null, stage = "ready" }: { was?: Pic
     disconnect() { const at = changes.findIndex(({ tell }) => tell === this.tell); if (at >= 0) changes.splice(at, 1); }
   } });
   t.after(() => { for (const name of ["document", "MutationObserver"]) { if (held[name]) Object.defineProperty(globalThis, name, held[name]); else Reflect.deleteProperty(globalThis, name); } });
-  const asked: Asked[] = [], embeds: Embedded[] = [], tried: string[] = [], kept: Picked[] = [was], root = new MiniElement("div"), head = new MiniElement("div"), seen: Error[] = [];
+  const asked: Asked[] = [], embeds: Embedded[] = [], tried: string[] = [], root = new MiniElement("div"), head = new MiniElement("div"), seen: Error[] = [];
   let part: object = { kind: "part", name: "Ann owes 40", path: "li#ann", words: "Ann owes 40", element: "li", nth: 3 };
   const call = (action: string, input: Record<string, unknown>) => new Promise((resolve, reject) => {
     asked.push({ action, input, answer: async value => { resolve(value); await settle(); }, refuse: async code => { reject(Object.assign(new Error(code), { code })); await settle(); } });
     if (action === "spaces.leave" && !h.slow) resolve({ ok: true });
   });
   const host = { view: { embed(place: MiniElement, target: { sandbox?: string; surface?: string }) {
-    const one: Embedded = { address: target.sandbox ?? `plugin ${target.surface}`, place, disposed: false, marks: [] };
+    const { promise: ready, resolve, reject } = Promise.withResolvers<void>();
+    const one: Embedded = { address: target.sandbox ?? `plugin ${target.surface}`, place, disposed: false, marks: [], opens: async () => { resolve(); await settle(); }, fails: async () => { reject(new Error("no such page")); await settle(); } };
     embeds.push(one);
-    return { ready: Promise.resolve(), dispose() { one.disposed = true; }, mark: async (way: string) => { one.marks.push(way); return part; } };
+    if (!h.opening) resolve();
+    return { ready, dispose() { one.disposed = true; }, mark: async (way: string) => { one.marks.push(way); return part; } };
   } } } as unknown as StudioHost;
-  const tool = toolPane(host, call as never, root as never, head as never, { build_uuid: "b", trialChanged() {}, tried: ({ name }) => { tried.push(name); }, kept: { read: async () => kept.at(-1) ?? null, write: on => { kept.push(on as Picked); } } });
+  const tool = toolPane(host, call as never, root as never, head as never, { build_uuid: "b", trialChanged() {}, tried: ({ name }) => { tried.push(name); }, kept: keptData(on.drafts, "b") });
   let builds = ["1"];
   const facts = (at: StudioStage) => ({ draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses" }, builds: builds.map(version => ({ version })), installed: at === "trial" || at === "kept" ? { trial: at === "trial", content: "c" } : null }) as unknown as StudioFacts;
   const ask = async (work: Promise<unknown>) => { void work.catch((error: Error) => { seen.push(error); }); await settle(); };
   const h = {
-    tool, asked, embeds, tried, kept, seen, head, root, /** That a copy is done with is not answered at once. */ slow: false,
+    tool, asked, embeds, tried, seen, head, root, on_shelf: on, /** That a copy is done with is not answered at once. */ slow: false, /** A page takes its time to open. */ opening: false,
+    record: (): OnData | null => JSON.parse(on.at.get("studio-data:b") ?? "null") as OnData | null,
     look: async (at: StudioStage = stage, qa: string | null = null) => { stage = at; await ask(tool.show(facts(at), at, qa)); },
     /** Another build is there. Where they are on a copy, the page asks first whether it still is. */
     build: async (version: string, stands = true) => {
       builds = [version, ...builds];
-      const on = kept.at(-1), before = asked.length;
+      const was = h.record(), before = asked.length;
       await h.look();
-      if (on?.kind === "space" && asked[before]?.action === "spaces.list") await asked[before]!.answer(standing(stands ? on.space : undefined));
+      if (was?.kind === "space" && asked[before]?.action === "spaces.list") await asked[before]!.answer(standing(stands ? was.space : undefined));
     },
     of: (action: string) => asked.filter(one => one.action === action),
     last: (action: string) => h.of(action).at(-1)!,
     on: async (value: string, name = "") => { await ask(tool.use(value, name)); },
+    agreed: async () => { await ask(tool.agreed()); },
     choose: async () => { await ask(tool.choose()); }, renew: async () => { await ask(tool.renew()); },
     mark: (way: "part" | "drawing") => tool.mark(way, new AbortController().signal), points: (at: object) => { part = { ...part, ...at }; },
     /** The workbench wrote in the place why the view went. */
@@ -70,6 +88,7 @@ async function pane(t: TestContext, { was = null, stage = "ready" }: { was?: Pic
     cap: () => head.querySelector("[data-cap]")!.textContent, told: () => root.querySelector("[data-told]")!, stands: () => embeds.filter(one => !one.disposed).map(({ address }) => address),
     offers: () => head.querySelectorAll("[data-act]").filter(one => one.checkVisibilityIn()).map(one => one.dataset.act),
   };
+  await ask(tool.open(again));
   return h;
 }
 declare module "./fixtures/mini-element.js" { interface MiniElement { checkVisibilityIn(): boolean } }
@@ -132,7 +151,7 @@ test("of several spaces picked one after the other, the last one is looked at, w
   assert.deepEqual([h.of("spaces.try").slice(2).map(({ input }) => input.again), h.stands()], [[true, true], ["/fair-2"]]);
   await h.on("start");
   await h.last("sandbox.preview").answer(ready("1", "/start"));
-  assert.deepEqual([h.stands(), h.cap(), h.told().hidden, h.kept.at(-1)], [["/start"], word("start-cap"), true, { kind: "start" }]);
+  assert.deepEqual([h.stands(), h.cap(), h.told().hidden, h.record()], [["/start"], word("start-cap"), true, { kind: "start" }]);
   assert.deepEqual(h.of("spaces.leave").map(({ input }) => input), [{ build_uuid: "b", space: "fair" }], "it is said which one they are done with");
   // Back on one they just left: the one they left is gone before it is asked for again.
   await h.on("fair", "Fair");
@@ -204,7 +223,7 @@ test("where there is no copy it is said why, never that one stands there, and on
   await h.on("trip", "Trip");
   await h.last("spaces.try").refuse("actions.missing");
   await h.last("sandbox.preview").answer(ready("1", "/start"));
-  assert.deepEqual([h.stands(), h.told().textContent, h.kept.at(-1)], [["/start"], word("lost"), { kind: "start" }]);
+  assert.deepEqual([h.stands(), h.told().textContent, h.record()], [["/start"], word("lost"), { kind: "start" }]);
 });
 
 test("a copy that is gone is told of at once, and the person is on the start data then", async t => {
@@ -247,31 +266,42 @@ test("of what the person points at on a copy the team is told the kind and the n
 });
 
 test("a page that is loaded again finds the copy while it stands, and the start data once it does not", async t => {
-  const was = TRIP, h = await pane(t, { was });
-  void h.tool.resume();
-  await settle();
-  await h.last("spaces.list").answer({ spaces: [space("trip", "Trip", true, { stands: true })] });
+  const h = await pane(t, { on: shelf(TRIP), again: true });
+  await h.last("spaces.list").answer(standing("trip"));
   await h.look();
   assert.deepEqual([h.of("spaces.try").length, h.of("sandbox.preview").length], [1, 0]);
-  const gone = await pane(t, { was });
-  void gone.tool.resume();
-  await settle();
-  await gone.last("spaces.list").answer({ spaces: SPACES });
+  const gone = await pane(t, { on: shelf(TRIP), again: true });
+  await gone.last("spaces.list").answer(standing());
   await gone.look();
-  assert.deepEqual([gone.of("spaces.try").length, gone.of("sandbox.preview").length, gone.kept.at(-1), gone.told().textContent], [0, 1, { kind: "start" }, word("lost")]);
+  assert.deepEqual([gone.of("spaces.try").length, gone.of("sandbox.preview").length, gone.record(), gone.told().textContent], [0, 1, { kind: "start" }, word("lost")]);
+});
+
+test("a stream that is cut off while nobody can say whether the copy is there is told as what it is, and opened again by their press", async t => {
+  const h = await onTrip(t), card = () => h.root.querySelector("[data-place]")!;
+  await h.went();
+  assert.doesNotMatch(card().textContent, /changing/u, "no other version is on its way");
+  await h.last("spaces.list").refuse("host.closed");
+  assert.deepEqual([h.cap(), card().querySelector(".as-note")!.textContent, card().querySelector("[data-act=tool-again]") !== null, h.record()], ["", "[plugin-builder.page.tool.cannot-show]", true, TRIP]);
+  const asked = h.asked.length;
+  await h.look();
+  assert.equal(h.asked.length, asked);
+  h.tool.again();
+  await h.look();
+  await h.last("spaces.try").answer(ready("1", "/trip"));
+  assert.deepEqual([h.stands(), h.cap()], [["/trip"], word("copy-cap")]);
 });
 
 test("a copy goes with the draft the person leaves, and stays for a page that may be back", async t => {
   const h = await onTrip(t);
   await h.build("2");
   h.tool.close(false);
-  assert.deepEqual([h.of("spaces.leave").length, h.kept.at(-1)], [0, TRIP]);
+  assert.deepEqual([h.of("spaces.leave").length, h.record()], [0, TRIP]);
   const left = await onTrip(t);
   await left.build("2");
   const late = left.last("spaces.try");
   left.tool.close(true);
   await late.answer(ready("2", "/trip-2"));
-  assert.deepEqual([left.of("spaces.leave").length, left.kept.at(-1), left.stands(), left.root.childNodes.length], [1, null, [], 0]);
+  assert.deepEqual([left.of("spaces.leave").length, left.record(), left.stands(), left.root.childNodes.length], [1, null, [], 0]);
 });
 
 test("once it is installed, what they use is the plugin with their real data, and a copy is one more thing to look at", async t => {
@@ -300,6 +330,64 @@ test("once it is installed, what they use is the plugin with their real data, an
   assert.equal(h.cap(), word("real-cap"));
 });
 
+test("the plugin in use is said to be with their real data from the moment it opens, and not where it does not open", async t => {
+  const h = await pane(t, { stage: "kept" });
+  h.opening = true;
+  await h.look();
+  assert.equal(h.cap(), word("real-cap"));
+  await h.embeds.at(-1)!.fails();
+  assert.deepEqual([h.cap(), h.root.querySelector("[data-act=open-plugin]") !== null], ["", true]);
+});
+
+test("a plugin that is installed elsewhere while the page is open leaves it on what it was on, and one they agree to use here is what they look at", async t => {
+  const h = await pane(t);
+  await h.look();
+  await h.last("sandbox.preview").answer(ready("1", "/start"));
+  await h.look("trial");
+  assert.deepEqual([h.stands(), h.embeds.length, h.cap(), h.record()], [["/start"], 1, word("start-cap"), { kind: "start" }]);
+
+  for (const from of ["start", "trip"] as const) for (const known of [false, true]) {
+    const on = from === "trip" ? await onTrip(t) : await pane(t);
+    await on.look();
+    // It may be known to be installed before or after the sheet says that they agreed.
+    if (known) await on.look("trial");
+    await on.agreed();
+    if (known) assert.deepEqual(on.stands(), ["plugin p"], "at once");
+    await on.look("trial");
+    assert.deepEqual([on.stands(), on.cap(), on.record()], [["plugin p"], "[plugin-builder.page.tool.on-trial]", { kind: "own" }], `${from} ${known}`);
+    await on.on("start");
+    await on.look("kept");
+    assert.deepEqual(on.record(), { kind: "start" }, "that was said once");
+  }
+});
+
+test("each draft keeps what it was tried with by itself, and a window takes back only its own word", async t => {
+  const on = shelf(TRIP), other = keptData(on.drafts, "c"), same = keptData(on.drafts, "b"), record = () => JSON.parse(on.at.get("studio-data:b") ?? "null") as OnData | null;
+  const again = async () => { const h = await pane(t, { on, again: true, stage: "kept" }); for (const one of h.of("spaces.list")) await one.answer(standing()); await h.look(); await h.last("sandbox.preview")?.answer(ready("1", "/start")); return h.stands(); };
+  other.write({ kind: "start" }); other.left(); other.forget();
+  await settle();
+  assert.deepEqual(record(), TRIP, "another draft is another one");
+  // The same draft in another window: opened there, it is in use there and here it is not.
+  same.write({ kind: "own" }); same.left();
+  await settle();
+  assert.deepEqual([record(), await again()], [TRIP, ["/start"]]);
+  same.write({ kind: "start" }); same.left();
+  await settle();
+  assert.deepEqual([record(), await again()], [null, ["/start"]], "where nothing is kept any more, nothing says that they were on what is theirs");
+  on.at.set("studio-data:b", "{");
+  assert.deepEqual(await again(), ["/start"]);
+  on.at.set("studio-data:b", JSON.stringify({ kind: "own" }));
+  const third = keptData(on.drafts, "b");
+  third.write({ kind: "own" }); third.left();
+  await settle();
+  assert.deepEqual(await again(), ["plugin p"]);
+  on.broken = true;
+  assert.deepEqual(await again(), ["/start"]);
+  keptData(on.drafts, "b").forget();
+  await settle();
+  assert.equal(on.at.size, 0);
+});
+
 test("from a copy nobody but the person goes to what is really theirs: whatever else happens, in any order, leaves them on it or on the start data", async t => {
   for (const stage of ["trial", "kept"] as const) {
     const h = await onTrip(t), back = async () => { await h.last("sandbox.preview").answer(ready("1", "/start")); return [h.stands(), h.cap(), h.told().textContent]; };
@@ -307,42 +395,49 @@ test("from a copy nobody but the person goes to what is really theirs: whatever 
     await h.went();
     await h.last("spaces.list").answer(standing());
     assert.deepEqual(await back(), [["/start"], word("start-cap"), word("lost")], stage);
-    const again = await pane(t, { was: TRIP, stage });
-    void again.tool.resume();
-    await settle();
-    await again.last("spaces.list").answer(standing());
-    await again.look();
-    await again.last("sandbox.preview").answer(ready("1", "/start"));
-    assert.deepEqual([again.stands(), again.told().textContent], [["/start"], word("lost")], stage);
+    // Loaded again, whether the Host says that it is gone or does not answer; and once more, where the draft could not be read either.
+    for (const answer of [(one: Asked) => one.answer(standing()), (one: Asked) => one.refuse("host.closed")]) {
+      const on = shelf(TRIP), again = await pane(t, { on, again: true, stage });
+      await answer(again.last("spaces.list"));
+      assert.equal(again.told().textContent, word("lost"));
+      again.tool.close(false);
+      const once = await pane(t, { on, again: true, stage });
+      await once.look();
+      await once.last("sandbox.preview").answer(ready("1", "/start"));
+      assert.deepEqual([once.stands(), once.record()], [["/start"], { kind: "start" }], stage);
+    }
   }
 
-  for (let run = 1; run <= 40; run += 1) {
-    let seed = run * 7919, h = await pane(t), stage: StudioStage = "ready", version = 1, picked: string | null = null;
+  for (let run = 1; run <= 120; run += 1) {
+    let seed = run * 7919, h = await pane(t), stage: StudioStage = "ready", version = 1, theirs = false;
     const pick = (n: number) => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) >> 12) % n, log: string[] = [], open = new Set<Asked>();
     let taken = 0;
     const answer = async (one: Asked) => {
       open.delete(one);
-      const { space } = one.input as { space?: string }, kept = h.kept.at(-1);
+      const { space } = one.input as { space?: string }, kept = h.record();
       if (one.action === "sandbox.preview") return one.answer(ready(String(version), "/start"));
       if (one.action === "spaces.list") return pick(6) ? one.answer(standing(kept?.kind === "space" && pick(3) ? kept.space : undefined)) : one.refuse("actions.unavailable");
       return [() => one.refuse("actions.missing"), () => one.refuse("plugin.state_invalid"), () => one.answer(refused("start-failed", { stands: true })), () => one.answer(ready(String(version), `/${space}`)), () => one.answer(ready(String(version), `/${space}`))][pick(5)]!();
     };
     const steps: Record<string, () => unknown> = {
-      use: async () => { picked = ["trip", "fair", "trip", "start", "own"][pick(5)]!; await h.on(picked, picked); },
+      use: async () => { const to = ["trip", "fair", "trip", "start", "own"][pick(5)]!; theirs = to === "own"; await h.on(to, to); },
+      agree: async () => { if (stage !== "ready") return; theirs = true; await h.agreed(); stage = "trial"; await h.look(stage); },
+      // The same draft in another window, opened there and left again, whatever was picked there.
+      window: async () => { const other = keptData(h.on_shelf.drafts, "b"); other.write({ kind: "own" }); if (pick(2)) other.write(pick(2) ? { kind: "start" } : TRIP); other.left(); await settle(); },
       build: async () => { version += 1; await h.build(String(version), pick(3) > 0); },
       stage: async () => { stage = (["ready", "make", "trial", "kept"] as const)[pick(4)]!; await h.look(stage); },
       went: () => h.went(), check: async () => { void h.tool.check(); await settle(); }, list: () => h.choose(), back: () => h.tool.back(), look: () => h.look(stage), renew: () => h.offers().includes("data-again") ? h.renew() : undefined,
-      reload: async () => { h.tool.close(false); open.clear(); taken = 0; h = await pane(t, { was: h.kept.at(-1)!, stage }); void h.tool.resume(); await settle(); for (const one of h.asked) await answer(one); taken = h.asked.length; await h.look(); },
+      reload: async () => { h.tool.close(false); open.clear(); taken = 0; const on = h.on_shelf; on.broken = pick(4) === 0; h = await pane(t, { on, again: true, stage }); on.broken = false; for (const one of h.asked) await answer(one); taken = h.asked.length; await h.look(); },
       answer: async () => { const all = [...open]; if (all.length) await answer(all[pick(all.length)]!); },
     };
     await h.look();
     for (let step = 0; step < 24; step += 1) {
       const name = pick(2) ? "answer" : Object.keys(steps)[pick(Object.keys(steps).length)]!;
       await steps[name]!();
-      log.push(name === "use" ? `use ${picked}` : name === "stage" ? stage : name);
+      log.push(name === "stage" ? stage : name);
       for (const one of h.asked.slice(taken)) if (one.action !== "spaces.leave") open.add(one);
       taken = h.asked.length;
-      if (picked !== null && picked !== "own") assert.ok(!h.stands().some(at => at.startsWith("plugin")), `${h.stands()} after ${log.join(", ")}`);
+      if (!theirs) assert.ok(!h.stands().some(at => at.startsWith("plugin")), `${h.stands()} after ${log.join(", ")}`);
     }
   }
 });

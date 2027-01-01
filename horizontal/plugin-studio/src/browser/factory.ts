@@ -20,16 +20,14 @@ import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
 import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView, threadTurns } from "./talk.js";
 import { sideSash } from "./sash.js";
-import { type KeptData, toolPane, type TriedSpace } from "./tool.js";
+import { keptData } from "./picked.js";
+import { toolPane, type TriedSpace } from "./tool.js";
 import { codeView, EXAMPLE_INDEXES, exampleWords, headView, openingView, panelView, type Picking, startView, stoppedWhy, turnsView, wayInView } from "./views.js";
 
 /** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
 const WHILE_WORKING = 3000;
 /** Which draft was open here, so that coming back finds it as it was. */
 const OPEN = "studio-open";
-
-/** What the person picked to try a draft with, so that a page that is loaded again goes on with it: a copy of a space only while it stands. */
-const ON_DATA = "studio-data";
 
 /** One draft as it is open on the page. */
 interface Open {
@@ -289,13 +287,6 @@ function studioPage(host: StudioHost): void {
   }
 
   // ── moving between drafts ──
-  const keptData = (id: string): KeptData => ({
-    async read() {
-      const was = await host.drafts.read(ON_DATA).then(text => text ? JSON.parse(text) as { id: string; on: Awaited<ReturnType<KeptData["read"]>> } : null, () => null);
-      return was?.id === id ? was.on : null;
-    },
-    write(on) { void host.drafts.write(ON_DATA, on && JSON.stringify({ id, on })).catch(() => { /* Only what it is tried with after the page is loaded again. */ }); },
-  });
   /** `left`: for something else here. A page that goes may be back in a moment. */
   function leave(left = true): void {
     clearTimeout(timer);
@@ -304,7 +295,8 @@ function studioPage(host: StudioHost): void {
     for (const place of [parts.head, parts.thread, parts.panel]) place.replaceChildren();
     open = null;
   }
-  async function openDraft(id: string, said?: string): Promise<void> {
+  /** `again`: the page was loaded again, and it was open. */
+  async function openDraft(id: string, said?: string, again = false): Promise<void> {
     leave();
     show("work");
     // What was just said stands there at once; the draft's own record of it takes its place as soon as it is read.
@@ -315,7 +307,7 @@ function studioPage(host: StudioHost): void {
     if (said !== undefined) { parts.thread.innerHTML = saidView(said); parts.panel.innerHTML = openingView(); }
     const life = new AbortController();
     const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, turn: null, shown: null, qa: null, usesFor: "",
-      tool: toolPane(host, call, parts.tool, parts.cap, { build_uuid: id, kept: keptData(id), trialChanged: () => { if (isOpen(one)) void refresh(); },
+      tool: toolPane(host, call, parts.tool, parts.cap, { build_uuid: id, kept: keptData(host.drafts, id), trialChanged: () => { if (isOpen(one)) void refresh(); },
         tried: ({ space, name }) => {
           if (space === PERSONAL_SPACE_PROJECT_ID) return;
           triedOn.set(id, { space, name, joined: null });
@@ -326,7 +318,7 @@ function studioPage(host: StudioHost): void {
     open = one;
     mountComposer();
     void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
-    await one.tool.resume();
+    await one.tool.open(again);
     await refresh();
     if (!isOpen(one)) return;
     // It could not be read now, and is still the one to open next time.
@@ -334,7 +326,7 @@ function studioPage(host: StudioHost): void {
     composer?.hold(null);
   }
   async function openStart(left = true): Promise<void> {
-    leave();
+    leave(left);
     show("start");
     if (left) void host.drafts.write(OPEN, null).catch(() => { /* As above. */ });
     paintReading(parts.start, startView(drafts, false));
@@ -384,7 +376,7 @@ function studioPage(host: StudioHost): void {
   /** The sheet for the latest build that worked: it starts the trial, goes on with it, or replaces what the person uses for good. */
   const install = (one: Open, name: string, trial: boolean) => doing(one, name, async () => {
     const { bundle } = await call<{ bundle: unknown }>("package", { build_uuid: one.id });
-    if (await sheet(one, { bundle, ...(trial ? { trial: { ref: one.id } } : {}) })) await call("tables.move", { build_uuid: one.id });
+    if (await sheet(one, { bundle, ...(trial ? { trial: { ref: one.id } } : {}) })) await Promise.all([name === "try" && one.tool.agreed(), call("tables.move", { build_uuid: one.id })]);
   });
   function draw(one: Open): void {
     one.drawing = true;
@@ -448,8 +440,7 @@ function studioPage(host: StudioHost): void {
       const { left_in } = await call<{ left_in?: string[] }>("tables.move", { build_uuid: one.id, replace: one.facts!.installed!.tables_replacing });
       if (left_in && isOpen(one)) failed(undefined, t("plugin-builder.page.tables.left-in", { names: listArg(left_in) }));
     }),
-    // What they agreed to use is what they look at then, whatever they tried the draft with.
-    try: async (_value, one) => { await install(one, "try", true); if (isOpen(one) && one.facts?.installed) await one.tool.use("own"); },
+    try: (_value, one) => install(one, "try", true),
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal, found } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : found ?? "" }), [], crypto.randomUUID()); }),
     fix: (_value, one) => doing(one, "fix", async () => { await say(one.id, t("plugin-builder.page.look.mend.said", { names: listArg(foundWrong(one.facts!.qa).map(({ statement }) => statement)) }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
@@ -479,6 +470,7 @@ function studioPage(host: StudioHost): void {
       if (!await host.confirm({ title: t("plugin-builder.page.delete"), body: t(installed?.trial ? "plugin-builder.page.delete.note-trial" : installed ? "plugin-builder.page.delete.note-installed" : "plugin-builder.page.delete.note", { title: draft.title }), confirmLabel: t("plugin-builder.page.delete"), tone: "danger" })) return;
       await call("drafts.delete", { build_uuid: one.id });
       boxes.delete(one.id);
+      keptData(host.drafts, one.id).forget();
       if (begun === one.id) begun = null;
       await openStart();
     }),
@@ -505,7 +497,7 @@ function studioPage(host: StudioHost): void {
     // Deleted meanwhile, elsewhere: the start says what there is. A list that could not be read says nothing of the draft.
     const listed = await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {}).then(found => drafts = found.drafts, () => null);
     if (signal.aborted) return;
-    if (!listed || listed.some(({ build_uuid }) => build_uuid === id)) await openDraft(id); else await openStart();
+    if (!listed || listed.some(({ build_uuid }) => build_uuid === id)) await openDraft(id, undefined, true); else await openStart();
   });
 }
 

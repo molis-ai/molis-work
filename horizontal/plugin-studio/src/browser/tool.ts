@@ -3,6 +3,7 @@ import type { UiEmbedMarkWay } from "@molis-ai/molis-work-contracts/platform/ui"
 import { type PluginIconName, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioSandboxPreview, StudioSpace, StudioSpacePreview } from "../actions.js";
 import { doesSomething, type StudioFacts, type StudioStage } from "./facts.js";
+import type { KeptData } from "./picked.js";
 import { esc, glyph, press, type StudioCalls, type StudioHost, t } from "./page.js";
 import { besideWords, cardView, dataView, nowView, type OnData, spaceTrouble } from "./views.js";
 
@@ -16,9 +17,6 @@ type Look = readonly [facts: StudioFacts, at: StudioStage, qa: string | null];
 /** One of the person's spaces that they try the draft on. */
 export interface TriedSpace { readonly space: string; readonly name: string }
 
-/** Where the page keeps what the person picked to try it with, for when it is loaded again. */
-export interface KeptData { read(): Promise<Exclude<OnData, { kind: "own" }> | null>; write(on: OnData | null): void }
-
 /** The tool as it stands. A build that failed changes nothing here: the last one that worked stays until the next does. */
 export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement, head: HTMLElement, { build_uuid, kept, trialChanged, tried }: {
   readonly build_uuid: string; readonly kept: KeptData; trialChanged(): void; /** The draft stands on a copy of this space. */ tried(on: TriedSpace): void;
@@ -30,8 +28,8 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
   const part = (from: HTMLElement, name: string) => from.querySelector<HTMLElement>(name)!;
   const cap = part(head, "[data-cap]"), tools = part(head, "[data-show]"), data = part(head, "[data-data]"), told = part(root, "[data-told]"), stage = part(root, ".as-stage");
   let shown: Shown | null = null, held: ReturnType<StudioHost["view"]["embed"]> | null = null, turn = 0, closed = false, last: Look | null = null;
-  /** What the person picked to try it with: a space, the start data, or nothing, which is what it is used with now. Nobody but them goes to what is really theirs: whatever else happens leaves it, or falls back on the start data. */
-  let on: OnData = { kind: "own" }, anew = false, used: boolean | null = null, seen: string | null = null, pageless = false, leaving: Promise<unknown> = Promise.resolve();
+  /** What it is tried with: what is really theirs (`own`) where they opened a plugin in use or pressed for it, and else the start data or a copy of a space. Nobody but them goes to what is really theirs: whatever else happens leaves it, or falls back on the start data. */
+  let on: OnData = { kind: "own" }, anew = false, used: boolean | null = null, seen: string | null = null, pageless = false, agreed = false, leaving: Promise<unknown> = Promise.resolve();
   /** Something else stands in the tool's place, which waits behind it as it is: the list of what to try it with, or what the page lent the place for. */
   let cover: { readonly place: HTMLElement; readonly choosing: boolean; readonly cap: string } | null = null, words = "", drawn = "";
   const slot = () => root.querySelector<HTMLElement>("[data-place]")!;
@@ -68,14 +66,17 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     gone = new MutationObserver(() => {
       gone?.disconnect();
       if (closed || slot() !== place) return;
-      const trial = onTrial(), copied = shown?.kind === "copy" && on.kind === "space" ? on : null;
-      tell(facts, t("plugin-builder.page.tool.changing"));
+      const trial = onTrial(), was = shown, copied = was?.kind === "copy" && on.kind === "space" ? on : null;
+      tell(facts, t(copied && !making ? "plugin-builder.page.tool.opening" : "plugin-builder.page.tool.changing"));
       // The build before goes as the next one comes, whose answer is on its way.
       if (copied && making) return;
       shown = null;
       const mine = turn += 1;
       if (trial) trialChanged();
-      if (copied) void standing().then(found => mine !== turn || closed ? undefined : found?.space === copied.space ? show(...last!) : lost(copied.name)).catch(() => undefined);
+      if (copied) void standing().then(found => mine !== turn || closed ? undefined : found?.space === copied.space ? show(...last!) : lost(copied.name), () => {
+        // Nobody could say whether it is still there: it is opened again as they press, or with the next build.
+        if (mine === turn && !closed) { shown = was; say(""); tell(facts, t("plugin-builder.page.tool.cannot-show"), again()); }
+      }).catch(() => undefined);
     });
     gone.observe(place, { childList: true, characterData: true, subtree: true });
   }
@@ -153,11 +154,13 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     if (!await embed(facts, { sandbox: found.preview_url, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.cannot-show"), again());
     if (version !== found.version && mine === turn) shown = null;
   }
-  /** What it is tried with from now on. A copy nobody is on any more goes at once; that of another space takes its place by itself. */
+  /** A copy nobody is on any more goes at once. */
+  const letGo = () => { if (on.kind === "space") leaving = call("spaces.leave", { build_uuid, space: on.space }).catch(() => { /* It goes by itself once nobody looks at it. */ }); };
+  /** What it is tried with from now on. The copy of another space takes the place of the one that stands by itself. */
   function turnTo(next: OnData): void {
-    if (on.kind === "space" && next.kind !== "space") leaving = call("spaces.leave", { build_uuid, space: on.space }).catch(() => { /* It goes by itself once nobody looks at it. */ });
+    if (next.kind !== "space") letGo();
     on = next;
-    kept.write(next.kind === "own" ? null : next);
+    kept.write(next);
     tellOf("");
   }
   const turnFrom = (name: string): void => { turnTo({ kind: "start" }); tellOf(`<span>${esc(t("plugin-builder.page.data.lost", { name }))}</span>`); };
@@ -195,6 +198,9 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     // There is something else to choose from where the plugin is in use.
     if (used !== null && used !== inUse && cover?.choosing) uncover();
     used = inUse;
+    // Until it is installed it is tried with the start data, and goes on with it when it is, unless they agreed to that here.
+    if (inUse && agreed) { agreed = false; turnTo({ kind: "own" }); }
+    else if (!inUse && on.kind === "own") turnTo({ kind: "start" });
     // What was said above the tool was said of the build before.
     if (seen !== null && seen !== version) tellOf("");
     seen = version;
@@ -211,9 +217,10 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       case "preview": return preview(facts, next.version, mine);
       case "copy": return copy(facts, next, (on as TriedSpace).name, stood, mine);
       case "plugin":
+        say(t(next.trial ? "plugin-builder.page.tool.on-trial" : "plugin-builder.page.data.real-cap"));
+        if (await embed(facts, { surface: next.surface, title: facts.draft.title }, mine) || mine !== turn) return;
         say("");
-        if (await embed(facts, { surface: next.surface, title: facts.draft.title }, mine)) { if (mine === turn) say(t(next.trial ? "plugin-builder.page.tool.on-trial" : "plugin-builder.page.data.real-cap")); }
-        else if (mine === turn) tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
+        tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
     }
   }
   return {
@@ -221,14 +228,17 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     /** Whether this stage has a tool to stand beside the conversation at all. */
     has: (at: StudioStage, facts: StudioFacts) => at === "make" || at === "trial" || at === "kept" || facts.builds.length > 0 && (at !== "pick" || doesSomething(facts)),
     show,
-    /** What the person was on as the page was loaded again: a copy only if it still stands. */
-    async resume(): Promise<void> {
-      const was = await kept.read(), found = was?.kind === "space" ? await standing().catch(() => undefined) : undefined;
-      if (!was || closed || on.kind !== "own") return;
-      if (was.kind === "start") on = was;
+    /** `again`: the page was loaded again, and goes on with what the person was on, with a copy only if it still stands. Else they opened the draft themselves. */
+    async open(again: boolean): Promise<void> {
+      if (!again) { kept.write(on); return; }
+      const was = await kept.read(), found = was.kind === "space" ? await standing().catch(() => undefined) : undefined;
+      if (closed) return;
+      if (was.kind !== "space") on = was;
       else if (found?.space === was.space) on = { kind: "space", space: found.space, name: found.name };
       else turnFrom(was.name);
     },
+    /** They agreed here to use it: it is what they look at as soon as it is there, whatever they tried the draft with. */
+    async agreed(): Promise<void> { agreed = true; if (used) await show(...last!); },
     /** The space may be gone by now, or the person out of it: its copy went with it. */
     async check(): Promise<void> {
       const mine = turn, was = on;
@@ -279,7 +289,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     /** `left`: the person went on to something else. Where only the page goes, a copy stays for the half minute in which it may be back. */
     close(left: boolean) {
       closed = true; gone?.disconnect(); turn += 1;
-      if (left) turnTo({ kind: "own" });
+      if (left) { letGo(); kept.left(); }
       held?.dispose(); held = null; root.replaceChildren(); head.replaceChildren();
     },
   };

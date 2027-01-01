@@ -80,7 +80,18 @@ function createSourceActions(host: ActionHost, change: Changer) {
     }
     if (asProject) { page.opened = true; await flow.toMaterials(); }
   }
-  return { source, removeSource, bringing, take };
+  // Ticks share the selection write queue. Keep reading disabled until the last choice is saved.
+  let pendingChoices = 0;
+  async function choose(edit: () => void, focus?: string) {
+    if (page.busy && !pendingChoices) return;
+    edit();
+    page.busy = true; page.error = ""; pendingChoices++;
+    host.render(focus);
+    try { await host.saves.save(); }
+    catch (error) { if (pendingChoices === 1) page.error = keepFailure(error); }
+    finally { if (!--pendingChoices) { page.busy = false; host.render(); } }
+  }
+  return { source, removeSource, bringing, take, choose };
 }
 type SourceActions = ReturnType<typeof createSourceActions>;
 
@@ -146,7 +157,7 @@ function handleDatasetPress(
   host: ActionHost,
   run: Runner,
   change: Changer,
-  { source, removeSource, bringing }: SourceActions,
+  { source, removeSource, bringing, choose }: SourceActions,
   setOpening: (on: boolean) => void,
   button: HTMLButtonElement,
 ): boolean {
@@ -165,7 +176,7 @@ function handleDatasetPress(
   else if (data.setupCopy) void flow.setups.copy(data.setupCopy);
   else if (data.setupDelete) void flow.setups.remove(data.setupDelete);
   else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
-  else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
+  else if (data.group) void choose(() => toggleGroup(host, data.group!));
   else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
   else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
   else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
@@ -302,7 +313,9 @@ export function bindActions(host: ActionHost) {
       opening = false;
       if (files.length) void run(() => change(() => sourceOps.take(kind, files, asProject)), "ob-wish");
     }
-    else if (field.dataset.file) { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
+    else if (field.dataset.file) void sourceOps.choose(() => {
+      setPaths(sourceOps.source(field.dataset.file!), [field.dataset.path!], field.checked);
+    }, field.id);
   });
   host.frame.addEventListener("toggle", event => {
     const list = event.target as HTMLDetailsElement;

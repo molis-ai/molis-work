@@ -353,10 +353,21 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await click("#ob-files summary");
   await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 7");
   const group = '[data-group="source:chat"]', venue = '[data-file="chat"][data-path="场地.txt"]';
+  // Pick one file again before the save for the whole group has returned.
+  await evaluate(`(() => { const send = window.fetch; window.fetch = async (at, ...rest) => {
+    const response = await send(at, ...rest);
+    if (String(at?.url ?? at).endsWith("/selection")) {
+      window.fetch = send;
+      await new Promise(release => window.finishGroupSave = release);
+    }
+    return response;
+  }; })()`);
   await click(group);
-  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('[data-file=chat]:checked')`);
+  await waitFor(`window.finishGroupSave && document.querySelector('${group}')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('[data-file=chat]:checked')`);
   await click(venue);
-  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
+  await evaluate("window.finishGroupSave()");
+  await waitFor(`${on("materials")} && document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
+  assert.deepEqual(page.round(await page.id()).sources.find(source => source.kind === "chat")!.excluded, ["签到.txt"]);
   await everyWidth("materials");
   await click("[data-action=read]");
   await waitFor(on("held"), 20_000);

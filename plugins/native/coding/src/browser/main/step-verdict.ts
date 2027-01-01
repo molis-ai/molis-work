@@ -64,6 +64,8 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
   const save = async (session: string, task: string, action: StepVerdict["status"] | "none", generation: number, notes = "") => {
     const { verdict } = await api<{ verdict: StepVerdict | null }>(page, sessionPath(session) + `/steps/${encodeURIComponent(task)}/verdict`, "POST", { action, notes, generation });
     holds(session, task, generation, verdict);
+    // A reading that left before this was written down comes back without it: the step is read once more.
+    if (s.current === session) delete s.stepWork?.revision;
     // A plan's own card says it too.
     if (s.current === session) void s.ports.refresh();
   };

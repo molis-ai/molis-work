@@ -171,13 +171,15 @@ test("paintBoard patches task rows and marks in place across elapsed-time ticks 
 
 test("drawRecords marks task record tabs inert when board is offline, unreadable, missing the task, or bound to a stale generation, and heads one with what was done at its step", async () => {
   const reads: string[] = [];
+  let away = false;
   const recPage = createContext({
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
-    HTMLElement: class {},
+    HTMLElement: class {}, DOMException,
     molisWorkRequest: async (path: string) => {
       reads.push(path);
       if (path.startsWith("/sessions/sess-2/")) throw new Error("Read failed");
+      if (away) throw new DOMException("The page is out of sight", "AbortError");
       return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) };
     },
   });
@@ -329,4 +331,13 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   assert.equal(reads.at(-1), "/sessions/sess-2/steps?step=t-who");
   assert.match(workEl.innerHTML, /data-step-work-again/);
   assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
+  // A reading broken off with the page out of sight is no failure, is not tried again by itself, and is made with the next drawing.
+  fakePage.s.current = "sess-3"; away = true;
+  const left = reads.length;
+  drawRecords(fakePage);
+  for (let turn = 0; turn < 5; turn++) await setImmediate();
+  assert.deepEqual([reads.length - left, /data-step-work-again/.test(workEl.innerHTML)], [1, false]);
+  away = false;
+  drawRecords(fakePage); await setImmediate(); drawRecords(fakePage);
+  assert.equal(reads.length - left, 2); assert.match(workEl.innerHTML, /src\/a\.ts/);
 });

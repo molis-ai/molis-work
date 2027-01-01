@@ -247,7 +247,11 @@ function graphStand(page: Page, run: RunView, all: readonly RunView[]): GraphSta
 function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]): HTMLElement[] {
   // While it went on they stood in the conversation; once it is over they are read among its steps (`setAside`).
   const aside = new Set(setAside(run).flatMap(({ notice, reply }) => [notice.turn_id, ...(reply ? [reply.turn_id] : [])]));
-  for (const node of [...block.children] as HTMLElement[]) if (aside.has(node.dataset.turn ?? node.dataset.codingMsgMore ?? "")) node.remove();
+  for (const node of [...block.children] as HTMLElement[]) if (aside.has(node.dataset.turn ?? node.dataset.codingMsgMore ?? "")) {
+    // The keyboard was in it: it stays in the conversation.
+    if (node.contains(document.activeElement)) page.turns.focus({ preventScroll: true });
+    node.remove();
+  }
   return roundEntries(run).flatMap(entry => {
     if (entry.kind === "turn") {
       const node = turnNode(page, block, entry.value, run, all), more = [...block.children].find((other): other is HTMLElement => other instanceof HTMLElement && other.dataset.codingMsgMore === entry.value.turn_id);

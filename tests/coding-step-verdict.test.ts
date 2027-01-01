@@ -27,7 +27,7 @@ function record() {
   runInContext(pageTextScript("zh", "coding"), context);
   const { mountVerdict, verdictHtml } = runInContext(codingModule("main/step-verdict"), context) as typeof import("../plugins/native/coding/src/browser/main/step-verdict.js");
   const work = { generation: 2, ended: "succeeded" as const, commands: [], files: [] }, task = { id: STEP, title: "补闰年", state: "done", generation: 2 } as AgentBoardTask;
-  const s = beside({ current: "A", stepSaying: STEP, stepWork: { key: "k", work } as { key: string; work: typeof work & { verdict?: { status: string; notes: string } } }, allRuns: [], recovery: false, checkpointBusy: false, sendingSessions: new Set(), lastRun: { ref: { run_id: "r" }, phase: "running" },
+  const s = beside({ current: "A", stepSaying: STEP, stepWork: { step: "k", revision: "1", work } as { step: string; revision?: string; work: typeof work & { verdict?: { status: string; notes: string } } }, allRuns: [], recovery: false, checkpointBusy: false, sendingSessions: new Set(), lastRun: { ref: { run_id: "r" }, phase: "running" },
     board: { state: { kind: "board", view: { tasks: [task] }, at: 0 } }, ports: { refresh() {} }, state: { models: [], workspaces: [], sessions: [] }, stateLoaded: true, stateNext: new Promise(() => {}) }, undefined);
   const page = beside({ s, host: { pluginRoute: (path: string) => path }, lifetime: { alive: true, visible: true, listen: (_: unknown, type: string, hear: (event: object) => void) => heard.set(type, hear) },
     refs: beside({ inputReceipts: { steer: (session: string, _run: string, words: string) => { told.push([session, words]); return new Promise(resolve => { answer = () => resolve("ok"); }); } } }) }) as never;
@@ -47,6 +47,7 @@ test("what the person writes of a step goes to the AI as they wrote it, and is k
   await at.arrive();
   assert.deepEqual(at.posts.map(([url, body]) => [url.endsWith(`/sessions/A/steps/${STEP}/verdict`), { ...body }]), [[true, { action: "needs-work", notes: "还差闰年", generation: 2 }]]);
   assert.deepEqual([at.kept.has(DRAFT("A")), at.s.stepSaying, at.s.stepWork.work.verdict?.notes, at.shown], [false, "", "还差闰年", []]);
+  assert.equal(at.s.stepWork.revision, undefined, "read once more: a reading that left before knows nothing of it");
 });
 
 test("the page turned to another conversation meanwhile: what was said stays with the one it was said in", async () => {
@@ -63,6 +64,7 @@ test("told once, the AI is not told again because that could not be written down
   at.lose(); at.submit();
   await at.arrive();
   assert.deepEqual([at.told.length, at.posts.length, at.kept.has(DRAFT("A")), at.s.stepSaying, at.shown.length], [1, 1, false, "", 1]);
+  assert.equal(at.s.stepWork.revision, "1", "what is kept here is all there is of it");
   assert.match(at.html(), /还差闰年[^]*已交给它/);
   assert.doesNotMatch(at.html(), /data-step-say|data-step-verdict="fix"/);
 });

@@ -89,7 +89,7 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_plans (build_uuid TEXT PRIMARY KEY, plan TEXT NOT NULL, ids TEXT NOT NULL, chosen TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_looks (build_uuid TEXT PRIMARY KEY, asked TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS plugin_studio_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL, built INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_asked_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL, built INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_imports (build_uuid TEXT PRIMARY KEY, imports TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_builds (
     kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, own INTEGER NOT NULL, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
@@ -401,14 +401,14 @@ export class StudioDrafts {
    * what is made until then waits for their press (S-plugin-trial).
    */
   elsewhere(buildUuid: string): StudioElsewhere | null {
-    const found = withStudioDatabase(this.home, db => db.reader.prepare("SELECT message, built FROM plugin_studio_elsewhere WHERE build_uuid = ?").get(buildUuid)) as StudioElsewhere | undefined;
+    const found = withStudioDatabase(this.home, db => db.reader.prepare("SELECT message, built FROM plugin_studio_asked_elsewhere WHERE build_uuid = ?").get(buildUuid)) as StudioElsewhere | undefined;
     return found ? { message: found.message, built: found.built } : null;
   }
 
   askElsewhere(buildUuid: string, asked: StudioElsewhere | null): void {
     withStudioDatabase(this.home, ({ writer }) => {
-      if (asked === null) writer.prepare("DELETE FROM plugin_studio_elsewhere WHERE build_uuid = ?").run(buildUuid);
-      else writer.prepare(`INSERT INTO plugin_studio_elsewhere (build_uuid, message, built) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)
+      if (asked === null) writer.prepare("DELETE FROM plugin_studio_asked_elsewhere WHERE build_uuid = ?").run(buildUuid);
+      else writer.prepare(`INSERT INTO plugin_studio_asked_elsewhere (build_uuid, message, built) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)
         ON CONFLICT(build_uuid) DO UPDATE SET message = excluded.message, built = excluded.built`).run(buildUuid, asked.message, asked.built);
     });
   }
@@ -443,7 +443,7 @@ export class StudioDrafts {
     await call?.beforeEffect?.();
     const result = withStudioDatabase(this.home, db => {
       checkCall(call);
-      for (const table of ["plugin_studio_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
+      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {

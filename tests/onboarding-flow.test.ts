@@ -113,6 +113,18 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
 
+test("returning from mail sign-in reads the new account without having to save the sources again", async t => {
+  const round = openRound(t), kept = round.kept();
+  kept.oauth_status = "pending";
+  kept.sources = [{ kind: "mail", service_id: "gmail", selected: true, days: 30 }];
+  await round.flow.load();
+  kept.oauth_status = "connected";
+  kept.sources[0]!.connection_id = "office";
+  await round.read("/api/onboarding/context/round/selection");
+  assert.equal(round.page.error, "");
+  assert.deepEqual(round.selection.picked().map(source => source.connection_id), ["office"]);
+});
+
 test("Retry keeps the message, while deliberately repeating the same words starts a new turn", async t => {
   const sent: Message[] = [], text = "先看  入场安排\n别发公告";
   let refuse = false;

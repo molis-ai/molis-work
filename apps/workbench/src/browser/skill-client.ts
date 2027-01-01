@@ -11,6 +11,7 @@ export function requestSkills<K extends keyof SkillReplies>(project: string | nu
   return molisWorkRequest<SkillReplies[K]>(prefix + "/api/skills/" + path, { body, key, readOnly: path !== "set" });
 }
 
+export const skillStateText = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" } as const;
 export type SkillSetting = SkillSettingsSetRequest["state"];
 
 /** Edit the current space even when it inherited the setting. Undo restores the choice, including inheritance. */

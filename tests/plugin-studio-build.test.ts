@@ -15,7 +15,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { packageManifest } from "./fixtures/code-package.js";
-import { AGENT_STUDIO_STYLES, buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
+import { AGENT_STUDIO_STYLES, buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, outOfReach, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -449,5 +449,27 @@ test("114-1 a new draft names itself in its own words", async () => {
     assert.deepEqual(JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")).name_text, { key: `${plugin_uuid}.name` });
     assert.equal(JSON.parse(readFileSync(join(folder, "locales/en.json"), "utf8")).messages[`${plugin_uuid}.name`], "书单");
     assert.deepEqual((await drafts.build(build_uuid)).errors, []);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("decision 155: the build says where the person's Assistant is left out, and nothing where an action is open or a decision is the person's", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-open-"));
+  try {
+    const drafts = new StudioDrafts(home, () => join(realpathSync(home), "projects", "personal")), { build_uuid } = await drafts.create("Units"), file = join(drafts.folders(build_uuid).draft, "manifest.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8")) as object;
+    const told = async (audiences?: string[] | null) => {
+      const action = { title: "Convert", description: "Convert a length", kind: "query", effect: "read", scope: "project", ...(audiences ? { audiences } : {}), permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } };
+      writeFileSync(file, JSON.stringify({ ...manifest, actions: audiences === null ? [] : [{ capability_id: "units.convert", operation: "query", action }] }));
+      return (await drafts.build(build_uuid)).warnings.filter(({ code }) => code === "assistant_left_out").map(({ text }) => text);
+    };
+    assert.match((await told(["user"])).join(), /^Only the person can use units\.convert/u);
+    assert.match((await told(null)).join(), /^The page is all there is/u);
+    assert.deepEqual([await told(), await told(["user", "agent"]), await told(["agent"])], [[], [], []]);
+    assert.deepEqual(drafts.description(build_uuid)!.manifest.actions![0]!.action.audiences, ["agent"]);
+    const own = (capability_id: string, more: object) => ({ capability_id, operation: "command", action: { audiences: ["user"], ...more } });
+    const asked = [own("a.approve", { requires_trusted_decision: true, trusted_decision_request: { capability_id: "a.pending" } }), own("a.pending", {}), own("a.reply", { thread_source: { role: "reply", subject_kind: "note" } }),
+      own("a.take", { intake: { intake_id: "take", item_kind: "code", accepts: [{ kind: "code_root" }] } }), own("a.part", { input_type: "platform.part" })];
+    assert.deepEqual(outOfReach({ actions: asked, ui: { contributions: [] } } as never), [], "what the platform asks for, and a decision with what it is made from, are the person's");
+    assert.match(outOfReach({ actions: [...asked, own("a.jot", { intake: { intake_id: "jot", item_kind: "note" } })], ui: { contributions: [] } } as never).join(), /^Only the person can use a\.jot:/u);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

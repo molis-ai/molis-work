@@ -268,9 +268,14 @@ export class CogniaStore {
     if (current !== null) { this.put({ ...earlier, revision: current + 1, updated_at: new Date().toISOString() }, versionData(this.db, earlier)); return; }
     if (materialAtPath(this.db, earlier.source_id, earlier.path)) changed();
     this.db.run("INSERT INTO cognia_materials VALUES (?,?,?,?,?)", [id, earlier.source_id, earlier.path, earlier.updated_at, JSON.stringify(earlier)]);
-    this.changes.changed("cognia_material", id);
+    this.changes.made("cognia_material", id);
   }
-  private put(material: Material, data: string): void { this.touch("material", material.id); putMaterial(this.db, material, data); this.changes.changed("cognia_material", material.id); }
+  private put(material: Material, data: string): void {
+    const fresh = revisionOf(this.db, material.id) === null;
+    this.touch("material", material.id);
+    putMaterial(this.db, material, data);
+    this.changes[fresh ? "made" : "changed"]("cognia_material", material.id);
+  }
   close(): void { this.release(); }
   domains(): Domain[] { return listDomains(this.db); }
   createDomain(name: string, copyId?: string): Domain {

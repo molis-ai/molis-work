@@ -87,7 +87,7 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     & > .assistant-setup__parts { display:grid; gap:2px; margin:0 -8px; padding:0; list-style:none }
     & .assistant-setup__part > label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; min-height:32px; padding-inline:8px; border-radius:var(--r-row); font-size:13px; cursor:pointer }
     & .assistant-setup__part:not([data-missing]) > label:hover { background:var(--wash) }
-    & .assistant-setup__part b { min-width:0; font-weight:560; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    & .assistant-setup__part b { min-width:0; font-weight:560; overflow-wrap:anywhere }
     & .assistant-setup__part span { color:var(--muted); font-size:12px; white-space:nowrap }
     & .assistant-setup__part[data-missing] > label { color:var(--muted); cursor:default }
     & > :is(.assistant-setup__gaps,.assistant-setup__wait,.assistant-setup__done) { margin:0; color:var(--muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere }

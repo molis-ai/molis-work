@@ -1,6 +1,6 @@
 {
   "revision": "9a62aca66bd515f224778e6b9d6145631ca9f847",
-  "generatedAt": "2027-01-01T19:54:20Z",
+  "generatedAt": "2027-01-01T20:03:09Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -10238,6 +10238,10 @@
     {
       "number": 5094,
       "title": "测试夹具 MiniElement 补齐 hasChildNodes 以适配 Git 刷新提示"
+    },
+    {
+      "number": 5095,
+      "title": "测试 · 直接检查规则编辑器刷新与焦点，删除三项打包字符串检查"
     }
   ]
 }

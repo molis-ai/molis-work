@@ -300,7 +300,7 @@ export function createNotesController(deps: NotesDeps) {
         else paintNoteStatus(ctx);
       } else if (ctx.deferredMerge.delete(editor) && area.value === startValue) paintNoteText(ctx, editor);
       else if (area.value !== editor.body) { editor.body = area.value; queueNoteSave(ctx, editor); }
-      if (area.value === startValue) refreshMovedDay(ctx, editor);
+      refreshMovedDay(ctx, editor);
     },
     queueSave: (editor: NoteEditor) => queueNoteSave(ctx, editor),
     saveNote: (editor: NoteEditor) => saveNote(ctx, editor),

@@ -25,8 +25,10 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     @media (width > 760px) and (pointer:fine) {
       @container (min-width:481px) {
         & .mw-made__row:has(> .mw-made__verb + [data-made-open] > svg) {
-          min-height:36px; margin-inline:-8px; padding:0 8px; border-radius:9px; transition:background-color var(--dur-hover) var(--ease-quint);
-          &:is(:hover,:focus-within) { background:var(--nav-hover) }
+          /* The ground under a pointed-at row reaches 8px past the words on both sides as paint only, so the row keeps the
+             answer's own left edge and nothing is laid out wider than the column. */
+          min-height:36px; padding:0; border-radius:9px; transition:background-color var(--dur-hover) var(--ease-quint),box-shadow var(--dur-hover) var(--ease-quint);
+          &:is(:hover,:focus-within) { background:var(--nav-hover); box-shadow:-8px 0 0 var(--nav-hover),8px 0 0 var(--nav-hover) }
           & > .mw-made__verb { min-width:3.5em }
           & > [data-made-open] { flex:0 1 auto; gap:7px; min-height:0; font-size:inherit; font-weight:560 }
           & > [data-made-open] > svg { width:16px; height:16px; padding:0; border-radius:0; background:none }

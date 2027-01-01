@@ -115,7 +115,7 @@ export interface StudioSandboxPreviewHandle {
 interface DraftQueue { tail: Promise<unknown> }
 
 /** A try under way and how many wait for it. */
-interface Rehearsing { readonly versions: string; readonly control: AbortController; readonly tried: Promise<StudioRehearsalView>; waiting: number }
+interface Rehearsing { readonly versions: string; readonly stand?: string | undefined; readonly control: AbortController; readonly tried: Promise<StudioRehearsalView>; waiting: number }
 /** What the last try of a draft told, until it is tried again. */
 interface Rehearsed { readonly draft: SandboxDraftRef; readonly versions: string; readonly view: StudioRehearsalView }
 
@@ -317,12 +317,15 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
   if (code === "no-room") return { code, text: readWorkbenchText("workbench.plugin-studio.error.rehearsal-no-room", locale, textArgs({ mb: Math.ceil((finding.count ?? 0) / 1_000_000) })) };
   if (code === "not-tried") return problemOf(code, "workbench.plugin-studio.error.rehearsal-not-tried", locale);
   if (stopsReplacement(finding)) return problemOf(code, "workbench.plugin-studio.error.data-left-behind", locale);
+  if (code === "import-forgotten") return problemOf(code, "workbench.plugin-studio.error.rehearsal-import-forgotten", locale);
   return isDifference(finding) ? problemOf(code, "workbench.plugin-studio.error.rehearsal-differs", locale) : problemOf(code, "workbench.plugin-studio.error.rehearsal-untold", locale);
 }
 
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
-  const all = spaces.flatMap(({ findings }) => findings.filter(finding => !isNote(finding))), stop = all.filter(stopsReplacement), first = stop[0] ?? all.find(isDifference) ?? all[0];
+  const all = spaces.flatMap(({ findings }) => findings.filter(finding => !isNote(finding))), stop = all.filter(stopsReplacement);
+  // That figures would count twice shows nowhere before it happens, so it is said before what the person can see for themselves.
+  const first = stop[0] ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
   return {
     ok: !stop.length, alike: !all.length,
     problems: first ? [rehearsalProblem(first, locale)] : [],
@@ -475,19 +478,19 @@ class StudioSandbox implements StudioSandboxPort {
     const installed = installedCopy(this.#home, draft.plugin_uuid), parsed = parseDraftBuildManifest(draft);
     if (!installed) return { ok: false, alike: false, problems: [problemOf("not-installed", "common.error.not-found", draft.locale)], spaces: [] };
     if (!parsed.ok) return { ok: false, alike: false, problems: parsed.report.problems, spaces: [] };
-    const versions = `${parsed.version} ${installed.digest}`;
+    const versions = `${parsed.version} ${installed.digest}`, stand = draft.tables?.stand;
     let going: Rehearsing | undefined;
     while (!going) {
       const one = this.#rehearsals.get(draft.build_uuid);
-      if (one?.versions === versions && !one.control.signal.aborted) going = one;
+      if (one?.versions === versions && one.stand === stand && !one.control.signal.aborted) going = one;
       else if (one) {
-        // One of other versions is over, and so is one that everybody gave up on.
+        // One of other versions or tables is over, and so is one that everybody gave up on.
         one.control.abort(stopped());
         await one.tried.catch(() => undefined);
         if (this.#rehearsals.get(draft.build_uuid) === one) this.#rehearsals.delete(draft.build_uuid);
         if (this.#closed) throw stopped();
       } else {
-        const control = new AbortController(), begun = going = { versions, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, versions, control.signal)) };
+        const control = new AbortController(), begun = going = { versions, stand, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, versions, control.signal)) };
         this.#rehearsals.set(draft.build_uuid, begun);
         void begun.tried.catch(() => undefined).finally(() => { if (this.#rehearsals.get(draft.build_uuid) === begun) this.#rehearsals.delete(draft.build_uuid); });
       }

@@ -6,7 +6,7 @@
     "confluence.connection.auth-help": "分别填写 Confluence 站点域名、Atlassian 邮箱和 API 令牌。域名不含 https://。",
     "confluence.connection.inbound": "订阅读取知识库页面更新",
     "confluence.connection.summary": "知识库与页面。",
-    "confluence.connection.token-label": "Confluence 站点、邮箱与 API 令牌",
+    "confluence.connection.token-label": "Confluence 站点、邮箱和 API 令牌",
     "confluence.credential.site-domain": "站点域名",
     "confluence.credential.atlassian-email": "Atlassian 邮箱",
     "confluence.credential.api-token": "API 令牌",

@@ -23,6 +23,7 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations, type ScopeInstallation } from "./scope-installations.js";
+import { localizedToolName } from "./sessions-tool-name.js";
 import { actionProviderReaders, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 
 // ---- Kit catalog & agent tool providers ----
@@ -33,7 +34,7 @@ export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => 
 }
 
 export function kitProvider(clientFor: (caller: ActionCallContext) => KitClient, plugins?: ProjectPluginHost): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_PROVIDER_ID, title: "能力包", title_text: { owner: "workbench", key: "workbench.provider.kit" }, kind: "system" }, definitions: [kitCatalogActions.list],
+  return { provider: { provider_id: KIT_PROVIDER_ID, title: "AI 能力", title_text: { owner: "workbench", key: "workbench.provider.kit" }, kind: "system" }, definitions: [kitCatalogActions.list],
     handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale), localizedProviderTitle(plugins, caller)))] };
 }
 
@@ -55,7 +56,7 @@ function systemPackWords(locale?: string) {
   };
 }
 
-export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", "Agent 工具的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
+export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", "AI 工具的目录条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
 
 const TOOL_WORDS: Readonly<Record<string, { title: string; description: string }>> = {
   "ask-user": { title: "workbench.kit.tool-title.ask-user", description: "workbench.kit.tool-description.ask-user" },
@@ -131,7 +132,7 @@ export function agentToolsKitProvider(): ActionProviderRegistration {
     handlers: [bindActionHandler(agentToolsKitReport, (_input, caller) => agentToolsKitEntries(caller))] };
 }
 
-export const pluginsKitReport = defineKitReportAction("plugins.kit.report", "插件的能力包条目", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
+export const pluginsKitReport = defineKitReportAction("plugins.kit.report", "插件的目录条目", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
 
 export async function pluginKitHeaders(home: string, source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
   const { reference, installations } = await scopeInstallations(source, caller);
@@ -183,7 +184,7 @@ function serverEntries(server: { owner: "project" | "connection"; id: string; la
   ];
 }
 
-export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", "项目 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-mcp.title" } });
+export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", "项目 MCP 的目录条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-mcp.title" } });
 
 export async function agentMcpKitEntries(library: AgentMcpLibrary | undefined, reach: () => Promise<readonly ScopeInstallation[]>, caller: ActionCallContext): Promise<KitReport> {
   if (!caller.project_id || !library?.catalog) return { entries: [] };
@@ -205,7 +206,7 @@ export function agentMcpKitProvider(library: () => Promise<AgentMcpLibrary | und
     handlers: [bindActionHandler(agentMcpKitReport, async (_input, caller) => agentMcpKitEntries(await library(), async () => (await scopeInstallations(source, caller)).installations, caller))] };
 }
 
-export const connectorsKitReport = defineKitReportAction("connectors.kit.report", "连接 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.connectors.title" } });
+export const connectorsKitReport = defineKitReportAction("connectors.kit.report", "连接 MCP 的目录条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.connectors.title" } });
 
 export async function connectorsKitEntries(home: string, source: ProjectPluginHost, caller: ActionCallContext): Promise<KitReport> {
   const say = mcpWords(caller.locale), seen = readConnectorMcpSeen(home);
@@ -229,7 +230,7 @@ export function withConnectorsKitReport(registration: ActionProviderRegistration
     handlers: [...registration.handlers, bindActionHandler(connectorsKitReport, (_input, caller) => connectorsKitEntries(home, source, caller))] };
 }
 
-export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
+export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", "对外接入的目录条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
 
 export async function mcpAccessKitEntries(service: UnifiedPermissionService | undefined, caller: ActionCallContext): Promise<KitReport> {
   const say = mcpWords(caller.locale);
@@ -238,7 +239,7 @@ export async function mcpAccessKitEntries(service: UnifiedPermissionService | un
   return { entries: open.map((clientId): KitReportedEntry => {
     const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) : undefined;
     const known = runtime ? externalTool(runtime) : undefined;
-    const title = known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId);
+    const title = known ? localizedToolName(known.id, known.display_name, caller.locale) : (clientId === "agent:prologue" ? say.prologue : clientId);
     return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`, description: say.serverAbout, version: { label: PRODUCT_VERSION },
       declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/settings/runtimes?client=${encodeURIComponent(clientId)}`, label: say.access },
       export: "none", ref: { part: "outbound", client_id: clientId },

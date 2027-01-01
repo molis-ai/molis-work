@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { importIdOf, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
@@ -45,17 +46,17 @@ const weeklyManifest = {
   ],
 };
 
-/** Keeps what it is handed: each row once, or (`careless`) every time. `column` and `extra` are what a later version does to its table. */
-const expenses = ({ named = "expenses", careless = false, clings = false, table = "rows", columns = "amount TEXT NOT NULL", keep = `INSERT OR IGNORE INTO ${table} (import_id, row, amount) VALUES (?, ?, ?)`, read = "amount" }: { named?: string; careless?: boolean; clings?: boolean; table?: string; columns?: string; keep?: string; read?: string } = {}) => ({
+/** Keeps what it is handed: each row once, or (`careless`) every time. `table`, `columns`, `keep` and `read` are what a later version does to its table, `seen` and `kept` what it does to its record of the rows it took, `how` what it calls the action that tells of it. */
+const expenses = ({ named = "expenses", how = "progress", careless = false, clings = false, table = "rows", seen = "seen", kept = "COUNT(*)", columns = "amount TEXT NOT NULL", keep = `INSERT OR IGNORE INTO ${table} (import_id, row, amount) VALUES (?, ?, ?)`, read = "amount" }: { named?: string; how?: string; careless?: boolean; clings?: boolean; table?: string; seen?: string; kept?: string; columns?: string; keep?: string; read?: string } = {}) => ({
   code: `export default { start({ services }: any) { const db = services.database; return { actions: [
     { capability_id: "${named}.take", async handle(_caller: any, { import_id, rows }: any) { await db.transaction((tx: any) => { for (const { row, cells } of rows) {
-      tx.run("INSERT OR IGNORE INTO seen (import_id, row) VALUES (?, ?)", [import_id, row]);
+      tx.run("INSERT OR IGNORE INTO ${seen} (import_id, row) VALUES (?, ?)", [import_id, row]);
       if (row > 1 && cells[1]) tx.run(${JSON.stringify(keep)}, [import_id, ${careless ? "row + Math.random()" : "row"}, cells[1].text]);
     } }); return { ok: true }; } },
-    { capability_id: "${named}.progress", handle(_caller: any, { import_id }: any) {
-      return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM ${table} WHERE import_id = ?", [import_id]).kept };
+    { capability_id: "${named}.${how}", handle(_caller: any, { import_id }: any) {
+      return { next_row: (db.get("SELECT MAX(row) AS last FROM ${seen} WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT ${kept} AS kept FROM ${table} WHERE import_id = ?", [import_id]).kept };
     } },
-    { capability_id: "${named}.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM seen WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
+    { capability_id: "${named}.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM ${seen} WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
     { capability_id: "expenses.list", handle(_caller: any, input: any) {
       const entries = db.all("SELECT row, ${read} AS amount FROM ${table} ORDER BY row");
       if (!input.report) return { amounts: entries.map((one: any) => one.amount) };
@@ -66,8 +67,8 @@ const expenses = ({ named = "expenses", careless = false, clings = false, table 
   manifest: {
     permissions: [{ permission: "storage:private", reason: "rows" }, { permission: "expenses:read", reason: "rows" }, { permission: "expenses:write", reason: "rows" }],
     databases: { partition: { version: 1, read_permission: "expenses:read", write_permission: "expenses:write",
-      schema: `CREATE TABLE IF NOT EXISTS seen (import_id TEXT NOT NULL, row REAL NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS ${table} (import_id TEXT NOT NULL, row REAL NOT NULL, ${columns}, PRIMARY KEY (import_id, row))` } },
-    actions: [declaredAction(`${named}.take`, { permissions: ["expenses:write"] }), declaredAction(`${named}.progress`, { query: true, permissions: ["expenses:read"] }), declaredAction(`${named}.remove`, { effect: "destructive", permissions: ["expenses:write"] }),
+      schema: `CREATE TABLE IF NOT EXISTS ${seen} (import_id TEXT NOT NULL, row REAL NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS ${table} (import_id TEXT NOT NULL, row REAL NOT NULL, ${columns}, PRIMARY KEY (import_id, row))` } },
+    actions: [declaredAction(`${named}.take`, { permissions: ["expenses:write"] }), declaredAction(`${named}.${how}`, { query: true, permissions: ["expenses:read"] }), declaredAction(`${named}.remove`, { effect: "destructive", permissions: ["expenses:write"] }),
       declaredAction("expenses.list", { query: true, permissions: ["expenses:read"] })],
   },
 });
@@ -511,7 +512,34 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
   }
 });
 
-test("S-studio-sandbox-contained: before a new version takes the installed one's place, a row more of each table the person handed over is put into the copy as well", { timeout: 180_000 }, async t => {
+test("114-2 a sheet that stays where it is is spoken of until the person heard it, whatever ended the call before", { timeout: 180_000 }, async t => {
+  const h = await studioHome(t), first = kinds(["expenses", "trips", "import"]), draft = await h.built("Travel", first.code, first.manifest), { build_uuid } = draft;
+  h.speaksFor(build_uuid);
+  const attach = (file_name: string, bytes: string | Buffer) => h.studio("files.attach", { build_uuid, file_name, data_base64: Buffer.from(bytes).toString("base64") }), place = (file: string, kind: string, more: object = {}) => h.studio("tables.place", { build_uuid, file, ...takenBy(kind), ...more }, true);
+  const install = async () => h.install((await h.drafts.package(build_uuid)).bundle), left = async (...replace: string[]) => (await h.studio<{ left_in?: string[] }>("tables.move", { build_uuid, replace })).left_in;
+  const replacing = async () => (await h.studio<{ installed: { tables_replacing: string[] } }>("drafts.get", { build_uuid })).installed.tables_replacing;
+  await attach("book.xlsx", workbook({ Expenses: [["Train", "11"]], Trips: [["Beijing", "1200"]] }));
+  await attach("rides.csv", "Taxi,30\n");
+  await place("book.xlsx", "expenses", { sheet: "Expenses" });
+  await place("book.xlsx", "trips", { sheet: "Trips" });
+  await place("rides.csv", "import");
+  await install();
+  assert.equal(await left(), undefined);
+  // The next version has no action for the expenses, nor for what took the rides.
+  const next = kinds(["trips"]);
+  await h.built("Travel", next.code, next.manifest, {}, draft);
+  await attach("book.xlsx", workbook({ Trips: [["Beijing", "1250"]] }));
+  await attach("rides.csv", "Taxi,31\n");
+  for (const file of ["book.xlsx", "rides.csv"]) await place(file, "trips");
+  await install();
+  await assert.rejects(left("book.xlsx", "rides.csv"), { code: "plugin_builder.import_failed", details: { reason: "removes" } });
+  assert.deepEqual([(await h.installed(draft.plugin_uuid, "trips.list") as { amounts: string[] }).amounts, await replacing()], [["1250"], ["book.xlsx", "rides.csv"]], "the one file is in, and there is something to say of it still");
+  t.mock.method(StudioImports.prototype, "moved", () => { throw new ActionError("actions.cancelled", "Cut off", { kind: "cancelled", text_key: "common.error.cancelled" }); }, { times: 1 });
+  await assert.rejects(left("book.xlsx"), { code: "actions.cancelled" });
+  assert.deepEqual([await replacing(), await left("book.xlsx"), await left("book.xlsx"), await replacing()], [["book.xlsx", "rides.csv"], ["Expenses"], undefined, ["rides.csv"]]);
+});
+
+test("S-studio-sandbox-contained: before a new version takes the installed one's place, a row more of each table the person handed over is put into the copy as well", { timeout: 300_000 }, async t => {
   const h = await studioHome(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
   await h.studio("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
   h.speaksFor(build_uuid);
@@ -532,7 +560,55 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   const findings = undone!.spaces.flatMap(({ findings }) => findings);
   assert.ok(findings.some(({ code, table, fields }) => code === "columns-undone" && table === "rows" && fields?.join() === "total,amount"), JSON.stringify(findings));
   assert.deepEqual(findings.filter(({ code }) => code === "import-refused"), [{ code: "import-refused", capability_id: "expenses.take" }], "which action, and not what it answered");
+  // Every entry is there and every read says what it said. What became of the rows it took is another matter: what it no longer knows of, it would take a second time.
+  const forgets = async (change: Parameters<typeof expenses>[0]) => { const { ok, alike, spaces } = (await replaces(change))!; return [ok, alike, spaces.flatMap(({ findings }) => findings.filter(one => !isNote(one)))]; }, told = [true, false, [{ code: "import-forgotten", capability_id: "expenses.progress" }]];
+  assert.deepEqual(await forgets({ seen: "taken" }), told, "the record is in a table of another name, and what was in the old one was left there");
+  assert.deepEqual(await forgets({ kept: "COUNT(*) - 1" }), told, "fewer than there were");
+  assert.deepEqual(await forgets({ kept: "COUNT(*) * 0" }), told, "none of them");
+  // The person sees the one difference in the list themselves. What would become of their figures they are told first, and in words of its own.
+  const both = (await replaces({ seen: "taken", read: "amount || '0'" }))!, [{ code, text }, ...others] = both.problems as [StudioSandboxReport["problems"][number]];
+  assert.deepEqual([both.spaces.flatMap(({ findings }) => findings.filter(one => !isNote(one)).map(one => one.code)), code, others], [["figures-changed", "import-forgotten"], "import-forgotten", []]);
+  assert.notEqual(text, undone!.problems[0]!.text);
+  // So it is of one that waits to be taken out: no longer known, it would stay beside the one that takes its place.
+  await h.studio("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE.replace("88", "98")).toString("base64") });
+  const sound = expenses({ read: "amount || ''" });
+  await h.built("Expenses", sound.code, sound.manifest, {}, draft);
+  await h.studio("tables.place", { build_uuid, file: "november.csv", ...TAKES }, true);
+  assert.partialDeepStrictEqual(await replaces(), { ok: true, alike: true, problems: [] });
+  assert.deepEqual(await forgets({ seen: "taken" }), told);
   assert.deepEqual(await mine(), had, "what the person uses was not touched");
+});
+
+test("114-2 where nothing tells how far a table came, that is said, until it is put in again by the name the next version has for it", { timeout: 300_000 }, async t => {
+  const h = await studioHome(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), { build_uuid } = draft, RENAMED = { ...TAKES, progress: "expenses.how" };
+  h.speaksFor(build_uuid);
+  await h.studio("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
+  const place = (names: typeof TAKES) => h.studio("tables.place", { build_uuid, file: "november.csv", ...names }, true), install = async () => h.install((await h.drafts.package(build_uuid)).bundle), move = () => h.studio("tables.move", { build_uuid });
+  const build = ({ code, manifest }: Pick<ReturnType<typeof expenses>, "code" | "manifest">) => h.built("Expenses", code, manifest, {}, draft);
+  const said = async () => { const { alike, spaces } = (await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true)).replaces!; return [alike, spaces.flatMap(({ findings }) => findings.filter(one => !isNote(one)))]; };
+  await place(TAKES);
+  await install();
+  await move();
+  // It still takes such a table and keeps the record where it was. Only the name to ask by is another one, and nobody was told it.
+  await build(expenses({ how: "how", read: "amount || ''" }));
+  assert.deepEqual(await said(), [false, [{ code: "import-untold", capability_id: "expenses.take" }]]);
+  await place(RENAMED);
+  assert.deepEqual(await said(), [true, []], "the same build, asked by its name");
+  await build(expenses({ how: "how", seen: "taken" }));
+  assert.deepEqual(await said(), [false, [{ code: "import-forgotten", capability_id: "expenses.how" }]]);
+  // One that has nothing for the table at all let it go, which is the person's to ask for.
+  const { code, manifest } = expenses(), only = manifest.actions.filter(({ capability_id }) => capability_id === "expenses.list");
+  await build({ code: code.replace(/\{ capability_id: "expenses\.take"[\s\S]*(?=\{ capability_id: "expenses\.list")/u, ""), manifest: { ...manifest, actions: only } });
+  assert.deepEqual(await said(), [true, []]);
+
+  // Nor is it taken for nothing that the one in use does not answer.
+  const silent = expenses();
+  await build({ ...silent, code: silent.code.replace("return { next_row:", `if (db.get("SELECT 1 AS yes FROM seen WHERE import_id = 'silent'")) throw new Error("It does not say"); return { next_row:`) });
+  await place(TAKES);
+  await install();
+  await h.installed(draft.plugin_uuid, "expenses.take", { import_id: "silent", rows: [{ row: 1, cells: [] }] });
+  await build(expenses({ read: "amount || ''" }));
+  assert.deepEqual(await said(), [false, [{ code: "import-untold", capability_id: "expenses.take" }]]);
 });
 
 test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 240_000 }, async t => {

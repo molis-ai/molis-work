@@ -74,6 +74,7 @@ export interface State {
   /** The composer's own send is on its way: unlike a round started by another button, the person may go on writing. */
   /** Sessions currently sending from the composer, scoped per session so switching sessions never locks another. */
   composerSendingSessions?: Set<string>;
+  prioritySaving?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
   creating: boolean;
   current: string;

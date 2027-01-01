@@ -49,6 +49,7 @@ export class LocalPersonalSync extends PersonalSync {
   constructor(options: ConstructorParameters<typeof PersonalSync>[0], private readonly settings: {
     check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
     pluginWords?(namespace: string): PluginTextReader | null;
+    collectionTitle?(namespace: string): string | null;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
     /** A round ended, however it did: what it brought is all here, and nothing of it is being sent or received any more. */
@@ -171,6 +172,7 @@ export class LocalPersonalSync extends PersonalSync {
   }
 
   readonly pluginWords = (namespace: string) => this.settings.pluginWords?.(namespace) ?? null;
+  readonly collectionTitle = (namespace: string) => this.settings.collectionTitle?.(namespace) ?? null;
 
   invalidateSettings() { this.cached = undefined; this.statusChanged(); }
 }
@@ -425,6 +427,7 @@ export async function createPersonalSync(home: string, space: StorageSpace, leas
     home, readCatalog, check, ended: settlePublished, generation: discover?.generation,
     projectJournals: new Set([catalog, enablement, approvals, guidance, acceptance, publishing, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
     pluginWords: ns => discovered.find(row => syncNamespace(row.selection) === ns)?.readLocalePacks?.() ?? null,
+    collectionTitle: ns => discovered.find(row => syncNamespace(row.selection) === ns)?.localizeTitle?.() ?? null,
     ownerRevision: ns => {
       const row: LocalSyncRegistration | undefined = [...staticRegistrations, ...discovered].find(item => syncNamespace(item.selection) === ns);
       return row?.settingsRevision?.() ?? null;

@@ -80,7 +80,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   /** The card on screen: the page asked for, else the first card nobody has answered, else the first. */
   const pageOf = (deck: HTMLElement): string => {
     const cards = deckCards(deck), page = pages.get(deckRun(deck));
-    if (page === "summary" && cards.length > 1 || cards.some(card => cardId(card) === page)) return page!;
+    if (page && (page === "summary" ? cards.length > 1 && cards.every(chosen) : cards.some(card => cardId(card) === page))) return page;
     const next = cardId(cards.find(card => !chosen(card)) ?? cards[0]!);
     pages.set(deckRun(deck), next);
     return next;

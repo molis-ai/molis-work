@@ -11,7 +11,7 @@ export {
 export { testConfiguredModel } from "./model-provider-test.js";
 export {
   configuredModelChoices, configuredRunModel, configuredTranscriptionModels, createModelSecretPort, modelSendBinding,
-  openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, typeSafeSetup,
+  openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, typeSafeSetup, type PreloadedModelConnections,
 } from "./configured-models.js";
 export {
   heldTextGeneration, hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
@@ -32,7 +32,7 @@ export {
   managedInferenceLease, managedSettingsView, readManagedPreferences, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
 } from "./managed-models.js";
 export {
-  judgmentAvailable, judgmentConnection, judgmentModelOptions, judgmentModelStatus, readJudgmentTargets, type JudgmentTarget,
+  judgmentAvailable, judgmentConnection, judgmentModelOptions, judgmentModelStatus, readJudgmentTargets, readModelSettingsPageChoices, type JudgmentTarget,
 } from "./judgment-choice.js";
 export { configuredImageModels, imageModelAccess, imageModelStatus } from "./image-models.js";
 export { provideModelHost } from "./model-host.js";

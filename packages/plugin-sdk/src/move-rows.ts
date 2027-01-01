@@ -31,6 +31,9 @@ function identifier(name: string): string {
  */
 export const movedOperation = ({ from, to }: Pick<RowMove, "from" | "to">): string => `moved:${from}:${to}`.toLowerCase();
 
+/** The name under which it is recorded that a step has run (the key `first`), and that it went through whole. */
+export const movedRuns = (step: Pick<RowMove, "from" | "to">): string => movedOperation(step).replace("moved:", "moved-all:");
+
 type Copy = (row: PluginSqlRow, transaction: PluginDatabaseTransaction) => void;
 
 /** `copy` asked for what only the transaction itself can say. */
@@ -79,7 +82,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
   // A row without an id is left out by itself, however many there are.
   const named = all.filter(id => id !== null);
   if (new Set(named.map(String)).size < named.length) throw new TypeError(`Two rows of ${move.from} have the same ${move.key}: name a column that tells its rows apart`);
-  const runs = operation.replace("moved:", "moved-all:"), these = sha256Json(all.map(String));
+  const runs = movedRuns(move), these = sha256Json(all.map(String));
   if (database.requests.done(runs, these)) return { moved: 0, failed: [] };
   // Until then, what is in the new table without a record was put there by a version that kept none.
   const first = !database.requests.done(runs, "first");

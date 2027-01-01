@@ -629,6 +629,25 @@ export function closedPluginPermissions(service: LocalPermissionService, manifes
   });
 }
 
+/** What confirming this Manifest's installation stores an agreement to, by the name it declares it under. What needs none is not among them. */
+const agreedPermissions = (manifest: ConsentManifest): ReadonlyMap<string, string> => new Map([
+  ...manifest.permissions.flatMap(({ permission }) => HELD_SERVICES.includes(permission) ? [[permission, capability.service(permission)] as const] : []),
+  ...(manifest.local_access?.files ? [[capability.localFiles, capability.localFiles] as const] : []), ...(manifest.local_access?.network ? [[capability.localNetwork, capability.localNetwork] as const] : [])]);
+
+/** What of it nothing is decided about in this space, neither here nor, where that counts here, for the whole Home. */
+export function unagreedPluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string): readonly string[] {
+  const home = permissionScopeKey({ kind: "home" }), here = permissionScopeKey(consentScope(projectId)), decided = service.listGrantsSync({ subjectKey: pluginSubjectKey(manifest.plugin_uuid) });
+  return [...agreedPermissions(manifest)].flatMap(([permission, name]) => decided.some(row => row.capability === name && [home, here].includes(permissionScopeKey(row.scope))) ? [] : [permission]);
+}
+
+/** The person agrees to these in this space, and nowhere else. One that was decided about meanwhile stays as it was decided (C-09). Answers what is held by it. */
+export function agreePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string, caller: PermissionCaller, named: readonly string[]): readonly string[] {
+  const agreed = unagreedPluginPermissions(service, manifest, projectId).filter(permission => named.includes(permission)), here = consentScope(projectId);
+  const local = { files: agreed.includes(capability.localFiles), network: agreed.includes(capability.localNetwork) } as PluginManifest["local_access"];
+  service.applySync(caller, confirmedConsent({ plugin_uuid: manifest.plugin_uuid, local_access: local }, agreed, here, here));
+  return agreed;
+}
+
 /**
  * The person turns these on again: only the refusals they were shown go (`expected`; any other stays, C-09), and only what the Manifest
  * declares is held after it (C-11). Answers what was turned on, so the same press can be taken back.

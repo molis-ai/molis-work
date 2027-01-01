@@ -7,7 +7,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/serv
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { BUILDER_PLUGIN_ID, studioDraftPlugin } from "@molis-ai/molis-work-plugin-studio";
-import { offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
@@ -25,16 +25,19 @@ import { asHostLook } from "./extension-host/host-adapters.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
-import { activePermissionService, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
+import { activePermissionService, agreePluginPermissions, unagreedPluginPermissions, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
+import { clearEarlier, earlierKept, emptyLibrary } from "./plugin-earlier.js";
+import { libraryOf, rowsOf, tableLeft } from "./plugin-rows.js";
+import type { saysWithoutTables } from "./plugin-studio/sandbox.js";
 import { trialConsent } from "./plugin-trial.js";
 import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readKeptPackage } from "./plugin-package.js";
-import { controlPackageInProject, endTrialInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage, resolveProjectInstallReference } from "./project-plugin-ports.js";
+import { controlPackageInProject, settleInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage, resolveProjectInstallReference } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
@@ -160,11 +163,11 @@ export function pluginRoomInstallOf(host: { readonly room: true }): RoomInstall 
   return install;
 }
 
-/** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
+/** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. `onCopies`: the Studio's sandbox, where an installed version is tried. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
-  permissions: LocalPermissionService): ActionProviderRegistration {
-  const service = pluginInstallServiceFor(home, source, permissions);
+  permissions: LocalPermissionService, onCopies: typeof saysWithoutTables): ActionProviderRegistration {
+  const service = pluginInstallServiceFor(home, source, permissions, onCopies);
   if (source.localHost) renewals.set(source.localHost, input => service.renewTrial(input));
   if (source.localHost) roomInstalls.set(source.localHost, async (projectId, shipped, given) => {
     const caller = { principal: { kind: "human", entry: "workbench" }, project_id: projectId } as const;
@@ -181,12 +184,14 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
     handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
 }
 
-function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService): PluginInstallService {
+function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService, onCopies: typeof saysWithoutTables): PluginInstallService {
   const packages = new PluginPackageStore(home);
   return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: homeConsentLedger(home), packages,
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
     closedPermissions: (manifest, projectId) => closedPluginPermissions(permissions, manifest, projectId),
     openPermissions: (manifest, projectId, caller, shown) => openPluginPermissions(permissions, manifest, projectId, caller, shown),
+    unagreedPermissions: (manifest, projectId) => unagreedPluginPermissions(permissions, manifest, projectId),
+    agreePermissions: (manifest, projectId, caller, named) => agreePluginPermissions(permissions, manifest, projectId, caller, named),
     closePermissions: (manifest, projectId, caller, rows) => closePluginPermissions(permissions, manifest, projectId, caller, rows),
     predecessorInfo: async (manifest, projectId) => {
       const oldUuid = manifest.supersedes!;
@@ -195,16 +200,26 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       return { name, can_inherit_grants };
     },
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
-    installInProject: (projectId, release, check, complete, beforeInstall, trial) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial),
+    installInProject: (projectId, release, check, complete, beforeInstall, trial, undoes) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial, undoes),
     trials: trialConsent(permissions),
     ownWork: ({ plugin_id, ref }, pluginId) => plugin_id === BUILDER_PLUGIN_ID && studioDraftPlugin(home, ref) === pluginId,
     underWay: pluginId => pluginCallUnderWay(home, pluginId),
-    read: async (projectId, provider_id, capability_id, signal) => {
+    kept: projectId => {
+      const library = (plugin_uuid: string) => libraryOf(home, projectId, { plugin_uuid, install_id: installIdentity({ plugin_uuid }) });
+      return { ids: pluginId => rowsOf(library(pluginId)).ids, left: manifest => tableLeft(library(manifest.plugin_uuid), manifest) };
+    },
+    read: async (projectId, provider_id, capability_id, input, signal) => {
       const reference = await resolveProjectInstallReference(source, projectId), { localHost } = source;
       if (!reference || !localHost) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
-      return asHostLook(async () => localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference, signal), { capability_id, provider_id }, {}));
+      return asHostLook(async () => localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference, signal), { capability_id, provider_id }, input));
     },
-    endTrial: (projectId, record, check) => endTrialInProject(source, projectId, record, check),
+    endTrial: (projectId, record, check) => settleInProject(source, projectId, record, runtime => runtime.endTrial(record.install_id, record, check)),
+    earlier: {
+      kept: (record, manifest) => earlierKept(home, record, manifest),
+      saysWithout: (record, manifest, spaces, signal) => onCopies(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }, spaces.map(({ project_id, name }) => ({ partition_id: project_id, name })), library => emptyLibrary(library, manifest), signal),
+      forget: (projectId, record, check) => settleInProject(source, projectId, record, runtime => runtime.forgetEarlier(record.install_id, record, check)),
+      empty: (record, manifest, check) => clearEarlier(home, record, manifest, check),
+    },
     reloadInstalled: async (projectId, pluginId, everywhere) => {
       await reloadInstalledPackageInProject(source, projectId, pluginId);
       // One project that cannot start it again does not keep the others on what they held before.

@@ -1,5 +1,5 @@
 import { sha256Hex } from '@molis-ai/molis-work-plugin-sdk/digest';
-import { lstatSync, mkdirSync, rmSync, statSync, type BigIntStats } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, rmSync, statSync, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFileSync, readSnapshotFile, resolveHomeDirectory } from '@molis-ai/molis-work-storage';
 import { pluginErrors, PLUGIN_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -217,6 +217,22 @@ export class PluginPackageStore {
     const directory = this.directory(id, digest);
     checkedPackages.delete(join(directory, BUNDLE_FILE));
     rmSync(directory, { recursive: true, force: true });
+  }
+
+  /**
+   * Lets go of every package of this plugin that its installation neither runs nor goes back to (S-plugin-earlier-version), one that a Host which
+   * stopped midway left behind among them. `also`: what is to stay all the same. Only for whoever holds the installation (`withInstallation`).
+   */
+  sweep(id: string, also: readonly (string | undefined)[] = []): void {
+    const record = this.record(id), kept = new Set([record?.package_digest, record?.previous?.package_digest, ...also]);
+    for (const digest of readdirSync(join(this.home, 'plugin-packages', id), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)) {
+      if (!kept.has(digest) && /^[0-9a-f]{64}$/u.test(digest)) this.discard(id, digest);
+    }
+  }
+
+  /** A package the Home keeps, as it was handed in: to install it again. */
+  bundleOf(id: string, digest: string): PluginPackageBundle {
+    return structuredClone(this.read(id, digest).bundle);
   }
 
   private envelope(value: unknown, id: string, digest: string) {

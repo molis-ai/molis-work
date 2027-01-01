@@ -93,7 +93,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
   }
   panel.append(el("p", "settings-muted", readText(seesWorkKey([...view.permissions.map(item => item.permission), ...(shown.local_access?.network ? ["local:network"] : [])]))));
-  const closed = shown.closed_permissions ?? [], reopens = "workbench.closed-permissions.agreeing-reopens";
+  const closed = shown.closed_permissions ?? [], reopens = shown.replacing ? "workbench.closed-permissions.stays-off" : "workbench.closed-permissions.agreeing-reopens";
   if (view.permissions.length) panel.append(permissions(view.permissions, closed, reopens));
   panel.append(artifactReads(view.artifact_reads));
   if (view.jobs.length) panel.append(jobs(view.jobs));
@@ -291,7 +291,7 @@ async function openInstallReview(
         await targetApi("/install/confirm", {
           preview_id: shown.preview_id, consent: true,
           ...(inheritPredecessorCheckbox?.checked ? { inherit_predecessor_grants: true } : {}),
-          ...(!shown.already_installed && shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
+          ...(!shown.already_installed && !shown.replacing && shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
         });
         if (!live()) return;
         await finishInstall(ctrl, shown, selected);

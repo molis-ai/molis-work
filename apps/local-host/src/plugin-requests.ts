@@ -71,4 +71,10 @@ export function requestKeys(db: JournalSqliteDatabase, project_id: string, owner
   return new Set(sqliteTableExists(db as Parameters<typeof sqliteTableExists>[0], "idempotency_records") ? new LocalSqliteJournal(db).recordedKeys(project_id, NOBODY, nameOf(owner, operation), keys) : []);
 }
 
+/** Whether anything of one operation was recorded after this record of another one. */
+export function requestedSince(db: JournalSqliteDatabase, project_id: string, owner: string, operation: string, than: { readonly operation: string; readonly key: string }): boolean {
+  return sqliteTableExists(db as Parameters<typeof sqliteTableExists>[0], "idempotency_records")
+    && new LocalSqliteJournal(db).recordedLaterThan(project_id, NOBODY, nameOf(owner, operation), { operation: nameOf(owner, than.operation), key: than.key });
+}
+
 export type PluginRequests = ReturnType<typeof pluginRequests>;

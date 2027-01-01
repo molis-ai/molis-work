@@ -56,6 +56,8 @@ import {
   uninstallRefusal,
   withPackageSource,
   withoutPendingConsents,
+  withoutEarlier,
+  withoutPrevious,
   withoutTrial,
   type InProcessAdmission,
   type PluginOwners,
@@ -414,6 +416,8 @@ export function installPluginRecord(s: RuntimeState, input: Parameters<PluginRun
       ? { holds_owner_files: true } : {},
     ...isListedDefinition(s.options.owners, input.definition) ? { package_source: "release" as const } : {},
     ...input.trial ? { trial: { source: { plugin_id: input.trial.plugin_id, ref: input.trial.ref }, since: now } } : {},
+    // The data that was kept is as going back once left it.
+    ...current?.state === "uninstalled" && current.retain_private_data && current.went_back ? { went_back: "was" as const } : {},
   };
   s.repository.saveFrom(current, record, manifest);
   return runtimeReceipt(s, "install", record, false);
@@ -428,7 +432,9 @@ export async function upgradePluginRecord(s: RuntimeState, given: Parameters<Plu
     validateManifest(target);
     const current = requireInstall(s.repository, input.install_id);
     if (current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
-    if (current.state === "uninstalled" || current.state === "quarantined") {
+    // What fails again and again is not replaced by another version in passing; the person goes back from it to the one that worked.
+    const held = current.state === "quarantined", back = held && current.previous !== undefined && current.previous.package_digest === input.definition.package_digest;
+    if (current.state === "uninstalled" || held && !back) {
       throw pluginErrors.state_invalid(`Cannot upgrade a plugin in state ${current.state}`, current.state === "quarantined"
         ? { key: "workbench.plugin-runtime.error.upgrade-blocked" } : { key: "workbench.plugin-runtime.error.not-installed" });
     }
@@ -444,7 +450,7 @@ export async function upgradePluginRecord(s: RuntimeState, given: Parameters<Plu
     const entrypoint = selectedEntrypoint(target, deployment);
     const stopped = current.state === "running"
       ? (await stopPluginOnce(s, input.install_id), requireInstall(s.repository, input.install_id))
-      : current;
+      : held ? { ...current, state: "crashed" as const } : current;
     try { input.assertCurrent?.(); }
     catch (error) {
       // Withdrawn between the stop and the replacement: nothing was replaced, so what ran before runs on instead of staying switched off.
@@ -452,10 +458,11 @@ export async function upgradePluginRecord(s: RuntimeState, given: Parameters<Plu
       throw error;
     }
     const upgraded = claimingOwnerFiles(withPackageSource({
-      ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: runtimeNow(s), trial: input.trial }),
+      ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: runtimeNow(s), trial: input.trial, earlier: input.earlier }),
       package_digest: input.definition.package_digest,
     }, isListedDefinition(s.options.owners, input.definition)), target);
     s.register(input.definition);
+    if (held) s.repository.saveFrom(current, stopped);
     s.repository.saveFrom(stopped, upgraded, target);
     const receipt = current.state === "disabled" ? runtimeReceipt(s, "start", upgraded, false)
       : await startPluginOnce(s, input.install_id, { assertCurrent: input.assertCurrent });
@@ -463,21 +470,31 @@ export async function upgradePluginRecord(s: RuntimeState, given: Parameters<Plu
   });
 }
 
-/** The person keeps what they were trying. It goes on running as it is; an installation that changed meanwhile is not the one they kept. */
-export function endPluginTrial(s: RuntimeState, installId: string, expected: Parameters<PluginRuntimeApi["endTrial"]>[1], assertCurrent?: () => void): Promise<PluginInstanceRecord> {
+type NamedInstallation = Parameters<PluginRuntimeApi["endTrial"]>[1];
+/** Something of its record alone goes. It goes on running as it is; an installation that changed meanwhile is not the one that was meant. */
+function settleInstall(s: RuntimeState, installId: string, expected: NamedInstallation, assertCurrent: (() => void) | undefined, settled: (current: PluginInstanceRecord) => PluginInstanceRecord | null): Promise<PluginInstanceRecord> {
   return s.locks.run(installId, () => {
     assertCurrent?.();
     const current = requireInstall(s.repository, installId);
     if (current.state === "uninstalled" || current.installation_generation !== expected.installation_generation
       || current.manifest_digest !== expected.manifest_digest || current.package_digest !== expected.package_digest) {
-      throw pluginErrors.install_replaced("The plugin on trial changed", { key: "workbench.plugin-runtime.error.installation-changed" });
+      throw pluginErrors.install_replaced("The plugin changed meanwhile", { key: "workbench.plugin-runtime.error.installation-changed" });
     }
-    if (!current.trial) return current;
-    const kept = { ...withoutTrial(current), updated_at: runtimeNow(s) };
-    s.repository.saveFrom(current, kept);
-    return kept;
+    const kept = settled(current);
+    if (!kept) return current;
+    const saved = { ...kept, updated_at: runtimeNow(s) };
+    s.repository.saveFrom(current, saved);
+    return saved;
   });
 }
+
+/** The person keeps what they were trying. */
+export const endPluginTrial = (s: RuntimeState, installId: string, expected: NamedInstallation, assertCurrent?: () => void): Promise<PluginInstanceRecord> =>
+  settleInstall(s, installId, expected, assertCurrent, current => current.trial ? withoutTrial(current) : null);
+
+/** Nobody goes back to the version before any more, nor is it told that somebody did. */
+export const forgetEarlierPlugin = (s: RuntimeState, installId: string, expected: NamedInstallation, assertCurrent?: () => void): Promise<PluginInstanceRecord> =>
+  settleInstall(s, installId, expected, assertCurrent, current => current.previous || current.went_back ? withoutEarlier(current) : null);
 
 export function joinOrStartPlugin(s: RuntimeState, installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
   const waiter: StartWaiter = { control };
@@ -695,7 +712,7 @@ export async function uninstallPluginOnce(s: RuntimeState, installId: string, op
   // An install taken back hands the folder's ownership back with the row it replaced: the same installation may have written to it.
   const restored = restore && current.holds_owner_files === true ? { ...cloneRecord(restore), holds_owner_files: true } : restore && cloneRecord(restore);
   const updated = replayed || pending ? current : restored ? restored : {
-    ...withoutTrial(withoutPendingConsents(current)), state: "uninstalled" as const,
+    ...withoutPrevious(withoutTrial(withoutPendingConsents(current))), state: "uninstalled" as const,
     retain_private_data: options.retain_private_data ?? current.retain_private_data,
     last_error_code: host ? UNINSTALL_PENDING : null, updated_at: at, uninstalled_at: at,
   };

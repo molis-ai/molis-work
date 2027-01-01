@@ -1,6 +1,6 @@
 {
   "revision": "d024c402632291610ef8d658a73f2d8d0ec084d1",
-  "generatedAt": "2027-01-01T19:39:10Z",
+  "generatedAt": "2027-01-01T19:49:21Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -10235,6 +10235,22 @@
     {
       "number": 5090,
       "title": "测试 · Feed 收件箱只在晋升场景创建示例目标"
+    },
+    {
+      "number": 5091,
+      "title": "同步 6 项浏览器 E2E 用例文案断言改读真实词典"
+    },
+    {
+      "number": 5092,
+      "title": "修复数据表详情顶栏返回按钮缺失通用阶段返回类"
+    },
+    {
+      "number": 5093,
+      "title": "补齐编码插件未知结果英文回退文案并同步 8 组单测词典断言"
+    },
+    {
+      "number": 5094,
+      "title": "测试夹具 MiniElement 补齐 hasChildNodes 以适配 Git 刷新提示"
     }
   ]
 }

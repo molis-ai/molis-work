@@ -1,6 +1,7 @@
-import type { ActionSubject, PlacementRelationCandidates, PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSubject, PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, collectPages, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { workItemTargets } from "./work-item-targets.js";
 import { toggleMatterFolder } from "./matter-folders.js";
 import { runBusy } from "./browser-utils.js";
 import {
@@ -86,12 +87,6 @@ function paintWorkItemContents(
   }
 }
 
-/** Each current link is marked by its owner, including the ones beyond the first page. */
-export function workItemCandidates(api: MainlineApi, subject: ActionSubject, signal?: AbortSignal) {
-  return collectPages<PlacementRelationCandidates["items"][number]>(cursor =>
-    api<PlacementRelationCandidates>("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) }, signal), { signal });
-}
-
 /** Resolve names after the last candidate page. A matter may have been created during the read. */
 export async function workItemNames(api: MainlineApi, ids: readonly string[], panel?: { items(): readonly WorkItemSummary[]; refresh(): Promise<unknown> }) {
   const titles = (items: readonly WorkItemSummary[]) => new Map(items.map(item => [item.item_id, item.name]));
@@ -126,7 +121,7 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
     dlg.addEventListener("close", () => { controller.abort(); dlg.remove(); transfer(); });
     dlg.querySelector("[data-hold-close]")!.addEventListener("click", () => dlg.close());
     dlg.showModal();
-    const candidates = await workItemCandidates(api, subject, controller.signal);
+    const candidates = await workItemTargets(api, subject, controller.signal);
     if (!dlg.open) return;
     const names = await workItemNames(api, candidates.map(item => item.subject.id), { items, refresh: () => host.refreshMainline() });
     if (!dlg.open) return;

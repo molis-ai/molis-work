@@ -58,7 +58,7 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
   const release = async (those: typeof subjects, id: string) => { for (const subject of those) await post("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
-    const found = await Promise.all(subjects.map(subject => globalThis.molisWorkMainline.workItemCandidates(post, subject))), items = found[0]!;
+    const found = await Promise.all(subjects.map(subject => globalThis.molisWorkMainline.workItemTargets(post, subject))), items = found[0]!;
     // One it is already in is not offered, and of several only what is new to one goes in: putting it back out again would undo what the person did before.
     const news = (id: string) => subjects.filter((_, index) => !found[index]!.some(item => item.current && item.subject.id === id));
     const hold = async (id: string) => {

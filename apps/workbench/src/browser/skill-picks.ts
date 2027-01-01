@@ -1,5 +1,5 @@
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { requestSkills, setSkillState, skillStateText, type SkillSetting } from "./skill-client.js";
